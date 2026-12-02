@@ -394,3 +394,75 @@ test('G4e juiz: o agente de fora do sworn leva o guia do modelo que a ordem ofic
     assert.match(r('general-purpose').hookSpecificOutput.updatedInput.prompt, /Guidance for claude-opus-5-5 /);
   });
 });
+
+// D945 (pedido 286, estudo A): no modo auto, o input que o gancho reescreve tira o veredito do modo auto da chamada e
+// de todas as outras da mesma resposta (o modelo reenvia cada uma). No modo auto o gancho nao reescreve: o modelo do
+// juiz sai numa negacao curta, so daquela chamada, e o guia do modelo fica no estado da sessao para o abrir-subagente.js
+// leva-lo na abertura do subagente. Fora do modo auto, a reescrita de antes, e o guia guardado do tipo sai.
+test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda o guia para a abertura', () => {
+  pasta(function (dir) {
+    const tmp = path.join(dir, 'tmp');
+    const env = { SWORN_TMP: tmp };
+    const base = { tool_name: 'Agent', transcript_path: transcricao(dir, ['claude-haiku-5-5']), session_id: 'auto1',
+      permission_mode: 'auto' };
+    const despacho = (input, extra) => gancho(dir, Object.assign({}, base, { tool_input: input }, extra), env);
+    const guardado = () => {
+      const f = path.join(tmp, 'sworn', 'auto1.json');
+      return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).guiaDoSubagente || {}) : {};
+    };
+    const nega = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' });
+    assert.strictEqual(nega.hookSpecificOutput.permissionDecision, 'deny', JSON.stringify(nega));
+    assert.match(nega.hookSpecificOutput.permissionDecisionReason, /model: "sonnet"/);
+    assert.match(nega.hookSpecificOutput.permissionDecisionReason, /modo auto/);
+    assert.strictEqual(nega.hookSpecificOutput.updatedInput, undefined, 'no modo auto nada se reescreve');
+    // reenviado com o modelo do juiz: passa como veio, e o guia do sonnet fica para o inspetor
+    assert.strictEqual(despacho({ subagent_type: 'sworn:inspector', model: 'sonnet', prompt: 'lente' }), null);
+    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet');
+    // o agente que nao e o inspetor nunca nega: so guarda o guia do modelo que vai roda-lo
+    assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: 'x' }), null);
+    assert.strictEqual(guardado()['general-purpose'], 'haiku');
+    // fora do modo auto: a reescrita de antes, e o guia guardado do tipo sai (o subagente nao o leva duas vezes)
+    const fora = despacho({ subagent_type: 'general-purpose', prompt: 'x' }, { permission_mode: 'default' });
+    assert.match(fora.hookSpecificOutput.updatedInput.prompt, /^x\n\nGuidance for claude-haiku-5-5 /);
+    assert.strictEqual(guardado()['general-purpose'], undefined);
+    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet', 'so o do tipo despachado sai');
+    // o despacho que ja traz o guia no texto (o reenviado como o gancho o reescreveu) nao guarda outro
+    assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: fora.hookSpecificOutput.updatedInput.prompt }), null);
+    assert.strictEqual(guardado()['general-purpose'], undefined, 'o guia iria duas vezes');
+    // as chaves do projeto valem no modo auto: sem juiz nao nega; sem guia nada se guarda
+    fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ juizAcima: false, guiaDoModelo: false }));
+    assert.strictEqual(despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' }), null);
+    assert.strictEqual(guardado()['sworn:inspector'], undefined, 'sem o guia ligado, o guardado do tipo sai');
+    // sem session_id no modo auto: nao reescreve nem guarda (o guia nao tem onde ficar)
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), '{}');
+    const antes = fs.readdirSync(path.join(tmp, 'sworn')).sort();
+    assert.strictEqual(gancho(dir, Object.assign({}, base, { session_id: undefined,
+      tool_input: { subagent_type: 'general-purpose', prompt: 'x' } }), env), null);
+    assert.deepStrictEqual(fs.readdirSync(path.join(tmp, 'sworn')).sort(), antes, 'nenhum estado de sessao sem nome');
+    // revisao cega da D945: sem session_id o juiz ainda nega (so o guia precisa da sessao), e a negacao nao promete o
+    // guia que nao vai chegar
+    const semSessao = gancho(dir, Object.assign({}, base, { session_id: undefined,
+      tool_input: { subagent_type: 'sworn:inspector', prompt: 'lente' } }), env);
+    assert.strictEqual(semSessao.hookSpecificOutput.permissionDecision, 'deny', JSON.stringify(semSessao));
+    assert.match(semSessao.hookSpecificOutput.permissionDecisionReason, /model: "sonnet"/);
+    assert.doesNotMatch(semSessao.hookSpecificOutput.permissionDecisionReason, /guia/);
+    assert.match(nega.hookSpecificOutput.permissionDecisionReason, /guia/, 'com a sessao e o guia, a negacao o anuncia');
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ guiaDoModelo: false }));
+    const semGuia = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' });
+    assert.strictEqual(semGuia.hookSpecificOutput.permissionDecision, 'deny');
+    assert.doesNotMatch(semGuia.hookSpecificOutput.permissionDecisionReason, /guia/, 'guiaDoModelo false: nada a prometer');
+    // ronda 2: o estado da sessao que nao grava (aqui SWORN_TMP e um arquivo) nega sem prometer o guia que nao ficou
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), '{}');
+    const arquivoNoLugar = path.join(dir, 'nao-e-pasta');
+    fs.writeFileSync(arquivoNoLugar, '');
+    const semGravar = gancho(dir, Object.assign({}, base, { session_id: 'falha1',
+      tool_input: { subagent_type: 'sworn:inspector', prompt: 'lente' } }), { SWORN_TMP: arquivoNoLugar });
+    assert.strictEqual(semGravar.hookSpecificOutput.permissionDecision, 'deny', JSON.stringify(semGravar));
+    assert.doesNotMatch(semGravar.hookSpecificOutput.permissionDecisionReason, /guia/, 'o guia nao ficou guardado');
+    // o nome de agente igual a um membro de Object.prototype nao e guia guardado: o despacho de sempre nao grava
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), '{}');
+    assert.strictEqual(despacho({ subagent_type: 'toString', prompt: 'x' }, { session_id: 'proto1', permission_mode: 'default' }), null);
+    assert.strictEqual(fs.existsSync(path.join(tmp, 'sworn', 'proto1.json')), false, 'nada a tirar, nada se grava');
+  });
+});

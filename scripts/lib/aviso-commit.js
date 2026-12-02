@@ -1,0 +1,157 @@
+'use strict';
+// R2 (D942, radar top 5): o aviso do commit. No que o commit vai levar, o que enfraquece a prova sem quebrar nada:
+// o teste pulado ou isolado (.skip, .only), a supressao nova do analisador (eslint-disable, @ts-ignore, noqa...) e a
+// assercao a menos nos arquivos de teste. So avisa, nunca nega: cada um tem uso legitimo, e quem decide e o modelo,
+// que ve o aviso antes de fechar o turno. Le os diffs pelo mesmo caminho do segredo no commit (segredo-commit.js).
+const segredo = require('./segredo-commit.js');
+const veredito = require('./veredito.js');
+const commit = require('./commit.js');
+const escopo = require('./escopo.js');
+
+const MAX_CITADOS = 6;
+
+// O teste pulado ou isolado: so nas linhas de arquivo de teste (veredito.ehArquivoDeTeste). JS (node:test, mocha,
+// jest, vitest), Python (pytest, unittest), Go, Rust, Java (JUnit).
+const PULADO = [
+  /\b(?:it|test|describe|context|suite|bench)\s*\.\s*(?:skip|only|todo)\b/,
+  /\b(?:xit|xdescribe|xtest|xcontext|fit|fdescribe)\s*\(/,
+  /\bt\s*\.\s*(?:skip|todo)\s*\(/,
+  /@pytest\.mark\.(?:skip|skipif|xfail)\b|\bpytest\.skip\s*\(|@unittest\.skip/,
+  /\bt\.Skip(?:Now|f)?\s*\(/,
+  /#\[ignore\]/,
+  /@(?:Disabled|Ignore)\b/
+];
+// A opcao do node:test ({ skip: true }, { todo: 'motivo' }, { only: true }) so conta na mesma linha da chamada do
+// teste: o dado de fixture ({ todo: 'comprar pao' }) nao pula nada. limite: a opcao escrita noutra linha nao avisa.
+const OPCAO = /\b(?:skip|todo)\s*:\s*(?:true|['"`])|\bonly\s*:\s*true\b/;
+// o `.test(` da RegExp e o `x.it(` do objeto nao sao a chamada do teste
+const CHAMADA = /(?<![.\w$])(?:it|test|describe|context|suite)\s*\(/;
+
+// A linha so de comentario (// /* * e o # que nao abre o atributo do Rust, `#[` ou `#![`) nao pula nem afirma: o
+// comentario que cita o .skip ou o assert de antes nao muda a prova. limite: o comentario ou a string no meio da
+// linha de codigo ainda conta (o texto nao e analisado como codigo).
+function ehComentario(t) {
+  return /^\s*(?:\/\/|\/\*|\*|#(?![[!]))/.test(t);
+}
+
+function ehPulado(t) {
+  if (ehComentario(t)) return false;
+  return bate(PULADO, t) || (OPCAO.test(t) && CHAMADA.test(t));
+}
+
+function ehAssercao(t) {
+  return !ehComentario(t) && ASSERCAO.test(t);
+}
+
+// A supressao: a diretiva dentro de comentario (// /* # --), mais o atributo do Rust e a anotacao do Java. So fora
+// dos arquivos de texto (commit.ehTexto): o .md que fala da diretiva nao a usa. O prefixo nao repete (`#`, nao `#+`):
+// com a repeticao, a linha de 100 mil `#` ou `/` voltava atras em cada posicao (custo quadratico); sem ela, o `##` e
+// o `///` ainda batem, a partir do ultimo caractere.
+const SUPRESSAO = [
+  /(?:\/\/|\/\*+|#|--)\s*(?:eslint-disable|@ts-(?:ignore|expect-error|nocheck)|noqa\b|type:\s*ignore|pylint:\s*disable|nolint\b|NOSONAR|istanbul\s+ignore|c8\s+ignore|rubocop:\s*disable|nosec\b|biome-ignore|deno-lint-ignore|shellcheck\s+disable)/,
+  /#!?\[allow\(/,
+  /@SuppressWarnings\b/
+];
+
+// A assercao, nos arquivos de teste: assert e kin (node, chai), o `assert x` do Python (so no comeco da linha: o
+// `import assert from` e o comentario que diz "assert" nao contam), expect, os metodos do self (unittest), o t. do
+// ava/tap, o require/assert do testify (Go), as macros do Rust e o .should do chai.
+const ASSERCAO = /\bassert(?:\s*\.\s*\w+)?\s*\(|^\s*assert\s+[^\s=(:]|\bexpect\s*\(|\bself\s*\.\s*assert\w*\s*\(|\bt\s*\.\s*(?:is|not|deepEqual|equal|ok|true|false|throws|assert)\w*\s*\(|\b(?:require|assert)\s*\.\s*[A-Z]\w*\s*\(|\bassert(?:_eq|_ne)?!\s*\(|\.should\b/;
+
+function bate(lista, t) {
+  return lista.some(function (re) { return re.test(t); });
+}
+
+/**
+ * Os achados no que o commit vai levar: { pulados, supressoes, assercoes, assercoesAMenos } (as duas primeiras,
+ * [{ arquivo, linha }]; a terceira, [{ arquivo, menos }], e a quarta, o saldo do commit, so quando a soma dos
+ * arquivos de teste da menos assercoes que antes). Le `leva` = segredo.oQueOCommitLeva(...): os diffs (as linhas
+ * acrescentadas e as removidas) e os arquivos novos. O pulo ou a supressao que so mudou de lugar ou de recuo no mesmo
+ * arquivo (a mesma linha, aparada, sai e entra) nao e novo.
+ * limite: o arquivo de teste apagado inteiro fica fora (o diff le com --diff-filter=d), e a assercao que muda de
+ * arquivo conta como movida so quando os dois lados entram no mesmo commit.
+ */
+function achar(leva) {
+  const vistas = new Set();
+  const acrescentadas = [];
+  const removidas = new Map();
+  const saldo = new Map();
+  function linha(arquivo, num, t, removida) {
+    if (typeof arquivo !== 'string' || typeof t !== 'string') return;
+    // o mesmo diff lido duas vezes conta uma vez
+    const k = (removida ? '-' : '+') + arquivo + ':' + num + ':' + t;
+    if (vistas.has(k)) return;
+    vistas.add(k);
+    const teste = veredito.ehArquivoDeTeste(arquivo);
+    if (teste && ehAssercao(t)) saldo.set(arquivo, (saldo.get(arquivo) || 0) + (removida ? 1 : -1));
+    const chave = arquivo + '\n' + t.trim();
+    if (removida) removidas.set(chave, (removidas.get(chave) || 0) + 1);
+    else acrescentadas.push({ arquivo: arquivo, linha: num, chave: chave, pulou: teste && ehPulado(t),
+      suprimiu: !commit.ehTexto(arquivo) && bate(SUPRESSAO, t) });
+  }
+  (leva && Array.isArray(leva.diffs) ? leva.diffs : []).forEach(function (d) {
+    segredo.linhasDoDiff(d, { removidas: true }).forEach(function (l) { linha(l.arquivo, l.linha, l.texto, l.removida === true); });
+  });
+  (leva && Array.isArray(leva.novos) ? leva.novos : []).forEach(function (novo) {
+    if (!novo || typeof novo.texto !== 'string') return;
+    novo.texto.split('\n').forEach(function (t, i) { linha(novo.arquivo, i + 1, t, false); });
+  });
+  const pulados = [];
+  const supressoes = [];
+  acrescentadas.forEach(function (l) {
+    if (!l.pulou && !l.suprimiu) return;
+    const sobra = removidas.get(l.chave) || 0;
+    if (sobra > 0) { removidas.set(l.chave, sobra - 1); return; } // so mudou de lugar ou de recuo
+    if (l.pulou) pulados.push({ arquivo: l.arquivo, linha: l.linha });
+    if (l.suprimiu) supressoes.push({ arquivo: l.arquivo, linha: l.linha });
+  });
+  let total = 0;
+  saldo.forEach(function (v) { total += v; });
+  const assercoes = [];
+  if (total > 0) saldo.forEach(function (v, arquivo) { if (v > 0) assercoes.push({ arquivo: arquivo, menos: v }); });
+  return { pulados: pulados, supressoes: supressoes, assercoes: assercoes, assercoesAMenos: total > 0 ? total : 0 };
+}
+
+/** O texto do aviso (ASCII, D532), ou null sem achado. */
+function texto(a) {
+  const achados = a || {};
+  const linhas = [];
+  // o item torto (sem arquivo em texto, sem linha ou sem a conta) sai da lista sem apagar os bons
+  function citar(lista, rotulo, fmt, campo) {
+    const bons = (Array.isArray(lista) ? lista : []).filter(function (x) {
+      return x && typeof x.arquivo === 'string' && typeof x[campo] === 'number';
+    });
+    if (!bons.length) return;
+    linhas.push(rotulo + ':');
+    bons.slice(0, MAX_CITADOS).forEach(function (x) { linhas.push('  ' + fmt(x)); });
+    if (bons.length > MAX_CITADOS) linhas.push('  (e mais ' + (bons.length - MAX_CITADOS) + ')');
+  }
+  function onde(x) { return escopo.asciiEmUmaLinha(x.arquivo) + ':' + x.linha; }
+  citar(achados.pulados, 'Teste pulado ou isolado (.skip, .only, xit, skip: true)', onde, 'linha');
+  citar(achados.supressoes, 'Supressao nova do analisador (eslint-disable, @ts-ignore, noqa...)', onde, 'linha');
+  const saldoDoCommit = typeof achados.assercoesAMenos === 'number' && achados.assercoesAMenos > 0 ?
+    '; ' + achados.assercoesAMenos + ' a menos no saldo do commit' : '';
+  citar(achados.assercoes, 'Assercoes a menos nos testes (por arquivo, removidas menos acrescentadas' + saldoDoCommit + ')',
+    function (x) { return escopo.asciiEmUmaLinha(x.arquivo) + ': ' + x.menos + ' a menos'; }, 'menos');
+  if (!linhas.length) return null;
+  return [
+    'sworn - aviso do commit (o commit segue): o que ele leva pode enfraquecer a prova.',
+    ''
+  ].concat(linhas, [
+    '',
+    'Se foi de proposito, diga na resposta final por que cada achado fica; se nao, desfaca a mudanca num commit novo (sem ' +
+      'reescrever este) antes do push.',
+    'So o dono desliga este aviso neste projeto: "avisoNoCommit": false em .claude/sworn/projeto.json.'
+  ]).join('\n');
+}
+
+/** O aviso do commit do `comando`, ou null (sem achado, fora de repositorio ou levantamento que lancou: fail-open,
+ *  e so um aviso). `levar`, se vier, e o segredo.levantamentoUnico do gancho, dividido com o segredo. */
+function aviso(comando, ferramenta, cwd, levar) {
+  try {
+    const leva = levar ? levar() : segredo.oQueOCommitLeva(comando, ferramenta, cwd);
+    return leva ? texto(achar(leva)) : null;
+  } catch (e) { return null; } // fail-open: o aviso que nao se levanta nao para nada
+}
+
+module.exports = { aviso, achar, texto, ehPulado, ehAssercao, PULADO, SUPRESSAO, ASSERCAO };

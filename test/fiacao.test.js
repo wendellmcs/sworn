@@ -2556,6 +2556,8 @@ test('hooks.json: cada evento chama os scripts certos, com o matcher, a ordem e 
       ['Write|Edit|NotebookEdit|Grep|Glob|Read|AskUserQuestion|Skill', 'marcar-trabalho.js 10'],
       // F3a (D828): no shell, o marcar-trabalho e o conferir-depois rodam num processo so
       ['Bash|PowerShell', 'depois-do-shell.js 15'],
+      // R1 (D939): o retorno da web que fala com o modelo ganha o aviso de que o texto de fora e dado
+      ['WebFetch|WebSearch', 'texto-de-fora.js 10'],
       ['SubagentHandback', 'gravar-veredito.js 10'],
       ['SubagentHandback', 'escalar.js 10'],
       ['', 'painel-gancho.js 10 async']

@@ -50,6 +50,7 @@ a ideia primeiro.
 | Curso Introduction to MCP | Os servidores MCP de fora do `.mcp.json` no inventário do ambiente | `scripts/lib/ambiente.js` | `/sworn:init` e `/sworn:audit` | `Introduction to MCP` |
 | Curso AI-native SDLC | Os requisitos numerados do plano, cada um com a sua prova | `scripts/lib/plano-conferir.js` | `/sworn:review-plan` | `AI-native SDLC` |
 | sandeco/reversa | A passagem de sessão confere no disco o que cita: o caminho, o símbolo e o comando que não existem reprovam o `--conferir` | `scripts/lib/handoff-curto.js` | `/sworn:handoff` (o `--conferir`) e o gancho do Write ou Edit do handoff, que só avisa | `reversa` |
+| Radar da semana (graphify, claude-seo e claude-mem) | O texto de fora é dado: o retorno do WebFetch e do WebSearch que fala com o modelo ganha um aviso no contexto, e todo subagente abre com a mesma regra | `scripts/lib/texto-de-fora.js`, `scripts/texto-de-fora.js` e `scripts/abrir-subagente.js` | gancho PostToolUse do WebFetch e do WebSearch, e o SubagentStart de todo subagente | `o texto de fora e dado` |
 
 ## Estudado e recusado
 

@@ -546,8 +546,15 @@ function cdSolto(comando, ferramenta, plataforma) {
   return sobra ? { forma, achado: sobra.achado } : null;
 }
 
+/**
+ * D945: a linha a mais do motivo do cd solto no modo auto do Claude Code, onde o sworn nao muda o comando: uma chamada
+ * mudada pelo gancho faz o modo auto recusar esta e as outras da mesma resposta.
+ */
+const LINHA_MODO_AUTO = 'No modo auto o sworn nao muda o comando por conta propria (um comando mudado pelo gancho faz ' +
+  'o modo auto recusar este e os outros da mesma resposta): envie de novo numa das formas abaixo.';
+
 /** A mensagem da negacao: o que aconteceu, o porque, e a forma certa para a ferramenta. */
-function motivoCdSolto(comando, achado) {
+function motivoCdSolto(comando, achado, { modoAuto } = {}) {
   const ps = !!achado && achado.forma === 'powershell';
   const teto = !!achado && achado.teto === true;
   const linhas = [
@@ -562,6 +569,7 @@ function motivoCdSolto(comando, achado) {
     linhas.push('O que o ' + (achado ? achado.achado : 'cd') + ' muda persiste no comando seguinte, e um git ou npm');
     linhas.push('sem caminho passa a agir em outra pasta.');
   }
+  if (modoAuto) linhas.push(LINHA_MODO_AUTO);
   linhas.push('');
   linhas.push('Faca uma destas:');
   // Cada opcao e a 1a linha e as de continuacao; o numero sai da posicao, num lugar so.
@@ -646,7 +654,42 @@ function avisoCdCorrigido(achado, deNovo) {
   ].map(ascii).join('\n');
 }
 
+// D945: o `cd` do comeco, o caminho escrito como texto puro: entre aspas duplas (sem $, crase nem a barra que escapa),
+// entre aspas simples, ou sem aspas e sem caractere especial (o `~` do comeco nunca e igual ao cwd, que e absoluto).
+// Depois dele, so o `&&`.
+const CD_NO_COMECO = /^\s*cd[ \t]+(?:"((?:[^"$`\\]|\\(?![$`"\\\n]))*)"|'([^']*)'|([^\s;&|<>()$`'"\\]+))[ \t]*&&([\s\S]*)$/;
+
+/** A pasta numa grafia so, sem a barra do fim. No Windows tambem: barra normal, o `/c/` do Git Bash como `c:/` e tudo
+ *  em minusculas (o Windows nao distingue a caixa); fora dele a barra invertida e nome e a caixa conta. O `..` no meio
+ *  nao se resolve: a pasta fica diferente (o lado seguro). */
+function pastaNormal(p, windows) {
+  let n = String(p);
+  if (windows) {
+    n = n.replace(/\\/g, '/');
+    const gitBash = /^\/([A-Za-z])(?:\/|$)/.exec(n);
+    if (gitBash) n = gitBash[1] + ':/' + n.slice(gitBash[0].length);
+  }
+  if (!/^(?:[A-Za-z]:)?\/$/.test(n)) n = n.replace(/\/+$/, '');
+  return windows ? n.toLowerCase() : n;
+}
+
+/**
+ * D945: o `cd` do comeco do comando para a propria pasta da chamada (`cwd`) nao muda nada: a pasta que ficaria
+ * valendo e a mesma. Devolve o resto depois do `&&` (que o cdSolto le de novo), ou null quando o comando nao comeca
+ * assim. O `.` e o `./` tambem sao a pasta atual. limite: a pasta escrita por outro nome (o nome curto WENDEL~1 do
+ * Windows, um link, um `..`) nao se reconhece e segue solta, como antes.
+ */
+function restoDoCdNaPastaAtual(comando, cwd, windows = process.platform === 'win32') {
+  if (typeof comando !== 'string' || typeof cwd !== 'string' || !cwd) return null;
+  const m = CD_NO_COMECO.exec(comando);
+  if (!m) return null;
+  const alvo = m[1] ?? m[2] ?? m[3];
+  if (!alvo) return null;
+  if (alvo !== '.' && alvo !== './' && pastaNormal(alvo, windows) !== pastaNormal(cwd, windows)) return null;
+  return m[4];
+}
+
 module.exports = {
   semLiterais, conferir, problemasDaTabela, avisoTabela, motivoIdioma, cdSolto, motivoCdSolto, envolverEmSubshell,
-  avisoCdCorrigido
+  avisoCdCorrigido, restoDoCdNaPastaAtual
 };

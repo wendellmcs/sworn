@@ -233,3 +233,49 @@ test('F3a: depois-do-shell.js da o mesmo que o marcar-trabalho e o conferir-depo
   assert.strictEqual(s.trabalhoReal, true);
 });
 
+
+// D945 (pedido 286, estudo A): no modo auto, o comando que o gancho reescreve tira o veredito do modo auto dele e de
+// todas as chamadas da mesma resposta. No modo auto o cd solto nega com a forma certa (so aquela chamada volta), e o cd
+// para a propria pasta da chamada (o cwd), logo no comeco, nao e solto: a pasta que ficaria valendo e a mesma.
+test('D945: no modo auto o cd solto nega sem reescrever; o cd para a pasta atual passa nos dois modos', () => {
+  const dir = pasta('portao-shell-auto');
+  const tmp = pasta('portao-shell-auto-tmp');
+  fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ plataforma: { so: 'linux', shell: 'bash' } }));
+  const shell = (comando, modo) => {
+    const r = rodar('scripts/portao-shell.js', [], { cwd: dir, env: { SWORN_TMP: tmp }, entrada: { session_id: 'd945',
+      cwd: dir, permission_mode: modo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando } } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout.trim() ? JSON.parse(r.stdout) : null;
+  };
+  const auto = shell('cd outra && git status', 'auto');
+  assert.match(motivoDe(auto) || '', /cd solto/, JSON.stringify(auto));
+  assert.match(motivoDe(auto), /modo auto/);
+  assert.match(motivoDe(auto), /\( cd "<pasta>" && <comando> \)/, 'a forma certa vem no motivo');
+  assert.strictEqual(auto.hookSpecificOutput.updatedInput, undefined);
+  // fora do modo auto, a reescrita de antes (D486)
+  assert.match(shell('cd outra && git status', 'default').hookSpecificOutput.updatedInput.command, /^\( cd outra && git status/);
+  // o cd para a pasta atual, em cada grafia, passa calado nos dois modos
+  const barra = dir.replace(/\\/g, '/');
+  const formas = ['"' + barra + '"', '"' + barra + '/"', "'" + dir + "'", '.', './'];
+  if (/^[A-Za-z]:/.test(barra)) {
+    formas.push('"' + barra.replace(/^([A-Za-z]):/, (m, d) => '/' + d.toLowerCase()) + '"');
+    formas.push('"' + barra.toUpperCase() + '"');
+  }
+  for (const forma of formas) {
+    for (const modo of ['auto', 'default']) {
+      assert.strictEqual(shell('cd ' + forma + ' && git status', modo), null, forma + ' ' + modo);
+    }
+  }
+  // o que nao e a pasta atual, ou nao se le como texto puro, segue solto
+  for (const c of ['cd "' + barra + '" && cd outra && ls', 'cd "' + barra + '/sub" && ls', 'cd "$HOME" && ls',
+    'cd ~ && ls', 'cd "' + barra + '"; ls', 'ls && cd "' + barra + '" && ls', 'cd .. && ls']) {
+    assert.ok(motivoDe(shell(c, 'auto')), c);
+  }
+  // revisao cega da D945: fora do Windows a caixa conta e o `/a/` nao e unidade
+  const sh = require('../scripts/lib/shell.js');
+  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd /a/repo && x', '/a/Repo', false), null);
+  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd /a/Repo/ && x', '/a/Repo', false), ' x');
+  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd /c/obra/X && y', 'C:\\obra\\x', true), ' y');
+  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd C:/a && y', 'C:\\a', false), null, 'barra invertida e nome no Linux');
+});

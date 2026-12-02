@@ -8,6 +8,7 @@
  * tambem os nao rastreados fora do .gitignore. O gancho roda antes do comando, entao o `git add x && git commit` ainda
  * nao pos x no indice: por isso o comando conta. O motivo cita arquivo:linha e a classe, nunca o trecho (o motivo vai
  * para a conversa). A saida e a marca "# sworn: segredo-visto" no comando (falso positivo, isca de teste).
+ * R2 (D942): o mesmo levantamento (oQueOCommitLeva) serve ao aviso do commit (lib/aviso-commit.js).
  *
  * atalho: o `git add <caminho>` leva a varredura de todos os mudados e nao rastreados, e nao so os do caminho.
  * limite: o segredo num arquivo que o add nao pega nega do mesmo jeito (a marca passa).
@@ -88,24 +89,31 @@ function caminhoDoCabecalho(bruto) {
 /**
  * As linhas acrescentadas de um diff unificado: [{ arquivo, linha, texto }], com a linha no arquivo novo. Le pelo
  * estado (cabecalho ate o `@@`, trecho depois), para a linha acrescentada que comeca com `++` nao virar cabecalho.
+ * Com `opcoes.removidas`, tambem as removidas: { arquivo, linha, texto, removida: true }, com a linha no arquivo velho.
  * limite: o diff combinado (`@@@`, conflito de merge) nao se le.
  */
-function linhasDoDiff(diff) {
+function linhasDoDiff(diff, opcoes) {
+  const comRemovidas = !!(opcoes && opcoes.removidas);
   const saida = [];
   let arquivo = null;
   let linha = 0;
+  let velha = 0;
   let noTrecho = false;
   for (const l of String(diff == null ? '' : diff).split('\n')) {
     if (l.startsWith('diff --git ')) { arquivo = null; noTrecho = false; continue; }
     if (l.startsWith('@@')) {
-      const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
       noTrecho = !!m && arquivo !== null;
-      if (noTrecho) linha = Number(m[1]);
+      if (noTrecho) { velha = Number(m[1]); linha = Number(m[2]); }
       continue;
     }
     if (!noTrecho) { if (l.startsWith('+++ ')) arquivo = caminhoDoCabecalho(l.slice(4)); continue; }
     if (l[0] === '+') { saida.push({ arquivo: arquivo, linha: linha, texto: l.slice(1).replace(/\r$/, '') }); linha++; }
-    else if (l[0] === ' ') linha++;
+    else if (l[0] === '-') {
+      if (comRemovidas) saida.push({ arquivo: arquivo, linha: velha, texto: l.slice(1).replace(/\r$/, ''), removida: true });
+      velha++;
+    }
+    else if (l[0] === ' ') { linha++; velha++; }
   }
   return saida;
 }
@@ -123,28 +131,24 @@ function diff(topo, cached, prazo) {
   return git.ok(r) ? r.stdout : null;
 }
 
-/** Os achados da classe `segredo` no que o commit do `comando` vai levar, ou [] (fora de repositorio, git que falhou). */
-function levantar(comando, ferramenta, cwd) {
+/**
+ * O que o commit do `comando` vai levar: { diffs, novos } (os diffs staged e, com `git add` ou `levaONaoStaged`, o do
+ * disco; os arquivos nao rastreados que o `git add` junta, { arquivo, texto }), ou null (sem `git commit` no comando,
+ * ou fora de repositorio). Um diff que o git nao deu sai null na lista. Dividido com o aviso do commit
+ * (lib/aviso-commit.js), pelo levantamentoUnico.
+ */
+function oQueOCommitLeva(comando, ferramenta, cwd) {
   const fim = Date.now() + ORCAMENTO_MS;
   // o prazo do proximo git: o menor entre PRAZO_MS e o que resta do orcamento (0 ou menos: nao roda)
   function prazo() { return Math.min(PRAZO_MS, fim - Date.now()); }
-  const classes = sanitacao.CLASSES_GENERICAS.filter(function (c) { return c.chave === 'segredo'; });
   const g = commit.chamadaGit(comando, ferramenta, 'commit');
-  if (!g) return [];
+  if (!g) return null;
   const topo = commit.topo(g.pasta ? path.resolve(cwd, g.pasta) : cwd);
-  if (!topo) return [];
+  if (!topo) return null;
   const comAdd = commit.chamadaGit(comando, ferramenta, 'add') !== null;
-  const achados = [];
-  function varrer(texto, arquivo, linha) {
-    sanitacao.varrerTexto(texto, arquivo, classes).forEach(function (a) {
-      achados.push({ nome: a.nome, arquivo: a.arquivo, linha: linha === undefined ? a.linha : linha });
-    });
-  }
-  const textos = [diff(topo, true, prazo())];
-  if (comAdd || levaONaoStaged(g.args)) textos.push(diff(topo, false, prazo()));
-  textos.forEach(function (d) {
-    linhasDoDiff(d).forEach(function (l) { varrer(l.texto, l.arquivo, l.linha); });
-  });
+  const diffs = [diff(topo, true, prazo())];
+  if (comAdd || levaONaoStaged(g.args)) diffs.push(diff(topo, false, prazo()));
+  const novos = [];
   if (comAdd) {
     const p = prazo();
     const r = p > 0 ? git.rodar(topo, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: p, maxBuffer: SAIDA_MAX }) : null;
@@ -162,9 +166,45 @@ function levantar(comando, ferramenta, cwd) {
         buf = fs.readFileSync(abs);
       } catch (e) { return; } // fail-open: o que nao se le aqui, o cartao do push le antes de publicar
       if (buf.indexOf(0) !== -1) return;
-      varrer(buf.toString('utf8'), rel);
+      novos.push({ arquivo: rel, texto: buf.toString('utf8') });
     });
   }
+  return { diffs: diffs, novos: novos };
+}
+
+/**
+ * O levantamento de um gancho: a funcao que roda o oQueOCommitLeva na 1a chamada e devolve o mesmo resultado (ou
+ * relanca o mesmo erro) nas seguintes. O portao de commit da a mesma ao segredo e ao aviso: um orcamento de git so.
+ */
+function levantamentoUnico(comando, ferramenta, cwd) {
+  let feito = null;
+  return function () {
+    if (!feito) {
+      // a marca explicita: o `throw undefined` tambem relanca
+      try { feito = { leva: module.exports.oQueOCommitLeva(comando, ferramenta, cwd) }; } catch (e) { feito = { lancou: true, erro: e }; }
+    }
+    if (feito.lancou) throw feito.erro;
+    return feito.leva;
+  };
+}
+
+/** Os achados da classe `segredo` no que o commit do `comando` vai levar, ou [] (sem `git commit` no comando, fora de repositorio,
+ *  git que falhou).
+ *  `levar`, se vier, e o levantamentoUnico do gancho. */
+function levantar(comando, ferramenta, cwd, levar) {
+  const leva = levar ? levar() : oQueOCommitLeva(comando, ferramenta, cwd);
+  if (!leva) return [];
+  const classes = sanitacao.CLASSES_GENERICAS.filter(function (c) { return c.chave === 'segredo'; });
+  const achados = [];
+  function varrer(texto, arquivo, linha) {
+    sanitacao.varrerTexto(texto, arquivo, classes).forEach(function (a) {
+      achados.push({ nome: a.nome, arquivo: a.arquivo, linha: linha === undefined ? a.linha : linha });
+    });
+  }
+  leva.diffs.forEach(function (d) {
+    linhasDoDiff(d).forEach(function (l) { varrer(l.texto, l.arquivo, l.linha); });
+  });
+  leva.novos.forEach(function (n) { varrer(n.texto, n.arquivo); });
   const vistos = new Set();
   return achados.filter(function (a) {
     const k = a.arquivo + ':' + a.linha;
@@ -193,11 +233,11 @@ function texto(achados) {
 }
 
 /** O motivo da negacao, ou null: a marca no comando passa, e o levantamento que lanca tambem (o push varre de novo). */
-function motivo(comando, ferramenta, cwd) {
+function motivo(comando, ferramenta, cwd, levar) {
   if (commit.temMarca(comando, ferramenta, /^#\s*sworn:\s*segredo-visto\b/)) return null;
   let achados;
-  try { achados = levantar(comando, ferramenta, cwd); } catch (e) { return null; } // fail-open: o cartao do push varre de novo antes de publicar
+  try { achados = levantar(comando, ferramenta, cwd, levar); } catch (e) { return null; } // fail-open: o cartao do push varre de novo antes de publicar
   return achados.length ? texto(achados) : null;
 }
 
-module.exports = { MARCA, motivo, levantar, linhasDoDiff, levaONaoStaged, caminhoDoCabecalho };
+module.exports = { MARCA, motivo, levantar, levantamentoUnico, oQueOCommitLeva, linhasDoDiff, levaONaoStaged, caminhoDoCabecalho };

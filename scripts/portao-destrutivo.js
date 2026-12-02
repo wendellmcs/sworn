@@ -306,11 +306,19 @@ io.blindar(function () {
     // 0.3.4/item 2 (D286): por ULTIMO, depois do escape e dos dois portoes acima - o que ja era
     // negado segue negado pelo mesmo motivo e no mesmo balde. O `cd` solto deixa a pasta errada
     // para o comando seguinte; a mensagem mostra a forma certa.
-    const solto = shell.cdSolto(comando, e.tool_name, projeto && projeto.plataforma);
+    let solto = shell.cdSolto(comando, e.tool_name, projeto && projeto.plataforma);
+    // D945: o cd do comeco para a propria pasta da chamada nao muda nada; vale o que o resto do comando faz
+    if (solto && solto.forma === 'bash') {
+      const resto = shell.restoDoCdNaPastaAtual(comando, e.cwd);
+      if (resto !== null && !shell.cdSolto(resto, e.tool_name, projeto && projeto.plataforma)) solto = null;
+    }
+    // D945 (estudo A): no modo auto do Claude Code o comando reescrito perde o veredito do modo auto, e as outras
+    // chamadas da mesma resposta tambem; ali o cd solto nega, com a forma certa, e so esta chamada volta.
+    const modoAuto = e.permission_mode === 'auto';
     // D486 (s108): na ferramenta Bash, declarada, o comando vai em subshell pelo updatedInput (provado com
     // `claude -p` no 2.1.296) em vez de negado. Sem permissionDecision: a pergunta de permissao normal segue. Nao
     // enche o cd_solto, que e balde de bloqueio. O que nao da para envolver segue negado, abaixo.
-    const envolto = solto && e.tool_name === 'Bash' ? shell.envolverEmSubshell(comando, solto) : null;
+    const envolto = solto && e.tool_name === 'Bash' && !modoAuto ? shell.envolverEmSubshell(comando, solto) : null;
     if (envolto) {
       // D569: o aviso inteiro sai uma vez por sessao; depois, a linha curta. Estado fora do ar: inteiro (avisar a mais
       // e melhor que calar, como o F3-20 abaixo).
@@ -330,7 +338,7 @@ io.blindar(function () {
     if (solto) {
       // D420/SH-02: idem.
       try { estado.incrementar(e.session_id, 'cd_solto'); } catch (err) { /* idem */ }
-      return io.negarFerramenta(shell.motivoCdSolto(comando, solto));
+      return io.negarFerramenta(shell.motivoCdSolto(comando, solto, { modoAuto: modoAuto }));
     }
 
     // 0.3.5/D294: tabela do PowerShell (ou regra dela) que nao se le -> o comando PASSA e sai aviso,

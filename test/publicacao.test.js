@@ -62,7 +62,9 @@ const NUMEROS = {
   // H6f (D902): a 26a chave (vermelhoAntes).
   'vinte e seis': 26,
   // H15(b) (D923): a 27a chave (portaoAdvisor).
-  'vinte e sete': 27
+  'vinte e sete': 27,
+  // R2 (D942): a 28a chave (avisoNoCommit).
+  'vinte e oito': 28
 };
 
 // ── a licenca ────────────────────────────────────────────────────────────

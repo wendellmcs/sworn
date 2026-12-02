@@ -78,6 +78,15 @@ function cartaoDoPush(comando, cwd, raiz, projeto, ferramenta) {
   return push.cartao(r);
 }
 
+/**
+ * R2 (D942): o aviso do commit que passou (lib/aviso-commit.js): teste pulado ou isolado, supressao nova, assercao a
+ * menos. So avisa. So com projeto.json lido, sem `"portaoCommit": false` e sem `"avisoNoCommit": false`.
+ */
+function avisoDoCommit(comando, cwd, projeto, ferramenta, levar) {
+  if (!projeto || projeto.portaoCommit === false || projeto.avisoNoCommit === false) return null;
+  return require('./lib/aviso-commit.js').aviso(comando, ferramenta, cwd, levar);
+}
+
 // Plano 091 (#1, D558, D559): PreToolUse em Bash|PowerShell. So o comando que roda `git commit` ou `git push` paga o
 // git; o resto passa direto, menos a prova de pronto, que grava a impressao do codigo (D875). So com projeto.json lido e sem `"portaoCommit": false`; a marca de commit sem revisao passa
 // o commit, e a do push visto, o push.
@@ -94,13 +103,17 @@ io.blindar(function () {
     const cwd = e.cwd || process.cwd();
     const raiz = config.raizDoProjeto(cwd);
     const projeto = config.carregarProjeto(raiz);
+    let aviso = null;
     if (ehCommit) {
-      const motivo = portaoDoCommit(e, comando, cwd, raiz, projeto);
+      // o segredo e o aviso leem o mesmo levantamento: um orcamento de git por gancho, nao dois
+      const levar = require('./lib/segredo-commit.js').levantamentoUnico(comando, ferramenta, cwd);
+      const motivo = portaoDoCommit(e, comando, cwd, raiz, projeto, levar);
       if (motivo) return io.negarFerramenta(motivo);
+      aviso = avisoDoCommit(comando, cwd, projeto, ferramenta, levar);
     }
     const cartao = ehPush ? cartaoDoPush(comando, cwd, raiz, projeto, ferramenta) : null;
     if (cartao) return io.negarFerramenta(cartao);
-    io.permitir();
+    io.permitir(aviso ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: aviso } } : undefined);
   });
 });
 
@@ -137,10 +150,10 @@ function tocadosDoCommit(s, raiz) {
 
 /** O portao do commit: o motivo da negacao, ou null quando o commit passa. Grava no estado da sessao: a recusa da
  *  ordem de revisar (marca sem-revisao), o contador commit_sem_revisao e a ordem dada; chamar duas vezes conta duas. */
-function portaoDoCommit(e, comando, cwd, raiz, projeto) {
+function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   // H6c (D895): o segredo no que o commit leva, antes de tudo; a marca sem-revisao dispensa a revisao, nao isto.
   if (projeto && projeto.portaoCommit !== false && projeto.segredoNoCommit !== false) {
-    const segredo = require('./lib/segredo-commit.js').motivo(comando, e.tool_name, cwd);
+    const segredo = require('./lib/segredo-commit.js').motivo(comando, e.tool_name, cwd, levar);
     if (segredo) return segredo;
   }
   // `"portaoCommit": false` desliga o portao inteiro (a cobranca da suite e o cartao do push tambem).
