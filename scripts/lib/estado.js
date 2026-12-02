@@ -269,8 +269,9 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   // G4a (D928): as rotas do roteador.js ja dadas (ou cumpridas pela skill delas) nesta sessao; uma vez por sessao e tipo.
   'rotasDadas',
   // D945: o guia do modelo por tipo de subagente no modo auto (portao-juiz.js grava, abrir-subagente.js le); vale a
-  // sessao, porque o despacho e a abertura do subagente podem cair em turnos diferentes.
-  'guiaDoSubagente'];
+  // sessao, porque o despacho e a abertura do subagente podem cair em turnos diferentes. D946: em todo modo, com a
+  // hora de cada guia (guiaQuando), que marca o tipo despachado em dois modelos ao mesmo tempo.
+  'guiaDoSubagente', 'guiaQuando'];
 const CAMPOS_DO_TURNO = ['trabalhoReal', 'bloqueouNesteTurno', 'buscouNesteTurno', 'contadores', 'gravouHandoff',
   // D785 (2.1): a edicao de codigo do turno e a volta do laco da prova (portao-fecho.js).
   'arquivoDoHandoff', 'editouCodigo', 'lacoDaProva',

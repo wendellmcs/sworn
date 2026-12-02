@@ -33,11 +33,23 @@ The script reads what the plan cites between backticks and checks it on disk, fr
 | `requisito-sem-passo` | a requirement `R<n>` no box cites | cite it in the box that meets it, or take it out of the plan |
 | `passo-sem-requisito` | an open box that cites no `R<n>` | put on its line the requirement the step meets |
 | `requisito-inexistente` | a box cites an `R<n>` the plan does not define | define it, or fix the number |
+| `dependencia-inexistente` | a requirement depends on an `R<n>` the plan does not define | define it, or fix the number |
+| `dependencia-em-ciclo` | requirements depend on each other in a loop (`R<a> -> R<b> -> R<a>`), so none can come first | drop the dependency that is not real: the one whose requirement can be met without the other done first |
+| `requisito-reciclado` | a requirement number missing from the plan's last commit but below the highest number there: a number dropped or skipped before, now reused | give it the next free number, the one the message names (each recycled number gets its own) |
+| `paralelo-arquivo-comum` | two open sibling steps marked parallel cite the same path | put them in sequence (drop one mark), or split what each changes into different files |
+| `passo-grande` | an open step (line and continuation) cites more than 8 different paths | split it into steps of up to 8 paths each, each with its proof |
 
 **Requirements are mandatory in a plan with boxes.** A requirement is a line that starts with `R<n>:` (or `R<n>.`,
 `R<n> -`), with an optional list marker, heading or bold: `- **R<n>:** the session expires after 30 minutes`. A box
 cites it by writing its `R<n>` on its line or its continuation. The requirements say what must hold; the boxes say how,
 and every box answers to one. An old plan without them fails here until it gets them.
+
+A requirement declares what it needs first on its own line: `depende de R<m> e R<k>` (or `do`, `da`, `dos`, `das`),
+`depois de R<m>`, `após R<m>`, `depends on R<m>`, `after R<m>` (a list joined by `,`, `e`, `and` or `/`). A step that
+may run beside its neighbors carries `[//]`, `(paralelo)`, `(em paralelo)` or `(parallel)`; only siblings in a row (same
+indent, no other line at that indent between them) form one parallel group, and a heading or a step without the mark
+ends it. The recycled number is checked against the plan's version at `HEAD` only: a plan outside git or not committed
+yet skips that check, and a number dropped in an older commit is not seen.
 
 A short name (`saude.js`) counts when some file of the repository ends with it; a plan next to the plan is found by
 name. Code blocks are left out. Fix each finding in the plan and run again, until it says `nenhum achado`. A finding
@@ -48,8 +60,10 @@ kept on purpose stays only with the reason written on its line.
 Run `/sworn:review <plano.md>`: the plan is text, and the band comes from the script, as for any file. Add this line
 to each inspector's briefing, with the numbers the Step 1 report prints (`citados`, `conferidos`, `achado(s)`):
 
-> A script already checked existence: <citados> cited, <conferidos> checked, no findings. Do not report a cited
-> path, symbol or command as missing. Judge whether each step can be proven, whether the order holds, whether
+> A script already checked existence: <citados> cited, <conferidos> checked, no findings. It also checked the
+> requirement numbers (a reused number only when the plan is committed), the declared dependencies (none missing,
+> no loop), the parallel steps (no shared path) and the step size. Do not report a cited path, symbol or command as
+> missing, or redo those checks. Judge whether each step can be proven, whether the order holds, whether
 > any step leaves a decision to whoever codes it, and whether the steps that cite each requirement `R<n>` are enough
 > to meet it.
 

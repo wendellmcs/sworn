@@ -352,7 +352,11 @@ test('F2c: preparar-revisao poe o contrato no pacote do recorte de codigo, e so 
 test('F2c: a skill manda o contrato.txt no briefing e o inspetor pode le-lo, sem cita-lo em achado', () => {
   const skill = fs.readFileSync(path.join(comum.RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8');
   const inspetor = fs.readFileSync(path.join(comum.RAIZ, 'agents', 'inspector.md'), 'utf8');
-  assert.match(skill, /When `trecho` also brings `extras`, add right after that line:\n\n> A line kept visible inside a gap is the `require` or the top-level definition of a name the excerpt uses[^\n]*the finding is `pendente`\./);
-  assert.match(skill, /When the output of Step 1 also brings `contrato`, add after them:\n\n> Also read `<caminho de contrato\.txt>`:[^\n]*never cite it in a finding/);
+  // D946: o briefing so nomeia; o que cada linha quer dizer esta na definicao do inspetor (o prompt de sistema dele),
+  // que nao pesa no contexto da conversa principal a cada lente
+  assert.match(skill, /When `trecho` also brings `extras`, that line is instead:\n\n> A and B are excerpts, with lines kept visible inside the gaps\.\n/);
+  assert.match(skill, /When the output of Step 1 also brings `contrato`, add after it[^\n]*:\n\n> Contract: `<caminho de contrato\.txt>`\n/);
+  assert.match(inspetor, /`A and B are excerpts\.`[\s\S]{0,120}a line kept\s+visible inside a gap is the `require` or the top-level definition of a name the excerpt uses[\s\S]{0,200}the\s+finding is `pendente`\./);
+  assert.match(inspetor, /`Contract: <path>` — the `contrato\.txt`[\s\S]{0,250}never cite it in a finding/);
   assert.match(inspetor, /a `contrato\.txt` \(what the\n {2}excerpt uses from other files: context, never cited in a finding\)/);
 });

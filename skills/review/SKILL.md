@@ -167,26 +167,28 @@ agy and dsh have only the default agent: dispatch it with the briefing below pre
 `agents/inspector.md` (the role). The subagent sends its JSON to the caller with `send_message`, and the hook writes it
 from there.
 
-Briefing of each one, exactly in this form:
+Briefing of each one, exactly in this form, with the paths written in full. It is short on purpose: what
+each line means, and the rules of reading (only these files, never `mapa.json`, only the JSON back), are in the
+inspector's own definition (`agents/inspector.md`, section "Your briefing"), so the briefing does not repeat them in
+the conversation's context for each lens:
 
-> Your lens is **<titulo>** (`<chave>`): <pergunta>.
-> Read only these two files: `<caminho de A.txt>` and `<caminho de B.txt>`.
-> Also read `<caminho de regua.md>`: it is the project's ruler. A finding about a value outside the ruler cites the ruler's value.
-> Verdicts folder: `<caminho de vereditos>`. Don't open it: copy the path, untouched, into the `vereditos` field of the JSON, and put the lens key (`<chave>`) in the `lente` field.
-> Don't open the repository. Don't open `mapa.json`, `detector.json` or `inventario.json`. Return only the JSON of
-> your format.
+> Lens **<titulo>** (`<chave>`): <pergunta>.
+> A: `<caminho de A.txt>` · B: `<caminho de B.txt>`
+> Ruler: `<caminho de regua.md>`
+> Verdicts folder: `<caminho de vereditos>`
 
-When the output of Step 1 brings `trecho`, add to the briefing, right after the line with the two files:
+When the output of Step 1 brings `trecho`, add to the briefing, right after the line with the two files (the
+`[fora do trecho: linhas a-b]` mark and what to do with the gap are in the inspector's definition):
 
-> A and B are excerpts: only the changed excerpt, with margin. The line `[fora do trecho: linhas a-b]` marks what was left out, and the blank lines after it are that gap. The gap is not a defect: if the answer depends on what is outside, say "I can't see it", and that finding is `pendente`, with what is outside in `falta`.
+> A and B are excerpts.
 
-When `trecho` also brings `extras`, add right after that line:
+When `trecho` also brings `extras`, that line is instead:
 
-> A line kept visible inside a gap is the `require` or the top-level definition of a name the excerpt uses (the whole definition up to 15 lines, otherwise its leading comment and signature). If the answer depends on a body you can't see, the finding is `pendente`.
+> A and B are excerpts, with lines kept visible inside the gaps.
 
-When the output of Step 1 also brings `contrato`, add after them:
+When the output of Step 1 also brings `contrato`, add after it (context, never cited in a finding):
 
-> Also read `<caminho de contrato.txt>`: what the excerpt uses from other files of the project (the leading comment and signature, or the whole definition when it is short), the same for A and B. It is context, not under review: never cite it in a finding.
+> Contract: `<caminho de contrato.txt>`
 
 The ruler line only goes in when the output of Step 1 brings `regua` with a path. When it brings
 `semRegua`, tell the user the review ran **without a project ruler** — the inspector judged by
@@ -194,7 +196,7 @@ common sense, not by the declared system.
 
 **With a reference** (the output of Step 1 brings `referencia`), add to the briefing, after the ruler line:
 
-> Also read `<caminho de R.txt>`: it is the top reference, named (it is not A or B). Judge each side against it and return `vsReferencia` and `lacunas`, as your format says.
+> Reference: `<caminho de R.txt>`
 
 **With photos** (the output of Step 1 brings `fotos`), add to the briefing of each screen lens, after the line with
 the two files, the paths that `fotos` gives (a side with `null` has no photo: leave it out and say so in the line):
@@ -207,7 +209,7 @@ already wrote with the labels swapped.
 **With the design system** (the output of Step 1 brings `design`: a style file in a project with
 `.claude/sworn/design.json`), add to the briefing of each screen lens, after the ruler line:
 
-> Also read `<design>`: the project's design system and the deviations declared for this file, each with its reason. A raw value (color, measure, shadow) that is in neither is an undeclared deviation: report it with the value and the line.
+> Design system: `<design>`
 
 A screen that really needs a value the system lacks gets a deviation in `design.json` (`desvios`: the files, the
 reason and, optionally, an end date), decided by the owner; the scope gate then accepts that value only in those files.

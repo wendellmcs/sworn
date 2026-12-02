@@ -166,7 +166,7 @@ const PONTOS = [
     titulo: 'Caminho relativo remontado pelo separador do sistema',
     arquivos: ['scripts/antes-do-compact.js', 'scripts/apurar-ronda.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/drift.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/cicatriz.js',
                'scripts/lib/busca.js', 'scripts/lib/caminho.js', 'scripts/lib/citacao.js', 'scripts/lib/commit.js', 'scripts/lib/contrato.js', 'scripts/lib/harness.js', 'scripts/lib/replay.js', 'scripts/medir-qualidade.js',
-               'scripts/medir-travas.js', 'scripts/painel.js', 'scripts/vigentes.js'],
+               'scripts/medir-travas.js', 'scripts/painel.js', 'scripts/revisar-plano.js', 'scripts/vigentes.js'],
     comoSeProva: 'rodando a suite naquele sistema: o separador e o do proprio Node',
     ressalva: 'no Windows a troca vira barra normal; fora dele e identidade. ' +
               'A suite so exercita o lado do Windows.'

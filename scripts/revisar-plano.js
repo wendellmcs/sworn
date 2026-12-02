@@ -19,6 +19,16 @@ function arquivosDoGit(cwd) {
   return gitLib.ok(r) ? String(r.stdout).split('\0').filter(Boolean) : null;
 }
 
+/**
+ * R3: o texto do plano no HEAD (a versao anterior, para o requisito reciclado), ou null: o plano novo, ou fora do
+ * repositorio (o git show falha). O caminho e relativo a pasta atual; o "../" do git sobe dentro do repositorio.
+ */
+function anteriorDoGit(cwd, caminho) {
+  const rel = path.relative(cwd, caminho).split(path.sep).join('/');
+  const r = gitLib.rodar(cwd, ['show', 'HEAD:./' + rel]);
+  return gitLib.ok(r) ? String(r.stdout) : null;
+}
+
 function main(argv, cwd) {
   const arquivo = argv.filter(function (a) { return a !== '--json'; })[0];
   if (!arquivo) {
@@ -39,7 +49,7 @@ function main(argv, cwd) {
     process.stderr.write('sworn: sem a lista do git (fora de um repositorio, ou o git falhou): o nome curto so se ' +
       'confere na raiz e na pasta do plano\n');
   }
-  const r = conferir(texto, cwd, { pasta: path.dirname(caminho), arquivos: arquivos || [] });
+  const r = conferir(texto, cwd, { pasta: path.dirname(caminho), arquivos: arquivos || [], anterior: anteriorDoGit(cwd, caminho) });
   const codigo = r.achados.length ? 1 : 0;
   if (argv.indexOf('--json') !== -1) {
     process.stdout.write(JSON.stringify(r, null, 2) + '\n');

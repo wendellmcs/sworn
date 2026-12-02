@@ -1,7 +1,8 @@
 'use strict';
 // C3 (D808, D769 (b)): o inspetor um degrau acima do executor. O modelo da sessao sai da transcricao; o gancho troca o
-// `model` do despacho do sworn:inspector pelo updatedInput, e so dele. F4e: o mesmo gancho reescreve o `prompt` de todo
-// agente, do sworn ou de fora dele (G4e parte 5), com o guia do modelo que vai roda-lo no fim.
+// `model` do despacho do sworn:inspector pelo updatedInput, e so dele. F4e: o mesmo gancho da a todo agente, do sworn ou
+// de fora dele (G4e parte 5), o guia do modelo que vai roda-lo: D945/D946, no Claude Code com a sessao, guardado para a
+// abertura do subagente (abrir-subagente.js); pela ponte ou sem o estado da sessao, no fim do `prompt`.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -29,9 +30,14 @@ function transcricao(dir, modelos) {
 // F1g (s372): no processo do teste (comum.ganchoComoProcesso), com o ambiente do teste, como o spawnSync herdava; o
 // gancho que falha e libera volta com status 1, e o assert o pega. G4e parte 5: sem as variaveis do modelo do subagente
 // da maquina, e com a pasta do usuario numa pasta do teste; `env` acrescenta ou tira (undefined) variaveis
+// o ambiente da maquina fora do teste: o modelo do subagente, a configuracao do usuario e a ponte (com SWORN_PONTE o
+// guia vai no pedido); o caso que quer a ponte a passa no env
+function isolamento(dir) {
+  return { CLAUDE_CODE_SUBAGENT_MODEL: undefined, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: undefined,
+    CLAUDE_CONFIG_DIR: path.join(dir, 'config-do-usuario'), SWORN_PONTE: undefined };
+}
 function gancho(dir, entrada, env) {
-  const isolado = { CLAUDE_CODE_SUBAGENT_MODEL: undefined, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: undefined,
-    CLAUDE_CONFIG_DIR: path.join(dir, 'config-do-usuario') };
+  const isolado = isolamento(dir);
   const r = comum.ganchoComoProcesso(GANCHO, Object.assign({ cwd: dir }, entrada),
     { cwd: dir, env: Object.assign({}, process.env, isolado, env) });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -395,17 +401,25 @@ test('G4e juiz: o agente de fora do sworn leva o guia do modelo que a ordem ofic
   });
 });
 
+// D946: o tipo sem guia na abertura. O guia que sai do guardado (foi ao pedido, ou o guia esta desligado) conta como
+// outra familia: dentro da janela do guardado anterior o tipo fica MISTO, e so depois dela a chave sai.
+const MISTO = '*';
+// JANELA_MS do scripts/portao-juiz.js: um guia guardado ha menos que isso pode ainda nao ter aberto
+const JANELA = 30 * 1000;
+
 // D945 (pedido 286, estudo A): no modo auto, o input que o gancho reescreve tira o veredito do modo auto da chamada e
 // de todas as outras da mesma resposta (o modelo reenvia cada uma). No modo auto o gancho nao reescreve: o modelo do
 // juiz sai numa negacao curta, so daquela chamada, e o guia do modelo fica no estado da sessao para o abrir-subagente.js
-// leva-lo na abertura do subagente. Fora do modo auto, a reescrita de antes, e o guia guardado do tipo sai.
+// leva-lo na abertura do subagente. Pela ponte, a reescrita de antes, sem guia guardado para a abertura. D946: fora do
+// modo auto, no Claude Code, o guia tambem vai pela abertura (o teste D946, abaixo).
 test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda o guia para a abertura', () => {
   pasta(function (dir) {
     const tmp = path.join(dir, 'tmp');
     const env = { SWORN_TMP: tmp };
     const base = { tool_name: 'Agent', transcript_path: transcricao(dir, ['claude-haiku-5-5']), session_id: 'auto1',
       permission_mode: 'auto' };
-    const despacho = (input, extra) => gancho(dir, Object.assign({}, base, { tool_input: input }, extra), env);
+    const despacho = (input, extra, mais) => gancho(dir, Object.assign({}, base, { tool_input: input }, extra),
+      Object.assign({}, env, mais));
     const guardado = () => {
       const f = path.join(tmp, 'sworn', 'auto1.json');
       return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).guiaDoSubagente || {}) : {};
@@ -421,19 +435,21 @@ test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda 
     // o agente que nao e o inspetor nunca nega: so guarda o guia do modelo que vai roda-lo
     assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: 'x' }), null);
     assert.strictEqual(guardado()['general-purpose'], 'haiku');
-    // fora do modo auto: a reescrita de antes, e o guia guardado do tipo sai (o subagente nao o leva duas vezes)
-    const fora = despacho({ subagent_type: 'general-purpose', prompt: 'x' }, { permission_mode: 'default' });
+    // pela ponte: a reescrita de antes, e o tipo fica sem guia na abertura (o subagente nao o leva duas vezes): MISTO,
+    // porque o guardado do haiku acima ainda esta na janela
+    const fora = despacho({ subagent_type: 'general-purpose', prompt: 'x' }, { permission_mode: 'default' },
+      { SWORN_PONTE: '1' });
     assert.match(fora.hookSpecificOutput.updatedInput.prompt, /^x\n\nGuidance for claude-haiku-5-5 /);
-    assert.strictEqual(guardado()['general-purpose'], undefined);
-    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet', 'so o do tipo despachado sai');
+    assert.strictEqual(guardado()['general-purpose'], MISTO);
+    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet', 'so o do tipo despachado muda');
     // o despacho que ja traz o guia no texto (o reenviado como o gancho o reescreveu) nao guarda outro
     assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: fora.hookSpecificOutput.updatedInput.prompt }), null);
-    assert.strictEqual(guardado()['general-purpose'], undefined, 'o guia iria duas vezes');
+    assert.strictEqual(guardado()['general-purpose'], MISTO, 'o guia iria duas vezes');
     // as chaves do projeto valem no modo auto: sem juiz nao nega; sem guia nada se guarda
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ juizAcima: false, guiaDoModelo: false }));
     assert.strictEqual(despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' }), null);
-    assert.strictEqual(guardado()['sworn:inspector'], undefined, 'sem o guia ligado, o guardado do tipo sai');
+    assert.strictEqual(guardado()['sworn:inspector'], MISTO, 'sem o guia ligado, o tipo fica sem guia na abertura');
     // sem session_id no modo auto: nao reescreve nem guarda (o guia nao tem onde ficar)
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), '{}');
     const antes = fs.readdirSync(path.join(tmp, 'sworn')).sort();
@@ -465,4 +481,143 @@ test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda 
     assert.strictEqual(despacho({ subagent_type: 'toString', prompt: 'x' }, { session_id: 'proto1', permission_mode: 'default' }), null);
     assert.strictEqual(fs.existsSync(path.join(tmp, 'sworn', 'proto1.json')), false, 'nada a tirar, nada se grava');
   });
+});
+
+// D946 (D944 estudo a, alavanca a1): o guia no fim do pedido ficava no contexto da conversa principal (~830 caracteres
+// por despacho, arrastados por dezenas de chamadas). No Claude Code, com a sessao, ele vai pela abertura do subagente
+// em todo modo, como no auto da D945; o pedido so muda pelo `model` do juiz. Pela ponte (Codex, agy e OpenCode nao
+// disparam SubagentStart) ou com o estado da sessao que nao grava, o guia segue no fim do pedido.
+test('D946 juiz: fora do modo auto o guia vai pela abertura; pela ponte ou sem gravar, no pedido', () => {
+  pasta(function (dir) {
+    const tmp = path.join(dir, 'tmp');
+    const base = { tool_name: 'Agent', transcript_path: transcricao(dir, ['claude-haiku-5-5']), session_id: 'pad1',
+      permission_mode: 'default' };
+    const despacho = (input, extra, env) => gancho(dir, Object.assign({}, base, { tool_input: input }, extra),
+      Object.assign({ SWORN_TMP: tmp, SWORN_PONTE: undefined }, env));
+    const guardado = (id) => {
+      const f = path.join(tmp, 'sworn', (id || 'pad1') + '.json');
+      return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).guiaDoSubagente || {}) : {};
+    };
+    // o inspetor sobe ao juiz: so o model muda; o pedido fica como veio e o guia do sonnet fica para a abertura
+    const i = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente', description: 'x' });
+    assert.deepStrictEqual(i.hookSpecificOutput.updatedInput,
+      { subagent_type: 'sworn:inspector', prompt: 'lente', description: 'x', model: 'sonnet' });
+    assert.strictEqual(i.hookSpecificOutput.permissionDecision, undefined, 'fora do modo auto o juiz nao nega');
+    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet');
+    // o agente que nao muda de modelo passa como veio, e o guia dele fica guardado
+    assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: 'x' }), null);
+    assert.strictEqual(guardado()['general-purpose'], 'haiku');
+    // o modo de permissao nao importa: o plano e o que aceita edicoes tambem
+    assert.strictEqual(despacho({ subagent_type: 'sworn:reader', prompt: 'x' }, { permission_mode: 'plan' }), null);
+    assert.strictEqual(guardado()['sworn:reader'], 'haiku');
+    // pela ponte: o guia no fim do pedido, e o tipo sem guia na abertura (qwen e dsh abrem o subagente e o levariam de
+    // novo): MISTO enquanto o guardado do haiku acima esta na janela; passada ela, a chave sai
+    const ponte = despacho({ subagent_type: 'general-purpose', prompt: 'x' }, {}, { SWORN_PONTE: '1' });
+    assert.match(ponte.hookSpecificOutput.updatedInput.prompt, /^x\n\nGuidance for claude-haiku-5-5 /);
+    assert.strictEqual(guardado()['general-purpose'], MISTO);
+    const arq = path.join(tmp, 'sworn', 'pad1.json');
+    const velho = JSON.parse(fs.readFileSync(arq, 'utf8'));
+    velho.guiaQuando['sworn:reader'] = Date.now() - 2 * JANELA;
+    fs.writeFileSync(arq, JSON.stringify(velho));
+    assert.match(despacho({ subagent_type: 'sworn:reader', prompt: 'x' }, {}, { SWORN_PONTE: '1' }).hookSpecificOutput.updatedInput.prompt,
+      /^x\n\nGuidance for claude-haiku-5-5 /);
+    assert.strictEqual(guardado()['sworn:reader'], undefined, 'fora da janela o guardado do tipo sai');
+    // o estado da sessao que nao grava (SWORN_TMP e um arquivo): o guia volta ao fim do pedido, nunca se perde
+    const arquivoNoLugar = path.join(dir, 'nao-e-pasta');
+    fs.writeFileSync(arquivoNoLugar, '');
+    const semGravar = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' }, { session_id: 'falha2' },
+      { SWORN_TMP: arquivoNoLugar });
+    assert.strictEqual(semGravar.hookSpecificOutput.updatedInput.model, 'sonnet');
+    assert.match(semGravar.hookSpecificOutput.updatedInput.prompt, /^lente\n\nGuidance for claude-sonnet-5-5 /);
+    // o pedido que ja traz o guia no texto nao guarda outro (o guia iria duas vezes)
+    assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: ponte.hookSpecificOutput.updatedInput.prompt }), null);
+    assert.strictEqual(guardado()['general-purpose'], MISTO);
+  });
+});
+
+// revisao cega da D946: a abertura (SubagentStart) so sabe o tipo do agente, nao o modelo. Dois despachos do mesmo
+// tipo em modelos diferentes, um logo depois do outro (a mesma resposta), levariam os dois o guia do ultimo. Ali o tipo
+// fica sem guia na abertura ("*") e o despacho novo leva o seu no pedido: nunca o guia de outro modelo. Passada a
+// janela, o primeiro ja abriu, e o tipo volta a guardar.
+test('D946 juiz: o mesmo tipo em outro modelo logo em seguida nao leva o guia trocado', () => {
+  pasta(function (dir) {
+    const tmp = path.join(dir, 'tmp');
+    const base = { tool_name: 'Agent', transcript_path: transcricao(dir, ['claude-haiku-5-5']), session_id: 'mix1',
+      permission_mode: 'default' };
+    const despacho = (input, extra) => gancho(dir, Object.assign({}, base, { tool_input: input }, extra),
+      { SWORN_TMP: tmp, SWORN_PONTE: undefined });
+    const arq = path.join(tmp, 'sworn', 'mix1.json');
+    const guardado = () => JSON.parse(fs.readFileSync(arq, 'utf8')).guiaDoSubagente || {};
+    assert.strictEqual(despacho({ subagent_type: 'general-purpose', model: 'opus', prompt: 'x' }), null);
+    assert.strictEqual(guardado()['general-purpose'], 'opus');
+    // o segundo, em outro modelo, ainda dentro da janela: o guia dele no pedido, e o tipo sem guia na abertura
+    const outro = despacho({ subagent_type: 'general-purpose', model: 'haiku', prompt: 'y' });
+    assert.match(outro.hookSpecificOutput.updatedInput.prompt, /^y\n\nGuidance for claude-haiku-5-5 /);
+    assert.strictEqual(guardado()['general-purpose'], MISTO, 'nenhum dos dois abre com o guia do outro');
+    // um terceiro, de novo no primeiro modelo, ainda na janela: tambem no pedido
+    const terceiro = despacho({ subagent_type: 'general-purpose', model: 'opus', prompt: 'z' });
+    assert.match(terceiro.hookSpecificOutput.updatedInput.prompt, /^z\n\nGuidance for claude-opus-5-5 /);
+    assert.strictEqual(guardado()['general-purpose'], MISTO);
+    // o mesmo modelo de novo, na janela, nao mexe no guardado do mesmo tipo (o despacho de sempre nao trava o arquivo)
+    assert.strictEqual(despacho({ subagent_type: 'sworn:reader', prompt: 'a' }), null);
+    const antes = fs.statSync(arq).mtimeMs;
+    assert.strictEqual(despacho({ subagent_type: 'sworn:reader', prompt: 'b' }), null);
+    assert.strictEqual(fs.statSync(arq).mtimeMs, antes);
+    // passada a janela (a hora gravada fica para tras), o tipo volta a guardar o guia
+    const s = JSON.parse(fs.readFileSync(arq, 'utf8'));
+    s.guiaQuando['general-purpose'] = Date.now() - 2 * JANELA;
+    fs.writeFileSync(arq, JSON.stringify(s));
+    assert.strictEqual(despacho({ subagent_type: 'general-purpose', model: 'haiku', prompt: 'w' }), null);
+    assert.strictEqual(guardado()['general-purpose'], 'haiku');
+    // o mesmo modelo de novo depois de meia janela (aqui, meia janela e mais 5 s) renova a hora: um despacho de outro modelo na mesma resposta (a
+    // ronda 1 de um arquivo e a 2 de outro, minutos depois da primeira) ainda cai em MISTO
+    const s2 = JSON.parse(fs.readFileSync(arq, 'utf8'));
+    s2.guiaQuando['general-purpose'] = Date.now() - (JANELA / 2 + 5000);
+    fs.writeFileSync(arq, JSON.stringify(s2));
+    assert.strictEqual(despacho({ subagent_type: 'general-purpose', model: 'haiku', prompt: 'v' }), null);
+    assert.ok(Date.now() - JSON.parse(fs.readFileSync(arq, 'utf8')).guiaQuando['general-purpose'] < JANELA / 2, 'a hora foi renovada');
+  });
+});
+
+// D946 (revisao cega, ronda 2): os despachos da mesma resposta rodam o gancho em paralelo. A decisao do MISTO sai do
+// estado relido dentro da trava: lido fora dela, os dois viam o tipo vazio, gravavam cada um a sua familia e tiravam o
+// guia do pedido, e o ultimo a gravar vencia. Aqui a trava fica com o teste ate os dois processos terem lido o estado.
+// Limite: a espera fixa supoe que os dois abrem em menos de 1,8 s; numa maquina mais lenta eles rodam um depois do
+// outro, o resultado e o mesmo MISTO e o teste passa sem exercitar a corrida (nunca reprova em falso).
+test('D946 juiz: dois despachos em paralelo do mesmo tipo em modelos diferentes deixam o tipo em MISTO', async () => {
+  const { spawn } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-juiz-'));
+  try {
+    const tmp = path.join(dir, 'tmp');
+    fs.mkdirSync(path.join(tmp, 'sworn'), { recursive: true });
+    const trava = path.join(tmp, 'sworn', 'par1.json.trava');
+    fs.writeFileSync(trava, '');
+    // o mesmo isolamento do gancho(); o spawn deixa de fora a variavel com valor undefined
+    const env = Object.assign({}, process.env, isolamento(dir), { SWORN_TMP: tmp, SWORN_PONTE: undefined });
+    const transcript = transcricao(dir, ['claude-haiku-5-5']);
+    // timeout: o gancho preso na trava e morto e o teste reprova com o erro, em vez de pendurar o node --test
+    const rodar = (model) => new Promise(function (ok) {
+      const p = spawn(process.execPath, [GANCHO], { cwd: dir, env, timeout: 30000 });
+      let saida = '';
+      let erro = '';
+      p.stdout.on('data', function (d) { saida += d; });
+      p.stderr.on('data', function (d) { erro += d; });
+      p.on('error', function (e) { ok({ codigo: -1, saida, erro: erro + String(e) }); });
+      p.on('close', function (codigo, sinal) { ok({ codigo: sinal ? sinal : codigo, saida, erro }); });
+      p.stdin.end(JSON.stringify({ tool_name: 'Agent', transcript_path: transcript, session_id: 'par1', cwd: dir,
+        permission_mode: 'default', tool_input: { subagent_type: 'general-purpose', model, prompt: 'p' } }));
+    });
+    const dois = Promise.all([rodar('opus'), rodar('haiku')]);
+    // os dois ja leram o estado e esperam a trava (o gancho leva ~1 s para abrir no Windows; a espera da trava e de 2 s)
+    await new Promise(function (ok) { setTimeout(ok, 1800); });
+    fs.rmSync(trava, { force: true });
+    const [a, b] = await dois;
+    assert.strictEqual(a.codigo, 0, a.erro);
+    assert.strictEqual(b.codigo, 0, b.erro);
+    const s = JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'par1.json'), 'utf8'));
+    assert.strictEqual(s.guiaDoSubagente['general-purpose'], MISTO, 'o ultimo a gravar nao vence: ' + JSON.stringify(s));
+    // um dos dois leva o guia no pedido (o que achou o outro guardado); o primeiro pode abrir sem guia
+    const comGuiaNoPedido = [a, b].filter(function (r) { return /Guidance for/.test(r.saida); }).length;
+    assert.strictEqual(comGuiaNoPedido, 1, a.saida + '\n' + b.saida);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

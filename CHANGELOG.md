@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.98.8 — o plano conferido na ordem, no número e no tamanho
+
+**Novo**
+
+- **A conferência do plano olha a ordem, os números e o tamanho dos passos** (`scripts/lib/plano-conferir.js`,
+  `/sworn:review-plan`). Antes ela só conferia se o que o plano cita existe. Agora também acusa:
+  - o requisito definido duas vezes (`requisito-duplicado`);
+  - a dependência num requisito que o plano não define (`dependencia-inexistente`) e a dependência em roda, em que
+    nenhum requisito pode vir primeiro (`dependencia-em-ciclo`, com o caminho `R<a> -> R<b> -> R<a>` na mensagem);
+  - o número de requisito reusado: abaixo do maior da versão commitada do plano e ausente dela
+    (`requisito-reciclado`). A mensagem dá o número livre. Plano fora do git ou ainda não commitado pula essa conferência;
+  - dois passos irmãos marcados como paralelos (`[//]`, `(paralelo)`, `(parallel)`) que citam o mesmo arquivo
+    (`paralelo-arquivo-comum`);
+  - o passo aberto que cita mais de 8 arquivos (`passo-grande`).
+  A dependência se declara na linha do requisito: `depende de R<m>`, `depois de R<m>`, `após R<m>`, `depends on R<m>`,
+  `after R<m>`.
+- **O briefing dos inspetores da revisão do plano diz o que o script já conferiu**, para que não refaçam essas
+  conferências nem as relatem como defeito.
+
+## 0.98.7 — a revisão cega mais barata na conversa principal
+
+**Mudado**
+
+- **O guia do modelo vai ao subagente na abertura dele em todo modo** (`scripts/portao-juiz.js`), não só no modo
+  auto. Antes, fora do modo auto, o guia entrava no fim do pedido e ficava na conversa principal, relido a cada
+  chamada seguinte. Pela ponte (Codex, agy e OpenCode, que não abrem o subagente pelo mesmo gancho) ou com o estado da
+  sessão que não grava, o guia segue no fim do pedido.
+- **Dois despachos do mesmo tipo de agente em modelos diferentes, em 30 s, não trocam o guia**: a abertura só sabe o
+  tipo, então o tipo fica sem guia na abertura e cada despacho leva o seu no pedido. No pior caso o subagente abre sem
+  guia, nunca com o de outro modelo.
+- **O pedido de cada inspetor da revisão cega ficou curto** (`skills/review/SKILL.md`): uma linha por item (lente,
+  os dois arquivos, régua, pasta de vereditos, trecho, contrato, referência, design system). O que cada linha quer
+  dizer passou para a definição do inspetor (`agents/inspector.md`, seção "Your briefing"), que o subagente já lê.
+  O texto fixo de cada despacho caiu de ~1,1 mil para ~150 caracteres.
+
 ## 0.98.6 — o modo auto sem reescrita
 
 **Corrigido**

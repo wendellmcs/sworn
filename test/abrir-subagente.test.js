@@ -84,7 +84,7 @@ test('D945 abrir-subagente: o guia guardado pelo portao-juiz vai ao subagente do
   const tmp = comum.temporaria('esq-subag-tmp-');
   fs.mkdirSync(path.join(tmp, 'sworn'), { recursive: true });
   fs.writeFileSync(path.join(tmp, 'sworn', 's1.json'),
-    JSON.stringify({ guiaDoSubagente: { 'sworn:inspector': 'sonnet', 'general-purpose': 'nao-e-familia', 'sworn:reader': ['sonnet'] } }));
+    JSON.stringify({ guiaDoSubagente: { 'sworn:inspector': 'sonnet', 'general-purpose': 'nao-e-familia', 'sworn:reader': ['sonnet'], Explore: '*' } }));
   const abrir = (entrada) => {
     const r = spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(entrada), encoding: 'utf8', timeout: 10000,
       env: Object.assign({}, process.env, { SWORN_TMP: tmp }) });
@@ -99,4 +99,7 @@ test('D945 abrir-subagente: o guia guardado pelo portao-juiz vai ao subagente do
   assert.strictEqual(abrir({ session_id: 's1', agent_type: 'sworn:reader', cwd }), LINHA);
   assert.strictEqual(abrir({ session_id: 'outra', agent_type: 'sworn:inspector', cwd }), LINHA);
   assert.strictEqual(abrir({ agent_type: 'sworn:inspector', cwd }), LINHA);
+  // D946: o tipo em MISTO (dois modelos ha pouco) abre sem guia, nunca o de outro modelo: a abertura de sempre do tipo
+  // (Explore so le: so a linha), sem nada a mais
+  assert.strictEqual(abrir({ session_id: 's1', agent_type: 'Explore', cwd }), LINHA);
 });

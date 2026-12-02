@@ -20,8 +20,8 @@ const SO_LEEM = ['sworn:inspector', 'sworn:dedupe-judge', 'sworn:refuter', 'swor
 const RAIZ_DO_PLUGIN = path.join(__dirname, '..');
 
 /**
- * D945: o guia do modelo que o portao-juiz.js guardou para este tipo de agente no modo auto (onde ele nao reescreve
- * o despacho), com a frase final de sempre; '' sem guia guardado, sem a sessao ou com a familia que nao se conhece.
+ * D945/D946: o guia do modelo que o portao-juiz.js guardou para este tipo de agente (no Claude Code, em todo modo: o
+ * guia fora do pedido nao pesa no contexto da conversa principal), com a frase final de sempre; '' sem guia guardado, sem a sessao ou com a familia que nao se conhece.
  */
 function guiaGuardado(e) {
   try {

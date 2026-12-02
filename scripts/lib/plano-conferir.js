@@ -107,10 +107,13 @@ const DEF_REQUISITO = /^R(\d+)\s*(?:[:—]|[.-](?=\s))\s*\S/;
 // faixa "R1-R3" cita as duas pontas
 const CITA_REQUISITO = /\bR(\d+)(?!\w|\.\w|-(?!R\d)\w)/g;
 const CAIXA = /^(\s*)- \[([ xX])\]\s/;
+// R3 (D939, do reversa: dependencia explicita e sem ciclo): a linha do requisito diz de quem ele depende, fora de
+// crase: "depende de R1 e R2" (ou "dos"/"das"), "depois de R1", "apos R1", "after R1", "depends on R1"
+const DEPENDE = /\b(?:depende(?:\s+d[eoa]s?)?|depois\s+d[eoa]s?|ap[oó]s|after|depends\s+on)\s+(R\d+(?:\s*(?:,|\be\b|\band\b|\/)\s*R\d+)*)/gi;
 
 /**
- * Os requisitos do plano e as caixas que os citam, fora dos blocos de codigo: { definidos: { n: linha }, caixas:
- * [{ linha, estado: 'aberta' | 'feita', refs: [n] }] }. Usado pela conferencia (R sem passo, passo sem R) e pelo
+ * Os requisitos do plano e as caixas que os citam, fora dos blocos de codigo: { definidos: { n: linha }, duplicados:
+ * [{ n, linha }], caixas: [{ linha, estado: 'aberta' | 'feita', refs: [n] }], dependencias: { n: [m] } }. Usado pela conferencia (R sem passo, passo sem R) e pelo
  * drift (R com todos os passos feitos e nenhum arquivo deles mudado).
  */
 function requisitos(texto) {
@@ -118,6 +121,7 @@ function requisitos(texto) {
   const definidos = {};
   const duplicados = [];
   const caixas = [];
+  const dependencias = {};
   // o numero sem zero a esquerda: "R01" e "R1" sao o mesmo requisito
   const num = function (s) { return String(parseInt(s, 10)); };
   let cerca = null;
@@ -142,17 +146,26 @@ function requisitos(texto) {
     const d = DEF_REQUISITO.exec(corpo);
     if (!d) return;
     // a segunda definicao do mesmo numero nao some calada: vira achado, e a primeira e a que vale
-    if (Object.prototype.hasOwnProperty.call(definidos, num(d[1]))) duplicados.push({ n: num(d[1]), linha: i + 1 });
-    else definidos[num(d[1])] = i + 1;
+    if (Object.prototype.hasOwnProperty.call(definidos, num(d[1]))) { duplicados.push({ n: num(d[1]), linha: i + 1 }); return; }
+    definidos[num(d[1])] = i + 1;
+    const deps = [];
+    const semCrase = corpo.replace(/`[^`]*`/g, '');
+    let dep;
+    DEPENDE.lastIndex = 0;
+    while ((dep = DEPENDE.exec(semCrase)) !== null) {
+      (dep[1].match(/R\d+/gi) || []).forEach(function (r) { if (deps.indexOf(num(r.slice(1))) === -1) deps.push(num(r.slice(1))); });
+    }
+    if (deps.length) dependencias[num(d[1])] = deps;
   });
-  return { definidos: definidos, duplicados: duplicados, caixas: caixas };
+  return { definidos: definidos, duplicados: duplicados, caixas: caixas, dependencias: dependencias };
 }
 
 /**
  * Os achados dos requisitos: plano-sem-requisitos, requisito-duplicado, requisito-sem-passo, passo-sem-requisito,
- * requisito-inexistente.
+ * requisito-inexistente; R3: dependencia-inexistente, dependencia-em-ciclo e, com `anterior` (o texto da versao
+ * anterior do plano), requisito-reciclado.
  */
-function conferirRequisitos(texto) {
+function conferirRequisitos(texto, anterior) {
   const r = requisitos(texto);
   const nums = Object.keys(r.definidos);
   const achados = [];
@@ -165,7 +178,7 @@ function conferirRequisitos(texto) {
   }
   r.duplicados.forEach(function (d) {
     achados.push({ tipo: 'requisito-duplicado', valor: 'R' + d.n, linha: d.linha,
-      motivo: 'o requisito ja foi definido na linha ' + r.definidos[d.n] + ': de outro numero a este, ou junte os dois' });
+      motivo: 'o requisito ja foi definido na linha ' + r.definidos[d.n] + ': use outro numero neste, ou junte os dois' });
   });
   nums.forEach(function (n) {
     if (r.caixas.some(function (c) { return c.refs.indexOf(n) !== -1; })) return;
@@ -185,15 +198,150 @@ function conferirRequisitos(texto) {
         motivo: 'o passo cita um requisito que o plano nao define: defina-o numa linha "R' + n + ': ..." ou corrija o numero' });
     });
   });
+  Array.prototype.push.apply(achados, conferirDependencias(r));
+  if (anterior !== undefined && anterior !== null) Array.prototype.push.apply(achados, conferirReciclados(r, anterior));
+  return achados;
+}
+
+/** R3: a dependencia de requisito que o plano nao define, e cada ciclo uma vez, pelo menor numero dele. */
+function conferirDependencias(r) {
+  const achados = [];
+  const deps = r.dependencias;
+  const tem = function (n) { return Object.prototype.hasOwnProperty.call(r.definidos, n); };
+  Object.keys(deps).forEach(function (n) {
+    deps[n].forEach(function (m) {
+      if (tem(m)) return;
+      achados.push({ tipo: 'dependencia-inexistente', valor: 'R' + m, linha: r.definidos[n],
+        motivo: 'o R' + n + ' depende de um requisito que o plano nao define: defina-o ou corrija o numero' });
+    });
+  });
+  // busca em profundidade: a aresta para um no cinza (ainda na pilha) fecha um ciclo; cada no entra na pilha uma vez
+  // so, entao cada aresta dessas da um ciclo diferente. Iterativa, com os quadros na mao: a recursiva estourava a
+  // pilha do Node numa cadeia de ~3000 requisitos (RangeError em vez de achado)
+  const cor = {};
+  const pilha = [];
+  const quadros = [];
+  function entrar(n) {
+    cor[n] = 'cinza';
+    pilha.push(n);
+    quadros.push({ n: n, filhos: (deps[n] || []).filter(tem), i: 0 });
+  }
+  function visitar(inicio) {
+    entrar(inicio);
+    while (quadros.length) {
+      const q = quadros[quadros.length - 1];
+      if (q.i === q.filhos.length) {
+        quadros.pop();
+        pilha.pop();
+        cor[q.n] = 'preto';
+        continue;
+      }
+      const m = q.filhos[q.i++];
+      if (cor[m] === 'cinza') {
+        const ciclo = pilha.slice(pilha.indexOf(m));
+        // o caminho comeca pelo menor numero do ciclo, e a linha e a dele
+        const menor = ciclo.reduce(function (a, b) { return Number(b) < Number(a) ? b : a; });
+        const k = ciclo.indexOf(menor);
+        const ordem = ciclo.slice(k).concat(ciclo.slice(0, k), [menor]);
+        achados.push({ tipo: 'dependencia-em-ciclo', valor: ordem.map(function (x) { return 'R' + x; }).join(' -> '),
+          linha: r.definidos[menor],
+          motivo: 'os requisitos dependem um do outro em roda, e nenhum pode vir primeiro: tire uma das dependencias' });
+      } else if (!cor[m]) entrar(m);
+    }
+  }
+  Object.keys(r.definidos).sort(function (a, b) { return a - b; }).forEach(function (n) { if (!cor[n]) visitar(n); });
+  return achados;
+}
+
+/**
+ * R3 (D939, do reversa: "IDs jamais sao reciclados"): o numero de requisito que nao estava na versao anterior do plano
+ * e fica abaixo do maior dela foi tirado e voltou com outro sentido (ou pulou um buraco): os passos feitos e os
+ * commits que citam o numero velho passam a apontar o novo.
+ */
+function conferirReciclados(r, anterior) {
+  const antes = requisitos(anterior).definidos;
+  const nums = Object.keys(antes).map(Number);
+  if (!nums.length) return [];
+  const teto = Math.max.apply(null, nums);
+  // cada reciclado ganha o seu numero livre: seguir a dica de dois nao os junta num duplicado
+  let proximo = Math.max.apply(null, nums.concat(Object.keys(r.definidos).map(Number))) + 1;
+  return Object.keys(r.definidos).filter(function (n) {
+    return !Object.prototype.hasOwnProperty.call(antes, n) && Number(n) < teto;
+  }).map(function (n) {
+    return { tipo: 'requisito-reciclado', valor: 'R' + n, linha: r.definidos[n],
+      motivo: 'a versao anterior do plano ja ia ate R' + teto + ' sem este numero: numero abaixo do maior nao se reusa (os ' +
+        'passos e commits que citavam o antigo passariam a apontar este); use para este o numero livre R' + (proximo++) };
+  });
+}
+
+// R3 (D939): a marca do passo que roda em paralelo com os vizinhos ([//] do reversa, ou "(paralelo)"), e o teto de
+// arquivos de um passo (o passo atomico do reversa "cabe num turno"; o "proporcao" do superpowers)
+const PARALELO = /\[\/\/\]|\((?:em\s+)?paralel[oa]\)|\(parallel\)/i;
+const LIMITE_ARQUIVOS = 8;
+
+/**
+ * R3: os achados entre passos abertos. paralelo-arquivo-comum: dois passos marcados em paralelo, irmaos seguidos (o
+ * mesmo recuo, sem outra linha nesse recuo entre eles), citam o mesmo caminho; passo-grande: o passo (a linha e a
+ * continuacao) cita mais de LIMITE_ARQUIVOS caminhos diferentes.
+ */
+function conferirPassos(linhas, naCerca, tokens, raiz) {
+  const achados = [];
+  // os grupos abertos, do de fora para o de dentro: o subpasso em paralelo nao apaga o grupo dos irmaos de fora
+  const grupos = [];
+  const fechar = function (recuo) { while (grupos.length && grupos[grupos.length - 1].recuo >= recuo) grupos.pop(); };
+  linhas.forEach(function (l, i) {
+    if (naCerca[i] || !l.trim()) return;
+    const recuo = l.search(/\S/);
+    const m = CAIXA.exec(l);
+    if (!m) {
+      fechar(recuo);
+      return;
+    }
+    const caminhos = [];
+    const juntar = function (j) {
+      tokens[j].forEach(function (k) {
+        const c = k.t.replace(/^\.\//, '');
+        if (ehCaminho(c, raiz) && !COMANDO.test(c) && caminhos.indexOf(c) === -1) caminhos.push(c);
+      });
+    };
+    juntar(i);
+    for (let j = i + 1; j < linhas.length; j++) {
+      const c = linhas[j];
+      if (naCerca[j] || !c.trim() || ITEM.test(c) || c.search(/\S/) <= m[1].length) break;
+      juntar(j);
+    }
+    const aberta = m[2] === ' ';
+    if (aberta && caminhos.length > LIMITE_ARQUIVOS) {
+      achados.push({ tipo: 'passo-grande', valor: caminhos.length + ' arquivos', linha: i + 1,
+        motivo: 'o passo cita mais de ' + LIMITE_ARQUIVOS + ' arquivos: divida-o em passos de ate ' + LIMITE_ARQUIVOS + ' arquivos, cada um com a sua prova' });
+    }
+    if (!aberta || !PARALELO.test(l)) {
+      fechar(recuo);
+      return;
+    }
+    fechar(recuo + 1);
+    if (!grupos.length || grupos[grupos.length - 1].recuo !== recuo) grupos.push({ recuo: recuo, passos: [] });
+    const grupo = grupos[grupos.length - 1];
+    caminhos.forEach(function (c) {
+      const antes = grupo.passos.find(function (p) { return p.caminhos.indexOf(c) !== -1; });
+      if (!antes) return;
+      achados.push({ tipo: 'paralelo-arquivo-comum', valor: c, linha: i + 1,
+        motivo: 'o passo da linha ' + antes.linha + ', em paralelo com este, tambem cita ' + c + ': ponha os dois em ' +
+          'sequencia (tire a marca de paralelo de um), ou separe o que cada um muda em arquivos diferentes' });
+    });
+    grupo.passos.push({ linha: i + 1, caminhos: caminhos });
+  });
   return achados;
 }
 
 /**
  * Confere o plano contra o disco da raiz. { citados, conferidos, achados: [{ tipo, valor, linha, motivo }] }; tipos:
- * caminho-inexistente, simbolo-ausente, comando-sem-script, caixa-sem-prova e os dos requisitos (conferirRequisitos).
+ * caminho-inexistente, simbolo-ausente, comando-sem-script, caixa-sem-prova, os dos passos (conferirPassos) e os dos
+ * requisitos (conferirRequisitos).
  * O bloco de codigo (```) fica de fora.
  * opcoes: { pasta } (a do plano: o plano irmao citado so pelo nome) e { arquivos } (os do repositorio, para o nome
- * curto como `saude.js` ou o caminho de fixture como `saida/util.js`).
+ * curto como `saude.js` ou o caminho de fixture como `saida/util.js`), e { anterior } (o texto da versao anterior do
+ * plano, para o requisito reciclado).
  */
 function conferir(texto, raiz, opcoes) {
   const op = opcoes || {};
@@ -276,7 +424,8 @@ function conferir(texto, raiz, opcoes) {
         motivo: 'o passo nao traz o comando que o prova: ponha o comando entre crases na linha' });
     }
   });
-  Array.prototype.push.apply(achados, conferirRequisitos(texto));
+  Array.prototype.push.apply(achados, conferirPassos(linhas, naCerca, tokens, raiz));
+  Array.prototype.push.apply(achados, conferirRequisitos(texto, op.anterior));
   achados.sort(function (a, b) { return a.linha - b.linha; });
   return { citados: citados, conferidos: conferidos, achados: achados };
 }

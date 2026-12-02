@@ -368,18 +368,23 @@ test('D486: o revisar e o inspetor dizem o que fazer com o recorte do trecho mud
   const revisar = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8');
   assert.match(revisar, /`trecho`/, 'o revisar nao fala do campo trecho da saida');
   assert.ok(revisar.includes('[fora do trecho: linhas a-b]'), 'o revisar nao diz a marca do vao');
-  // o que o inspetor le e o briefing: a linha do recorte leva a marca e o "nao consigo ver"
-  const brief = revisar.split('\n').find((l) => l.startsWith('> A and B are excerpts'));
-  assert.ok(brief && brief.includes('[fora do trecho: linhas a-b]') && /I can't see it/.test(brief),
-    'o briefing do recorte nao diz a marca nem o "nao consigo ver": ' + brief);
+  // D946: o briefing so diz que sao recortes; a marca, o "nao consigo ver" e o `pendente` estao na definicao do
+  // inspetor (o prompt de sistema dele), que explica a linha do briefing
+  const linhas = revisar.split(/\r?\n/);
+  const brief = linhas.find((l) => l.startsWith('> A and B are excerpts'));
+  assert.strictEqual(brief, '> A and B are excerpts.', 'o briefing do recorte mudou sem o inspetor saber: ' + brief);
+  assert.ok(linhas.includes('> A and B are excerpts, with lines kept visible inside the gaps.'),
+    'o briefing do recorte com as linhas visiveis sumiu do revisar');
   assert.ok(!/Deliver the \*\*whole file\*\* to the inspector\./.test(revisar), 'o revisar ainda manda sempre o arquivo inteiro');
   const inspetor = fs.readFileSync(path.join(RAIZ, 'agents', 'inspector.md'), 'utf8');
+  assert.ok(inspetor.includes('`A and B are excerpts.` — the gap rule above applies'), 'o inspetor nao explica a linha do recorte');
+  assert.match(inspetor, /`\.\.\., with lines kept visible inside the gaps`[\s\S]{0,400}depends on a body you can't see, the\s+finding is `pendente`/,
+    'o inspetor nao explica a linha das linhas visiveis, nem manda a pendente o que depende do corpo que nao ve');
   assert.ok(inspetor.includes('[fora do trecho'), 'o inspetor nao sabe da marca do vao');
   assert.match(inspetor, /I can't see it/i, 'o inspetor tem de dizer "nao consigo ver" sobre o que esta fora');
   // s108, ronda 1 da Tarefa 3: 5 de 6 P1 das faixas pequenas eram inferencia sobre o que ficou fora do recorte.
   // O que depende do vao sai no maximo P2, no briefing e no inspetor. Lote 3/4a da colheita 10-20: nao lido nao tem
   // severidade - sai `pendente`, que nao molha a ronda (mais forte que o P2, que ainda contava como achado).
-  assert.ok(/`pendente`/.test(brief) && !/at most P2/.test(brief), 'o briefing do recorte tem de mandar a pendente o que depende do vao: ' + brief);
   assert.ok(/depends on what is outside[\s\S]{0,120}`pendente`/.test(inspetor) && !/at most P2/.test(inspetor), 'o inspetor tem de mandar a pendente o que depende do vao');
 });
 

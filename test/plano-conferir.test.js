@@ -25,6 +25,15 @@ function projeto(fn) {
   }
 }
 
+// o git do teste, com autor fixo e prazo: a falha do git aparece aqui, com o comando, e nao depois como achado do plano
+function gitEm(raiz) {
+  return function (args) {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t'].concat(args), { cwd: raiz, encoding: 'utf8', timeout: 60000 });
+    assert.strictEqual(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr);
+    return r;
+  };
+}
+
 const tipos = function (r) { return r.achados.map(function (a) { return a.tipo + ':' + a.valor; }).sort(); };
 
 test('C2: o plano limpo nao tem achado, e o relatorio conta o que conferiu', () => {
@@ -217,7 +226,7 @@ test('C2: o comando revisar-plano.js imprime o relatorio e sai com 1 quando ha a
   projeto((raiz) => {
     const plano = path.join(raiz, 'plano.md');
     const cli = (args) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js')].concat(args),
-      { cwd: raiz, encoding: 'utf8' });
+      { cwd: raiz, encoding: 'utf8', timeout: 60000 });
     fs.writeFileSync(plano, '- [ ] Mudar `src/vendas.js`. Prova: `npm test` (R1)\nR1: o desconto vale.\n');
     const limpo = cli([plano]);
     assert.strictEqual(limpo.status, 0, limpo.stdout + limpo.stderr);
@@ -243,9 +252,7 @@ test('C2: o comando revisar-plano.js imprime o relatorio e sai com 1 quando ha a
 
 test('C2: num repositorio git, o nome curto com acento se acha pela lista do git', () => {
   projeto((raiz) => {
-    const git = function (args) {
-      return spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t'].concat(args), { cwd: raiz, encoding: 'utf8' });
-    };
+    const git = gitEm(raiz);
     git(['init', '-q']);
     fs.mkdirSync(path.join(raiz, 'docs', 'fluxo'), { recursive: true });
     fs.writeFileSync(path.join(raiz, 'docs', 'fluxo', 'ação.md'), '');
@@ -255,7 +262,7 @@ test('C2: num repositorio git, o nome curto com acento se acha pela lista do git
     fs.writeFileSync(path.join(raiz, 'docs', 'plano.md'),
       '- [ ] Revisar `ação.md` e o `irmao.md`. Prova: `npm test` (R1)\nR1: a acao esta revisada.\n');
     const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js'), 'docs/plano.md', '--json'],
-      { cwd: raiz, encoding: 'utf8' });
+      { cwd: raiz, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const j = JSON.parse(r.stdout);
     assert.deepStrictEqual([j.citados, j.conferidos, j.achados.length], [3, 3, 0], r.stdout);
@@ -291,7 +298,7 @@ test('H9-13: R sem passo, passo sem R, R inexistente e plano sem R viram achado,
     // nao gera achado de outro tipo
     assert.deepStrictEqual(r.achados.filter(function (a) { return !/requisit/.test(a.tipo); }), [], JSON.stringify(r.achados));
     // o plano com caixas e sem R nenhum
-    const sem =lib.conferir('# Plano\n\n- [ ] Mudar `src/vendas.js`. Prova: `npm test`\n- [x] Outro\n', raiz);
+    const sem = lib.conferir('# Plano\n\n- [ ] Mudar `src/vendas.js`. Prova: `npm test`\n- [x] Outro\n', raiz);
     assert.deepStrictEqual(tipos(sem), ['plano-sem-requisitos:R<n>'], JSON.stringify(sem.achados));
     assert.strictEqual(sem.achados[0].linha, 3, 'o achado aponta a primeira caixa');
     // texto sem caixa e sem R nao e plano de passos: nada a cobrar
@@ -319,5 +326,143 @@ test('H9-13: R sem passo, passo sem R, R inexistente e plano sem R viram achado,
     const achDup = dup.achados.filter((a) => a.tipo === 'requisito-duplicado');
     assert.deepStrictEqual(achDup.map((a) => a.valor + '@' + a.linha), ['R1@3'], JSON.stringify(dup.achados));
     assert.match(achDup[0].motivo, /definido na linha 2/);
+  });
+});
+
+// R3 (D939, do reversa e do superpowers): as conferencias entre passos e requisitos
+test('R3: requisitos que dependem um do outro em ciclo, e a dependencia de requisito que nao existe, viram achado', () => {
+  projeto((raiz) => {
+    const plano = [
+      '# Plano',
+      'R1: o desconto sai em porcentagem, depois de R3.',
+      'R2: o recibo sai em reais (depende de R1 e R9).',
+      'R3: o frete entra no total; depende de r2.',
+      'R4: o cupom vale uma vez, após R4.',
+      'R5: o login expira em 30 min.',
+      '',
+      '- [ ] Mudar `src/vendas.js`. Prova: `npm test` (R1, R2, R3, R4, R5)',
+      ''
+    ].join('\n');
+    const r = lib.conferir(plano, raiz);
+    assert.deepStrictEqual(r.achados.map((a) => a.tipo + ':' + a.valor + '@' + a.linha),
+      ['dependencia-em-ciclo:R1 -> R3 -> R2 -> R1@2', 'dependencia-inexistente:R9@3', 'dependencia-em-ciclo:R4 -> R4@5'],
+      JSON.stringify(r.achados));
+    assert.deepStrictEqual(lib.requisitos(plano).dependencias, { 1: ['3'], 2: ['1', '9'], 3: ['2'], 4: ['4'] });
+    // o ciclo achado no meio da busca comeca pelo menor numero dele, na linha dele
+    const meio = lib.conferir('R1: vale, depende de R5\nR3: vale, depende de R5\nR5: vale, depende de R3\n- [ ] `npm test` (R1, R3, R5)\n', raiz);
+    assert.deepStrictEqual(meio.achados.map((a) => a.tipo + ':' + a.valor + '@' + a.linha), ['dependencia-em-ciclo:R3 -> R5 -> R3@2'],
+      JSON.stringify(meio.achados));
+    // o ramo que ja terminou (R2, sem dependencia) nao entra no caminho do ciclo
+    const ramo = lib.conferir('R1: vale, depende de R2 e R3\nR2: vale\nR3: vale, depende de R1\n- [ ] `npm test` (R1, R2, R3)\n', raiz);
+    assert.deepStrictEqual(ramo.achados.map((a) => a.tipo + ':' + a.valor), ['dependencia-em-ciclo:R1 -> R3 -> R1'],
+      JSON.stringify(ramo.achados));
+    // a preposicao no plural ("dos", "das") tambem diz a dependencia
+    assert.deepStrictEqual(lib.requisitos('R1: x depende dos R2 e R3\nR2: y depende do R1\nR3: z, depois das R1\n').dependencias,
+      { 1: ['2', '3'], 2: ['1'], 3: ['1'] });
+    // sem ciclo: a cadeia R1 <- R2 <- R3 passa calada
+    const ok = lib.conferir('R1: vale\nR2: vale, depende de R1\nR3: vale, depois de R2\n- [ ] `npm test` (R1, R2, R3)\n', raiz);
+    assert.deepStrictEqual(ok.achados, [], JSON.stringify(ok.achados));
+    // a dependencia dentro de crase, e a do bloco de codigo, nao contam
+    const crase = lib.requisitos('R1: vale, ver `depende de R2`\n```\nR2: depende de R1\n```\n');
+    assert.deepStrictEqual(crase.dependencias, {});
+    // a cadeia longa (5000 requisitos, o ultimo de volta ao primeiro) da o ciclo, sem estourar a pilha
+    const N = 5000;
+    const longa = Array.from({ length: N }, (_, i) => 'R' + (i + 1) + ': x, depende de R' + (i + 2 > N ? 1 : i + 2));
+    longa.push('- [ ] `npm test` (' + Array.from({ length: N }, (_, i) => 'R' + (i + 1)).join(', ') + ')');
+    const achLonga = lib.conferir(longa.join('\n'), raiz).achados;
+    assert.deepStrictEqual(achLonga.map((a) => a.tipo + '@' + a.linha), ['dependencia-em-ciclo@1']);
+    assert.ok(achLonga[0].valor.startsWith('R1 -> R2 -> R3 ') && achLonga[0].valor.endsWith(' -> R5000 -> R1'), achLonga[0].valor.slice(0, 80));
+  });
+});
+
+test('R3: o numero de requisito novo abaixo do maior da versao anterior e reciclado', () => {
+  projeto((raiz) => {
+    const anterior = 'R1: vale\nR2: vale\nR4: vale\n- [ ] `npm test` (R1, R2, R4)\n';
+    const atual = 'R1: vale\nR3: o recibo novo\nR4: vale\nR5: o frete\n- [ ] `npm test` (R1, R3, R4, R5)\n';
+    const r = lib.conferir(atual, raiz, { anterior: anterior });
+    assert.deepStrictEqual(r.achados.map((a) => a.tipo + ':' + a.valor + '@' + a.linha), ['requisito-reciclado:R3@2'],
+      JSON.stringify(r.achados));
+    assert.match(r.achados[0].motivo, /R6/);
+    // dois reciclados ganham dois numeros livres diferentes: seguir a dica nao cria um duplicado
+    const dois = lib.conferir('R1: vale\nR2: a\nR3: b\nR5: vale\n- [ ] `npm test` (R1, R2, R3, R5)\n', raiz,
+      { anterior: 'R1: vale\nR4: vale\nR5: vale\n- [ ] `npm test` (R1, R4, R5)\n' });
+    assert.deepStrictEqual(dois.achados.map((a) => a.valor + ':' + (a.motivo.match(/numero livre (R\d+)/) || [])[1]), ['R2:R6', 'R3:R7'],
+      JSON.stringify(dois.achados));
+    // sem a versao anterior, nada a comparar
+    assert.deepStrictEqual(lib.conferir(atual, raiz).achados, []);
+  });
+});
+
+test('R3: passos em paralelo que citam o mesmo arquivo, e o passo que cita arquivos demais, viram achado', () => {
+  projeto((raiz) => {
+    const plano = [
+      'R1: vale',
+      '- [ ] [//] Mudar `src/vendas.js`. Prova: `npm test` (R1)',
+      '- [ ] (paralelo) Mudar o recibo. Prova: `npm test` (R1)',
+      '  em `src/vendas.js` tambem',
+      '- [ ] Passo em sequencia que cita `src/vendas.js`. Prova: `npm test` (R1)',
+      '- [ ] [//] Depois da sequencia, outro grupo com `src/vendas.js`. Prova: `npm test` (R1)',
+      '- [x] [//] Feito, com `src/vendas.js`. Prova: `npm test` (R1)',
+      '- [ ] Grande, novos: `src/a.js` `src/b.js` `src/c.js` `src/d.js` `src/e.js` (R1)',
+      '  `src/f.js` `src/g.js` `src/h.js` `src/i.js`, novos. Prova: `npm test`',
+      ''
+    ].join('\n');
+    const r = lib.conferir(plano, raiz);
+    assert.deepStrictEqual(r.achados.map((a) => a.tipo + ':' + a.valor + '@' + a.linha),
+      ['paralelo-arquivo-comum:src/vendas.js@3', 'passo-grande:9 arquivos@8'], JSON.stringify(r.achados));
+    assert.match(r.achados[0].motivo, /linha 2/);
+    assert.match(r.achados[1].motivo, /de ate 8 arquivos/);
+    // o subpasso em paralelo entre dois irmaos em paralelo nao apaga o grupo de fora
+    const meio = lib.conferir('R1: vale\n- [ ] [//] a `src/vendas.js` `npm test` (R1)\n  - [ ] [//] sub `npm test` (R1)\n' +
+      '- [ ] [//] b `src/vendas.js` `npm test` (R1)\n', raiz);
+    assert.deepStrictEqual(meio.achados.map((a) => a.tipo + '@' + a.linha), ['paralelo-arquivo-comum@4'], JSON.stringify(meio.achados));
+    // o titulo entre dois passos em paralelo fecha o grupo; o passo grande ja feito nao e cobrado
+    const fases = lib.conferir('R1: vale\n- [ ] [//] `src/vendas.js` `npm test` (R1)\n## Fase 2\n- [ ] [//] `src/vendas.js` `npm test` (R1)\n' +
+      '- [x] feito: `src/a.js` `src/b.js` `src/c.js` `src/d.js` `src/e.js` `src/f.js` `src/g.js` `src/h.js` `src/i.js`, novos (R1)\n', raiz);
+    assert.deepStrictEqual(fases.achados, [], JSON.stringify(fases.achados));
+    // o subpasso em paralelo e de dentro do pai, nao vizinho dele: so os irmaos de recuo igual se comparam
+    const aninhado = lib.conferir('R1: vale\n- [ ] [//] `src/vendas.js` `npm test` (R1)\n' +
+      '  - [ ] (em paralelo) `src/vendas.js` `npm test` (R1)\n  - [ ] (parallel) `src/vendas.js` `npm test` (R1)\n', raiz);
+    assert.deepStrictEqual(aninhado.achados.map((a) => a.tipo + '@' + a.linha), ['paralelo-arquivo-comum@4'],
+      JSON.stringify(aninhado.achados));
+    // oito arquivos ainda cabem
+    const oito = lib.conferir('R1: vale\n- [ ] `src/a.js` `src/b.js` `src/c.js` `src/d.js` `src/e.js` `src/f.js` `src/g.js` `src/h.js`, novos `npm test` (R1)\n', raiz);
+    assert.deepStrictEqual(oito.achados, [], JSON.stringify(oito.achados));
+  });
+});
+
+test('R3: o revisar-plano.js compara os requisitos com os do plano no HEAD', () => {
+  projeto((raiz) => {
+    const git = gitEm(raiz);
+    git(['init', '-q']);
+    fs.mkdirSync(path.join(raiz, 'docs'));
+    const plano = path.join(raiz, 'docs', 'plano.md');
+    fs.writeFileSync(plano, 'R1: vale\nR2: vale\nR4: vale\n- [ ] `npm test` (R1, R2, R4)\n');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'plano']);
+    fs.writeFileSync(plano, 'R1: vale\nR3: o recibo novo\nR4: vale\n- [ ] `npm test` (R1, R3, R4)\n');
+    const cli = (cwd, arq) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js'), arq, '--json'],
+      { cwd: cwd, encoding: 'utf8', timeout: 60000 });
+    const r = cli(raiz, 'docs/plano.md');
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout).achados.map((a) => a.tipo + ':' + a.valor), ['requisito-reciclado:R3'], r.stdout);
+    // rodando de dentro da pasta do plano, o caminho relativo e o mesmo arquivo no HEAD
+    const dentro = cli(path.join(raiz, 'docs'), 'plano.md');
+    assert.strictEqual(dentro.status, 1, dentro.stdout + dentro.stderr);
+    assert.deepStrictEqual(JSON.parse(dentro.stdout).achados.map((a) => a.tipo).filter((t) => /requisito/.test(t)),
+      ['requisito-reciclado'], dentro.stdout);
+    // o plano acima da pasta atual, ainda no repositorio: o "../" acha a versao do HEAD
+    fs.writeFileSync(path.join(raiz, 'topo.md'), 'R1: vale\nR2: vale\nR4: vale\n- [ ] `npm test` (R1, R2, R4)\n');
+    git(['add', 'topo.md']);
+    git(['commit', '-q', '-m', 'topo']);
+    fs.writeFileSync(path.join(raiz, 'topo.md'), 'R1: vale\nR3: o recibo novo\nR4: vale\n- [ ] `npm test` (R1, R3, R4)\n');
+    const acima = cli(path.join(raiz, 'docs'), '../topo.md');
+    assert.strictEqual(acima.status, 1, acima.stdout + acima.stderr);
+    assert.deepStrictEqual(JSON.parse(acima.stdout).achados.map((a) => a.tipo).filter((t) => /requisito/.test(t)),
+      ['requisito-reciclado'], acima.stdout + acima.stderr);
+    // o plano novo, fora do HEAD, nao tem versao anterior: nada a comparar
+    fs.writeFileSync(path.join(raiz, 'docs', 'novo.md'), 'R1: vale\nR3: vale\n- [ ] `npm test` (R1, R3)\n');
+    const novo = cli(raiz, 'docs/novo.md');
+    assert.strictEqual(novo.status, 0, novo.stdout + novo.stderr);
   });
 });

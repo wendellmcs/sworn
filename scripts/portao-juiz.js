@@ -15,7 +15,9 @@
 // gerenciada, o do --agents da linha de comando e o de outro plugin nao se leem daqui.
 // D945: no modo auto do Claude Code ("permission_mode": "auto") nada se reescreve: o modelo do juiz sai numa negacao
 // curta que pede o despacho de novo com ele, e o guia vai ao subagente pelo abrir-subagente.js (SubagentStart).
-// limite: dois despachos do mesmo tipo em modelos diferentes na mesma resposta levam o guia do ultimo.
+// D946: o guia vai pela abertura em todo modo no Claude Code; so pela ponte ou sem a sessao ele segue no pedido.
+// A abertura so sabe o tipo: dois despachos do mesmo tipo em modelos diferentes em 30 s deixam o tipo sem guia na
+// abertura (MISTO) e o novo leva o seu no pedido; o primeiro pode abrir sem guia, nunca com o de outro modelo.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -59,25 +61,50 @@ function modeloDeFora(nome, raiz, env) {
   return EMBUTIDOS.has(nome) ? EMBUTIDOS.get(nome) : undefined;
 }
 
+// A abertura (SubagentStart) so sabe o tipo do agente, nao o modelo: um guia guardado ha menos de JANELA_MS pode ser
+// de um despacho do mesmo tipo que ainda nao abriu. Outra familia ali deixa o tipo em MISTO (nenhum guia na abertura).
+const JANELA_MS = 30 * 1000;
+const MISTO = '*';
+
+/** O valor da chave propria (um tipo chamado `toString` nao le o membro herdado), ou `vazio`. */
+function proprio(mapa, nome, vazio) {
+  return mapa && Object.prototype.hasOwnProperty.call(mapa, nome) ? mapa[nome] : vazio;
+}
+
 /**
  * D945: guarda no estado da sessao a familia do guia do subagente `nome` (o abrir-subagente.js a le na abertura), ou a
- * tira com `familia` vazia. So grava quando muda: o despacho de sempre nao trava o arquivo da sessao. Falha: o
- * subagente abre sem o guia (fail-open, o guia e acessorio). Devolve true quando o estado ficou como pedido: a
- * negacao so promete o guia que de fato ficou guardado.
+ * tira com `familia` vazia. D946: com a hora (`guiaQuando`); outra familia do mesmo tipo dentro da janela vira MISTO,
+ * e o despacho leva o guia no pedido: o subagente nunca abre com o guia de outro modelo. So grava quando muda (ou para
+ * renovar a hora): o despacho de sempre nao trava o arquivo da sessao. Falha: o subagente abre sem o guia (fail-open,
+ * o guia e acessorio). Devolve true quando o guia desta familia ficou para a abertura: a negacao so promete esse.
  */
 function guardarGuia(sessaoId, nome, familia) {
+  const quer = familia || '';
+  const agora = Date.now();
+  function decidir(s) {
+    const atual = proprio(s.guiaDoSubagente, nome, '');
+    const idade = agora - (Number(proprio(s.guiaQuando, nome, 0)) || 0);
+    const recente = idade < JANELA_MS; // hora no futuro (relogio para tras): recente, o lado seguro
+    const alvo = atual && atual !== quer && recente ? MISTO : quer;
+    return { alvo, ficou: alvo === quer, igual: atual === alvo && (!alvo || idade < JANELA_MS / 2) };
+  }
   try {
-    const g = estado.ler(sessaoId).guiaDoSubagente || {};
-    // so a chave propria: um tipo chamado `toString` nao le o membro herdado como guia guardado
-    const atual = Object.prototype.hasOwnProperty.call(g, nome) ? g[nome] : '';
-    if (atual === (familia || '')) return true;
+    // a leitura sem a trava so poupa a gravacao quando nada muda; a decisao sai do estado relido dentro da trava,
+    // porque os despachos da mesma resposta rodam este gancho em paralelo
+    const antes = decidir(estado.ler(sessaoId));
+    if (antes.igual) return antes.ficou;
+    let ficou = false;
     estado.alterar(sessaoId, function (s) {
+      const d = decidir(s);
+      ficou = d.ficou;
+      if (d.igual) return s;
       s.guiaDoSubagente = s.guiaDoSubagente || {};
-      if (familia) s.guiaDoSubagente[nome] = familia;
-      else delete s.guiaDoSubagente[nome];
+      s.guiaQuando = s.guiaQuando || {};
+      if (d.alvo) { s.guiaDoSubagente[nome] = d.alvo; s.guiaQuando[nome] = agora; }
+      else { delete s.guiaDoSubagente[nome]; delete s.guiaQuando[nome]; }
       return s;
     });
-    return true;
+    return ficou;
   } catch (err) { return false; /* fail-open: sem o guia guardado */ }
 }
 
@@ -115,16 +142,21 @@ io.blindar(function () {
     // D945 (estudo A): no modo auto do Claude Code, o despacho reescrito perde o veredito do modo auto, e as outras
     // chamadas da mesma resposta tambem (o modelo reenvia cada uma). Ali nada se reescreve: o guia fica no estado da
     // sessao, por tipo, e o abrir-subagente.js o leva na abertura do subagente; o modelo do juiz sai numa negacao
-    // curta, so desta chamada. Fora do modo auto, a reescrita de antes, e o guia guardado do tipo sai.
-    // Sem session_id nao ha onde guardar o guia, mas a negacao do modelo vale do mesmo jeito.
+    // curta, so desta chamada. Sem session_id nao ha onde guardar o guia, mas a negacao do modelo vale do mesmo jeito.
+    // D946 (D944, alavanca a1): fora do modo auto tambem, no Claude Code: o guia no fim do pedido ficava no contexto
+    // da conversa principal, arrastado por todas as chamadas seguintes. Pela ponte (Codex, agy e OpenCode nao disparam
+    // SubagentStart) ou com o estado que nao grava, o guia segue no fim do pedido, e o guardado do tipo sai.
     const temSessao = typeof e.session_id === 'string' && !!e.session_id;
-    const comGuia = temSessao && novo.prompt !== pedido.prompt;
-    if (e.permission_mode === 'auto') {
-      const guardou = temSessao && guardarGuia(e.session_id, nome, comGuia ? familia : null);
+    const auto = e.permission_mode === 'auto';
+    const naAbertura = temSessao && (auto || process.env.SWORN_PONTE !== '1');
+    const comGuia = novo.prompt !== pedido.prompt;
+    const guardou = naAbertura && guardarGuia(e.session_id, nome, comGuia ? familia : null);
+    if (auto) {
       if (novo.model !== pedido.model) return io.negarFerramenta(motivoDoJuiz(novo.model, comGuia && guardou));
       return io.permitir();
     }
-    if (temSessao) guardarGuia(e.session_id, nome, null);
+    if (guardou) novo.prompt = pedido.prompt;
+    else if (temSessao && !naAbertura) guardarGuia(e.session_id, nome, null);
     if (novo.model === pedido.model && novo.prompt === pedido.prompt) return io.permitir();
     return io.permitir({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: novo } });
   });
