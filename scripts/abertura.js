@@ -451,6 +451,12 @@ io.blindar(function () {
     avisoSeguro('radar', 'Rode /sworn:radar a mao, ' + desligarVigia, function () {
       return require('./lib/vigia-local.js').avisoDoRadar(projeto, { cwd: cwdDaEntrada });
     });
+    // R4 (D939): o README.md e o CLAUDE.md que citam o que saiu do disco; uma linha, so quando ha o que avisar. Dois
+    // git no maximo, e so com citacao ausente: depois do prazo da abertura fica para a proxima sessao.
+    if (!passouDoPrazo()) {
+      avisoSeguro('a conferencia do README.md e do CLAUDE.md contra o disco', 'Confira a mao os caminhos que eles citam.',
+        function () { return require('./lib/docs-atuais.js').aviso(cwd); });
+    }
     // H12a (D913): a sessao que roda o sworn velho com o novo ja instalado (o /clear nao recarrega o plugin).
     avisoSeguro('a conferencia da versao carregada', 'Compare a mao a versao do plugin.json com a do /plugin.', function () {
       return require('./lib/versao-carregada.js').aviso();

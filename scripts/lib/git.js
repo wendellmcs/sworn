@@ -8,7 +8,7 @@ const SAIDA_PADRAO_BYTES = 64 * 1024 * 1024;
  * F5a (diagnostico de 2026-11-10, secao F): o UNICO spawn do git no plugin (test/git.test.js barra outro). Sem shell,
  * sem janela, texto utf8; prazo padrao de 20 s e saida de ate 64 MiB, os dois trocaveis em `opcoes` por outro valor
  * positivo. O prazo e sempre finito, de proposito (um gancho nunca espera o git para sempre): `timeout` 0 ou ausente
- * vira o padrao, nunca "sem limite". `opcoes.env` se soma ao do processo. Nunca lanca: o spawn que lanca (argumento invalido) volta como `{ status: null, error }`. O
+ * vira o padrao, nunca "sem limite". `opcoes.env` se soma ao do processo; `opcoes.input` (texto) vai para a entrada do git. Nunca lanca: o spawn que lanca (argumento invalido) volta como `{ status: null, error }`. O
  * resultado e o do spawnSync, para quem precisa do status, do stderr ou do sinal; `ok(r)` diz se deu certo.
  * `cp.spawnSync` e lido na hora da chamada: os testes trocam a funcao por `node --require` antes do script carregar.
  */
@@ -20,6 +20,7 @@ function rodar(cwd, args, opcoes) {
   };
   if (cwd) config.cwd = cwd;
   if (o.env) config.env = Object.assign({}, process.env, o.env);
+  if (typeof o.input === 'string') config.input = o.input;
   try {
     return cp.spawnSync('git', args, config);
   } catch (e) {

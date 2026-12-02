@@ -2612,3 +2612,30 @@ test('A4-120: recusar-init.js grava a pasta sem os espacos em volta', () => {
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(cfg, { recursive: true, force: true }); }
 });
+
+// R4 (D939): a abertura, como processo, diz numa linha o caminho que o README cita e que saiu do disco depois do commit
+// da linha; com o prazo da abertura vencido, a conferencia fica para a proxima sessao e a linha nao sai.
+test('fiacao: a abertura avisa do README que cita o que saiu do disco, e cala depois do prazo (R4)', () => {
+  const dir = temp('docs-atuais');
+  try {
+    comum.repo(dir, { 'README.md': '# X\n\nLeia `docs/guia.md`.\n', 'docs/guia.md': 'guia\n' });
+    fs.unlinkSync(path.join(dir, 'docs', 'guia.md'));
+    const abrir = function (extra) {
+      return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
+        cwd: dir, encoding: 'utf8', timeout: comum.PRAZO,
+        input: JSON.stringify({ session_id: 'r4-docs', cwd: dir, source: 'startup' }),
+        env: comum.ambiente(Object.assign({ SWORN_TMP: path.join(dir, '_sessoes') }, extra))
+      });
+    };
+    const r = abrir({});
+    assert.strictEqual(r.status, 0, (r.error ? r.error.message + '\n' : '') + r.stderr);
+    const base = comum.git(dir, ['rev-parse', 'HEAD']).slice(0, 7);
+    const linhas = r.stdout.split('\n').filter(function (l) { return l.indexOf('fora do disco') !== -1; });
+    assert.deepStrictEqual(linhas, ['sworn: o README.md cita 1 caminho fora do disco. Este saiu do disco depois do commit ' +
+      'que escreveu a linha: README.md:3 `docs/guia.md` (existia no commit ' + base + '). Atualize o documento, ou devolva o ' +
+      'arquivo do commit citado.'], r.stdout);
+    const tarde = abrir({ SWORN_ABERTURA_PRAZO_MS: '1' });
+    assert.strictEqual(tarde.status, 0, (tarde.error ? tarde.error.message + '\n' : '') + tarde.stderr);
+    assert.ok(tarde.stdout.indexOf('fora do disco') === -1, 'depois do prazo a conferencia nao roda: ' + tarde.stdout);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

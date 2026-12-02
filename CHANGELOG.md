@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.98.9 — o README e o CLAUDE.md conferidos contra o disco
+
+**Novo**
+
+- **A abertura da sessão avisa quando o `README.md` ou o `CLAUDE.md` do projeto cita um arquivo que saiu do disco**
+  (`scripts/lib/docs-atuais.js`). O aviso é uma linha e só aparece quando há o que avisar.
+  - Só acusa o caminho que existia no commit que escreveu a linha (pelo `git blame`): o arquivo saiu depois e o
+    documento ficou para trás. O caminho que nunca esteve no repositório (um arquivo do usuário, de outro projeto) fica
+    calado.
+  - O aviso diz em que commit o arquivo existia, para quem quiser devolvê-lo.
+  - Sem commit para comparar (fora do git, documento ou linha ainda sem commit, git sem resposta a tempo), a citação
+    sai como **NAO CONFERIDO**: nem desatualizada, nem em dia. Para ela o aviso não manda atualizar nada: pede o commit
+    do documento, se ainda faltar, e que se confira se a pasta está no git e se o git responde; a próxima abertura
+    confere de novo. Com citação que saiu e NAO CONFERIDO juntos, o aviso traz o conselho de cada um. O documento que
+    existe e não se lê também sai como NAO CONFERIDO, com o erro e o que conferir (se é um arquivo, se há permissão de
+    leitura).
+  - Vale também no repositório SHA-256.
+  - No máximo dois `git` por documento, e só quando há citação ausente; com o prazo da abertura vencido, a conferência
+    fica para a próxima sessão.
+
 ## 0.98.8 — o plano conferido na ordem, no número e no tamanho
 
 **Novo**

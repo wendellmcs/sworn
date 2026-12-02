@@ -231,3 +231,16 @@ test('F1g: modificados na arvore limpa roda so o status; com arquivo mudado, o p
   assert.deepStrictEqual(vistos, ['status --porcelain', 'rev-parse --show-prefix'], vistos.join(' | '));
   assert.deepStrictEqual(suja, ['a.txt'], 'da subpasta, o caminho vem relativo a ela: ' + JSON.stringify(suja));
 });
+
+// R4 (D939): o `input` em texto vai para a entrada do git (o cat-file --batch-check do docs-atuais); outro tipo fica fora.
+test('R4: rodar entrega o input em texto a entrada do git, e o input que nao e texto nao vai', () => {
+  const crypto = require('node:crypto');
+  const blob = crypto.createHash('sha1').update('blob 4\0abc\n').digest('hex');
+  const r = gitLib.rodar(RAIZ, ['hash-object', '--stdin'], { input: 'abc\n' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout.trim(), blob);
+  const vazio = crypto.createHash('sha1').update('blob 0\0').digest('hex');
+  const semTexto = gitLib.rodar(RAIZ, ['hash-object', '--stdin'], { input: Buffer.from('abc\n') });
+  assert.strictEqual(semTexto.status, 0, semTexto.stderr);
+  assert.strictEqual(semTexto.stdout.trim(), vazio, 'o Buffer nao passa: a entrada fica vazia');
+});
