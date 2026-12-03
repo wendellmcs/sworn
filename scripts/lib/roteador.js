@@ -218,7 +218,9 @@ function textoDa(tipo, contexto) {
       'rode-o e veja-o falhar (o vermelho primeiro). Depois, a causa raiz: leia o erro inteiro (a mensagem, a pilha, o ' +
       'codigo de saida); veja o que mudou (git log, git diff, a versao de uma dependencia); instrumente cada fronteira ' +
       'que o dado atravessa; teste uma hipotese por vez, mudando uma coisa so. Se o conserto falhar, desfaca-o e teste ' +
-      'outra hipotese: nao empilhe outro conserto em cima.';
+      'outra hipotese: nao empilhe outro conserto em cima. Se o dono diz que ja funcionou, ache o commit que mudou com ' +
+      'git log -S "<trecho>" antes de perguntar. Defeito de tela so fecha com a captura da tela depois do conserto. ' +
+      'Contorno (try/catch, return null, retry) e mitigado, nao corrigido: diga assim.';
   }
   if (tipo === 'teste') {
     return 'sworn: ' + (alvo ? alvo + ' e um arquivo de teste.' : 'o pedido e escrever testes.') + ' O teste de codigo ' +

@@ -467,6 +467,26 @@ function mostraDefeito(bloco) {
   return DEFEITO_NA_SAIDA.some(function (r) { return r.test(resto); });
 }
 
+// Item 10 do radar (D943): o contorno dado por conserto. A prosa (fora dos blocos) que diz que corrigiu e tambem descreve
+// um contorno avisa o dono; nunca barra. O termo negado ate 2 palavras antes ("nao corrigido", "nao e um workaround")
+// nao conta; a negacao para no fim da frase (. ! ? ; :), senao "nao sei. Corrigi" apagaria o conserto (revisao s380).
+// O "contorno" substantivo fica fora: e tambem a borda de um desenho. O "no" ingles ("no workaround") so nega colado
+// ao termo, porque no portugues e "em + o" ("corrigi no loader com um workaround" avisa; revisao s380, ronda 3).
+const NEGA_ANTES = '(?<!\\b(?:n[aã]o|nem|nunca|nenhum|nenhuma|not|never|without|sem|\\w+n[\'’]t)\\s+' +
+  '(?:[^\\s.!?;:]+\\s+){0,2})(?<!\\bno\\s+)';
+const CONSERTO = new RegExp(NEGA_ANTES + '\\b(?:corrigi(?:d[oa]s?)?|consertei|consertad[oa]s?|resolvi|resolvid[oa]s?|' +
+  'fixed|resolved)' + FIM, 'i');
+const CONTORNO = new RegExp(NEGA_ANTES + '\\b(?:mitig(?:ad[oa]s?|uei|amos|ou|a|ation|ated)|contorn(?:ei|amos|ad[oa]s?)|' +
+  'workaround|work around|paliativ[oa]s?|gambiarra|band-?aid|stopgap)' + FIM, 'i');
+
+/** Item 10: o aviso ao dono quando a prosa diz que corrigiu e descreve um contorno; senao null. ASCII (R5). */
+function avisoDeContorno(texto) {
+  const prosa = semNegadas(semBlocos(comoTexto(texto)));
+  if (!CONSERTO.test(prosa) || !CONTORNO.test(prosa)) return null;
+  return 'sworn - a resposta diz que corrigiu e tambem descreve um contorno (workaround, paliativo): contorno e\n' +
+    'mitigado, nao corrigido. A causa segue aberta ate um teste mostrar o caminho certo, sem o contorno.';
+}
+
 const MOTIVO_CAUSA = [
   TRAVA + ': causa sem o defeito reproduzido.',
   '',
@@ -511,5 +531,5 @@ module.exports = {
   NAO_RODOU, semBlocos, analisar, deveBloquear, deveBloquearSemRecibo, MOTIVO_SEM_RECIBO, MOTIVO, textoMostraFalha, deveBloquearPorFalha, declaraRessalva,
   declaraSemRevisao, MOTIVO_FALHA, motivoTesteVermelho, motivoConferenciaVermelha, motivoProvaNaoRodou,
   motivoProvaRodando, motivoConferenciaRodando, TETO_DO_LACO, motivoDoLaco, saidaBarradaPeloSandbox, alegaCausa, deveBloquearPorCausa,
-  MOTIVO_CAUSA
+  MOTIVO_CAUSA, avisoDeContorno
 };

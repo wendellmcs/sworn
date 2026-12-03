@@ -23,7 +23,8 @@ const MARCA = '# sworn: sem-revisao';
  * 'Bash' como bash; sem ferramenta, o ehCommit le dos dois jeitos e basta um achar o commit (o portao nao libera
  * por ter lido no idioma errado). Sem ferramenta, a marca sai da leitura do bash, e a pasta da primeira leitura que
  * acha a chamada (a do bash, se ela acha).
- * atalho: o apelido do git (`git ci`, alias.ci = commit) nao se le. limite: o commit por apelido passa sem o portao.
+ * atalho: o apelido do git no arquivo de configuracao (`git ci`, alias.ci = commit) nao se le; o dado na linha
+ * (`git -c alias.ci=commit ci`) se le (#23). limite: o commit por apelido do arquivo passa sem o portao.
  * trocar quando: um apelido de commit aparecer no uso real (ler `git config --get alias.<sub>` so para o subcomando
  * que o git nao tem).
  */
@@ -42,19 +43,66 @@ function idiomas(ferramenta) {
   return [false, true];
 }
 
+/**
+ * As opcoes globais no comeco dos argumentos `a` de um git: { i, pastas, configs }. `i` e a posicao do subcomando (ou
+ * a.length, sem ele); `pastas`, os valores dos -C; `configs`, os dos -c (separado ou colado, `-cX`), na ordem.
+ */
+function opcoesDoGit(a) {
+  const pastas = [];
+  const configs = [];
+  let i = 0;
+  while (i < a.length && /^-/.test(a[i].t)) {
+    const t = a[i].t;
+    const seguinte = i + 1 < a.length ? a[i + 1].t : null;
+    if (t === '-C' && seguinte !== null) pastas.push(seguinte);
+    if (t === '-c') configs.push(seguinte === null ? '' : seguinte);
+    else if (/^-c./.test(t)) configs.push(t.slice(2));
+    i += GLOBAL_COM_VALOR.has(t) ? 2 : 1;
+  }
+  return { i: i, pastas: pastas, configs: configs };
+}
+
 /** Um comando simples que roda o git: { sub, args, pastas } (as pastas dos -C, na ordem) ou null. */
 function lerGit(cmd) {
   const prog = shell.programa(cmd);
   if (!prog || prog.nome !== 'git') return null;
   const a = prog.args;
-  const pastas = [];
-  let i = 0;
-  while (i < a.length && /^-/.test(a[i].t)) {
-    if (!GLOBAL_COM_VALOR.has(a[i].t)) { i++; continue; }
-    if (a[i].t === '-C' && i + 1 < a.length) pastas.push(a[i + 1].t);
-    i += 2;
-  }
-  return i < a.length ? { sub: a[i].t, args: a.slice(i + 1), pastas: pastas } : null;
+  const o = opcoesDoGit(a);
+  return o.i < a.length ? { sub: a[o.i].t, args: a.slice(o.i + 1), pastas: o.pastas } : null;
+}
+
+// as variaveis que o proprio shell muda no cd: nunca se expandem pelo ambiente do gancho
+const DO_SHELL = new Set(['PWD', 'OLDPWD']);
+// o comando `source` ou `.` no inicio de um comando simples: o roteiro lido muda variaveis sem o nome delas na linha
+const LE_ROTEIRO = /(?:^|[;&|(\n])\s*(?:source|\.)\s/;
+// o texto rodado como codigo (eval, iex) monta uma atribuicao que a linha nao mostra: em qualquer lugar, todas cruas
+const RODA_TEXTO = /(?<![\w-])(?:eval|iex|invoke-expression)(?![\w-])/i;
+
+/**
+ * Pendencia #24 (s380): a variavel de ambiente da pasta (`$env:X` no PowerShell; `$X` e `${X}` no bash) pelo valor do
+ * ambiente do gancho, que o Claude Code herda como o shell. Fica crua a que nao esta no ambiente (ou esta vazia), a
+ * que o shell muda sozinho no cd (DO_SHELL), a de um comando que le roteiro (LE_ROTEIRO) ou roda texto como codigo
+ * (RODA_TEXTO) e a que o comando pode
+ * atribuir (o valor dela so o shell sabe): o nome aparece fora de uma leitura dele (`X=`, `for X in`, `read X`,
+ * `Set-Item env:X`), ou o PowerShell faz `$env:X =`. Sem repositorio ali, o portao cobra todos, como antes.
+ * limite: o `'$X'` entre aspas simples do bash e literal, e aqui se expande (pasta com `$` no nome nao se usa).
+ */
+function comAmbiente(p, ps, comando) {
+  if (p.indexOf('$') === -1 || LE_ROTEIRO.test(comando) || RODA_TEXTO.test(comando)) return p;
+  const re = ps ? /\$\{?env:([A-Za-z_]\w*)\}?/gi : /\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g;
+  // as aspas e o escape (\ no bash, ` no PowerShell) saem antes de contar: `X"Y"=` e `X\Y=` atribuem a XY
+  const sem = comando.replace(ps ? /["'`]/g : /["'\\]/g, '');
+  return p.replace(re, function (todo, comChave, semChave) {
+    const nome = comChave || semChave;
+    const f = ps ? 'gi' : 'g';
+    // toda aparicao do nome contra so as leituras dele ($X, ${X}, $env:X): a sobra e uma atribuicao possivel
+    const aparicoes = (sem.match(new RegExp('(?<!\\w)' + nome + '(?!\\w)', f)) || []).length;
+    const leituras = (sem.match(new RegExp(ps ? '\\$\\{?env:' + nome + '(?!\\w)' : '\\$\\{?' + nome + '(?!\\w)', f)) || []).length;
+    if (DO_SHELL.has(ps ? nome.toUpperCase() : nome) || aparicoes > leituras ||
+        (ps && new RegExp('\\$\\{?env:' + nome + '\\}?\\s*=', 'i').test(sem))) return todo;
+    const v = process.env[nome];
+    return typeof v === 'string' && v !== '' ? v : todo;
+  });
 }
 
 /** A pasta `p` vista de `base` (null = a do shell): a absoluta fica, a relativa se junta a base. */
@@ -99,13 +147,13 @@ function chamadaNoIdioma(comando, ps, sub) {
         const volta = historia.length ? historia.pop() : null;
         if (!cmd.ps) historia.push(cd); // no bash, a de agora vira a de antes (OLDPWD)
         cd = volta;
-      } else if (alvo !== null) { historia.push(cd); cd = juntar(cd, alvo); }
+      } else if (alvo !== null) { historia.push(cd); cd = juntar(cd, comAmbiente(alvo, cmd.ps, comando)); }
       continue;
     }
     const g = lerGit(cmd);
     if (!g || g.sub !== sub) continue;
     let pasta = cd;
-    for (const p of g.pastas) if (p !== '') pasta = juntar(pasta, p);
+    for (const p of g.pastas) if (p !== '') pasta = juntar(pasta, comAmbiente(p, cmd.ps, comando));
     g.pasta = pasta;
     return g;
   }
@@ -122,9 +170,78 @@ function chamadaGit(comando, ferramenta, sub) {
   return null;
 }
 
-/** O comando roda um `git commit`? Entre aspas, em heredoc ou em comentario nao conta. */
+/*
+ * Pendencia #23 (s380): o commit que o leitor nao ve sem rodar o shell. A palavra com variavel ou substituicao ($X,
+ * ${X}, crase) pode ser qualquer coisa; a expansao de chaves ({a,b}) vira varias palavras; o apelido dado na linha
+ * (`-c alias.x=...`) faz do `x` outro comando; o texto mandado por pipe a um shell que le a entrada roda. Na duvida,
+ * conta como commit: o portao fica fechado, e o caminho que passa e o de sempre (a revisao ou a marca).
+ * limite: o apelido do arquivo de configuracao (o atalho acima) e o `| iex` do PowerShell seguem sem leitura.
+ */
+const INCERTA = /[$`]/;
+const CHAVES = /\{[^{}]*,[^{}]*\}/;
+const SHELL_DA_ENTRADA = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+
+/** A palavra `commit` sozinha dentro do texto (nao `commit-tree`, nem `recommit`). */
+function falaCommit(t) { return /(?:^|[^\w-])commit(?:$|[^\w-])/i.test(t); }
+
+/** Os argumentos de um git (os do shell.programa) rodam um commit que o lerGit nao ve? */
+function gitEscondido(args) {
+  const apelidos = new Map();
+  const o = opcoesDoGit(args);
+  for (const valor of o.configs) {
+    const ap = /^alias\.([^=]+)=([\s\S]*)$/i.exec(valor);
+    if (ap) apelidos.set(ap[1].toLowerCase(), ap[2]);
+  }
+  const i = o.i;
+  if (i >= args.length) return false;
+  const sub = args[i];
+  // o git segue a cadeia de apelidos (alias.a=b, alias.b=commit); o visto corta o laco a=b, b=a
+  const visto = new Set();
+  let nome = sub.t.toLowerCase();
+  let ap = apelidos.get(nome);
+  while (ap !== undefined && !visto.has(nome)) {
+    if (/^\s*!/.test(ap) || falaCommit(ap)) return true;
+    visto.add(nome);
+    nome = (ap.trim().split(/\s+/)[0] || '').toLowerCase();
+    ap = apelidos.get(nome);
+  }
+  if (INCERTA.test(sub.t)) return true;
+  if (!sub.q && CHAVES.test(sub.t)) {
+    return falaCommit(sub.t) || args.slice(i + 1).some(function (a) { return falaCommit(a.t); });
+  }
+  return false;
+}
+
+/** O comando, lido no idioma `ps`, roda um commit escondido (#23)? */
+function commitEscondido(comando, ps) {
+  const simples = shell.comandosSimples(comando, ps);
+  // as palavras dos comandos, sem os comentarios; o pipe nao fica no leitor, entao vale qualquer comando da linha
+  // (na duvida, fechado)
+  const palavras = simples.map(function (c) { return c.palavras.map(function (w) { return w.t; }).join(' '); }).join(' ');
+  const falaDeGit = /\bgit\b/i.test(palavras) && falaCommit(palavras);
+  for (const cmd of simples) {
+    const prog = shell.programa(cmd);
+    if (!prog) continue;
+    if (prog.nome === 'git') { if (gitEscondido(prog.args)) return true; continue; }
+    // o programa que so o shell sabe qual e (`$G commit`), com a palavra commit solta; a atribuicao do PowerShell
+    // (`$m = git log --grep commit`) nao roda o `$m`
+    if ((INCERTA.test(prog.nome) || CHAVES.test(prog.nome)) && !(prog.args.length && prog.args[0].t === '=') &&
+        prog.args.some(function (a) { return !a.q && a.t.toLowerCase() === 'commit'; })) return true;
+    // `echo git commit | sh`: o shell so com opcoes (o -c traz o roteiro depois) e sem heredoc le a entrada
+    if (falaDeGit && SHELL_DA_ENTRADA.has(prog.nome) && !cmd.docs.length &&
+        prog.args.every(function (a) { return /^-/.test(a.t); })) return true;
+  }
+  return false;
+}
+
+/**
+ * O comando roda um `git commit`? Entre aspas, em heredoc ou em comentario nao conta; o escondido (#23) conta, e o
+ * texto que vai por pipe a um shell conta por qualquer comando da linha que fale de git e de commit.
+ */
 function ehCommit(comando, ferramenta) {
-  return chamadaGit(comando, ferramenta, 'commit') !== null;
+  if (chamadaGit(comando, ferramenta, 'commit') !== null) return true;
+  if (typeof comando !== 'string' || !comando) return false;
+  return idiomas(ferramenta).some(function (ps) { return commitEscondido(comando, ps); });
 }
 
 /** Algum comentario do comando (do primeiro nivel, lido no idioma da ferramenta) tem a marca `re`? */
@@ -156,11 +273,51 @@ function pastaNoDisco(pasta, cwd) {
   return pasta ? path.resolve(cwd, shell.caminhoDoShell(pasta, cwd)) : cwd;
 }
 
+/**
+ * Defeito da s379: o commit num repositorio temporario (`T=$(mktemp -d); git -C "$T" commit`) caia no portao com os
+ * arquivos do projeto, porque a pasta com variavel nao se resolvia e, sem a pasta, o portao segue fechado. True so na
+ * forma estreita em que todo git do comando roda com certeza numa temporaria que o proprio comando cria, sem arquivo
+ * tocado pela sessao: no bash, o comando abre com `T=$(mktemp -d)` (sem argumento de pasta: `-p .`, `--tmpdir=.` ou o
+ * modelo sem `-t` a criam dentro do projeto) seguido de `&&` (com `;`, o mktemp que falha deixa o `$T` vazio, e o
+ * `git -C ""` roda na pasta atual), e cada trecho depois, separado por `&&`, `||`, `;`, `|` ou quebra de linha, e um
+ * `git -C "$T"` ou `git -C "$T/sub"` e, no resto (lido sem as aspas, que o shell tira), sem outro `-C`, `$`, crase,
+ * parentese, chave, barra invertida, `&`, `!`, `--git-dir`, `--work-tree`, `core.worktree` ou `include`: um segundo
+ * commit em outra pasta, a variavel reatribuida ou a subida por `..` ficam de fora. Qualquer outra forma, false: quem chama
+ * segue com o portao fechado, como antes.
+ */
+function commitNaTemporariaNova(comando, ferramenta) {
+  if (typeof comando !== 'string' || ferramenta === 'PowerShell') return false;
+  const a = /^\s*([A-Za-z_]\w*)=\$\(\s*mktemp(?:\s+(?:-d|--directory|-q|--quiet))+\s*\)[ \t]*&&/.exec(comando);
+  if (!a) return false;
+  // o nome colado a outra letra (`$Tx`) cai sozinho: depois do uso vem `/`, `"` ou espaco
+  const uso = '(?:\\$' + a[1] + '|\\$\\{' + a[1] + '\\})';
+  // a subpasta: cada parte comeca sem ponto (nem `..`, nem `.git`)
+  const sub = '(?:/[\\w-][\\w.-]*)*';
+  const chamada = new RegExp('^git\\s+-C\\s+(?:"' + uso + sub + '"|' + uso + sub + ')(?=\\s)');
+  // o `||` cai no `|`: o trecho vazio entre os dois sai no filtro
+  const partes = comando.slice(a[0].length).split(/&&|[;|\n]/)
+    .map(function (p) { return p.trim(); }).filter(function (p) { return p !== ''; });
+  if (!partes.length) return false;
+  return partes.every(function (p) {
+    const m = chamada.exec(p);
+    if (!m) return false;
+    // sem as aspas, que o shell tira: `"-C"` e `--git""-dir` chegam ao git como `-C` e `--git-dir`
+    const resto = p.slice(m[0].length).replace(/["']/g, '');
+    // o `&` que sobra roda outro comando em segundo plano; o `!` abre o alias de shell do git; a chave expande
+    if (/[$`(){}\\&!]|\s-C\b/.test(resto)) return false;
+    // o repositorio apontado por fora da pasta pode ser o do projeto; sem `\b` na frente: o git aceita o `-c` colado
+    // (`-ccore.worktree=..`)
+    return !/--git-dir\b|--work-tree\b|core\.worktree\b|include(?:if)?\./i.test(resto);
+  });
+}
+
 /** Quantos inspetores a faixa pede: a das faixas pequenas, ou a familia inteira na completa (estilo = tela, com a
- *  lente do pedido, D825). */
-function inspetores(faixa, estilo) {
+ *  lente do pedido, D825). O arquivo de teste (`teste`, veredito.ehArquivoDeTeste) na completa conta so as lentes do
+ *  teste (D868), como o preparar-revisao as despacha. */
+function inspetores(faixa, estilo, teste) {
   const lentes = veredito.lentesDaFaixa(faixa);
   if (lentes) return lentes.length;
+  if (teste === true) return veredito.lentesDaCompleta({ estilo: !!estilo, teste: true }).length;
   return estilo ? veredito.lentesSoTela().length : veredito.LENTES.length;
 }
 
@@ -207,13 +364,14 @@ function linhasNovas(diff) {
 /**
  * Um arquivo tocado: { faixa, inspetores, novas } se e codigo, existe e difere do HEAD (ou e novo e o git nao o ignora);
  * senao null. Fora de repositorio ele mediria "novo": quem chama confere o repositorio antes (`pendentes`, D575).
- * `estilo` vem do chamador (regra do design.js, relativa a raiz do projeto). `blob`: o do HEAD ('' = o HEAD nao tem);
+ * `estilo` vem do chamador (regra do design.js, relativa a raiz do projeto); `teste` (D868), o arquivo de teste, que
+ * na faixa completa conta so as lentes do teste. `blob`: o do HEAD ('' = o HEAD nao tem);
  * sem ele, o `cat-file -e` pergunta. `doLote` (A2-12): o que o lote do git ja disse, { ignorado } no novo ou { conta } no
  * do HEAD (conta null = igual ao HEAD; { linhas } com linhas null no binario); sem ele, um git deste arquivo pergunta.
  * `novas` (Plano 091 #8): a funcao que da as linhas acrescentadas contra o HEAD (null = todas: arquivo novo, ou diff
  * que nao se mediu); no do lote ela so roda o diff do arquivo quando e chamada, isto e, quando ha atalho a conferir.
  */
-function medir(abs, estilo, blob, doLote) {
+function medir(abs, estilo, blob, doLote, teste) {
   if (ehTexto(abs) || !fs.existsSync(abs)) return null;
   const pasta = path.dirname(abs);
   const nome = path.basename(abs);
@@ -239,7 +397,7 @@ function medir(abs, estilo, blob, doLote) {
     const jaLidas = linhasNovas(diff);
     novas = function () { return jaLidas; };
   }
-  return { faixa: faixa, inspetores: inspetores(faixa, estilo), novas: novas };
+  return { faixa: faixa, inspetores: inspetores(faixa, estilo, teste), novas: novas };
 }
 
 /** Plano 091 #8: as linhas dos atalhos sem gatilho que a mudanca acrescentou em `abs` (`novas`: a do `medir`). */
@@ -482,7 +640,8 @@ function pendentes(arquivos, aprovados, raiz, topoDoCommit, ehEstilo, marcas, te
       if (blob === '' && l.vistos) doLote = { ignorado: !l.vistos.has(k) };
       else if (blob !== '' && l.contas) doLote = { conta: l.contas.has(k) ? l.contas.get(k) : null };
     }
-    const m = medir(it.abs, typeof ehEstilo === 'function' && ehEstilo(it.rel) === true, blob, doLote);
+    const m = medir(it.abs, typeof ehEstilo === 'function' && ehEstilo(it.rel) === true, blob, doLote,
+      veredito.ehArquivoDeTeste(it.rel));
     if (!m) continue;
     const atalhos = Array.isArray(marcas) && marcas.length ? atalhosNovos(it.abs, m.novas, marcas) : [];
     // H1-custo (D868): o diff so de comentario ou espaco nao pede revisao, salvo o atalho novo sem gatilho
@@ -655,6 +814,6 @@ function comAprovado(aprovados, arquivo) {
   return semAprovado(aprovados, arquivo).concat([path.resolve(String(arquivo))]);
 }
 
-module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, chamadaGit, temMarca, inspetores, topo, pendentes, motivo,
+module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, chamadaGit, temMarca, inspetores, topo, pendentes, motivo,
   motivoSemResposta, semAprovado, comAprovado, ehTexto, aprovado, comTeto, semTeto, noTeto, chave, soComentarioNoLote,
   hashDoArquivo, comHash, mudouDepois };

@@ -51,6 +51,80 @@ test('A2-10: ehCommit acha o commit com opcao global de valor separado, dentro d
   assert.strictEqual(commit.ehCommit('git `\ncommit -m x', 'PowerShell'), true);
 });
 
+// pendencia #24 (s380): a variavel de ambiente na pasta se expande pelo ambiente do gancho, o mesmo do shell
+test('#24: pastaDoComando expande $env:X (PowerShell) e $X/${X} (bash); a desconhecida ou atribuida no comando fica', () => {
+  comVariavel('SWORN_T24', 'C:\\tmp24', function () {
+    assert.strictEqual(commit.pastaDoComando('Set-Location $env:SWORN_T24\\rep; git commit -m x', 'PowerShell'), 'C:\\tmp24\\rep');
+    assert.strictEqual(commit.pastaDoComando('git -C "$env:SWORN_T24\\rep" commit', 'PowerShell'), 'C:\\tmp24\\rep');
+    // a chave e a caixa do PowerShell: ${env:X} e $ENV:X sao a mesma variavel
+    assert.strictEqual(commit.pastaDoComando('Set-Location ${env:SWORN_T24}\\rep; git commit', 'PowerShell'), 'C:\\tmp24\\rep');
+    assert.strictEqual(commit.pastaDoComando('Set-Location $ENV:SWORN_T24; git commit', 'PowerShell'), 'C:\\tmp24');
+    assert.strictEqual(commit.pastaDoComando('cd "$SWORN_T24/rep" && git commit', 'Bash'), 'C:\\tmp24/rep');
+    assert.strictEqual(commit.pastaDoComando('git -C ${SWORN_T24}/rep commit', 'Bash'), 'C:\\tmp24/rep');
+    // a desconhecida fica crua (o portao nao acha repositorio e cobra todos); a atribuida no comando tambem
+    assert.strictEqual(commit.pastaDoComando('cd $SWORN_NAO_HA_24/r && git commit', 'Bash'), '$SWORN_NAO_HA_24/r');
+    assert.strictEqual(commit.pastaDoComando('SWORN_T24=/x; cd $SWORN_T24 && git commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('$env:SWORN_T24 = "D:\\y"; Set-Location $env:SWORN_T24; git commit', 'PowerShell'),
+      '$env:SWORN_T24');
+    // s380 ronda 1: a atribuida por outro jeito (for, read, printf -v, Set-Item) tambem fica crua
+    assert.strictEqual(commit.pastaDoComando('for SWORN_T24 in /r; do git -C "$SWORN_T24" commit; done', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('read -r SWORN_T24 < f; git -C "$SWORN_T24" commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('Set-Item env:SWORN_T24 D:\\y; git -C $env:SWORN_T24 commit', 'PowerShell'),
+      '$env:SWORN_T24');
+    // s380 ronda 2: o roteiro lido com source ou . pode mudar qualquer variavel sem o nome dela na linha: todas cruas
+    assert.strictEqual(commit.pastaDoComando('source set.sh && cd $SWORN_T24 && git commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('. ./set.sh; git -C "$SWORN_T24" commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('. .\\set.ps1; Set-Location $env:SWORN_T24; git commit', 'PowerShell'),
+      '$env:SWORN_T24');
+    // o ponto que e argumento (git add .) nao e o comando .
+    assert.strictEqual(commit.pastaDoComando('git add . && cd $SWORN_T24 && git commit', 'Bash'), 'C:\\tmp24');
+    // s380 ronda 3: o nome partido por aspas ou barra ainda e atribuicao; o eval monta uma que a linha nao mostra
+    assert.strictEqual(commit.pastaDoComando('export SWORN_T"24"=/p; git -C $SWORN_T24 commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando("SWORN_'T24'=/p; cd $SWORN_T24 && git commit", 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('SWORN_\\T24=/p; cd $SWORN_T24 && git commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('eval "$(cat v)"; git -C $SWORN_T24 commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('Invoke-Expression (gc v); Set-Location $env:SWORN_T24; git commit', 'PowerShell'),
+      '$env:SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('iex (gc v); git -C $env:SWORN_T24 commit', 'PowerShell'), '$env:SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('$env:SWORN_T`24 = "D:\\y"; Set-Location $env:SWORN_T24; git commit', 'PowerShell'),
+      '$env:SWORN_T24');
+  });
+  // s380 ronda 1 do teste: a definida e vazia fica crua (nunca vira /rep, a raiz do disco)
+  comVariavel('SWORN_T24', '', function () {
+    assert.strictEqual(commit.pastaDoComando('cd "$SWORN_T24/rep" && git commit', 'Bash'), '$SWORN_T24/rep');
+  });
+});
+
+test('#24 (s380 ronda 1): $PWD e $OLDPWD sao do shell, que o cd muda; ficam crus', () => {
+  comVariavel('PWD', 'C:\\proj1', function () {
+    // cru, juntado ao cd de antes: pasta que nao existe, e o portao cobra todos
+    assert.strictEqual(commit.pastaDoComando('cd ../proj2 && git -C "$PWD" commit -m x', 'Bash'), '../proj2/$PWD');
+    assert.strictEqual(commit.pastaDoComando('git -C "$OLDPWD" commit', 'Bash'), '$OLDPWD');
+  });
+});
+
+// pendencia #23 (s380): o commit escondido do leitor conta como commit (na duvida, o portao fica fechado)
+test('#23: ehCommit acha o commit por apelido do git na linha, por expansao de chaves, por variavel e por pipe ao shell', () => {
+  for (const c of ['git -c alias.c="!git commit" c -m x', 'git -c alias.ci=commit ci -m x', 'git -calias.ci=commit ci',
+    "git -c 'alias.c=!sh -c x' c", 'git -c alias.CI=commit ci', 'git {-C,..} commit -m x', 'git {commit,} -m x',
+    'G=git; $G commit -m x', '${G} commit', 'git $X commit -m x', 'git $SUB -m x', 'git `echo commit` -m x',
+    'echo git commit -m x | sh', 'echo "git commit -m x" | bash', 'echo git commit | sh "-s"', 'printf "git commit" | sh -s',
+    // s380 ronda 2: o apelido que chama outro apelido (o git segue a cadeia)
+    'git -c alias.a=b -c alias.b=commit a', 'git -c alias.a="b -m x" -c alias.b=commit a']) {
+    assert.strictEqual(commit.ehCommit(c, 'Bash'), true, c);
+  }
+  // o apelido de outra coisa, a variavel em outro lugar e o shell que nao le a entrada seguem fora
+  for (const c of ['git -c alias.st=status st', 'git -c alias.ct=commit-tree ct', 'git {log,recommit} -1', 'git log $X', 'echo $X commit', 'cat a | sh', 'echo git commit',
+    'echo git commit | sh x.sh', 'echo git commit | sh -c "echo y"', "sh <<'EOF'\necho git commit\nEOF", 'git -C $D status', '$G status', 'git {log,show} -1',
+    'cat roteiro.sh | bash # antes do git commit', 'git -c alias.a=b -c alias.b=a a', 'git -c alias.a=b -c alias.b=status a']) {
+    assert.strictEqual(commit.ehCommit(c, 'Bash'), false, c);
+  }
+  for (const c of ['$m = git log --grep commit', "$x = 'commit'", 'git -C $env:TEMP\\rep status']) {
+    assert.strictEqual(commit.ehCommit(c, 'PowerShell'), false, c);
+  }
+  assert.strictEqual(commit.ehCommit('& $G commit -m x', 'PowerShell'), true);
+});
+
 test('A2-10 (L2-s103-08): a ferramenta escolhe o idioma; sem ela, basta uma das leituras achar o commit', () => {
   // no PowerShell a barra antes da aspa e caminho; no bash ela escapa a aspa, que nao fecha
   const c = 'git -C "C:\\x\\" commit -m y';
@@ -135,6 +209,13 @@ test('commit: inspetores pela faixa (D485): uma 1, duas 2, completa 10 de codigo
   assert.strictEqual(commit.inspetores('completa', false), 10);
   // D825: o estilo leva as 8 de tela e a lente do pedido
   assert.strictEqual(commit.inspetores('completa', true), 9);
+});
+
+test('s380: arquivo de teste na faixa completa conta as lentes do teste (D868): 4 de logica, 6 de estilo', () => {
+  assert.strictEqual(commit.inspetores('completa', false, true), 4);
+  assert.strictEqual(commit.inspetores('completa', true, true), 6);
+  // a faixa pequena nao muda por ser teste
+  assert.strictEqual(commit.inspetores('duas', false, true), 2);
 });
 
 // ------------------------------- o gancho, num repositorio de verdade
@@ -232,6 +313,101 @@ test('F1g: os ganchos deste arquivo rodam no processo do teste, e o repositorio 
   });
 });
 
+// Defeito da s379: o commit num repositorio temporario que o proprio comando cria (`T=$(mktemp -d) && git -C "$T"`)
+// caia no portao com os arquivos do projeto, porque a pasta com variavel nao se resolve e o portao segue fechado sem ela.
+// So a forma estreita passa; qualquer outra segue fechada, como antes. Cada forma negada abre com `T=$(mktemp -d) &&`
+// quando pode, para cair so na sua guarda.
+const TEMPORARIA_FORA_DO_PORTAO = [
+  'T=$(mktemp -d) && git -C "$T" init -q && git -C "$T" commit --allow-empty -m x',
+  'T=$(mktemp -d) && git -C "${T}/sub" commit -m x',
+  'T=$( mktemp -d -q ) && git -C $T commit -m x',
+  'T=$(mktemp --directory) && git -C "$T" -c user.name=t commit -m x; git -C "$T" log --oneline',
+  'T=$(mktemp -d) && git -C "$T" init -q\ngit -C "$T" commit --allow-empty -m "a mensagem"'
+];
+const TEMPORARIA_NO_PORTAO = [
+  // com `;` ou quebra de linha, o mktemp que falha deixa o $T vazio, e o `git -C ""` commita na pasta atual
+  'T=$(mktemp -d); git -C "$T" commit -m x',
+  'T=$(mktemp -d)\ngit -C "$T" commit -m x',
+  // o mktemp com argumento de pasta pode criar a temporaria dentro do projeto
+  'T=$(mktemp -d -p .) && git -C "$T" commit -m x',
+  'T=$(mktemp -d --tmpdir=.) && git -C "$T" commit -m x',
+  'T=$(mktemp -d -t x) && git -C "$T" commit -m x',
+  // atribuicao de prefixo (o $T ainda nao vale), dentro de aspas, numa subshell, num if, num for, o nome que so contem o outro
+  'T=$(mktemp -d) git -C "$T" commit -m x',
+  'echo " T=$(mktemp -d)" && git -C "$T" commit -m x',
+  '( T=$(mktemp -d) ) && git -C "$T" commit -m x',
+  'if false; then T=$(mktemp -d); fi; git -C "$T" commit -m x',
+  'for T in .; do git -C "$T" commit -m x; done',
+  'XT=$(mktemp -d) && git -C "$T" commit -m x',
+  // um trecho que nao e `git -C "$T..."`: reatribuida, outro commit, outra pasta, cd, aspas simples
+  'T=$(mktemp -d) && T=. && git -C "$T" commit -m x',
+  'T=$(mktemp -d) && git -C "$T" commit -m x && git commit -am y',
+  'T=$(mktemp -d) && git -C "$T" commit -m x || git commit -am y',
+  'T=$(mktemp -d) && git -C "$T" log | git commit -am y',
+  'T=$(mktemp -d) && git -C "$T" init; git -C . commit -m x',
+  'T=$(mktemp -d) && cd "$T" && git commit -m x',
+  "T=$(mktemp -d) && git -C '$T' commit -m x",
+  // a pasta: a subida, outra variavel, colado ao nome, antes do nome, a .git
+  'T=$(mktemp -d) && git -C "$T/../.." commit -m x',
+  'T=$(mktemp -d) && git -C "$T/$U" commit -m x',
+  'T=$(mktemp -d) && git -C "$Tx" commit -m x',
+  'T=$(mktemp -d) && git -C "$T.bak" commit -m x',
+  'T=$(mktemp -d) && git -C $T.bak commit -m x',
+  'T=$(mktemp -d) && git -C "sub/$T" commit -m x',
+  // o resto do trecho: outro -C (solto, entre aspas, escapado, numa chave), segundo plano, variavel, substituicao
+  'T=$(mktemp -d) && git -C "$T" -C .. commit -m x',
+  'T=$(mktemp -d) && git -C "$T" "-C" .. commit -m x',
+  'T=$(mktemp -d) && git -C "$T" \\-C .. commit -m x',
+  'T=$(mktemp -d) && git -C "$T" commit -m x & git commit -am y',
+  'T=$(mktemp -d) && git -C "$T" commit -m "$(git -C .. commit -am y)"',
+  'T=$(mktemp -d) && git -C "$T" commit -m `git commit -am y`',
+  'T=$(mktemp -d) && git -C "$T" commit -F <(echo x)',
+  // o repositorio apontado a mao pode ser o do projeto
+  'T=$(mktemp -d) && git -C "$T" --git-dir=.git commit -m x',
+  'T=$(mktemp -d) && git -C "$T" --git""-dir=.git commit -m x',
+  'T=$(mktemp -d) && git -C "$T" -c include.path=../x commit -m x',
+  'T=$(mktemp -d) && git -C "$T" --work-tree=.. commit -am x',
+  'T=$(mktemp -d) && git -C "$T" -c core.workTree=.. commit -am x',
+  // o `-c` colado ao nome (s380): o git aceita `-ccore.worktree=..` e `-cinclude.path=..`
+  'T=$(mktemp -d) && git -C "$T" -ccore.worktree=.. commit -am x',
+  'T=$(mktemp -d) && git -C "$T" -cinclude.path=../x commit -m x',
+  'T=$(mktemp -d) && GIT_DIR=.git git -C "$T" commit -m x',
+  // a variavel do ambiente nao se le: o valor do gancho nao e o do shell
+  'git -C "$HOME" commit -m x',
+  'git commit -m x',
+  // o commit antes da temporaria
+  'git commit -am y; T=$(mktemp -d) && git -C "$T" commit -m x'
+];
+
+test('s379: o commit na temporaria que o proprio comando cria passa o portao; as outras formas seguem fechadas', () => {
+  comRepo(function (dir, tmp) {
+    tocar(dir, tmp, 'src/grande.js');
+    for (const c of TEMPORARIA_FORA_DO_PORTAO) {
+      const r = commitar(dir, tmp, c);
+      assert.strictEqual(r.status, 0, r.stderr);
+      assert.ok(!negou(r), c + ': negou ' + JSON.stringify(r.json));
+    }
+    for (const c of TEMPORARIA_NO_PORTAO) assert.ok(negou(commitar(dir, tmp, c)), c + ': passou');
+  });
+});
+
+test('s379: commitNaTemporariaNova so na forma estreita do bash; no PowerShell, nunca', () => {
+  for (const c of TEMPORARIA_FORA_DO_PORTAO) assert.strictEqual(commit.commitNaTemporariaNova(c, 'Bash'), true, c);
+  for (const c of TEMPORARIA_NO_PORTAO) assert.strictEqual(commit.commitNaTemporariaNova(c, 'Bash'), false, c);
+  assert.strictEqual(commit.commitNaTemporariaNova('$T = New-TemporaryFile; git -C "$T" commit -m x', 'PowerShell'), false);
+  assert.strictEqual(commit.commitNaTemporariaNova(TEMPORARIA_FORA_DO_PORTAO[0], 'PowerShell'), false);
+  assert.strictEqual(commit.commitNaTemporariaNova(undefined, 'Bash'), false);
+  // o mktemp sem nenhum git depois nao e um commit na temporaria
+  assert.strictEqual(commit.commitNaTemporariaNova('T=$(mktemp -d) &&', 'Bash'), false);
+  assert.strictEqual(commit.commitNaTemporariaNova('T=$(mktemp -d) && ;', 'Bash'), false);
+  assert.strictEqual(commit.commitNaTemporariaNova('T=$(mktemp -d) && git -C "$T" $X commit -m x', 'Bash'), false);
+  assert.strictEqual(commit.commitNaTemporariaNova('T=$(mktemp -d) && echo x git -C "$T" commit -m x', 'Bash'), false);
+  // o alias de shell do git, o -C numa chave e a opcao numa variavel (o portao nem ve o commit nesses, por isso so aqui)
+  assert.strictEqual(commit.commitNaTemporariaNova('T=$(mktemp -d) && git -C "$T" -c alias.c="!git commit -am y" c', 'Bash'), false);
+  assert.strictEqual(commit.commitNaTemporariaNova('T=$(mktemp -d) && git -C "$T" {-C,..} commit -m x', 'Bash'), false);
+});
+
+
 test('091 #1: commit com codigo mudado sem revisao e negado com a lista, a faixa e os inspetores; texto fica fora', () => {
   comRepo(function (dir, tmp) {
     for (const rel of ['src/grande.js', 'src/pequeno.js', 'src/novo.js', 'LEIA.md']) tocar(dir, tmp, rel);
@@ -294,12 +470,13 @@ test('D870: sem a foto da abertura, so os tocados contam, como antes (o git nao 
 
 // D575 (plano 092): arquivo fora de qualquer repositorio (instrumento do scratchpad) nunca conta no portao. Na s85, o
 // commit `( cd "$D" && git commit ... )` deu topoDoCommit null (o $D nao se expande) e o portao listou o scratchpad.
-test('D575: arquivo tocado fora de qualquer repositorio nao barra o commit, com cd "$D" e com o commit no repositorio', () => {
+test('D575: arquivo tocado fora de qualquer repositorio nao barra o commit, com cd "$D" e com o commit no repositorio', (t) => {
   comRepo(function (dir, tmp) {
     const fora = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-fora-'));
     try {
       const noGit = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: fora, encoding: 'utf8' });
-      if (noGit.status === 0) return; // tmpdir dentro de um repositorio: o cenario nao se monta aqui
+      // tmpdir dentro de um repositorio: o cenario nao se monta aqui, e o relatorio diz que pulou
+      if (noGit.status === 0) { t.skip('tmpdir dentro de um repositorio git'); return; }
       fs.writeFileSync(path.join(fora, 'mutar.js'), 'x\n');
       hook('marcar-trabalho.js', dir, tmp, { hook_event_name: 'PostToolUse', tool_name: 'Write',
         tool_input: { file_path: path.join(fora, 'mutar.js') } });
@@ -574,6 +751,16 @@ test('A2-12: pendentes mede os arquivos de um repositorio num lote (5 gits para 
     assert.deepStrictEqual(r.lista.map(MEDIDA), ESPERADO);
     assert.deepStrictEqual(r.vistos, [SO_A_RAIZ].concat(DO_LOTE, [DO_SO_COMENTARIO]),
       'a raiz da pasta src, o lote e um so-comentario para os .js mudados; o LEIA.md nenhum: ' + lista);
+  });
+});
+
+test('s380: pendentes conta 4 inspetores para o arquivo de teste novo e 10 para o de codigo', () => {
+  comRepo(function (dir) {
+    fs.mkdirSync(path.join(dir, 'test'));
+    fs.writeFileSync(path.join(dir, 'test', 'novo.test.js'), 'x\n');
+    const arquivos = ['test/novo.test.js', 'src/novo.js'].map(function (r) { return path.join(dir, r); });
+    const lista = commit.pendentes(arquivos, [], dir, null, null, [], null);
+    assert.deepStrictEqual(lista.map(MEDIDA), [['test/novo.test.js', 'completa', 4], ['src/novo.js', 'completa', 10]]);
   });
 });
 

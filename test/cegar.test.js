@@ -518,6 +518,7 @@ test('T2/item 11: o mesmo arquivo preparado de novo e a ronda 2 da base dele', (
   const dir = repoDeEnsaio();
   try {
     const s1 = JSON.parse(rodarCli(dir, 'raiz.txt').stdout);
+    votarNaUltima(s1.base);
     const s2 = JSON.parse(rodarCli(dir, 'raiz.txt').stdout);
     assert.strictEqual(s1.ronda, 1);
     assert.strictEqual(s2.ronda, 2);
@@ -863,6 +864,7 @@ test('0.3.3/item 2: base sem fechada.json (revisao em andamento) segue como ante
   const dir = repoDeEnsaio();
   try {
     const s1 = JSON.parse(rodarCli(dir, 'raiz.txt').stdout);
+    votarNaUltima(s1.base);
     const s2 = JSON.parse(rodarCli(dir, 'raiz.txt').stdout);
     assert.strictEqual(s1.ronda, 1);
     assert.strictEqual(s2.ronda, 2);
@@ -893,8 +895,55 @@ test('--refazer: a ultima ronda sem voto vai para <n>-refeita-<carimbo>, e a nov
     const s3 = JSON.parse(rodarComGancho(dir, 'raiz.txt', GANCHO_HORA_FIXA, ['--refazer']).stdout);
     assert.strictEqual(s3.refeita, barra(posta + '-2'));
     assert.deepStrictEqual(fotoDaPasta(posta), antes);
-    // a pasta posta de lado nao conta como ronda: a proxima preparacao, sem a flag, sai na ronda 2
+    // a pasta posta de lado nao conta como ronda: com um voto na ronda 1, a proxima preparacao, sem a flag, sai na 2
+    fs.writeFileSync(path.join(s1.base, '1', 'vereditos', 'correcao.json'), '{"lente":"correcao"}', 'utf8');
     assert.strictEqual(JSON.parse(rodarCli(dir, 'raiz.txt').stdout).ronda, 2);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Defeito da s379: preparar de novo sobre a ronda sem voto abria a ronda seguinte, e a vazia contava como seca sem
+// inspetor nenhum. Agora e ERRO, nada se grava, e a mensagem manda gravar os vereditos ou usar o --refazer.
+test('ronda sem voto: preparar de novo sem o --refazer e ERRO e nada se grava; o voto, direto ou invertido, libera', () => {
+  const dir = repoDeEnsaio();
+  try {
+    const s1 = JSON.parse(rodarCli(dir, 'raiz.txt').stdout);
+    assert.strictEqual(s1.ronda, 1);
+    const antes = fotoDaPasta(s1.base);
+    const r = rodarCli(dir, 'raiz.txt');
+    assert.strictEqual(r.status, 1, r.stdout);
+    assert.strictEqual(r.stderr, '', r.stderr);
+    assert.match(r.stdout, /^ERRO: a ronda 1 de raiz\.txt ainda nao tem voto \(\.claude\/sworn\/revisao\/raiz\.txt\/1\/vereditos\): grave nela o veredito de cada lente e rode o apurar-ronda\.js; para preparar a mesma ronda de novo \(outra faixa, outra flag\), use o --refazer\. Nada foi gravado\.\n$/, r.stdout);
+    assert.deepStrictEqual(fotoDaPasta(s1.base), antes, 'a base segue como estava');
+    // a pasta de votos ausente (a ronda que ficou pela metade) tambem segura, com a mesma mensagem
+    fs.rmSync(s1.vereditos, { recursive: true, force: true });
+    const semPasta = fotoDaPasta(s1.base);
+    const r2 = rodarCli(dir, 'raiz.txt');
+    assert.strictEqual(r2.status, 1, r2.stdout);
+    assert.strictEqual(r2.stderr, '', r2.stderr);
+    assert.match(r2.stdout, /^ERRO: a ronda 1 de raiz\.txt ainda nao tem voto .* Nada foi gravado\.\n$/, r2.stdout);
+    assert.deepStrictEqual(fotoDaPasta(s1.base), semPasta, 'a base segue como estava');
+    // a pasta de votos que e arquivo nao se le: ERRO com a causa, sem pilha
+    fs.writeFileSync(s1.vereditos, 'x', 'utf8');
+    const comArquivo = fotoDaPasta(s1.base);
+    const r3 = rodarCli(dir, 'raiz.txt');
+    assert.strictEqual(r3.status, 1, r3.stdout);
+    assert.strictEqual(r3.stderr, '', r3.stderr);
+    assert.match(r3.stdout, /^ERRO: nao consegui ler \.claude\/sworn\/revisao\/raiz\.txt\/1\/vereditos \(causa: .+\) para saber se a ronda 1 ja tem voto\./, r3.stdout);
+    assert.deepStrictEqual(fotoDaPasta(s1.base), comArquivo, 'a base segue como estava');
+    fs.rmSync(s1.vereditos, { force: true });
+    // o voto so na passada invertida tambem conta: a ronda 1 foi julgada
+    const inv = path.join(s1.base, '1', 'invertida', 'vereditos');
+    fs.mkdirSync(inv, { recursive: true });
+    fs.writeFileSync(path.join(inv, 'desktop.ini'), 'x', 'utf8');
+    const soIni = fotoDaPasta(s1.base);
+    const r4 = rodarCli(dir, 'raiz.txt');
+    assert.strictEqual(r4.status, 1, 'arquivo que nao e .json nao e voto: ' + r4.stdout);
+    assert.strictEqual(r4.stderr, '', r4.stderr);
+    assert.match(r4.stdout, /^ERRO: a ronda 1 de raiz\.txt ainda nao tem voto .* Nada foi gravado\.\n$/, r4.stdout);
+    assert.deepStrictEqual(fotoDaPasta(s1.base), soIni, 'a base segue como estava');
+    fs.writeFileSync(path.join(inv, 'correcao.json'), '{"lente":"correcao"}', 'utf8');
+    const s2 = JSON.parse(rodarCli(dir, 'raiz.txt').stdout);
+    assert.strictEqual(s2.ronda, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -958,6 +1007,7 @@ test('--refazer sem ronda a refazer, na base nova ou na recem-arquivada, diz no 
     assert.ok(s2.arquivada, JSON.stringify(s2));
     assert.strictEqual('refeita' in s2, false);
     assert.match(s2.aviso, /O --refazer nao mudou nada: esta revisao nao tinha ronda para mover/, s2.aviso);
+    votarNaUltima(s2.base);
     assert.doesNotMatch(saidaOk(rodarCli(dir, 'raiz.txt')).aviso, /--refazer/, 'sem a flag, nada se diz dela');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -990,6 +1040,7 @@ test('--refazer: a ronda 1 refeita leva os herdados da posta de lado, podados de
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(s3.refeita, 'herdados.json'), 'utf8')), h2,
       'a posta de lado fica inteira');
     // a ronda posta de lado sem herdados (a ronda 2) nao leva nada
+    votarNaUltima(s3.base);
     const s4 = saidaOk(rodarCli(dir, 'raiz.txt'));
     assert.strictEqual(s4.ronda, 2);
     const s5 = saidaOk(rodarCli(dir, 'raiz.txt', undefined, ['--refazer']));
@@ -1056,6 +1107,7 @@ test('--conferencia --refazer: a conferencia sem voto se refaz; com voto, e ERRO
     fs.writeFileSync(path.join(s1.base, 'fechada.json'), JSON.stringify({ ronda: 3, sessao: 's', motivo: 'm',
       degradado: null, aprovado: false, seguraram: [{ lente: 'correcao', ronda: 3, severidade: 'P1', linha: 1,
         descricao: 'quebra' }] }), 'utf8');
+    votarNaUltima(s1.base);
     const c1 = saidaOk(rodarCli(dir, 'raiz.txt', undefined, ['--conferencia']));
     assert.strictEqual(c1.ronda, 2);
     const c2 = saidaOk(rodarComGancho(dir, 'raiz.txt', GANCHO_HORA_FIXA, ['--conferencia', '--refazer']));
@@ -1135,6 +1187,16 @@ function saidaOk(r) {
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   return JSON.parse(r.stdout);
 }
+// grava um voto na ultima ronda da base, para a preparacao seguinte abrir a proxima: desde a s380, preparar de novo
+// sobre a ronda sem voto e ERRO (o teste 'ronda sem voto', acima)
+function votarNaUltima(base) {
+  const ultima = fs.readdirSync(base).filter(function (n) { return /^\d+$/.test(n); })
+    .sort(function (a, b) { return Number(a) - Number(b); }).pop();
+  if (ultima === undefined) throw new Error('votarNaUltima: ' + base + ' nao tem ronda numerada para votar');
+  const ver = path.join(base, ultima, 'vereditos');
+  fs.mkdirSync(ver, { recursive: true });
+  fs.writeFileSync(path.join(ver, 'correcao.json'), JSON.stringify({ lente: 'correcao' }), 'utf8');
+}
 // le o mapa.json da ronda `n` da base, aplica `mudar` e grava de volta
 function mudarMapa(base, n, mudar) {
   const arq = path.join(base, String(n), 'mapa.json');
@@ -1193,6 +1255,7 @@ test('pendencia #8: base aberta segue quando o commit novo e de OUTRO arquivo (a
   const dir = repoDeEnsaio();
   try {
     saidaOk(rodarCli(dir, 'raiz.txt'));
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     commitDatado(dir, ['sub/aninhado.txt']);
     const s2 = saidaOk(rodarCli(dir, 'raiz.txt'));
     assert.strictEqual(s2.ronda, 2, 'o commit de outro arquivo nao vence a revisao deste');
@@ -1217,8 +1280,10 @@ test('pendencia #8: a marca que conta e a da ULTIMA ronda (a ronda 1 com outra m
   const dir = repoDeEnsaio();
   try {
     const s1 = saidaOk(rodarCli(dir, 'raiz.txt'));
+    votarNaUltima(s1.base);
     saidaOk(rodarCli(dir, 'raiz.txt'));
     mudarMapa(s1.base, 1, function (m) { m.headDoArquivo = 'outra'; });
+    votarNaUltima(s1.base);
     const s3 = saidaOk(rodarCli(dir, 'raiz.txt'));
     assert.strictEqual(s3.ronda, 3, JSON.stringify(s3));
     assert.strictEqual('arquivada' in s3, false);
@@ -1286,6 +1351,7 @@ test('pendencia #8: base sem a marca e o git que nao responde a data do commit: 
   const dir = repoDeEnsaio();
   try {
     const s1 = saidaOk(rodarCli(dir, 'raiz.txt'));
+    votarNaUltima(s1.base);
     semMarca(s1.base);
     commitDatado(dir, ['raiz.txt']);
     fs.writeFileSync(path.join(dir, 'raiz.txt'), 'raiz mudada de novo\n', 'utf8');
@@ -1340,7 +1406,9 @@ test('pendencia #8: base sem a marca, nome com [ ] e o arquivo, nao um padrao: o
     gitOk(dir, ['add', '--', ':(literal)a[1].txt', 'a1.txt']);
     gitOk(dir, ['commit', '-qm', 'colchete']);
     fs.writeFileSync(path.join(dir, 'a[1].txt'), 'colchete no trabalho\n', 'utf8');
-    semMarca(saidaOk(rodarCli(dir, 'a[1].txt')).base);
+    const base1 = saidaOk(rodarCli(dir, 'a[1].txt')).base;
+    votarNaUltima(base1);
+    semMarca(base1);
     fs.writeFileSync(path.join(dir, 'a1.txt'), 'vizinho mudado\n', 'utf8');
     commitDatado(dir, ['a1.txt']);
     const s2 = saidaOk(rodarCli(dir, 'a[1].txt'));
@@ -1353,6 +1421,7 @@ test('pendencia #8: base sem a marca, o commit no MESMO segundo da ultima gravac
   const dir = repoDeEnsaio();
   try {
     const s1 = saidaOk(rodarCli(dir, 'raiz.txt'));
+    votarNaUltima(s1.base);
     semMarca(s1.base);
     const segundo = Math.floor(ultimaDaBase(s1.base) / 1000);
     commitDatado(dir, ['raiz.txt'], '@' + segundo + ' +0000');
@@ -2055,7 +2124,10 @@ function repoDeFaixas() {
   g(['commit', '-qm', 'base']);
   return dir;
 }
+// a faixa do arquivo; antes, vota na ultima ronda que houver (sem voto, a preparacao de novo e ERRO)
 function faixaDe(dir, rel) {
+  const base = path.join(baseDeRevisao(dir), cegar.idDoArquivo(rel));
+  if (fs.existsSync(base)) votarNaUltima(base);
   const r = rodarCli(dir, rel);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const s = JSON.parse(r.stdout);
@@ -2187,6 +2259,7 @@ test('D486: preparar-revisao entrega o trecho nas faixas pequenas e o arquivo in
     }
     // cada lado e recortado nos numeros de linha dele: 10 linhas no topo empurram o trecho do lado novo
     fs.writeFileSync(path.join(dir, 'logica.js'), linhas(10, 'const novo =') + trocar(js, 1, 149), 'utf8');
+    votarNaUltima(path.join(baseDeRevisao(dir), 'logica.js'));
     r = rodarCli(dir, 'logica.js');
     s = JSON.parse(r.stdout);
     assert.strictEqual(s.faixa, 'duas');
@@ -2197,6 +2270,7 @@ test('D486: preparar-revisao entrega o trecho nas faixas pequenas e o arquivo in
     assert.strictEqual(novo[139], 'const x = 130', 'lado novo: o mesmo trecho, 10 linhas abaixo');
     assert.strictEqual(novo[30], '[fora do trecho: linhas 31-139]');
     fs.writeFileSync(path.join(dir, 'logica.js'), js + linhas(45, 'const y ='), 'utf8');
+    votarNaUltima(path.join(baseDeRevisao(dir), 'logica.js'));
     r = rodarCli(dir, 'logica.js');
     s = JSON.parse(r.stdout);
     assert.strictEqual(s.faixa, 'completa');
@@ -2218,6 +2292,7 @@ test('L3 A3-04: --completa entrega o arquivo inteiro na faixa completa; o mapa.j
     let s = JSON.parse(r.stdout);
     assert.strictEqual(s.faixa, 'uma');
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(path.dirname(s.a), 'mapa.json'), 'utf8')).faixa, 'uma');
+    votarNaUltima(path.join(baseDeRevisao(dir), 'logica.js'));
     r = spawnSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--completa', '--semente', 'fixa'],
       { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
@@ -2697,18 +2772,21 @@ test('D824: o objetivo longo e o Dentro longo saem cortados, com a marca e o arq
     assert.doesNotMatch(pedido, /pasta200/);
     // no limite exato (4000 caracteres, 200 itens) nada se corta; o emoji conta como um caractere so
     escopoEm(dir, '.claude/sworn/escopo.md', '\u{1F600}'.repeat(4000), dentro.slice(0, 200));
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const noLimite = fs.readFileSync(JSON.parse(rodarCli(dir, 'raiz.txt').stdout).pedido, 'utf8');
     assert.ok(noLimite.includes('\u{1F600}'.repeat(4000)), 'os 4000 emojis inteiros');
     assert.doesNotMatch(noLimite, /cortado|\[\.\.\.mais/);
     assert.match(noLimite, /- pasta199\/\*\*\n$/);
     // um acima do limite (4001 caracteres, 201 itens) ja se corta
     escopoEm(dir, '.claude/sworn/escopo.md', 'y'.repeat(4001), dentro.slice(0, 201));
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const umAcima = fs.readFileSync(JSON.parse(rodarCli(dir, 'raiz.txt').stdout).pedido, 'utf8');
     assert.match(umAcima, /y{4000} \[\.\.\.cortado/);
     assert.match(umAcima, /- \[\.\.\.mais 1 em /);
     // o emoji composto (familia, com ZWJ) conta como um so e nao se parte; o item longo do Dentro se corta com marca
     const familia = '\u{1F468}‍\u{1F469}‍\u{1F467}';
     escopoEm(dir, '.claude/sworn/escopo.md', 'a'.repeat(3999) + familia + 'fim', ['p/' + 'q'.repeat(400), 'r/' + 's'.repeat(298)]);
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const composto = fs.readFileSync(JSON.parse(rodarCli(dir, 'raiz.txt').stdout).pedido, 'utf8');
     assert.ok(composto.includes('a'.repeat(3999) + familia + ' [...cortado'), 'o emoji inteiro antes da marca');
     assert.match(composto, /^- p\/q{298} \[\.\.\.cortado\]$/m);
@@ -2744,9 +2822,11 @@ test('D824: o escopo que existe e declara pouco: so o Dentro, so o objetivo, ou 
     const soDentro = fs.readFileSync(rodar('', ['raiz.txt']).pedido, 'utf8');
     assert.match(soDentro, /^\*\*Objetivo:\*\* \(sem objetivo\)$/m);
     assert.match(soDentro, /^- raiz\.txt$/m);
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const soObjetivo = fs.readFileSync(rodar('so o objetivo', []).pedido, 'utf8');
     assert.match(soObjetivo, /^\*\*Objetivo:\*\* so o objetivo$/m);
     assert.match(soObjetivo, /^## Dentro\n- \(nada declarado\)$/m);
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const nada = rodar('', []);
     assert.strictEqual(nada.pedido, null);
     assert.ok(!fs.existsSync(path.join(path.dirname(nada.a), 'pedido.md')));
@@ -2776,6 +2856,7 @@ test('D824: com a sessao numa frente, o pedido vem do escopo da frente', () => {
     assert.doesNotMatch(daFrente, /o escopo geral/);
     assert.match(aviso, / pedido\.md vai a lente escopo, com o pedido de \.claude\/sworn\/escopos\/minha-frente\.md \(frente minha-frente\)\./);
     // a frente sem arquivo no disco cai no escopo geral, como a trava de escopo faz, e o aviso diz que caiu
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     assert.match(comFrente('frente-que-nao-existe'), /o escopo geral/);
     assert.match(aviso, /com o pedido de \.claude\/sworn\/escopo\.md \(a frente frente-que-nao-existe nao tem arquivo de escopo valido\)\./);
   } finally {
@@ -2801,6 +2882,7 @@ test('D824: sem sessao, ou com o estado ilegivel, o aviso diz que o pedido caiu 
     assert.match(rodar(semSessao),
       /com o pedido de \.claude\/sworn\/escopo\.md \(sem CLAUDE_CODE_SESSION_ID, nao sei a frente da sessao\)\./);
     // o arquivo da sessao e uma pasta: o estado nao se le, e isso nao some calado
+    votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     fs.mkdirSync(path.join(tmp, 'sworn', 'sessao-torta.json'), { recursive: true });
     assert.match(rodar(Object.assign({}, semSessao, { CLAUDE_CODE_SESSION_ID: 'sessao-torta' })),
       /com o pedido de \.claude\/sworn\/escopo\.md \(o estado da sessao nao tem frente \(ou nao se leu\)\)\./);
@@ -3017,6 +3099,7 @@ test('L3-s104-7: --completa em arquivo novo (ja na completa) avisa que a flag na
     assert.strictEqual(s.faixa, 'completa');
     assert.match(s.aviso, /O --completa nao mudou nada: a medida do diff ja dava a faixa completa/);
     assert.doesNotMatch(s.aviso, /Faixa completa pedida por --completa/);
+    votarNaUltima(path.join(baseDeRevisao(dir), 'novo.txt'));
     const sem = saidaOk(rodarCli(dir, 'novo.txt'));
     assert.doesNotMatch(sem.aviso, /--completa/, 'sem a flag, nada se diz dela');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -3069,6 +3152,7 @@ test('L3-s105-6: preparar-revisao --conferencia recusa fora do teto e, no teto, 
     recusa(/o achado 2 da lista "seguraram" nao tem uma lente conhecida/);
     gravar({ seguraram: [{ descricao: 'sem lente' }, { lente: '__proto__' }] });
     recusa(/o achado 1, 2 da lista "seguraram" nao tem uma lente conhecida/);
+    votarNaUltima(base);
     gravar({});
     const r = rodarCli(dir, 'raiz.txt', null, ['--conferencia']);
     assert.strictEqual(r.status, 0, r.stdout);

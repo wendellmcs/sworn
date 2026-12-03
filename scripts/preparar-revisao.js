@@ -593,8 +593,9 @@ function abertaVencida() {
 function relDe(p) { return path.relative(cwd, p).replace(/\\/g, '/'); }
 // A recusa de uma flag (--conferencia, --refazer) antes de gravar a ronda. A base do id de antes ja foi para o id novo
 // (A3-12b, acima): a recusa diz isso, e nao que nada mudou no disco.
+// Sem flag (''), a recusa e da propria preparacao.
 function recusarFlag(flag, porque) {
-  process.stdout.write('ERRO: ' + flag + ' ' + porque + (movida
+  process.stdout.write('ERRO: ' + (flag ? flag + ' ' : '') + porque + (movida
     ? ' Nada foi gravado; so a pasta da revisao passou do nome antigo (' + relDe(movida.de) + ') para o novo (' +
       relDe(movida.para) + ').\n'
     : ' Nada foi gravado.\n'));
@@ -720,27 +721,47 @@ if (pediuRefazer && formatoAntigo) {
   recusarFlag('--refazer', 'nao vale no formato antigo (rondas em pastas numeradas soltas em ' + relDe(revisao) +
     '): a ultima delas pode ser da revisao de outro arquivo. Prepare sem a flag ate essa revisao terminar.');
 }
-if (pediuRefazer && ultimaRonda >= 1) {
-  const daUltima = path.join(base, String(ultimaRonda));
+// O 1o voto da ronda, na passada direta ou na invertida: { votos, voto } ou null. A pasta de votos que nao se le (fora
+// a ausente) chama naoLeu(votos, e): nao se sabe se ha voto.
+// voto e o .json que o gancho grava, como o apurar-ronda.js le; outro arquivo (desktop.ini, .gitkeep) nao conta
+function primeiroVoto(daRonda, naoLeu) {
   for (const sub of [['vereditos'], ['invertida', 'vereditos']]) {
-    const votos = path.join(daUltima, ...sub);
+    const votos = path.join(daRonda, ...sub);
     let nomes = [];
     try { nomes = fs.readdirSync(votos); } catch (e) {
-      if (!e || e.code !== 'ENOENT') {
-        recusarFlag('--refazer', 'nao mexeu na ronda ' + ultimaRonda + ': nao consegui ler ' + relDe(votos) +
-          ' (causa: ' + textoLib.causaDoErro(e) + ') para saber se ela ja tem voto, e ela segue como estava. Confira ' +
-          'a pasta e rode de novo.');
-      }
+      if (!e || e.code !== 'ENOENT') naoLeu(votos, e);
     }
-    // voto e o .json que o gancho grava, como o apurar-ronda.js le; outro arquivo (desktop.ini, .gitkeep) nao conta
     const voto = nomes.filter(function (nome) { return nome.endsWith('.json'); })[0];
-    if (voto !== undefined) {
-      recusarFlag('--refazer', 'so poe de lado a ronda que ainda nao tem voto, e a ronda ' + ultimaRonda + ' de ' + rel +
-        ' ja tem voto (' + relDe(path.join(votos, voto)) + '). ' + (conferenciaPedida
-        ? 'Apure essa ronda (apurar-ronda.js): a conferencia nao se repete.'
-        : 'Apure essa ronda (apurar-ronda.js) e prepare a proxima com a flag que faltou (--completa, --tela-depois), ' +
-          'sem o --refazer.'));
-    }
+    if (voto !== undefined) return { votos: votos, voto: voto };
+  }
+  return null;
+}
+// Defeito da s379: sem o --refazer, a ronda seguinte sobre a ultima ainda sem voto saia vazia e contava como seca sem
+// inspetor nenhum. No formato antigo a ultima pasta solta pode ser de outro arquivo: la segue como antes.
+if (!pediuRefazer && !formatoAntigo && ultimaRonda >= 1) {
+  const daUltima = path.join(base, String(ultimaRonda));
+  const semVoto = 'a ronda ' + ultimaRonda + ' de ' + rel + ' ainda nao tem voto (' +
+    relDe(path.join(daUltima, 'vereditos')) + '): grave nela o veredito de cada lente e rode o apurar-ronda.js; para ' +
+    'preparar a mesma ronda de novo (outra faixa, outra flag), use o --refazer.';
+  const achado = primeiroVoto(daUltima, function (votos, e) {
+    recusarFlag('', 'nao consegui ler ' + relDe(votos) + ' (causa: ' + textoLib.causaDoErro(e) + ') para saber se a ' +
+      'ronda ' + ultimaRonda + ' ja tem voto. Confira a pasta e rode de novo.');
+  });
+  if (!achado) recusarFlag('', semVoto);
+}
+if (pediuRefazer && ultimaRonda >= 1) {
+  const daUltima = path.join(base, String(ultimaRonda));
+  const achado = primeiroVoto(daUltima, function (votos, e) {
+    recusarFlag('--refazer', 'nao mexeu na ronda ' + ultimaRonda + ': nao consegui ler ' + relDe(votos) +
+      ' (causa: ' + textoLib.causaDoErro(e) + ') para saber se ela ja tem voto, e ela segue como estava. Confira ' +
+      'a pasta e rode de novo.');
+  });
+  if (achado) {
+    recusarFlag('--refazer', 'so poe de lado a ronda que ainda nao tem voto, e a ronda ' + ultimaRonda + ' de ' + rel +
+      ' ja tem voto (' + relDe(path.join(achado.votos, achado.voto)) + '). ' + (conferenciaPedida
+      ? 'Apure essa ronda (apurar-ronda.js): a conferencia nao se repete.'
+      : 'Apure essa ronda (apurar-ronda.js) e prepare a proxima com a flag que faltou (--completa, --tela-depois), ' +
+        'sem o --refazer.'));
   }
   const nome = ultimaRonda + '-refeita-' + carimboDeAgora();
   let destino = path.join(base, nome);

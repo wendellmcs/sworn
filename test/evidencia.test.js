@@ -569,3 +569,41 @@ test('H6a: deveBloquearSemRecibo confere o bloco contra as saidas da sessao', ()
   assert.ok(/^[\x20-\x7E\n]+$/.test(ev.MOTIVO_SEM_RECIBO), 'ASCII (R5)');
   assert.ok(cabe(ev.MOTIVO_SEM_RECIBO));
 });
+
+// Item 10 do radar (D943): o contorno dado por conserto. A prosa que diz "corrigido" e tambem descreve um contorno
+// (mitigado, contornei, workaround, paliativo) avisa o dono; so aviso, nunca barra.
+test('evidencia item 10: corrigido junto de contorno avisa; o negado e o sozinho nao', () => {
+  const avisam = [
+    'Corrigido: contornei o erro com um try/catch no parser.',
+    'O bug foi corrigido. Mitiguei o travamento com um timeout de 5 s.',
+    'Consertei o upload; por ora e um paliativo ate o servidor mudar.',
+    'Fixed the crash with a workaround in the loader.',
+    'Resolvido: o defeito ficou mitigado pelo retry.\n```\nℹ tests 3\nℹ pass 3\nℹ fail 0\n```',
+    // revisao s380 (P2): a negacao da frase anterior nao apaga o conserto nem o contorno da seguinte
+    'Ainda nao sei. Corrigi o bug com um workaround.',
+    'Corrigi o loader. Nao sei. Paliativo por ora.',
+    // o "no" do portugues (em + o) longe do termo nao nega
+    'Corrigi o bug no loader com um workaround.'
+  ];
+  for (const t of avisam) {
+    const a = ev.avisoDeContorno(t);
+    assert.ok(a && /mitigad/.test(a), 'avisa: ' + t);
+  }
+  const naoAvisam = [
+    'Corrigido: o parser lia o campo errado; troquei a chave.',
+    'Mitiguei o travamento com um timeout; a causa segue aberta, nao corrigido.',
+    'Nao e um workaround: corrigi a causa no parser.',
+    'O defeito esta mitigado, nao corrigido.',
+    'Corrigido.\n```\n// workaround antigo removido\n```',
+    // revisao s380 ronda 3 (P2): "no", "n't" e "nenhum" tambem negam o contorno
+    'Fixed the bug. There is no workaround needed.',
+    "Fixed it, this isn't a workaround.",
+    'Corrigi a causa no parser; nenhum paliativo ficou.',
+    '',
+    null
+  ];
+  for (const t of naoAvisam) assert.strictEqual(ev.avisoDeContorno(t), null, 'nao avisa: ' + t);
+  const a = ev.avisoDeContorno(avisam[0]);
+  assert.ok(/^[\x20-\x7E\n]+$/.test(a), 'ASCII (R5)');
+  assert.ok(cabe(a));
+});

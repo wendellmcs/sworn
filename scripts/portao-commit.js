@@ -168,6 +168,8 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   }
   if (!projeto || projeto.portaoCommit === false) return null;
   const s = estado.ler(e.session_id);
+  // s379: a temporaria que o proprio comando cria (`T=$(mktemp -d) && git -C "$T" commit`) nao tem arquivo tocado
+  if (commit.commitNaTemporariaNova(comando, e.tool_name)) return null;
   const pasta = commit.pastaDoComando(comando, e.tool_name);
   const design = require('./lib/design.js');
   const lista = commit.pendentes(tocadosDoCommit(s, raiz), s.revisadosAprovados, raiz,

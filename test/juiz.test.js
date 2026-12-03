@@ -429,6 +429,14 @@ test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda 
     assert.match(nega.hookSpecificOutput.permissionDecisionReason, /model: "sonnet"/);
     assert.match(nega.hookSpecificOutput.permissionDecisionReason, /modo auto/);
     assert.strictEqual(nega.hookSpecificOutput.updatedInput, undefined, 'no modo auto nada se reescreve');
+    // s380: a ronda 2 vai um degrau abaixo do juiz (D829), e a negacao diz isso, nao "um modelo acima"
+    // (noutra sessao: o guia que ela guarda nao toca o estado que este teste confere abaixo)
+    const r2 = despacho({ subagent_type: 'sworn:inspector', prompt: 'x /p/.claude/sworn/revisao/a.js/2/vereditos y' },
+      { session_id: 'auto2' });
+    assert.match(r2.hookSpecificOutput.permissionDecisionReason, /model: "haiku"/);
+    assert.match(r2.hookSpecificOutput.permissionDecisionReason, /abaixo/);
+    assert.doesNotMatch(r2.hookSpecificOutput.permissionDecisionReason, /acima/);
+    assert.doesNotMatch(nega.hookSpecificOutput.permissionDecisionReason, /abaixo/);
     // reenviado com o modelo do juiz: passa como veio, e o guia do sonnet fica para o inspetor
     assert.strictEqual(despacho({ subagent_type: 'sworn:inspector', model: 'sonnet', prompt: 'lente' }), null);
     assert.strictEqual(guardado()['sworn:inspector'], 'sonnet');

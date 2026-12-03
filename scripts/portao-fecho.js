@@ -909,7 +909,9 @@ io.blindar(function () {
       vermelhoAntes.motivoDoFecho(s.testesSemVermelho, e.last_assistant_message, projeto, cwd);
     const nada = !doLaco && !semEvidencia && !semRecibo && !semReproducao && !semResultado && !semVermelho &&
       !semPrompt && !doTurno.length;
-    if (nada) return encerrarOuSeguir(e, s, projeto, planoIlegivel);
+    // Item 10 do radar (D943): o "corrigido" que descreve um contorno vai ao dono junto do aviso do plano; nao barra.
+    const contorno = evidencia.avisoDeContorno(e.last_assistant_message);
+    if (nada) return encerrarOuSeguir(e, s, projeto, [planoIlegivel, contorno].filter(Boolean).join('\n\n') || null);
 
     const motivos = [];
     if (planoIlegivel) motivos.push(planoIlegivel);
@@ -924,6 +926,8 @@ io.blindar(function () {
       s.contadores.teste_sem_vermelho = (s.contadores.teste_sem_vermelho || 0) + 1;
       motivos.push(semVermelho);
     }
+    // revisao s380 (P2): barrado por outro motivo, o aviso do contorno vai junto, senao some com a resposta refeita
+    if (contorno) motivos.push(contorno);
     barrar(e, s, motivos.concat(doTurno), semPrompt);
   });
 });

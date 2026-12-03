@@ -2969,3 +2969,28 @@ test('H15(b): pela ponte o advisor nunca esta ligado - ele so existe no Claude C
     assert.strictEqual(advisor.ligado(dir, { CLAUDE_CONFIG_DIR: config, SWORN_PONTE: '0' }), true, 'so o "1" da ponte');
   });
 });
+
+// Item 10 do radar (D943): o "corrigido" que descreve um contorno sai como aviso ao dono, sem barrar o fecho.
+test('fecho item 10: corrigido com contorno avisa o dono e nao barra', () => {
+  comTmp((tmp) => {
+    rodar('marcar-trabalho.js', { session_id: 'c10', cwd: tmp, tool_name: 'Edit' }, tmp);
+    const r = rodar('portao-fecho.js', {
+      session_id: 'c10', cwd: tmp, hook_event_name: 'Stop',
+      last_assistant_message: 'Corrigido: contornei o erro com um try/catch.\n```\nℹ tests 2\nℹ pass 2\nℹ fail 0\n```'
+    }, tmp);
+    assert.ok(r.json && /mitigad/.test(r.json.systemMessage || ''), 'avisa: ' + r.stdout);
+    assert.notStrictEqual(r.json.decision, 'block', 'nao barra: ' + r.stdout);
+  });
+});
+
+test('fecho item 10: o fecho barrado por outro motivo tambem leva o aviso do contorno (revisao s380, P2)', () => {
+  comTmp((tmp) => {
+    rodar('marcar-trabalho.js', { session_id: 'c10b', cwd: tmp, tool_name: 'Edit' }, tmp);
+    const r = rodar('portao-fecho.js', {
+      session_id: 'c10b', cwd: tmp, hook_event_name: 'Stop',
+      last_assistant_message: 'Corrigido: contornei o erro com um try/catch. Os testes passam.'
+    }, tmp);
+    assert.strictEqual(r.json && r.json.decision, 'block', 'barra pela falta de bloco: ' + r.stdout);
+    assert.match(r.json.reason || '', /mitigad/, 'o motivo traz o aviso: ' + r.stdout);
+  });
+});

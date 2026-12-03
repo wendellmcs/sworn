@@ -122,12 +122,100 @@ function permitirComAviso(e, s, avisos, rota) {
 }
 
 /**
- * G4a (D928): a rota do roteador.js pega carona na saida que ja permite, como o aviso do X2a: a 1a edicao de um tipo
- * de arquivo na sessao (tela, plano, etapa marcada, AAA) leva a linha da skill do sworn no additionalContext. Nunca na
- * negacao, no subagente nem no apagar. Qualquer falha devolve a saida como veio: a rota nunca muda a decisao.
+ * G4a (D928): os avisos que pegam carona na saida que ja permite, como o do X2a: a rota do roteador.js (a 1a edicao de
+ * um tipo de arquivo na sessao - tela, plano, etapa marcada, AAA - leva a linha da skill do sworn; nunca no subagente
+ * nem no apagar), a espera do handoff (comEspera) e o aviso de acessibilidade do item 9 (`rota.a11y`, calculado antes
+ * das travas; vale tambem no subagente, que escreve estilo como qualquer um). Nunca na negacao. Qualquer falha
+ * devolve a saida como veio: nenhum aviso muda a decisao.
  */
 function comRota(e, rota, saida) {
-  return comEspera(comRotaSo(e, rota, saida));
+  return juntarContexto(comEspera(comRotaSo(e, rota, saida)), rota && rota.a11y);
+}
+
+/** Junta `texto` ao additionalContext da saida que permite, depois do que ja havia, separado por linha em branco. */
+function juntarContexto(saida, texto) {
+  if (!texto) return saida;
+  const hs = (saida && saida.hookSpecificOutput) || {};
+  const ctx = hs.additionalContext ? hs.additionalContext + '\n\n' + texto : texto;
+  return Object.assign({}, saida || {}, { hookSpecificOutput: Object.assign({}, hs,
+    { hookEventName: 'PreToolUse', additionalContext: ctx }) });
+}
+
+/**
+ * Item 9 do radar (s380): duas regras de acessibilidade no arquivo de estilo, com ou sem design.json, so aviso. O foco
+ * tirado (`outline: none/0`) sem regra de `:focus`/`:focus-visible` no arquivo, e a animacao ou transicao sem
+ * `prefers-reduced-motion` no arquivo. Compara o arquivo inteiro antes e depois da edicao: avisa so quando a edicao
+ * acrescenta a declaracao e o arquivo, depois dela, fica sem o remedio (o remedio que a edicao apaga nao vale).
+ */
+const RE_SEM_FOCO = /(?:^|[\s;{])outline(?:-style|-width)?\s*:\s*(?:none|0(?:px|rem|em)?)\s*(?:!important\s*)?(?=[;}\n]|$)/gim;
+const RE_FOCO = /:focus(?:-visible)?(?![\w-])/i;
+const RE_MOVIMENTO = /(?:^|[\s;{])(?:animation(?:-name)?|transition(?:-property)?)\s*:\s*[^;{}\n]*[^;{}\s]/gim;
+const RE_PARADO = /^(?:none|initial|unset|inherit|revert)$/i;
+const RE_DURACAO = /(?:^|[\s,])[+-]?(\d*\.?\d+)m?s(?![\w-])/gi;
+/** A declaracao de movimento que de fato anima: nem palavra que desliga, nem so duracoes zero (`all 0s`). */
+function anima(declaracao) {
+  const valor = declaracao.replace(/^[^:]*:/, '').replace(/!important\s*$/i, '').trim();
+  if (RE_PARADO.test(valor)) return false;
+  const duracoes = [];
+  let m;
+  RE_DURACAO.lastIndex = 0;
+  while ((m = RE_DURACAO.exec(valor))) duracoes.push(Number(m[1]));
+  return !(duracoes.length && duracoes.every(function (d) { return d === 0; }));
+}
+const RE_REDUZIDO = /prefers-reduced-motion/i;
+
+function semComentarioCss(t) { return String(t || '').replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' '); }
+
+/** A primeira declaracao que aparece mais vezes depois que antes (a que a edicao escreveu), sem o `;`/`{` da frente;
+ *  null quando nenhuma cresceu. */
+function declaracaoNova(re, velho, novo, conta) {
+  const limpar = function (m) { return m.replace(/^[\s;{]+/, '').trim(); };
+  const vale = conta || function () { return true; };
+  const antes = (velho.match(re) || []).map(limpar).filter(vale);
+  const depois = (novo.match(re) || []).map(limpar).filter(vale);
+  if (depois.length <= antes.length) return null;
+  for (const d of depois) {
+    const i = antes.indexOf(d);
+    if (i === -1) return d;
+    antes.splice(i, 1);
+  }
+  return depois[0];
+}
+
+/** `antes` e `depois` sao o arquivo inteiro (antes: '' no arquivo novo). O texto do aviso, ou null. */
+function avisoDeAcessibilidade(alvo, antes, depois) {
+  const velho = semComentarioCss(antes);
+  const novo = semComentarioCss(depois);
+  const partes = [];
+  const foco = declaracaoNova(RE_SEM_FOCO, velho, novo);
+  if (foco && !RE_FOCO.test(novo)) {
+    partes.push('`' + foco + '` tira o contorno do foco e o arquivo fica sem regra `:focus` ou `:focus-visible`, ' +
+      'entao quem usa o teclado nao ve onde esta. Conserto: ponha `<seletor>:focus-visible { outline: 2px solid; }` ' +
+      'para o mesmo seletor');
+  }
+  const movimento = declaracaoNova(RE_MOVIMENTO, velho, novo, anima);
+  if (movimento && !RE_REDUZIDO.test(novo)) {
+    partes.push('animacao ou transicao nova e o arquivo fica sem `@media (prefers-reduced-motion: reduce)`. Conserto: ' +
+      'ponha esse bloco desligando o movimento (`animation: none; transition: none;`) nos mesmos seletores');
+  }
+  return partes.length
+    ? 'sworn (acessibilidade, so aviso: a edicao passou): ' + alvo + ': ' + partes.join('. ') + '.'
+    : null;
+}
+
+/** O aviso do item 9 para esta edicao (Write ou Edit de arquivo de estilo), ou null. `lerDisco` devolve o arquivo do
+ *  disco como lerMedido. O NotebookEdit fica de fora (notebook nao e estilo). Falha so tira o aviso. */
+function avisoDaEdicao(alvo, entrada, projeto, lerDisco) {
+  try {
+    if (typeof entrada.content !== 'string' && typeof entrada.new_string !== 'string') return null;
+    if (!design.ehArquivoDeEstilo(alvo, projeto)) return null;
+    const lido = lerDisco();
+    // acima da medida o arquivo nao se le inteiro: sem aviso, nunca um aviso falso de "sem remedio"
+    if (lido === GRANDE) return null;
+    const antes = typeof lido === 'string' ? lido : '';
+    const depois = escopoLib.conteudoDepois(antes, entrada);
+    return depois === null ? null : avisoDeAcessibilidade(alvo, antes, depois);
+  } catch (err) { return null; } // fail-open: o aviso nunca muda a decisao
 }
 
 /** P6 item 1 (s378): o aviso da espera do handoff (1b), quando ha, vai no additionalContext da saida que permite. So
@@ -140,10 +228,7 @@ function comEspera(saida) {
     if (x.ordemDoCompact && typeof x.ordemDoCompact === 'object') x.ordemDoCompact.esperaAvisada = true;
     return x;
   });
-  const hs = (saida && saida.hookSpecificOutput) || {};
-  const ctx = hs.additionalContext ? hs.additionalContext + '\n\n' + avisoDaEspera : avisoDaEspera;
-  return Object.assign({}, saida || {}, { hookSpecificOutput: Object.assign({}, hs,
-    { hookEventName: 'PreToolUse', additionalContext: ctx }) });
+  return juntarContexto(saida, avisoDaEspera);
 }
 
 function comRotaSo(e, rota, saida) {
@@ -243,6 +328,14 @@ io.blindar(function () {
     const s = estado.ler(e.session_id);
     // G4a: o que a rota precisa para dizer o tipo da edicao (comRota, so nas saidas que permitem).
     const rota = { alvo: alvo, entrada: entrada, projeto: projeto, cwd: cwd };
+    // O alvo do disco, lido uma vez so (o aviso do item 9 e o design o comparam inteiro); `undefined` = ainda nao lido.
+    let discoLido;
+    const discoDoAlvo = function () {
+      if (discoLido === undefined) discoLido = lerMedido(path.join(base, alvo), BYTES_COMPARADOS);
+      return discoLido;
+    };
+    // Item 9 (s380): com ou sem projeto.json e design.json; sai so nas saidas que permitem (comRota).
+    rota.a11y = avisoDaEdicao(alvo, entrada, projeto, discoDoAlvo);
     const esc = escopoLib.carregar(cwd, s.frente);
     const arquivoEmVigor = escopoLib.arquivoEmVigor(cwd, s.frente);
     // X2a e X2b sao calculados AQUI, antes de qualquer decisao: nenhuma saida
@@ -262,7 +355,7 @@ io.blindar(function () {
         ? catraca.afrouxou(entrada.old_string, entrada.new_string) : [];
       if (!frouxo.length) {
         // fail-open: o arquivo que nao existe ou nao se le nao se compara inteiro (so o trecho do Edit, acima)
-        const atual = lerMedido(path.join(base, alvo), BYTES_COMPARADOS);
+        const atual = discoDoAlvo();
         if (atual === GRANDE) {
           // fail-closed: acima da medida o arquivo inteiro nao se compara, e o trecho sozinho nao basta (A2-02)
           incrementar(e.session_id, 'catraca_afrouxada');
@@ -294,7 +387,7 @@ io.blindar(function () {
       // medida), nada desconta: o lado estrito.
       let antes;
       if (typeof entrada.content === 'string' || typeof entrada.new_source === 'string') {
-        const atual = lerMedido(path.join(base, alvo), BYTES_COMPARADOS);
+        const atual = discoDoAlvo();
         if (typeof atual === 'string') antes = typeof entrada.new_source === 'string' ? antesDaCelula(atual, entrada) : atual;
       } else if (typeof entrada.old_string === 'string') {
         antes = entrada.old_string;

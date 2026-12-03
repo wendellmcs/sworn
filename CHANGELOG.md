@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.98.14 — o foco e o movimento no estilo, mesmo sem design.json
+
+**Novo**
+
+- **O portão de escopo avisa duas regras de acessibilidade no arquivo de estilo** (`scripts/portao-escopo.js`), com ou
+  sem `design.json` e com ou sem `projeto.json`. A edição que tira o contorno do foco (`outline: none`, `outline: 0`,
+  `outline-width: 0`, `outline-style: none`) e deixa o arquivo sem regra `:focus` ou `:focus-visible` leva um aviso; a
+  que põe animação ou transição e deixa o arquivo sem `@media (prefers-reduced-motion: reduce)` também (`none`, `0s`,
+  `0ms`, `initial`, `unset`, `inherit` e `revert` não contam como movimento, nem o valor só com durações zero, como
+  `all 0s`). O aviso compara
+  o arquivo inteiro antes e depois da edição: o que já estava não avisa, e o remédio que a própria edição apaga não
+  cala o aviso. O texto cita a declaração escrita e o conserto. Só avisa: a edição passa. O arquivo acima de 32 MB,
+  que o portão não lê inteiro, fica sem aviso.
+
+## 0.98.13 — o contorno não é conserto
+
+**Novo**
+
+- **O fecho avisa quando o "corrigido" descreve um contorno** (`scripts/lib/evidencia.js`, `scripts/portao-fecho.js`).
+  A resposta que diz que corrigiu ("corrigi", "resolvido", "fixed") e no mesmo texto descreve um contorno
+  ("workaround", "paliativo", "mitigado", "gambiarra") agora leva um aviso ao dono: contorno é mitigado, não corrigido,
+  e a causa segue aberta até um teste mostrar o caminho certo. A palavra negada ("não corrigi", "sem workaround",
+  "nenhum paliativo", "isn't a workaround", "no workaround") e o texto dentro de bloco de código não contam, e a
+  negação para no fim da frase. O aviso não barra o fecho; quando o
+  fecho barra por outro motivo (a falta de evidência, por exemplo), o aviso vai junto do motivo.
+- **A rota de bug ensina três passos a mais** (`scripts/lib/roteador.js`): quando o dono diz que já funcionou, achar o
+  commit que mudou com `git log -S "<trecho>"` antes de perguntar; defeito de tela só fecha com a captura da tela
+  depois do conserto; contorno (try/catch, return null, retry) se diz mitigado.
+
+## 0.98.12 — a negação do inspetor diz a regra da ronda
+
+**Corrigido**
+
+- **A negação do modo auto explica o modelo de cada ronda** (`scripts/portao-juiz.js`). Antes, a negação sempre
+  dizia que a revisão usa "um modelo acima do desta conversa", mesmo quando pedia um modelo abaixo dela, nas rondas 2
+  e 3. Agora a ronda 1 diz que usa o juiz, um degrau acima da conversa (o mesmo modelo, no topo), e da ronda 2 em
+  diante diz que a revisão só confere, um degrau abaixo do juiz.
+
+## 0.98.11 — o commit escondido e a variável na pasta
+
+**Corrigido**
+
+- **O portão de commit vê o commit escondido** (`scripts/lib/commit.js`). Antes, só o `git commit` à vista caía no portão. Agora também cai o
+  commit por quatro caminhos:
+  - o apelido dado no próprio comando (`git -c alias.ci=commit ci`, também em cadeia e com `!`);
+  - o subcomando montado por variável ou crase;
+  - a expansão de chaves que fala `commit`;
+  - o roteiro mandado pela entrada a um `bash` ou `sh`.
+
+  O apelido gravado no `.gitconfig` ainda não se lê.
+- **A variável de ambiente na pasta do commit se resolve.** `Set-Location $env:TEMP\rep` e `cd "$HOME/rep"` levavam
+  o portão a julgar a pasta errada. Agora a variável vale o valor do ambiente. Ela fica sem resolver, e o portão cobra
+  todos os repositórios como antes, em quatro casos:
+  - o comando pode mudá-la (`X=…`, `for X in`, `read X`, `$env:X =`, mesmo com o nome partido por aspas);
+  - o comando lê um roteiro (`source`, `.`);
+  - o comando roda texto como código (`eval`, `iex`);
+  - a variável é o `PWD` ou o `OLDPWD`.
+- **O arquivo de teste conta os 4 inspetores da revisão**, e não os da família inteira, no aviso de commit sem
+  revisão.
+
+## 0.98.10 — a ronda sem voto e o commit na pasta temporária
+
+**Corrigido**
+
+- **A revisão cega não abre a ronda seguinte sobre uma ronda ainda sem voto** (`scripts/preparar-revisao.js`). Antes,
+  a ronda que ficou sem veredito nenhum contava como seca e ajudava a aprovar o arquivo sem inspetor algum. Agora a
+  preparação recusa, diz qual ronda falta votar e aponta o `--refazer` para preparar a mesma ronda de novo. A pasta de
+  votos que não se lê também recusa, com a causa. Nada é gravado na recusa.
+- **O portão de commit deixa passar o commit numa pasta temporária que o próprio comando cria**
+  (`scripts/lib/commit.js`, `scripts/portao-commit.js`). `T=$(mktemp -d) && git -C "$T" ...` caía no portão com os
+  arquivos do projeto, porque a pasta com variável não se resolvia. Só passa a forma estreita: o `mktemp -d` sem pasta,
+  seguido de `&&`, e cada trecho depois um `git -C "$T"` (ou uma subpasta dela) sem outro `-C`, sem `$`, crase,
+  parênteses, chaves, barra invertida, `&` ou `!`, e sem `--git-dir`, `--work-tree`, `core.worktree` ou `include`
+  (também com o `-c` colado, `-ccore.worktree=..`). Qualquer outra forma segue no portão como antes, e no PowerShell
+  nada muda.
+
 ## 0.98.9 — o README e o CLAUDE.md conferidos contra o disco
 
 **Novo**

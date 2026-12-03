@@ -727,3 +727,12 @@ test('roteador pela ponte: a linha manda ler o SKILL.md inteiro, e a rota AAA na
     if (antes === undefined) delete process.env.SWORN_PONTE; else process.env.SWORN_PONTE = antes;
   }
 });
+
+// Item 10 do radar (D943): a rota de defeito tambem manda procurar quando funcionou (git log -S), fechar o defeito de
+// tela com a captura e chamar de mitigado o contorno.
+test('roteador item 10: a rota bug traz o git log -S, a captura da tela e o mitigado', () => {
+  const t = roteador.dar({}, ['bug']).textos.join('\n');
+  assert.ok(/git log -S/.test(t), t);
+  assert.ok(/captura/.test(t), t);
+  assert.ok(/mitigad/.test(t), t);
+});

@@ -108,9 +108,15 @@ function guardarGuia(sessaoId, nome, familia) {
   } catch (err) { return false; /* fail-open: sem o guia guardado */ }
 }
 
-/** A negacao do modo auto: o modelo certo e, so quando o guia ficou guardado para a abertura, o aviso dele. */
-function motivoDoJuiz(model, comGuia) {
-  return 'sworn - a revisao usa um modelo acima do desta conversa: despache este agente de novo com model: "' + model +
+/**
+ * A negacao do modo auto: o modelo certo, a regra da ronda (D829: a 1 no juiz, as 2 e 3 um degrau abaixo dele) e, so
+ * quando o guia ficou guardado para a abertura, o aviso dele.
+ */
+function motivoDoJuiz(model, comGuia, conferencia) {
+  const regra = conferencia
+    ? 'da ronda 2 em diante a revisao so confere e usa um modelo um degrau abaixo do juiz da ronda 1'
+    : 'a ronda 1 da revisao usa o juiz, um degrau acima do modelo desta conversa (o mesmo, no topo)';
+  return 'sworn - ' + regra + ': despache este agente de novo com model: "' + model +
     '", o resto igual. No modo auto o sworn nao muda a chamada por conta propria (uma chamada mudada pelo gancho faz o ' +
     'modo auto recusar esta e as outras da mesma resposta)' +
     (comGuia ? '; o guia do modelo chega ao agente quando ele abrir.' : '.');
@@ -152,7 +158,9 @@ io.blindar(function () {
     const comGuia = novo.prompt !== pedido.prompt;
     const guardou = naAbertura && guardarGuia(e.session_id, nome, comGuia ? familia : null);
     if (auto) {
-      if (novo.model !== pedido.model) return io.negarFerramenta(motivoDoJuiz(novo.model, comGuia && guardou));
+      if (novo.model !== pedido.model) {
+        return io.negarFerramenta(motivoDoJuiz(novo.model, comGuia && guardou, juiz.rondaDoPedido(pedido.prompt) >= 2));
+      }
       return io.permitir();
     }
     if (guardou) novo.prompt = pedido.prompt;

@@ -1304,3 +1304,146 @@ test('H12b: sem projeto.json o segredo no handoff nega do mesmo jeito', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+// Item 9 do radar (s380): duas regras de acessibilidade no estilo, com ou sem design.json, so aviso (nunca nega). O
+// foco tirado (`outline: none/0`) sem `:focus`/`:focus-visible` no arquivo, e a animacao ou transicao sem
+// `prefers-reduced-motion` no arquivo. Vale so o que a edicao acrescenta: o que ja estava no old_string nao avisa.
+function avisoA11y(r) {
+  const ctx = (r.json && r.json.hookSpecificOutput && r.json.hookSpecificOutput.additionalContext) || '';
+  return ctx.split('\n\n').filter((t) => /^sworn \(acessibilidade[,)]/.test(t)).join('\n\n');
+}
+
+test('item 9: outline none e animacao sem o par de acessibilidade avisam no additionalContext, sem negar', () => {
+  comTmp((tmp) => {
+    const dir = montarProjeto();
+    try {
+      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(dir, 'src/a.css', '.a { color: red; }\n');
+      const foco = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; outline: none; }', 'i9-1'), tmp);
+      liberou(foco);
+      assert.match(avisoA11y(foco), /outline/);
+      assert.match(avisoA11y(foco), /:focus-visible/);
+      assert.ok(!/reduced-motion/.test(avisoA11y(foco)), 'sem animacao, o aviso de movimento nao entra');
+      const zero = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; outline: 0 }', 'i9-1b'), tmp);
+      liberou(zero);
+      assert.match(avisoA11y(zero), /outline/);
+      const mov = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; transition: opacity .2s; }', 'i9-2'), tmp);
+      liberou(mov);
+      assert.match(avisoA11y(mov), /prefers-reduced-motion/);
+      assert.ok(!/outline/.test(avisoA11y(mov)), 'sem outline, o aviso de foco nao entra');
+      const quadro = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; animation: gira 1s; }', 'i9-2b'), tmp);
+      liberou(quadro);
+      assert.match(avisoA11y(quadro), /prefers-reduced-motion/);
+      const desliga = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; transition: none; }', 'i9-2c'), tmp);
+      liberou(desliga);
+      assert.strictEqual(avisoA11y(desliga), '', 'transition: none nao anima');
+      const misto = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; transition: opacity 0s, color .2s; }', 'i9-2e'), tmp);
+      liberou(misto);
+      assert.match(avisoA11y(misto), /prefers-reduced-motion/, 'uma duracao acima de zero ja anima');
+      const soNome = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; animation-name: gira; }', 'i9-2f'), tmp);
+      liberou(soNome);
+      assert.match(avisoA11y(soNome), /prefers-reduced-motion/, 'o nome sem duracao conta: a duracao pode vir de outra regra');
+      for (const valor of ['transition: 0s', 'transition-duration: 0ms', 'animation-name: initial', 'animation: unset',
+        'transition: all 0s', 'transition: opacity 0ms ease !important', 'animation: none !important']) {
+        const parado = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; ' + valor + '; }', 'i9-2d'), tmp);
+        liberou(parado);
+        assert.strictEqual(avisoA11y(parado), '', valor + ' nao anima');
+      }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('item 9: o par no arquivo, o valor que ja estava e o Write com o par calam o aviso', () => {
+  comTmp((tmp) => {
+    const dir = montarProjeto();
+    try {
+      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(dir, 'src/b.css', '.b { color: red; }\n.b:focus-visible { outline: 2px solid; }\n' +
+        '@media (prefers-reduced-motion: reduce) { * { animation: none; } }\n');
+      const comPar = rodar(editar(dir, 'src/b.css', '.b { color: red; }', '.b { color: red; outline: none; transition: color .2s; }', 'i9-3'), tmp);
+      liberou(comPar);
+      assert.strictEqual(avisoA11y(comPar), '', 'o arquivo ja tem o foco visivel e o movimento reduzido');
+      escrever(dir, 'src/c.css', '.c { outline: none; transition: color .2s; }\n');
+      const jaEstava = rodar(editar(dir, 'src/c.css', '.c { outline: none; transition: color .2s; }',
+        '.c { outline: none; transition: color .2s; color: red; }', 'i9-4'), tmp);
+      liberou(jaEstava);
+      assert.strictEqual(avisoA11y(jaEstava), '', 'o outline e a transicao ja estavam no old_string');
+      escrever(dir, 'src/d.css', '');
+      const inteiro = rodar(escritaInteira(dir, 'src/d.css', '.d { outline: none; animation: x 1s; }\n' +
+        '.d:focus { box-shadow: 0 0 0 2px; }\n@media (prefers-reduced-motion: reduce) { .d { animation: none; } }\n', 'i9-5'), tmp);
+      liberou(inteiro);
+      assert.strictEqual(avisoA11y(inteiro), '', 'o Write traz o par no proprio conteudo');
+      escrever(dir, 'src/e.md', 'x\n');
+      const md = rodar(editar(dir, 'src/e.md', 'x', 'outline: none; transition: a 1s', 'i9-6'), tmp);
+      liberou(md);
+      assert.strictEqual(avisoA11y(md), '', 'so arquivo de estilo');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('item 9: sem projeto.json e com design.json o aviso sai igual', () => {
+  comTmp((tmp) => {
+    const sem = comum.temporaria('sworn-sem-proj-');
+    const com = montarProjeto();
+    try {
+      const r = rodar(escritaInteira(sem, 'src/a.css', '.a { outline: none; }\n', 'i9-7'), tmp);
+      liberou(r);
+      assert.match(avisoA11y(r), /outline/);
+      escrever(com, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(com, '.claude/sworn/design.json', DESIGN_BRANCO);
+      escrever(com, 'src/a.css', '');
+      const d = rodar(escritaInteira(com, 'src/a.css', '.a { outline: none; transition: color .2s; }\n', 'i9-8'), tmp);
+      liberou(d);
+      assert.match(avisoA11y(d), /outline/);
+      assert.match(avisoA11y(d), /prefers-reduced-motion/);
+    } finally {
+      fs.rmSync(sem, { recursive: true, force: true });
+      fs.rmSync(com, { recursive: true, force: true });
+    }
+  });
+});
+
+// Ronda 1 do item 9 (s380): o Edit se mede no arquivo DEPOIS da edicao (o par que ele apaga nao cala o aviso), o
+// arquivo acima da medida nao da aviso falso, e a mensagem diz a declaracao escrita, o conserto e que a edicao passou.
+test('item 9: o Edit que apaga o unico :focus avisa, e a mensagem diz a declaracao, o conserto e que so avisa', () => {
+  comTmp((tmp) => {
+    const dir = montarProjeto();
+    try {
+      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(dir, 'src/f.css', '.f { color: red; }\n.f:focus-visible { outline: 2px solid; }\n' +
+        '@media (prefers-reduced-motion: reduce) { .f { transition: none; } }\n');
+      const apaga = rodar(editar(dir, 'src/f.css', '.f:focus-visible { outline: 2px solid; }', '.f { outline: none; }', 'i9-9'), tmp);
+      liberou(apaga);
+      assert.match(avisoA11y(apaga), /outline: none/, 'o Edit apagou o unico :focus-visible do arquivo');
+      const reduz = rodar(editar(dir, 'src/f.css', '@media (prefers-reduced-motion: reduce) { .f { transition: none; } }',
+        '.f { transition: color .2s; }', 'i9-10'), tmp);
+      liberou(reduz);
+      assert.match(avisoA11y(reduz), /prefers-reduced-motion/, 'o Edit apagou o unico prefers-reduced-motion');
+      escrever(dir, 'src/g.css', '.g { color: red; }\n');
+      const largura = rodar(editar(dir, 'src/g.css', '.g { color: red; }', '.g { color: red; outline-width: 0px; }', 'i9-11'), tmp);
+      liberou(largura);
+      const texto = avisoA11y(largura);
+      assert.match(texto, /`outline-width: 0px`/, 'a mensagem cita a declaracao que a edicao escreveu');
+      assert.match(texto, /:focus-visible \{/, 'a mensagem mostra o conserto');
+      assert.match(texto, /so aviso/i, 'a mensagem diz que a edicao passou');
+      assert.ok(!/\bo par\b/.test(texto), 'sem o jargao "o par"');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('item 9: o arquivo acima de 32 MB nao da aviso falso de foco', () => {
+  comTmp((tmp) => {
+    const sem = comum.temporaria('sworn-sem-proj-');
+    try {
+      escrever(sem, 'src/h.css', '/* ' + 'x'.repeat(33 * 1024 * 1024) + ' */\n.h:focus-visible { outline: 2px solid; }\n' +
+        '.i { outline: none; }\n.h { color: red; }\n');
+      const r = rodar(editar(sem, 'src/h.css', '.h { color: red; }', '.h { color: red; outline: none; }', 'i9-12'), tmp);
+      liberou(r);
+      assert.strictEqual(avisoA11y(r), '', 'acima da medida o arquivo nao se le inteiro: sem aviso, nunca aviso falso');
+      // o Write por cima: o `outline: none` ja estava no arquivo que nao se leu; sem o antes, nada conta como novo
+      const w = rodar(escritaInteira(sem, 'src/h.css', '.i { outline: none; }\n', 'i9-13'), tmp);
+      liberou(w);
+      assert.strictEqual(avisoA11y(w), '', 'o Write sobre o arquivo grande nao conta como novo o que nao se pode comparar');
+    } finally { fs.rmSync(sem, { recursive: true, force: true }); }
+  });
+});
