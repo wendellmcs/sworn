@@ -282,7 +282,9 @@ const CAMPOS_DO_TURNO = ['trabalhoReal', 'bloqueouNesteTurno', 'buscouNesteTurno
   // o descarta como a todo campo do turno.
   'trabalhoDepoisDoHandoff',
   // s369 (A6): quantas vezes o fecho barrou a parada com trabalho por fazer neste turno (teto TETO_DA_PARADA).
-  'paradaSemDono'];
+  'paradaSemDono',
+  // D960: os avisos dados neste turno que ainda esperam a acao pedida (lib/acerto.js); o fecho conta os que sobram.
+  'avisosEmAberto'];
 
 /** Os campos da sessao que este estado tem, para o fecho carregar adiante. */
 function camposDaSessao(s) {

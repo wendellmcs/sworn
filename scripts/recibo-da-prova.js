@@ -80,11 +80,15 @@ function tratar(e) {
   if (e.tool_name !== 'Bash' && e.tool_name !== 'PowerShell') return io.permitir();
   const ti = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {};
   const comando = typeof ti.command === 'string' ? ti.command : '';
-  if (!comando || ti.run_in_background === true) return io.permitir();
+  if (!comando) return io.permitir();
   const raiz = config.raizDoProjeto(e.cwd || process.cwd());
   const projeto = config.carregarProjeto(raiz);
-  if (!projeto) return io.permitir();
-  const provas = saude.provasEquivalentes(projeto.provaDePronto, raiz);
+  const provas = projeto ? saude.provasEquivalentes(projeto.provaDePronto, raiz) : [];
+  // D960: o comando que passou, o que falhou e o que foi para o segundo plano cumprem o aviso em aberto que pedia ele
+  // (a conferencia do pacote, mesmo sem projeto.json; o teste depois da area quente). Antes de toda saida abaixo.
+  require('./lib/acerto.js').verNoEstado(e.session_id, { comando: comando,
+    teste: projeto ? enxuta.ehComandoDeTeste(comando, provas) : false });
+  if (!projeto || ti.run_in_background === true) return io.permitir();
   const hora = new Date().toISOString();
   const recibo = { hora: hora, comando: semSegredo(comando).slice(0, 300) };
   if (e.hook_event_name === 'PostToolUseFailure') {

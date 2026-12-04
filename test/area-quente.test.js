@@ -159,6 +159,10 @@ test('avisoDaEdicao: a 1a edicao do quente avisa com a contagem e o rotulo de pr
     assert.match(t, /indicio \(proxy\) de risco/);
     assert.match(t, /nenhum defeito foi achado/);
     assert.match(t, /Leia o teste que cobre o trecho.*se nenhum teste cobre, escreva um\.$/);
+    // D960: o aviso dado fica em aberto para a medida do acerto, e conta o dado
+    const s = require('../scripts/lib/estado.js').ler('i7-a');
+    assert.deepStrictEqual(s.avisosEmAberto, [{ regra: 'area_quente', alvo: 'lib/quente.js' }], JSON.stringify(s));
+    assert.strictEqual(s.contadores.aviso_area_quente_dado, 1);
     assert.strictEqual(aq.avisoDaEdicao('i7-a', REPO, 'lib/quente.js', PROJETO, LENTO), null, 'uma vez por arquivo e sessao');
     assert.match(aq.avisoDaEdicao('i7-b', REPO, 'lib/quente.js', PROJETO, LENTO) || '', /area quente/, 'outra sessao avisa de novo');
   });

@@ -727,6 +727,23 @@ test('G4d: o uso das skills entra depois das ordens, contra a foto da marca; so 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// D960: o acerto de cada aviso sai contra a mesma foto, e a foto nova guarda as chaves dele.
+test('D960: o acerto dos avisos entra na auditoria contra a foto da marca, e a marca nova o guarda', () => {
+  const dir = temp('retro-aviso');
+  try {
+    escrever(dir, '.claude/sworn/auditoria.json', JSON.stringify({ ultima: new Date(AGORA - 7 * DIA).toISOString(),
+      ordens: { aviso_pacote_novo_dado: 1 } }));
+    contadores(dir, { aviso_pacote_novo_dado: 5, aviso_pacote_novo_acerto: 3, aviso_pacote_novo_falso_alarme: 1 });
+    const t = ap.avisoDaAuditoria(dir, PROJETO, { agora: AGORA, auditar: stub(limpo()) });
+    const linhas = t.split('\n');
+    assert.strictEqual(linhas[1], '- avisos dos ultimos 7 dias e o que o Claude fez com eles (avisos / com a acao pedida / turno fechado sem ela):', t);
+    assert.strictEqual(linhas[2], '  pacote novo 4/3/1 (75% com a acao pedida)', t);
+    assert.strictEqual(ap.pedeCorte(t), false);
+    assert.deepStrictEqual(lerMarcaBruta(dir).ordens,
+      { aviso_pacote_novo_dado: 5, aviso_pacote_novo_acerto: 3, aviso_pacote_novo_falso_alarme: 1 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ---- Plano 092: D573 (injetado da conversa anterior), D574 (atalhos a cada 30 dias), D576 (pasta e repositorios de dentro)
 
 const injetadoLib = require('../scripts/lib/injetado.js');

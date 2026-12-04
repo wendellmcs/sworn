@@ -287,6 +287,7 @@ function marcarRecusada(s, tipo) {
 const PREFIXO_USO = 'uso_skill_';
 const USO_DO_MANUAL = 'manual_do_projeto';
 const CHAVE_DE_USO = /^uso_skill_[a-z0-9_-]+$/;
+const CHAVE_DE_AVISO = /^aviso_[a-z0-9_]+_(?:dado|acerto|falso_alarme)$/;
 let skillsEmCache = null;
 
 /** As skills do plugin: as pastas de skills/ com SKILL.md, em ordem. Sem a pasta = []. */
@@ -334,7 +335,8 @@ function totaisDasOrdens(cwd) {
     }
     for (const chave of Object.keys(dados)) {
       const v = dados[chave];
-      if (CHAVE_DE_USO.test(chave) && typeof v === 'number' && isFinite(v)) saida[chave] = v;
+      // D960: os contadores do acerto de cada aviso (lib/acerto.js) entram na mesma foto da auditoria.
+      if ((CHAVE_DE_USO.test(chave) || CHAVE_DE_AVISO.test(chave)) && typeof v === 'number' && isFinite(v)) saida[chave] = v;
     }
   } catch (e) { /* sem contadores: nada disparou ainda */ }
   return saida;
@@ -417,5 +419,5 @@ module.exports = {
   ARQUIVO_INIT_RECUSADO, ordemDoCalibrar, ordemDoInit, recusarInit, naPonte, comoCarregar, motivoSemManual,
   TIPOS_DE_ORDEM, SKILL_DA_ORDEM, CUMPRE_O_VERMELHO,
   ROTULO, MANUAL, chaveDaOrdem, skillCumpre, marcarDada, marcarCumprida, vermelhoVisto, marcarRecusada, skillsDoPlugin, marcarUso,
-  totaisDasOrdens, linhasDasOrdens, linhasDoUso, arquivoDaRecusa
+  totaisDasOrdens, linhasDasOrdens, linhasDoUso, arquivoDaRecusa, deltaEntre, janelaDe
 };

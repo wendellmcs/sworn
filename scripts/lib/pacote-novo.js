@@ -329,4 +329,14 @@ function aviso(novos, naoLidos) {
   return linhas.join('\n');
 }
 
-module.exports = { ECOSSISTEMAS, GERENCIADORES, TETO_DO_AVISO, pacotesDoComando, pacotesNovos, aviso };
+/**
+ * D960: o comeco de cada comando de conferencia que o aviso mostra (o modelo ate o nome: "npm view zod"), um por pacote
+ * listado no aviso, que a medida do acerto (lib/acerto.js) procura nos comandos seguintes do turno.
+ */
+function conferencias(novos) {
+  return novos.slice(0, TETO_DO_AVISO).map(function (p) {
+    return ECOSSISTEMAS[p.eco].conferir.split('{p}')[0] + p.nome;
+  });
+}
+
+module.exports = { ECOSSISTEMAS, GERENCIADORES, TETO_DO_AVISO, pacotesDoComando, pacotesNovos, aviso, conferencias };

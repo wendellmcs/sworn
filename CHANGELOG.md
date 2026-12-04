@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.98.19 — o acerto de cada aviso
+
+**Novo**
+
+- **Três avisos medem o que o Claude fez com eles** (`scripts/lib/acerto.js`). O aviso da área quente, o do handoff
+  que cita caminho que não existe e o do pacote novo, ao sair, ficam em aberto no turno e contam
+  `aviso_<regra>_dado` em `.claude/sworn/contadores.json`. A ação que o aviso pede, feita no mesmo turno, conta
+  `aviso_<regra>_acerto`: um comando de teste rodou (área quente), o mesmo handoff foi gravado de novo sem o aviso
+  (handoff), o comando de conferência daquele pacote rodou, passando ou não (pacote novo). O aviso que o turno fecha
+  sem ela conta `aviso_<regra>_falso_alarme`. A auditoria automática mostra, por regra, os avisos dados, os que
+  tiveram a ação pedida, os que o turno fechou sem ela e a porcentagem, no mesmo intervalo das ordens. Só mede: nenhum aviso passa a barrar sem o seu sim,
+  regra a regra, depois de umas duas semanas de dados. O `uso.js` deixa essas chaves fora do total dos bloqueios. Os
+  outros avisos (leitura grande, commit, texto de fora) ficam fora: pedem cuidado, não uma ação que um evento de
+  ferramenta mostre.
+
 ## 0.98.18 — a dispensa de portão com validade
 
 **Novo**

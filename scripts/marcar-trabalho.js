@@ -217,7 +217,12 @@ io.blindar(function () {
           retomar.protegerPasta(require('node:path').join(raiz, retomar.PASTA));
           retomar.soltar(raiz, e.session_id);
           // R5 (D939): o handoff que cita o que nao existe no disco avisa ja, sem esperar o --conferir da skill
-          aviso = require('./lib/handoff-curto.js').avisoDeCitacao(raiz, require('node:path').resolve(raiz, alvo));
+          const gravado = require('node:path').resolve(raiz, alvo);
+          aviso = require('./lib/handoff-curto.js').avisoDeCitacao(raiz, gravado);
+          // D960: o aviso da citacao fica em aberto; o mesmo handoff regravado sem aviso o cumpre (lib/acerto.js)
+          const acerto = require('./lib/acerto.js');
+          if (aviso) acerto.avisar(e.session_id, 'handoff_cita', [gravado]);
+          else acerto.verNoEstado(e.session_id, { handoffLimpo: gravado });
         }
       }
     } catch (err) { aviso = null; }

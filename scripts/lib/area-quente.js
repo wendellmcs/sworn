@@ -145,6 +145,8 @@ function avisoDaEdicao(sessao, cwd, alvo, projeto, opcoes) {
       if (lista.indexOf(k) !== -1) return x; // outra edicao ao mesmo tempo ja avisou
       x.quentesAvisadas = lista.concat([k]).slice(-TETO_DE_AVISADOS);
       avisar = true;
+      // D960: o aviso fica em aberto ate um teste rodar no turno (acerto) ou o turno fechar sem ele (falso alarme)
+      x.avisosEmAberto = require('./acerto.js').avisado(x, 'area_quente', [k]);
       return x;
     });
     return avisar ? aviso(rel, par[1], historico.total) : null;

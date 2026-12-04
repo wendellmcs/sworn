@@ -18,6 +18,8 @@ io.blindar(function () {
     const naoLidos = [];
     const novos = pacoteNovo.pacotesNovos(pacotes, [config.raizDoProjeto(cwd), cwd], naoLidos);
     if (!novos.length) return io.permitir();
+    // D960: cada pacote do aviso fica em aberto ate o comando de conferencia dele rodar no turno (lib/acerto.js)
+    require('./lib/acerto.js').avisar(e.session_id, 'pacote_novo', pacoteNovo.conferencias(novos));
     io.permitir({ hookSpecificOutput: { hookEventName: 'PreToolUse',
       additionalContext: pacoteNovo.aviso(novos, naoLidos) } });
   });

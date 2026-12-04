@@ -1802,6 +1802,23 @@ quantas vezes a do projeto entrou no lugar do `sworn:playbook`:
 
 Sem nenhuma skill chamada no intervalo, a linha não sai.
 
+**O que o Claude fez com cada aviso.** Desde a 0.98.19, três avisos que só avisam medem o próprio acerto, sem barrar
+nada: o da área quente (rodar o teste depois da edição), o do handoff que cita caminho que não existe (gravar o handoff
+de novo, limpo) e o do pacote novo (rodar o comando de conferência que o aviso mostra, como `npm view <nome>`). O aviso
+dado conta `aviso_<regra>_dado`; a ação pedida, feita no mesmo turno, conta `aviso_<regra>_acerto`; o turno que fecha
+sem ela conta `aviso_<regra>_falso_alarme`. Com mais de 30 avisos esperando no mesmo turno, o mais velho sai da lista
+e já conta como turno fechado sem a ação. A auditoria automática mostra os três números por regra, no mesmo intervalo:
+
+~~~text
+- avisos dos ultimos 7 dias e o que o Claude fez com eles (avisos / com a acao pedida / turno fechado sem ela):
+  pacote novo 4/3/1 (75% com a acao pedida)
+  So medida: nenhum aviso vira bloqueio sem o seu sim, regra a regra, depois de ~2 semanas de dados; para isso, diga ao Claude qual regra deve passar a barrar.
+~~~
+
+Limite conhecido: o sworn não vê o dano que vem depois, então "seguiu sem dano" e "ignorou o aviso" contam igual como
+falso alarme; e a conferência do pacote só casa o comando que o aviso mostrou, não o `npm info` nem a busca na web.
+Sem nenhum aviso dado no intervalo, a linha não sai.
+
 Sem nada a cortar, essa parte sai sozinha, sem a ordem de auditar; nada disparado e nada a cortar segue em
 silêncio. O `uso.js` não soma essas chaves no total das travas. Limite conhecido: num projeto sem
 `.claude/sworn/`, o "nunca" do init não chega ao arquivo.

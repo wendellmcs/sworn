@@ -101,6 +101,12 @@ function encerrarTurno(e, s, avisoExtra) {
     process.stderr.write('sworn: o estado do fecho deste turno nao foi contado (' +
       require('./lib/escopo.js').ascii(require('./lib/texto.js').causaDoErro(err)).slice(0, 120) + ').\n');
   }
+  // D960: o aviso que o turno fecha sem a acao pedida conta como falso alarme, antes da descarga dos contadores.
+  // fail-open: a medida nao decide o fecho; sem ela, perde-se so a conta deste turno, e o stderr diz.
+  try { s.avisosEmAberto = require('./lib/acerto.js').fecharTurno(s); } catch (err) {
+    process.stderr.write('sworn: o acerto dos avisos deste turno nao foi contado (' +
+      require('./lib/escopo.js').ascii(require('./lib/texto.js').causaDoErro(err)).slice(0, 120) + ').\n');
+  }
   const contadores = s.contadores || {};
   estado.descarregar(cwd, contadores);
 
