@@ -43,6 +43,19 @@ function avisarUmaVez(sessao, marca, texto) {
   io.permitir({ systemMessage: t, hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: t } });
 }
 
+// Item 8 do radar (D955): o apagar de arquivo nomeado que passa leva ao agente quem cita o nome do arquivo de codigo
+// apagado (scripts/lib/alvo-apagar.js, quemCita). Sem permissionDecision: a pergunta de permissao normal segue. O cwd
+// vem do evento, sem cair no do processo. Qualquer falha sai no permitir de sempre: o aviso e acessorio.
+function permitirComQuemCita(e, comando, raiz) {
+  let texto = null;
+  try {
+    const nomes = destrutivo.arquivosNomeados(comando, e.tool_name) || destrutivo.arquivosDoGitRm(comando, e.tool_name);
+    if (nomes) texto = require('./lib/alvo-apagar.js').quemCita(nomes, e.cwd, raiz);
+  } catch (err) { texto = null; } // fail-open: o apagar ja passou pelas travas; so o aviso some
+  if (texto) return io.permitir({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: texto } });
+  return io.permitir();
+}
+
 /**
  * D785 item 4 (s369, 2.4): o `rm`/`Remove-Item` de arquivos nomeados (destrutivo.arquivosNomeados) passa quando CADA
  * arquivo existe como arquivo comum dentro do projeto, fora de `.claude/` e de `.git` (apagar o projeto.json desligaria
@@ -214,8 +227,8 @@ io.blindar(function () {
     // NEGO: quem escreveu sem colchetes le o motivo e corrige, e permitir
     // "rm -rf /" calado nao tem desfazer. O lado bloqueado e o contrario, e
     // por isso nao muda nesta rodada (D105).
-    const brutos = projeto && projeto.comandosLiberados;
-    const liberados = Array.isArray(brutos) ? brutos : [];
+    // D958 P1: so os padroes em vigor hoje (o texto, e o objeto ou a dispensa do destrutivo ate o fim do dia do `ate`).
+    const liberados = projetoLib.padroesEmVigor(projeto, 'destrutivo', require('./lib/guias-modelo.js').diaLocal(new Date()));
     for (const padrao of liberados) {
       // X1 um nivel abaixo: new RegExp faz ToString. [".*"] vira ".*", [] vira
       // "" (universal) e {} vira "[object Object]" - classe de caracteres COM
@@ -284,7 +297,7 @@ io.blindar(function () {
       try { estado.incrementar(e.session_id, 'comando_destrutivo'); } catch (err) { /* o balde vale menos */ }
       return io.negarFerramenta(destrutivo.motivo(comando, { motivo: destrutivo.MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR }));
     }
-    if (r.destrutivo && apagaSoNoEscopo(e, comando, raiz, projeto)) return io.permitir();
+    if (r.destrutivo && apagaSoNoEscopo(e, comando, raiz, projeto)) return permitirComQuemCita(e, comando, raiz);
     const fora = r.destrutivo ? null : apagarForaDoEscopo(e, comando, raiz, projeto);
     if (fora) {
       try { estado.incrementar(e.session_id, 'comando_destrutivo'); } catch (err) { /* o balde vale menos */ }
@@ -353,6 +366,6 @@ io.blindar(function () {
       avisarUmaVez(e.session_id, 'avisouBloqueadoInvalido', () => destrutivo.avisoRecusadas(recusadas));
     }
 
-    io.permitir();
+    permitirComQuemCita(e, comando, raiz);
   });
 });

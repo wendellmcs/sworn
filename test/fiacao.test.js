@@ -1890,6 +1890,34 @@ test('T3b: oferta, saude e correcao no mesmo prompt viram UM additionalContext, 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('item 6 (D957): a oferta leva a linha do estagio, lida do disco: sem plano, e com a caixa aberta do plano', () => {
+  const dir = temp('oferta-estagio');
+  try {
+    const sem = abrirComPrompt(dir, 'oe1', 'quero adicionar uma função de exportar').hookSpecificOutput.additionalContext;
+    const oferta = sem.indexOf('/sworn:radar');
+    const linha = sem.indexOf('sworn (estagio do pedido): nenhum plano nesta sessao');
+    assert.ok(oferta !== -1 && linha !== -1 && oferta < linha, 'a oferta e, depois dela, a linha do estagio: ' + sem);
+    assert.ok(!fs.existsSync(path.join(dir, '.claude')), 'o estagio so le: o gancho nao pode criar nada no projeto');
+    escrever(dir, 'p.md', '# P\n- [x] feito\n- [ ] item 2, a busca\n');
+    escrever(dir, '.claude/sworn/plano-ativo.json', JSON.stringify({ arquivo: 'p.md' }));
+    const ab = abrirComPrompt(dir, 'oe2', 'quero adicionar uma função de exportar').hookSpecificOutput.additionalContext;
+    assert.match(ab, /sworn \(estagio do pedido\): o plano desta sessao, p\.md, tem caixa aberta: "item 2, a busca"/);
+    assert.ok(/^[\x20-\x7E\n]+$/.test(ab), 'additionalContext tem de ser ASCII: ' + JSON.stringify(ab));
+    // so com a oferta: o 2o pedido da sessao nao traz nada, e o relato de bug nao traz o estagio
+    assert.strictEqual(abrirComPrompt(dir, 'oe2', 'quero adicionar uma funcionalidade de busca'), null);
+    assert.deepStrictEqual(abrirComPrompt(dir, 'oe3', 'o botão parou de funcionar'), SO_A_ROTA_DE_DEFEITO);
+    // sem plano-ativo.json, o plano vem da frente vinculada a sessao (o Plano: do Objetivo dela)
+    fs.rmSync(path.join(dir, '.claude', 'sworn', 'plano-ativo.json'));
+    escrever(dir, 'q.md', '# Q\n- [x] tudo feito\n');
+    escrever(dir, '.claude/sworn/escopos/omni.md', '**Objetivo:** a onda. Plano: `q.md`\n## Dentro\n- src/**\n');
+    const sessoes = path.join(dir, '_sessoes', 'sworn');
+    fs.mkdirSync(sessoes, { recursive: true });
+    fs.writeFileSync(path.join(sessoes, 'oe4.json'), JSON.stringify({ frente: 'omni' }), 'utf8');
+    const fe = abrirComPrompt(dir, 'oe4', 'quero adicionar uma função de exportar').hookSpecificOutput.additionalContext;
+    assert.match(fe, /sworn \(estagio do pedido\): o plano desta sessao, q\.md, tem todas as caixas marcadas/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // ------------------------------- Bloco A2 (D426): a auditoria roda sozinha na abertura, de N em N dias
 
 /** Projeto com a fonte canonica estourando o teto de 200 itens (205), para a auditoria ter o que avisar. */

@@ -125,11 +125,23 @@ function permitirComAviso(e, s, avisos, rota) {
  * G4a (D928): os avisos que pegam carona na saida que ja permite, como o do X2a: a rota do roteador.js (a 1a edicao de
  * um tipo de arquivo na sessao - tela, plano, etapa marcada, AAA - leva a linha da skill do sworn; nunca no subagente
  * nem no apagar), a espera do handoff (comEspera) e o aviso de acessibilidade do item 9 (`rota.a11y`, calculado antes
- * das travas; vale tambem no subagente, que escreve estilo como qualquer um). Nunca na negacao. Qualquer falha
- * devolve a saida como veio: nenhum aviso muda a decisao.
+ * das travas; vale tambem no subagente, que escreve estilo como qualquer um) e o da area quente do item 7 (quente,
+ * calculado aqui, depois das travas). Nunca na negacao. Qualquer falha devolve a saida como veio: nenhum aviso muda
+ * a decisao.
  */
 function comRota(e, rota, saida) {
-  return juntarContexto(comEspera(comRotaSo(e, rota, saida)), rota && rota.a11y);
+  return juntarContexto(juntarContexto(comEspera(comRotaSo(e, rota, saida)), rota && rota.a11y), quente(e, rota));
+}
+
+/**
+ * Item 7 do radar (D956): a 1a edicao, na sessao, de um arquivo que mudou em muitos dos ultimos commits leva uma linha
+ * (scripts/lib/area-quente.js). Nunca no apagar, que nao edita o arquivo. Qualquer falha: sem aviso.
+ */
+function quente(e, rota) {
+  try {
+    if (!rota || !rota.entrada || rota.entrada.apagar === true) return null;
+    return require('./lib/area-quente.js').avisoDaEdicao(e.session_id, rota.cwd, rota.alvo, rota.projeto);
+  } catch (err) { return null; } // fail-open: o aviso nunca muda a decisao
 }
 
 /** Junta `texto` ao additionalContext da saida que permite, depois do que ja havia, separado por linha em branco. */

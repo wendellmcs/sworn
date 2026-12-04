@@ -64,7 +64,9 @@ const NUMEROS = {
   // H15(b) (D923): a 27a chave (portaoAdvisor).
   'vinte e sete': 27,
   // R2 (D942): a 28a chave (avisoNoCommit).
-  'vinte e oito': 28
+  'vinte e oito': 28,
+  // Item 7 do radar (D956): a 29a chave (avisoDeAreaQuente).
+  'vinte e nove': 29
 };
 
 // ── a licenca ────────────────────────────────────────────────────────────

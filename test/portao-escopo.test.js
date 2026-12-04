@@ -1308,10 +1308,12 @@ test('H12b: sem projeto.json o segredo no handoff nega do mesmo jeito', () => {
 // Item 9 do radar (s380): duas regras de acessibilidade no estilo, com ou sem design.json, so aviso (nunca nega). O
 // foco tirado (`outline: none/0`) sem `:focus`/`:focus-visible` no arquivo, e a animacao ou transicao sem
 // `prefers-reduced-motion` no arquivo. Vale so o que a edicao acrescenta: o que ja estava no old_string nao avisa.
-function avisoA11y(r) {
+/** Os paragrafos do additionalContext da saida `r` que comecam pelo `prefixo` (regex), juntos; '' sem nenhum. */
+function avisosDo(r, prefixo) {
   const ctx = (r.json && r.json.hookSpecificOutput && r.json.hookSpecificOutput.additionalContext) || '';
-  return ctx.split('\n\n').filter((t) => /^sworn \(acessibilidade[,)]/.test(t)).join('\n\n');
+  return ctx.split('\n\n').filter((t) => prefixo.test(t)).join('\n\n');
 }
+const avisoA11y = (r) => avisosDo(r, /^sworn \(acessibilidade[,)]/);
 
 test('item 9: outline none e animacao sem o par de acessibilidade avisam no additionalContext, sem negar', () => {
   comTmp((tmp) => {
@@ -1445,5 +1447,70 @@ test('item 9: o arquivo acima de 32 MB nao da aviso falso de foco', () => {
       liberou(w);
       assert.strictEqual(avisoA11y(w), '', 'o Write sobre o arquivo grande nao conta como novo o que nao se pode comparar');
     } finally { fs.rmSync(sem, { recursive: true, force: true }); }
+  });
+});
+
+// Item 7 do radar (D956): a area quente pelo git. A 1a edicao, na sessao, de um arquivo de codigo que mudou em muitos
+// dos ultimos commits leva uma linha no additionalContext da saida que permite; a negacao nao leva, e a chave
+// "avisoDeAreaQuente": false desliga. O detalhe (piso, filtros, estado) esta em test/area-quente.test.js.
+const avisoQuente = (r) => avisosDo(r, /^sworn \(area quente,/);
+
+/** O projeto com historico: src/q.js e src/r.js em 10 commits (o piso), quentes; src/a.js em 1, frio. */
+function projetoComHistorico(extra) {
+  const dir = montarProjeto(extra);
+  // a configuracao global de quem roda (assinatura, gancho, autocrlf) nao entra no commit do teste
+  const git = (args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
+      '-c', 'core.hooksPath=', '-c', 'core.autocrlf=false'].concat(args),
+      { cwd: dir, encoding: 'utf8', shell: false, timeout: 20000 });
+    assert.strictEqual(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr);
+  };
+  git(['init', '-q', dir]);
+  for (let i = 0; i < 10; i++) {
+    escrever(dir, 'src/q.js', '// q ' + i + '\n');
+    escrever(dir, 'src/r.js', '// r ' + i + '\n');
+    if (i === 0) escrever(dir, 'src/a.js', '// a\n');
+    git(['add', '-A']);
+    git(['commit', '-q', '-m', 'c' + i]);
+  }
+  escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/q.js\n- src/a.js\n## Fora de escopo\n- o resto');
+  return dir;
+}
+
+test('item 7: a 1a edicao do arquivo quente avisa no additionalContext, uma vez; o frio e a negacao, nao', () => {
+  comTmp((tmp) => {
+    const dir = projetoComHistorico();
+    try {
+      const primeira = rodar(editar(dir, 'src/q.js', '// q 9', '// q 10', 'i7-1'), tmp);
+      liberou(primeira);
+      assert.match(avisoQuente(primeira), /src\/q\.js mudou em 10 dos 10 ultimos commits \(100%\)/);
+      assert.match(avisoQuente(primeira), /indicio \(proxy\) de risco/);
+      // o PreToolUse nao aplica a edicao: o arquivo ainda tem '// q 9'
+      const segunda = rodar(editar(dir, 'src/q.js', '// q 9', '// q 11', 'i7-1'), tmp);
+      liberou(segunda);
+      assert.strictEqual(avisoQuente(segunda), '', 'o mesmo arquivo avisa uma vez por sessao');
+      const frio = rodar(editar(dir, 'src/a.js', '// a', '// b', 'i7-1'), tmp);
+      liberou(frio);
+      assert.strictEqual(avisoQuente(frio), '', 'src/a.js mudou em 1 commit');
+      const fora = rodar(editar(dir, 'src/r.js', '// r 9', '// r 10', 'i7-1'), tmp);
+      assert.strictEqual(negou(fora), true, 'src/r.js esta fora do escopo');
+      assert.strictEqual(avisoQuente(fora), '', 'a negacao nao leva o aviso');
+      // o Delete do apply_patch chega como Write com apagar: true (scripts/lib/harness.js): apagar nao e editar
+      const apaga = rodar({ session_id: 'i7-3', cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Write',
+        tool_input: { file_path: path.join(dir, 'src/q.js'), content: '', apagar: true } }, tmp);
+      liberou(apaga);
+      assert.strictEqual(avisoQuente(apaga), '', 'o apagar nao leva o aviso');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('item 7: com "avisoDeAreaQuente": false o arquivo quente passa calado', () => {
+  comTmp((tmp) => {
+    const dir = projetoComHistorico({ avisoDeAreaQuente: false });
+    try {
+      const r = rodar(editar(dir, 'src/q.js', '// q 9', '// q 10', 'i7-2'), tmp);
+      liberou(r);
+      assert.strictEqual(avisoQuente(r), '');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });

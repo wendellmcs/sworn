@@ -174,7 +174,16 @@ io.blindar(function () {
     // D704: com agente de fundo rodando na sessao, a resposta manda esperar antes do handoff.
     if (saude.perguntaSobreSaude(e.prompt)) avisos.push(saude.instrucaoDaPergunta(saude.agentesRodando(e.transcript_path, Date.now())));
     if (sugerir) avisos.push(correcao.INSTRUCAO_DA_CORRECAO);
-    if (oferecer) avisos.push(radarOferta.INSTRUCAO_DA_OFERTA);
+    if (oferecer) {
+      avisos.push(radarOferta.INSTRUCAO_DA_OFERTA);
+      // Item 6 do radar (D957): junto da oferta, o estagio do plano da sessao, lido do disco (plano.estagio). Falha
+      // cala: sai so a oferta.
+      try {
+        const planoLib = require('./lib/plano.js');
+        const linha = planoLib.linhaDoEstagio(planoLib.estagio(config.raizDoProjeto(e.cwd || process.cwd()), frenteDoTurno));
+        if (linha) avisos.push(linha);
+      } catch (err) { /* sem a linha do estagio */ }
+    }
     if (notaAviso) avisos.push(notaAviso);
     for (const texto of textosDaRota) avisos.push(texto);
     // R3d (D833): o dono escreve num idioma e a ultima resposta saiu em outro (idioma.js). Falha cala: sem a linha.

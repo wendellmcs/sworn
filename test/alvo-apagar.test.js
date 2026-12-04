@@ -317,3 +317,239 @@ test('portao-destrutivo: o rm -rf barrado mostra o que apagaria; o que nao se le
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// Item 8 do radar (D955): no apagar que passa, quem cita o nome do arquivo de codigo apagado. Busca fixa pelo git, com
+// teto, so aviso (additionalContext); qualquer falha sai sem ele e o apagar passa igual.
+function gitNoDir(dir, args) {
+  const r = require('node:child_process').spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t'].concat(args),
+    { cwd: dir, encoding: 'utf8', shell: false, timeout: 20000 });
+  assert.strictEqual(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr + (r.error ? ' / ' + r.error.message : ''));
+}
+
+function repoQueCita() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i8-'));
+  try {
+    montarRepoQueCita(dir);
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
+  return dir;
+}
+
+// Quem cita lib/util.js: a.js, b.ts, c.md, k.md, lib/outro.js e novo.js (6). Os outros sao o falso parecido.
+function montarRepoQueCita(dir) {
+  gitNoDir(dir, ['init', '-q', dir]);
+  criar(dir, 'lib/util.js', '// util.js junta os ajudantes\nmodule.exports = 1;\n');
+  criar(dir, 'lib/outro.js', "require('./util.js');\n");
+  criar(dir, 'a.js', "const u = require('./lib/util.js');\n");
+  criar(dir, 'b.ts', 'import u from "../lib/util";\n');
+  criar(dir, 'c.md', 'O `lib/util.js` junta os ajudantes.\n');
+  criar(dir, 'd.js', "require('./myutil.js');\n");
+  criar(dir, 'e.js', "require('./util.json');\n");
+  criar(dir, 'f.js', "require('./util-extra.js');\n");
+  criar(dir, 'g.js', "import m from './myutil';\n");
+  criar(dir, 'i.js', "require('./utilxjs');\n"); // o ponto do nome e ponto, nao qualquer letra
+  criar(dir, 'j.js', "load('./util.js.map');\n"); // outro arquivo: o nome segue depois do ponto
+  criar(dir, 'k.md', 'Veja lib/util.js.\n'); // o ponto final da frase nao tira a citacao
+  criar(dir, 'notas.md', 'sem citar nada\n');
+  criar(dir, 'leia.md', '# leia\n');
+  criar(dir, 'h.js', '// o leia.md explica\n');
+  for (let i = 0; i < 6; i++) criar(dir, 'n/p' + i + '.js', '1\n');
+  criar(dir, 'n/q.js', [0, 1, 2, 3, 4, 5].map(function (i) { return "require('./p" + i + ".js');\n"; }).join(''));
+  gitNoDir(dir, ['add', '-A']);
+  gitNoDir(dir, ['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'base']);
+  criar(dir, 'novo.js', "require('./lib/util.js'); // ainda fora do indice\n");
+}
+
+const CITAM_UTIL = ['a.js', 'b.ts', 'c.md', 'k.md', 'lib/outro.js', 'novo.js'];
+
+/** A lista de quem cita um nome, lida da linha dele no aviso (sem o "... e mais N arquivo(s)"), ou null sem a linha. */
+function citantes(texto, nome) {
+  const linha = String(texto).split('\n').find(function (l) { return l.indexOf('  "' + nome + '" e citado em: ') === 0; });
+  return linha ? linha.replace(/^.*? e citado em: /, '').replace(/ \.\.\. e mais \d+ arquivo\(s\)$/, '').split(', ')
+    .map(function (f) { assert.ok(/^".+"$/.test(f), 'o nome de quem cita sai entre aspas: ' + f); return f.slice(1, -1); })
+    : null;
+}
+
+test('arquivosDoGitRm: le os nomes do git rm simples; o resto devolve null', () => {
+  const g = destrutivo.arquivosDoGitRm;
+  assert.deepStrictEqual(g('git rm a.js', 'Bash'), ['a.js']);
+  assert.deepStrictEqual(g('git rm -f -- a.js b.py', 'Bash'), ['a.js', 'b.py']);
+  assert.deepStrictEqual(g('git rm -rf --quiet lib', 'Bash'), ['lib']);
+  assert.deepStrictEqual(g('git rm --ignore-unmatch -q a.js', 'Bash'), ['a.js']);
+  assert.deepStrictEqual(g('git.exe rm "a b.js"', 'PowerShell'), ['a b.js']);
+  assert.deepStrictEqual(g('git rm -- -x.js', 'Bash'), ['-x.js'], 'depois do -- tudo e nome');
+  for (const c of ['git rm -n a.js', 'git rm --dry-run a.js', 'git status', 'git rm', 'git rm a.js && ls',
+    'git -C x rm a.js', 'git rm lib/*.js', 'git rm :/a.js', 'echo git rm a.js', '"git" rm a.js', 'git "rm" a.js',
+    'rm a.js', 'git rm --pathspec-from-file=x', 'git rm -x a.js', 'cmd /c git rm a.js', 'git add a.js',
+    // o --cached tira so do indice: o arquivo fica no disco e quem o cita nao quebra
+    'git rm --cached a.js', 'git rm -r --cached lib',
+    'git rm ' + Array(22).join('a.js ')]) { // 21 nomes: um a mais que o ALVO_TETO (20) do destrutivo.js
+    assert.strictEqual(g(c, 'Bash'), null, c);
+  }
+});
+
+test('quemCita: lista quem cita o nome do arquivo de codigo apagado, sem ele e sem o falso parecido', () => {
+  const dir = repoQueCita();
+  try {
+    const t = alvoApagar.quemCita(['lib/util.js'], dir, dir);
+    assert.ok(typeof t === 'string' && /so aviso/.test(t), String(t));
+    assert.deepStrictEqual(citantes(t, 'lib/util.js').sort(), CITAM_UTIL);
+    // o cwd numa subpasta: o nome resolve contra ele e a lista sai relativa a raiz
+    const sub = alvoApagar.quemCita(['util.js'], path.join(dir, 'lib'), dir);
+    assert.ok(citantes(sub, 'lib/util.js') && citantes(sub, 'lib/util.js').indexOf('a.js') !== -1, String(sub));
+    // dois apagados juntos: o que cita o outro e apagado tambem, entao nao entra
+    const par = alvoApagar.quemCita(['lib/util.js', 'lib/outro.js'], dir, dir);
+    assert.deepStrictEqual(citantes(par, 'lib/util.js').sort(), CITAM_UTIL.filter(f => f !== 'lib/outro.js'), String(par));
+    assert.strictEqual(citantes(par, 'lib/outro.js'), null, String(par));
+    // no Windows e no macOS o nome com outra caixa e o mesmo arquivo: ele nao se cita, e a citacao em outra caixa conta
+    if (process.platform === 'win32' || process.platform === 'darwin') {
+      criar(dir, 'l.js', "require('./LIB/UTIL.JS');\n");
+      const caixa = alvoApagar.quemCita(['LIB/util.js'], dir, dir);
+      assert.deepStrictEqual(citantes(caixa, 'LIB/util.js').sort(), CITAM_UTIL.concat('l.js').sort(), String(caixa));
+      fs.unlinkSync(path.join(dir, 'l.js'));
+    }
+    // teto de nomes buscados num comando: 6 apagados citados, 5 linhas e a linha do que ficou sem busca
+    const NB = alvoApagar.NOMES_BUSCADOS;
+    const seis = alvoApagar.quemCita([0, 1, 2, 3, 4, 5].map(function (i) { return 'n/p' + i + '.js'; }), dir, dir);
+    assert.strictEqual(seis.split('\n').filter(function (l) { return / e citado em: /.test(l); }).length, NB, seis);
+    assert.ok(seis.indexOf('\n  sem busca, porque a busca vai so ate ' + NB + ' nomes por comando (confira com `git grep`): ' +
+      '"n/p5.js"') !== -1, seis);
+    // o teto conta so o arquivo de codigo que existe: o texto, a pasta e o ausente da frente nao gastam a vez
+    const frente = alvoApagar.quemCita(['c.md', 'leia.md', 'notas.md', 'lib', 'sumiu.js', 'lib/util.js'], dir, dir);
+    // (o c.md e apagado no mesmo comando: nao entra como quem cita)
+    assert.deepStrictEqual(citantes(frente, 'lib/util.js').sort(), CITAM_UTIL.filter(f => f !== 'c.md'), String(frente));
+    assert.strictEqual(String(frente).indexOf('sem busca'), -1, String(frente));
+    // o que nao e codigo (mesmo citado), a pasta, o ausente, o cwd torto, a lista vazia e quem ninguem cita: sem aviso
+    // o cwd relativo resolveria contra a pasta do processo, que pode ser outra: fica sem aviso mesmo achando o arquivo
+    // (o processo vai para a pasta-mae do repo: assim o relativo aponta mesmo para ele, no mesmo disco)
+    const antes = process.cwd();
+    process.chdir(path.dirname(dir));
+    try {
+      for (const [nomes, cwd] of [[['c.md'], dir], [['leia.md'], dir], [['lib'], dir], [['sumiu.js'], dir],
+        [['lib/util.js'], path.basename(dir)], [['lib/util.js'], null], [[], dir], [null, dir], [['d.js'], dir]]) {
+        assert.strictEqual(alvoApagar.quemCita(nomes, cwd, dir), null, JSON.stringify([nomes, cwd]));
+      }
+    } finally {
+      process.chdir(antes);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('quemCita: o nome de rede, que o shell expande ou fora da raiz nem e buscado; o que falha diz que ficou sem busca', () => {
+  const dir = repoQueCita();
+  const fora = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i8-fora-'));
+  const lstatReal = fs.lstatSync;
+  const agoraReal = Date.now;
+  const git = require('../scripts/lib/git.js');
+  const rodarReal = git.rodar;
+  try {
+    // o arquivo de mesmo nome fora do projeto: quem cita lib/util.js nao cita ele
+    criar(fora, 'util.js', '1\n');
+    assert.strictEqual(alvoApagar.quemCita([path.join(fora, 'util.js')], dir, dir), null);
+    // o lstat que falha sem ser ENOENT: o nome sai como sem leitura, nunca como "ninguem cita"
+    fs.lstatSync = function (p) {
+      if (/util\.js$/.test(String(p))) { const e = new Error('negado'); e.code = 'EACCES'; throw e; }
+      return lstatReal.apply(fs, arguments);
+    };
+    const negado = alvoApagar.quemCita(['lib/util.js'], dir, dir);
+    fs.lstatSync = lstatReal;
+    assert.ok(negado && negado.indexOf('\n  sem busca, porque o arquivo nao abriu para leitura (confira com `git grep`): ' +
+      '"lib/util.js"') !== -1, String(negado));
+    // o lstat num caminho UNC ja abre a conexao SMB no Windows: o nome de rede nao chega nele
+    const lidos = [];
+    fs.lstatSync = function (p) { lidos.push(String(p)); return lstatReal.apply(fs, arguments); };
+    const rede = alvoApagar.quemCita(['//host/share/x.js', '\\\\host\\share\\y.js', 'lib/*.js', '~/z.js', 'a$b.js'],
+      dir, dir);
+    fs.lstatSync = lstatReal;
+    assert.strictEqual(rede, null);
+    assert.deepStrictEqual(lidos, []);
+    // o prazo acaba antes da primeira busca: nenhuma linha de citacao, e o aviso diz quantos ficaram sem busca
+    let chamadas = 0;
+    Date.now = function () { return agoraReal() + (chamadas++ ? 60000 : 0); };
+    const tarde = alvoApagar.quemCita(['lib/util.js', 'lib/outro.js'], dir, dir);
+    Date.now = agoraReal;
+    assert.ok(tarde && tarde.indexOf('\n  sem busca, porque a busca passou de 3 s (confira com `git grep`): ' +
+      '"lib/util.js", "lib/outro.js"') !== -1, String(tarde));
+    assert.strictEqual(citantes(tarde, 'lib/util.js'), null, tarde);
+    // o git que estoura o prazo no meio, ou que falha de outro jeito (a saida acima do teto): sem busca, nunca
+    // "ninguem cita"; o git que diz "fora de repositorio" (128): nada a buscar, sem aviso
+    const comGit = function (r) {
+      git.rodar = function () { return Object.assign({ status: null, stdout: '', stderr: '' }, r); };
+      try { return alvoApagar.quemCita(['lib/util.js'], dir, dir); } finally { git.rodar = rodarReal; }
+    };
+    const lento = comGit({ error: Object.assign(new Error('t'), { code: 'ETIMEDOUT' }) });
+    assert.ok(lento && lento.indexOf('\n  sem busca, porque a busca passou de 3 s') !== -1, String(lento));
+    const cheio = comGit({ error: Object.assign(new Error('b'), { code: 'ENOBUFS' }) });
+    assert.ok(cheio && cheio.indexOf('\n  sem busca, porque o git nao respondeu (confira com `git grep`): "lib/util.js"') !== -1,
+      String(cheio));
+    assert.ok(String(comGit({ status: 2 })).indexOf('porque o git nao respondeu') !== -1);
+    assert.strictEqual(comGit({ status: 128 }), null);
+    assert.strictEqual(comGit({ status: 1 }), null, 'o git grep sai 1 quando ninguem cita');
+  } finally {
+    fs.lstatSync = lstatReal;
+    Date.now = agoraReal;
+    git.rodar = rodarReal;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(fora, { recursive: true, force: true });
+  }
+});
+
+test('quemCita: teto de nomes listados, e fora de repositorio git nada', () => {
+  const dir = repoQueCita();
+  const fora = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i8-fora-'));
+  try {
+    for (let i = 0; i < 12; i++) criar(dir, 'm/c' + i + '.js', "require('../lib/util.js');\n");
+    const t = alvoApagar.quemCita(['lib/util.js'], dir, dir);
+    assert.strictEqual(citantes(t, 'lib/util.js').length, alvoApagar.CITANTES_LISTADOS, t);
+    const total = CITAM_UTIL.length + 12; // os do repoQueCita e os 12 de m/
+    assert.ok(t.endsWith(' ... e mais ' + (total - alvoApagar.CITANTES_LISTADOS) + ' arquivo(s)'), t);
+    criar(fora, 'x.js', '1');
+    criar(fora, 'y.js', "require('./x.js');\n");
+    assert.strictEqual(alvoApagar.quemCita(['x.js'], fora, fora), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(fora, { recursive: true, force: true });
+  }
+});
+
+test('portao-destrutivo: o rm e o git rm que passam levam quem cita no additionalContext, sem decidir nada', () => {
+  const dir = repoQueCita();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i8-tmp-'));
+  try {
+    criar(dir, '.claude/sworn/projeto.json', '{}');
+    // o apagar de arquivo nomeado so passa dentro do escopo declarado (D785 item 4), com o arquivo limpo no git
+    criar(dir, '.claude/sworn/escopo.md', '# Escopo\n**Objetivo:** item 8\n## Dentro\n- lib/**\n- *.js\n- *.md\n');
+    const env = Object.assign({}, process.env, { SWORN_TMP: tmp, CLAUDE_CONFIG_DIR: path.join(tmp, 'config') });
+    const estudo = path.join(tmp, 'estudo');
+    fs.mkdirSync(estudo);
+    assert.ok(require('../scripts/lib/pastas.js').registrar(estudo, 'estudo', { sessao: 's-i8' }, env).ok);
+    const evento = (comando, ferramenta) => comum.ganchoEmProcesso('scripts/portao-destrutivo.js', {
+      session_id: 's-i8', cwd: dir, tool_name: ferramenta || 'Bash', tool_input: { command: comando } },
+    { env: env, cwd: dir });
+    for (const [c, f] of [['rm lib/util.js'], ['rm -f lib/util.js'], ['git rm lib/util.js'],
+      ['Remove-Item lib/util.js', 'PowerShell']]) {
+      const o = evento(c, f);
+      const h = o && o.hookSpecificOutput;
+      assert.ok(h && citantes(h.additionalContext, 'lib/util.js') &&
+        citantes(h.additionalContext, 'lib/util.js').indexOf('a.js') !== -1, c + ': ' + JSON.stringify(o));
+      assert.strictEqual(h.permissionDecision, undefined, c + ': so aviso, a pergunta normal segue');
+    }
+    // ninguem cita, ou nao e codigo: o permitir de sempre, sem texto
+    for (const c of ['rm d.js', 'rm notas.md', 'git rm notas.md']) {
+      const o = evento(c);
+      assert.ok(!(o && o.hookSpecificOutput && o.hookSpecificOutput.additionalContext), c + ': ' + JSON.stringify(o));
+      assert.ok(!(o && o.hookSpecificOutput && o.hookSpecificOutput.permissionDecision), c + ': ' + JSON.stringify(o));
+    }
+    // o barrado segue barrado como antes
+    const negado = evento('rm -rf lib');
+    assert.strictEqual(negado && negado.hookSpecificOutput && negado.hookSpecificOutput.permissionDecision, 'deny',
+      JSON.stringify(negado));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

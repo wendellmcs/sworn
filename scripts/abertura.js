@@ -351,6 +351,10 @@ io.blindar(function () {
     if (inertes.length) {
       process.stdout.write('\n' + projetoLib.motivoInerte(inertes) + '\n');
     }
+    // D958 P1: a dispensa de portao que venceu, numa linha (o portao ja voltou sozinho).
+    const vencidas = projetoLib.avisoDeVencidas(projetoLib.dispensasVencidas(projeto,
+      require('./lib/guias-modelo.js').diaLocal(new Date())));
+    if (vencidas) process.stdout.write('\n' + vencidas + '\n');
     // D442/5 (S-35, S-68): o aviso de tipo so saia na primeira escrita (portao-escopo), e o dono que pos
     // `"sugerirAprender": "false"` achava que tinha desligado. So o booleano decide (D388, D415).
     const tipos = projetoLib.avisosDeTipo(projeto);

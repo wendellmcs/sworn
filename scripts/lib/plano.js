@@ -934,19 +934,35 @@ function notaViva(anterior, mtime, turnos) {
   return { marca: anterior, avisar: false };
 }
 
-/** s369 (A6, P1 do dono): a 1a caixa aberta (`- [ ]`) do plano da sessao - o do plano-ativo.json ou, sem ele, o da
- *  frente vinculada ou do escopo.md (a mesma busca do painel e da nota viva; o de outra frente sem vinculo nao conta).
- *  Devolve { arquivo, caixa } ou null; plano que nao se le = null (sem cobranca). */
-function caixaAberta(cwd, frente) {
+/**
+ * Item 6 do radar (D957): o estagio do plano da sessao, lido do disco - o do plano-ativo.json ou, sem ele, o da frente
+ * vinculada ou do escopo.md (a mesma busca do painel e da nota viva; o de outra frente sem vinculo nao conta).
+ * `{ estagio: 'sem plano' }` so quando nada aponta um plano; `{ estagio: 'aberto', arquivo, caixa }` com a 1a caixa
+ * `- [ ]` (caixa '' quando ela nao tem texto); `{ estagio: 'fechado', arquivo }` com caixas e nenhuma aberta. null
+ * quando nao se sabe: o plano-ativo.json ou o arquivo do escopo existe e nao se le, o plano e de outra frente (uma ou
+ * varias) ou fica fora do projeto, o plano nao se le, passa do teto ou nao tem caixa nenhuma.
+ */
+function estagio(cwd, frente) {
+  return lerEstagio(cwd, frente, true);
+}
+
+/** O corpo do `estagio` e da `caixaAberta`. Com `ativoTortoNaoSei`, o plano-ativo.json presente que nao se le da
+ *  null (D442/10, como a linhaDoPlanoDaSessao); sem ele, a busca cai na frente e no escopo.md, como o portao do fecho
+ *  sempre fez (s369). */
+function lerEstagio(cwd, frente, ativoTortoNaoSei) {
   let arquivo = null;
   const ativo = lerAtivo(cwd);
-  if (ativo && typeof ativo.arquivo === 'string' && ativo.arquivo) arquivo = ativo.arquivo;
-  if (!arquivo) {
+  if (ativo && typeof ativo.arquivo === 'string' && ativo.arquivo) {
+    arquivo = ativo.arquivo;
+  } else if (ativoTortoNaoSei && fs.existsSync(path.join(cwd, ATIVO))) {
+    return null;
+  } else {
     const achado = acharPlanoDaFrente(cwd, frente || null);
+    if (!achado || (!achado.arquivo && !achado.ilegivel && !achado.varias)) return { estagio: 'sem plano' };
     // pendencia #13: o plano tirado do Objetivo so dentro do projeto, como na linhaDoPlanoDaSessao (P2 #6, D512)
-    if (achado && achado.arquivo && !achado.semVinculo && dentroDoProjeto(cwd, achado.arquivo)) arquivo = achado.arquivo;
+    if (!achado.arquivo || achado.semVinculo || !dentroDoProjeto(cwd, achado.arquivo)) return null;
+    arquivo = achado.arquivo;
   }
-  if (!arquivo) return null;
   let texto;
   try {
     const abs = caminhoDoPlano(cwd, arquivo);
@@ -956,12 +972,48 @@ function caixaAberta(cwd, frente) {
   // a caixa de exemplo dentro de bloco de codigo nao e tarefa; a mesma regra de cerca dos leitores do plano
   const linhas = semBom(texto).split(/\r?\n/);
   const naCerca = linhasNaCerca(linhas);
+  let marcadas = 0;
   for (let i = 0; i < linhas.length; i++) {
     if (naCerca[i]) continue;
-    const m = /^\s*-\s*\[ \]\s*(.*)$/.exec(linhas[i]);
-    if (m) return { arquivo: String(arquivo), caixa: m[1].replace(/\*\*/g, '').trim().slice(0, 160) };
+    const c = RE_CAIXA.exec(linhas[i]);
+    if (!c) continue;
+    if (c[1] === ' ') {
+      return { estagio: 'aberto', arquivo: arquivo, caixa: linhas[i].slice(c[0].length).replace(/\*\*/g, '').trim().slice(0, 160) };
+    }
+    marcadas++;
   }
-  return null;
+  return marcadas ? { estagio: 'fechado', arquivo: arquivo } : null;
+}
+
+/** s369 (A6, P1 do dono): a 1a caixa aberta (`- [ ]`) do plano da sessao, `{ arquivo, caixa }`, ou null (sem plano,
+ *  plano que nao se le, ou nenhuma caixa aberta: sem cobranca). A busca e a leitura sao as do `estagio`, menos uma:
+ *  com o plano-ativo.json torto, a cobranca segue pelo plano da frente ou do escopo.md, como antes do item 6. */
+function caixaAberta(cwd, frente) {
+  const e = lerEstagio(cwd, frente, false);
+  return e && e.estagio === 'aberto' ? { arquivo: e.arquivo, caixa: e.caixa } : null;
+}
+
+/** Item 6 do radar (D957): a linha ASCII que sai junto da oferta do radar, pelo `estagio`; '' quando nao se sabe. */
+function linhaDoEstagio(e) {
+  const ini = 'sworn (estagio do pedido): ';
+  if (!e || typeof e !== 'object') return '';
+  if (e.estagio === 'sem plano') {
+    return ini + 'nenhum plano nesta sessao (nem ' + ATIVO.replace(/\\/g, '/') + ', nem "Plano:" no Objetivo do ' +
+      'escopo). Se o pedido passa de uma edicao pequena, escreva antes o plano: o problema, o que fica fora e o ' +
+      'criterio de pronto.';
+  }
+  const arq = escopoLib.asciiEmUmaLinha(e.arquivo);
+  if (e.estagio === 'aberto') {
+    const caixa = escopoLib.asciiEmUmaLinha(e.caixa);
+    return ini + 'o plano desta sessao, ' + arq + ', tem caixa aberta' +
+      (caixa ? ': "' + caixa + '"' : ' sem texto (um "- [ ]" vazio)') +
+      '. Se o pedido cabe nela, siga o plano; se nao cabe, diga ao dono em que item do plano ele entra, antes do codigo.';
+  }
+  if (e.estagio === 'fechado') {
+    return ini + 'o plano desta sessao, ' + arq + ', tem todas as caixas marcadas: antes do codigo, acrescente o pedido nele como item novo ' +
+      'ou escreva um plano novo para ele.';
+  }
+  return '';
 }
 
 function motivoNotaViva(arquivo, turnos) {
@@ -971,7 +1023,7 @@ function motivoNotaViva(arquivo, turnos) {
 }
 
 module.exports = {
-  notaViva, motivoNotaViva, caixaAberta, ATIVO, parseTarefas, parseItens, lerAtivo, abrir, donoOutro, linhaDoPlano,
+  notaViva, motivoNotaViva, caixaAberta, estagio, linhaDoEstagio, ATIVO, parseTarefas, parseItens, lerAtivo, abrir, donoOutro, linhaDoPlano,
   linhaDoPlanoDaSessao, proximaDecisao, alegaEtapaConcluida, motivoSubitemAberto, painelTexto, painelIlegivel,
   comandoDeAbrir, planoDoObjetivo, planosCitados, acharPlanoDaFrente, painelVariasFrentes, painelFrenteSemPlano,
   sessoesDoPlano, estimativaDeSessoes, painelFrenteIlegivel, deduzirPeloEscopo, dentroDoProjeto, painelPlanoFora,

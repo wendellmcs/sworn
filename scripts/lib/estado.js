@@ -207,6 +207,8 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   'frente', 'avisouTabelaShell', 'decisoesDoDono', 'commitsFeitos', 'esperaAprender', 'auditoriaAvisou', 'avisouVolta',
   // Colheita lote 5, item 12 (D846): os arquivos grandes ja avisados no Read (aviso-leitura.js), uma vez por sessao.
   'leiturasAvisadas',
+  // Item 7 do radar (D956): o historico do git lido uma vez por sessao e os arquivos quentes ja avisados (area-quente.js).
+  'areaQuente', 'quentesAvisadas',
   // V3 (D846): a hora da abertura (abertura.js); a trava 5b compara com ela o toque de outra sessao (lib/toques.js).
   'inicioMs',
   // D875: a impressao do codigo em cada lancamento da prova (impressao-codigo.js); a prova e o commit vem em turnos

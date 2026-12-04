@@ -143,6 +143,8 @@ more, the main agent closes saying what still fails, with the output, instead of
 Gates 3 to 8 cost zero tokens. Without `/sworn:init`, only gates 3 and 5 work. Only gates 3 and 5 have switches, under `travas` in the config: `travas.fecho` (gate 3), `travas.destrutivo` (gate 5's delete, stray `cd`, wrong shell syntax and shell traps, together) and `travas.outraFrente` (gate 5's other session). Gates 4, 6, 7 and 8 have none; the guide says what stops each one.
 Gate 3 also hands back a "done" when a test file edited in the session never failed after the edit (`vermelhoAntes`: a test that never failed may test nothing). With `provaPorArquivoTocado` (off by default), each turn needs only the tests that name the code files touched, and the full suite moves to the commit gate.
 
+Apart from the gates, the first edit in a session of a code file that changed in at least 5% of the last 500 commits (and in at least 10 of them) brings Claude one line with the count. The line calls it only a sign of risk (a file that changes a lot tends to hold defects; no defect was found) and reminds Claude to read the test that covers the code, or to write one if none does. It never blocks; to turn it off, set `avisoDeAreaQuente` to `false` in `.claude/sworn/projeto.json`.
+
 ### Ten more gates, outside the count
 
 They have no number because each one has its own switch, depends on an optional module, or only warns.
@@ -165,10 +167,8 @@ Every switch is a `true`/`false` key in `.claude/sworn/projeto.json`; the [guide
 
 ### Rules that come back every session
 
-The session opening injects, in this order: your project rules and the scope in force (again after the
-context is compacted, which is exactly when a rule gets lost), plus what the session already did; the
-**parallel work** rules (a background agent is no reason to stop, agents that edit at the same time run
-isolated, an agent's report is a claim to check, at most 8 agents per dispatch); **fewer stops** (validate
+The session opening injects, in this order: your project rules and the scope in force (again after the context is compacted, which is exactly when a rule gets lost), plus what the session already did; the
+**parallel work** rules (a background agent is no reason to stop, agents that edit at the same time run isolated, an agent's report is a claim to check, at most 8 agents per dispatch); **fewer stops** (validate
 before asking you to act; with the continuous mode, decide technical choices inside the scope and ask only
 the irreversible, the external and the costly); **response quality** (six rules: conclusion first, no
 preamble, a technical term explained the first time, one line between tools, evidence cut to the line that

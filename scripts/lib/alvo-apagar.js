@@ -3,11 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 /**
- * Colheita lote 5, V1 (D846): o que um apagar barrado pela trava 5 apagaria, em linhas para o aviso. O dono decide
- * vendo o alvo, nao so o padrao do comando. So le (lstat e readdir), nunca segue atalho, para numa contagem fixa e
- * nunca toca caminho de rede. Quem chama poe tudo num try: a lista e acessoria, a negacao nunca depende dela.
- * O que nao se leu nunca sai como contado: "nao existe" so no ENOENT, a pasta sem leitura diz que nao foi conferida,
- * e a contagem que parou diz "ate ali".
+ * Duas leituras do alvo de um apagar, so para aviso; quem chama poe cada uma num try e nunca depende dela.
+ * - descrever (colheita lote 5, V1, D846): o que um apagar barrado pela trava 5 apagaria. O dono decide vendo o alvo,
+ *   nao so o padrao do comando.
+ * - quemCita (item 8 do radar, D955): no apagar que passa, quem cita o nome do arquivo de codigo apagado.
+ * As duas so leem (lstat, readdir, `git grep`), nunca seguem atalho, param num teto fixo e nunca tocam caminho de
+ * rede. O que nao se leu nunca sai como conferido: "nao existe" so no ENOENT, a pasta sem leitura diz que nao foi
+ * conferida, a contagem que parou diz "ate ali", e o nome que ficou sem busca diz por que.
  */
 const TETO_DE_ITENS = 2000;   // entradas lidas no total, somando todos os alvos
 const ARQUIVOS_LISTADOS = 10; // nomes de arquivo mostrados, somando todos os alvos
@@ -27,11 +29,15 @@ function tamanho(bytes) {
   return String(Math.round(bytes / (1024 * 1024) * 10) / 10).replace('.', ',') + ' MB';
 }
 
+/** O caminho fora de `raiz` (ou a propria raiz): path.relative sobe com `..` ou, noutro disco, devolve absoluto. */
+function foraDaRaiz(raiz, abs) {
+  const rel = path.relative(raiz, abs);
+  return !rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
+}
+
 /** O nome mostrado: relativo a raiz quando esta dentro dela, senao o absoluto; sempre com `/` e sem controle. */
 function nomeDe(raiz, abs) {
-  const rel = path.relative(raiz, abs);
-  const foraDaRaiz = !rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
-  return (foraDaRaiz ? abs : rel).replace(/\\/g, '/').replace(CONTROLE, '?');
+  return (foraDaRaiz(raiz, abs) ? abs : path.relative(raiz, abs)).replace(/\\/g, '/').replace(CONTROLE, '?');
 }
 
 /**
@@ -120,4 +126,117 @@ function descrever(alvos, cwd, raiz) {
   return linhas;
 }
 
-module.exports = { descrever, TETO_DE_ITENS, ARQUIVOS_LISTADOS };
+/*
+ * Item 8 do radar (D955): no apagar que PASSA (o `rm`/`Remove-Item` de arquivo nomeado e o `git rm` simples), quem cita
+ * o nome do arquivo de codigo apagado - o require/import que vai quebrar depois. Busca fixa pelo `git grep` (texto, nao
+ * analise de codigo), so dentro da raiz do projeto, com teto de nomes e de tempo; so aviso. O nome conta inteiro
+ * (`util.js` nao casa `myutil.js`, `util.json` nem `util.js.map`; o ponto final da frase conta) e, sem a extensao, so
+ * logo depois de `/` e antes de aspas ou crase (o `import x from "../lib/util"`). Fica de fora o `import util` do
+ * Python e a citacao montada em tempo de execucao.
+ */
+const CITANTES_LISTADOS = 8; // quem cita, mostrado por nome apagado; e os nomes de cada linha "sem busca"
+const NOMES_BUSCADOS = 5;    // nomes de codigo buscados num comando; o resto sai numa linha "sem busca"
+const PRAZO_DA_BUSCA_MS = 3000; // todas as buscas juntas; o que nao coube sai numa linha "sem busca"
+const FOLGA_MINIMA_MS = 100; // com menos que isto de prazo o git nem sobe: o processo nao cabe
+// o disco padrao do Windows e do macOS nao separa caixa: `LIB/Util.js` e o mesmo arquivo, e a citacao nele conta
+const SEM_CAIXA = process.platform === 'win32' || process.platform === 'darwin';
+const CABECALHO = 'sworn: o apagar segue. Estes arquivos citam o nome do arquivo apagado e podem quebrar sem ele ' +
+  '(busca de texto no git, so aviso: confira cada citacao antes de seguir):';
+// por que um nome de codigo ficou sem busca, na ordem das linhas do aviso
+const MOTIVOS = [
+  ['leitura', 'o arquivo nao abriu para leitura'],
+  ['teto', 'a busca vai so ate ' + NOMES_BUSCADOS + ' nomes por comando'],
+  ['prazo', 'a busca passou de ' + PRAZO_DA_BUSCA_MS / 1000 + ' s'],
+  ['git', 'o git nao respondeu']
+];
+
+function escaparEre(s) { return s.replace(/[.[\]()*+?{}|^$\\]/g, '\\$&'); }
+
+/** O ERE do `git grep` que acha a citacao de `base` (o nome com a extensao). */
+function padraoDaCitacao(base) {
+  const tronco = base.replace(/\.[^.]+$/, '');
+  // depois do nome: o que nao e letra, digito, `_`, `.` ou `-`; ou o ponto que nao segue em nome (`util.js.` sim,
+  // `util.js.map` nao); ou o fim da linha
+  let re = '(^|[^A-Za-z0-9_.-])' + escaparEre(base) + '([^A-Za-z0-9_.-]|\\.([^A-Za-z0-9_]|$)|$)';
+  if (tronco && tronco !== base) re += '|/' + escaparEre(tronco) + '[\'"`]';
+  return re;
+}
+
+/** Os nomes entre aspas, sem controle, ate CITANTES_LISTADOS; o resto vira "... e mais N arquivo(s)". */
+function listaDeNomes(nomes) {
+  const mostrados = nomes.slice(0, CITANTES_LISTADOS).map(function (f) { return '"' + f.replace(CONTROLE, '?') + '"'; });
+  return mostrados.join(', ') + (nomes.length > CITANTES_LISTADOS ?
+    ' ... e mais ' + (nomes.length - CITANTES_LISTADOS) + ' arquivo(s)' : '');
+}
+
+/**
+ * Uma busca: a lista de quem cita `abs` (caminhos relativos a `raiz`, vazia quando ninguem cita), 'prazo' ou 'git'
+ * quando a busca nao chegou ao fim, ou null quando `raiz` nao esta num repositorio git (o 128: nada a buscar).
+ */
+function buscarQuemCita(git, raiz, abs, resta) {
+  const args = ['grep', '-l', '-z', '-I', '-E'].concat(SEM_CAIXA ? ['-i'] : [],
+    ['--untracked', '-e', padraoDaCitacao(path.basename(abs)), '--', '.']);
+  const r = git.rodar(raiz, args, { timeout: resta, maxBuffer: 1024 * 1024 });
+  if (r.error && r.error.code === 'ETIMEDOUT') return 'prazo';
+  if (git.ok(r)) return r.stdout.split('\0').filter(Boolean);
+  if (!r.error && r.status === 1) return []; // o git grep sai 1 quando ninguem cita
+  if (!r.error && r.status === 128) return null;
+  return 'git';
+}
+
+/**
+ * O aviso de quem cita os `nomes` (resolvidos contra `cwd`), ou null quando ninguem cita e nada ficou sem busca. So
+ * entra o nome escrito como caminho local (sem curinga, til, variavel nem rede: esse nem e lido), dentro de `raiz`, que
+ * e arquivo comum de codigo; o teto de nomes conta so esses. A busca corre so dentro de `raiz`; os apagados no mesmo
+ * comando nao entram como quem cita. O nome que ficou sem busca sai numa linha com o motivo, nunca como "ninguem cita".
+ */
+function quemCita(nomes, cwd, raiz) {
+  if (!Array.isArray(nomes) || !nomes.length || typeof cwd !== 'string' || !path.isAbsolute(cwd) || REDE.test(cwd) ||
+    typeof raiz !== 'string' || !path.isAbsolute(raiz) || REDE.test(raiz)) return null;
+  // carregados so aqui: o descrever, que roda na negacao, nao paga estes dois require
+  const ehArquivoDeCodigo = require('./saude.js').ehArquivoDeCodigo;
+  const git = require('./git.js');
+  const chave = function (abs) {
+    const rel = path.relative(raiz, abs).replace(/\\/g, '/');
+    return SEM_CAIXA ? rel.toLowerCase() : rel;
+  };
+  const apagados = [];
+  for (const n of nomes) {
+    const escrito = String(n);
+    // o nome cru: o que o shell expande nao e o caminho que sai, e o lstat no UNC ja abre a conexao SMB
+    if (!escrito || EXPANDE.test(escrito) || REDE.test(escrito)) continue;
+    const abs = path.resolve(cwd, escrito);
+    // fora do projeto a busca nao chega: o arquivo de mesmo nome dentro dele nao e o apagado
+    if (!foraDaRaiz(raiz, abs)) apagados.push(abs);
+  }
+  const excluidos = new Set(apagados.map(chave));
+  const semBusca = { leitura: [], teto: [], prazo: [], git: [] };
+  const deCodigo = apagados.filter(function (abs) {
+    if (!ehArquivoDeCodigo(abs)) return false;
+    try { return fs.lstatSync(abs).isFile(); } catch (err) {
+      // so o que nao existe sai calado; o que nao abriu pode ser codigo, e diz que ficou sem busca
+      if (!err || (err.code !== 'ENOENT' && err.code !== 'ENOTDIR')) semBusca.leitura.push(abs);
+      return false;
+    }
+  });
+  semBusca.teto = deCodigo.slice(NOMES_BUSCADOS);
+  const fim = Date.now() + PRAZO_DA_BUSCA_MS;
+  const linhas = [];
+  for (const abs of deCodigo.slice(0, NOMES_BUSCADOS)) {
+    const resta = fim - Date.now();
+    if (resta < FOLGA_MINIMA_MS) { semBusca.prazo.push(abs); continue; }
+    const achados = buscarQuemCita(git, raiz, abs, resta);
+    if (achados === null) return null;
+    if (typeof achados === 'string') { semBusca[achados].push(abs); continue; }
+    const quem = achados.filter(function (f) { return !excluidos.has(chave(path.resolve(raiz, f))); });
+    if (quem.length) linhas.push('  "' + nomeDe(raiz, abs) + '" e citado em: ' + listaDeNomes(quem));
+  }
+  for (const [motivo, texto] of MOTIVOS) {
+    if (!semBusca[motivo].length) continue;
+    linhas.push('  sem busca, porque ' + texto + ' (confira com `git grep`): ' +
+      listaDeNomes(semBusca[motivo].map(function (abs) { return nomeDe(raiz, abs); })));
+  }
+  return linhas.length ? CABECALHO + '\n' + linhas.join('\n') : null;
+}
+
+module.exports = { descrever, quemCita, TETO_DE_ITENS, ARQUIVOS_LISTADOS, CITANTES_LISTADOS, NOMES_BUSCADOS };

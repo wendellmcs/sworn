@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.98.18 — a dispensa de portão com validade
+
+**Novo**
+
+- **A dispensa de portão pode ter prazo** (`padroesEmVigor`, `dispensasVencidas` e `avisoDeVencidas`, em
+  `scripts/lib/projeto.js`). Cada item de `comandosLiberados` pode ser o objeto `{ "padrao", "ate", "motivo" }`, além do
+  texto de antes. A chave nova `dispensas` traz itens `{ "portao", "padrao", "motivo", "ate" }`. O `portao` é
+  `destrutivo`, que vale como `comandosLiberados`, ou `commit`: o `git commit` que casa o `padrao` passa sem a revisão,
+  como a marca `sem-revisao`, e o segredo segue conferido. O `ate` (AAAA-MM-DD) é o último dia da dispensa. Vencida,
+  o portão volta a barrar sozinho, e a abertura da sessão avisa numa linha qual venceu e que só você renova o prazo
+  ou tira o item; o aviso diz a chave e a posição do item, sem copiar o padrão. Na chave `dispensas` o `ate` e o
+  `motivo` são obrigatórios; no `comandosLiberados` o `ate` é opcional, e sem ele o item vale como hoje, sem prazo. O
+  validar recusa um portão que não existe, o padrão vazio ou inválido, a dispensa sem motivo ou sem `ate`, a data que
+  não existe, a chave que não existe no objeto (a grafia torta do `ate` não vira dispensa sem prazo) e a dispensa do
+  `destrutivo` que repete ou neutraliza um `comandosBloqueados`. O aviso de tipo da abertura aceita o objeto bem
+  formado no `comandosLiberados` e avisa o item torto das duas listas, que o portão ignora.
+
+## 0.98.17 — o estágio do pedido junto da oferta do radar
+
+**Novo**
+
+- **A oferta do `/sworn:radar` traz o estágio do plano** (`plano.estagio` e `plano.linhaDoEstagio`, em
+  `scripts/lib/plano.js`, pelo `scripts/abrir-turno.js`). Quando o seu pedido de melhoria ou função nova traz a oferta
+  do radar, o Claude recebe junto uma linha com o estágio do plano da sessão, lido do disco. Sem plano, ele é lembrado
+  de escrever o plano antes, se o pedido passa de uma edição pequena. Com uma caixa aberta, ele recebe o texto dela:
+  segue o plano se o pedido cabe nela, ou diz em que item ele entra. Com todas as caixas marcadas, acrescenta o pedido
+  como item novo ou escreve um plano novo. Quando o estágio não se sabe, a linha não sai e fica só a oferta: um
+  `plano-ativo.json` ilegível, um plano de outra frente ou fora do projeto, um plano sem caixa. Desliga com a oferta
+  (`"oferecerRadar": false`).
+
+## 0.98.16 — a área quente pelo git
+
+**Novo**
+
+- **O portão de escopo avisa a área quente** (`scripts/lib/area-quente.js`, pelo `scripts/portao-escopo.js`). Na 1ª
+  edição, na sessão, de um arquivo de código que mudou em pelo menos 5% dos últimos 500 commits do projeto (e em 10
+  deles, no mínimo; o merge não entra na conta), o Claude recebe uma linha com a contagem, o rótulo de indício (arquivo
+  que muda muito costuma concentrar defeito; não é defeito achado) e o lembrete de ler o teste que cobre o trecho antes
+  de mexer, ou de escrever um se não houver. Texto, dado,
+  configuração (`.md`, `.json`, `.yaml`...), lockfile e arquivo gerado (`dist/`, `build/`, `.min.`) não contam. Com a
+  raiz do projeto numa subpasta do repositório, só contam os commits que tocam essa pasta. O `git log` roda uma vez
+  por sessão (até 3 s), e cada arquivo avisa uma vez. Só avisa: a edição passa, a negação e o apagar não levam o
+  aviso, e uma falha do git só o tira. Desliga com `"avisoDeAreaQuente": false`.
+
+## 0.98.15 — o apagar que passa diz quem cita o arquivo apagado
+
+**Novo**
+
+- **O portão destrutivo avisa quem cita o arquivo de código apagado** (`scripts/portao-destrutivo.js`,
+  `scripts/lib/alvo-apagar.js`, `scripts/lib/destrutivo.js`). Quando o apagar passa (o `rm` ou `Remove-Item` de
+  arquivo nomeado, ou o `git rm` simples), o portão busca no `git grep` os arquivos que citam o nome do arquivo
+  apagado: o `require` ou `import` que vai quebrar depois. Ele lista até 8 por nome, de até 5 nomes, em no máximo
+  3 s. O nome conta inteiro: `util.js` não casa `myutil.js`, e `"../lib/util"` conta. O nome que ficou sem busca (o
+  arquivo que não abriu, o teto, o prazo, o git que não respondeu) sai numa linha com o motivo, nunca como "ninguém
+  cita". Só avisa: o apagar segue, e uma falha da busca não muda nada. O `git rm --cached`, que deixa o arquivo no
+  disco, fica sem aviso.
+
 ## 0.98.14 — o foco e o movimento no estilo, mesmo sem design.json
 
 **Novo**

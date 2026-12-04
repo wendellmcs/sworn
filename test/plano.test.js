@@ -751,3 +751,82 @@ test('item 14: o abrir-turno pede a nota viva depois de 5 turnos com trabalho se
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Item 6 do radar (D957): o estagio do plano desta sessao, lido do disco, para a linha que sai junto da oferta do radar.
+test('item 6: estagio - sem plano, plano com caixa aberta, plano fechado; sem caixa ou ilegivel, null', () => {
+  const vazio = tmp({});
+  const aberto = tmp({ 'p.md': '# P\n- [x] feito\n```md\n- [ ] exemplo\n```\n- [ ] **a próxima** caixa\n- [ ] outra' });
+  const fechado = tmp({ 'p.md': '# P\n- [x] um\n- [X] dois\n```md\n- [ ] exemplo na cerca\n```' });
+  const semCaixa = tmp({ 'p.md': '# P\n\nso texto, nenhuma caixa\n' });
+  const falta = tmp({ '.claude/sworn/plano-ativo.json': JSON.stringify({ arquivo: 'p/nao-existe.md' }) });
+  try {
+    for (const d of [aberto, fechado, semCaixa]) plano.abrir(d, 'p.md', 's');
+    assert.deepStrictEqual(plano.estagio(vazio, null), { estagio: 'sem plano' });
+    assert.deepStrictEqual(plano.estagio(aberto, null), { estagio: 'aberto', arquivo: 'p.md', caixa: 'a próxima caixa' });
+    assert.deepStrictEqual(plano.estagio(fechado, null), { estagio: 'fechado', arquivo: 'p.md' });
+    assert.strictEqual(plano.estagio(semCaixa, null), null, 'plano sem caixa: nao se sabe o estagio');
+    assert.strictEqual(plano.estagio(falta, null), null, 'plano que nao se le: nao se sabe o estagio');
+    // a caixaAberta segue a mesma regra (o portao do fecho a usa)
+    assert.deepStrictEqual(plano.caixaAberta(aberto, null), { arquivo: 'p.md', caixa: 'a próxima caixa' });
+    assert.strictEqual(plano.caixaAberta(fechado, null), null);
+    assert.strictEqual(plano.caixaAberta(vazio, null), null);
+  } finally {
+    for (const d of [vazio, aberto, fechado, semCaixa, falta]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('item 6: estagio - o que nao se le, o plano de outra frente e o de fora do projeto dao null, nao "sem plano"', () => {
+  const escopoCom = function (alvo) { return '**Objetivo:** a onda. Plano: `' + alvo + '`\n## Dentro\n- src/**\n'; };
+  // o plano de fora existe de verdade, ao lado da pasta do projeto: so a guarda do projeto o deixa de fora
+  const foraBase = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-estagio-fora-'));
+  fs.writeFileSync(path.join(foraBase, 'fora.md'), '# F\n- [ ] segredo de fora\n');
+  fs.mkdirSync(path.join(foraBase, 'proj', '.claude', 'sworn'), { recursive: true });
+  const ESC = '.claude/sworn/escopo.md';
+  const FR = '.claude/sworn/escopos/';
+  const caixas = '# Q\n- [ ] a fazer\n';
+  const dirs = {
+    ativoTorto: tmp({ '.claude/sworn/plano-ativo.json': '{torto', [ESC]: escopoCom('q.md'), 'q.md': caixas }),
+    ativoSemArquivo: tmp({ '.claude/sworn/plano-ativo.json': '{}' }),
+    escopoIlegivel: tmp({ [ESC + '/dentro']: 'pasta no lugar do arquivo' }),
+    frenteIlegivel: tmp({ [FR + 'omni.md/dentro']: 'pasta no lugar do arquivo' }),
+    fora: path.join(foraBase, 'proj'),
+    semVinculo: tmp({ [FR + 'outra.md']: escopoCom('q.md'), 'q.md': caixas }),
+    varias: tmp({ [FR + 'a.md']: escopoCom('q.md'), [FR + 'b.md']: escopoCom('r.md'), 'q.md': caixas, 'r.md': caixas }),
+    frenteSemPlano: tmp({ [FR + 'omni.md']: '**Objetivo:** a onda, sem plano.\n## Dentro\n- src/**\n' }),
+    grande: tmp({ 'g.md': '- [ ] a fazer\n' + 'x'.repeat(plano.TETO_DO_PLANO) }),
+    caixaVazia: tmp({ 'p.md': '# P\n- [x] feito\n- [ ]   \n- [ ] depois\n' })
+  };
+  fs.writeFileSync(path.join(dirs.fora, ESC), escopoCom('../fora.md'));
+  try {
+    plano.abrir(dirs.grande, 'g.md', 's');
+    plano.abrir(dirs.caixaVazia, 'p.md', 's');
+    for (const k of ['ativoTorto', 'ativoSemArquivo', 'escopoIlegivel', 'fora', 'semVinculo', 'varias', 'grande']) {
+      assert.strictEqual(plano.estagio(dirs[k], null), null, k + ': nao se sabe o estagio');
+    }
+    assert.strictEqual(plano.estagio(dirs.frenteIlegivel, 'omni'), null, 'frente vinculada que nao se le');
+    // o portao do fecho (caixaAberta) segue cobrando a caixa do escopo com o plano-ativo.json torto, como antes do item 6
+    assert.deepStrictEqual(plano.caixaAberta(dirs.ativoTorto, null), { arquivo: 'q.md', caixa: 'a fazer' });
+    assert.deepStrictEqual(plano.estagio(dirs.frenteSemPlano, 'omni'), { estagio: 'sem plano' },
+      'a frente vinculada sem "Plano:" e sem plano de verdade');
+    const vazia = plano.estagio(dirs.caixaVazia, null);
+    assert.deepStrictEqual(vazia, { estagio: 'aberto', arquivo: 'p.md', caixa: '' });
+    assert.match(plano.linhaDoEstagio(vazia), /p\.md, tem caixa aberta sem texto \(um "- \[ \]" vazio\)\. Se o pedido cabe/);
+  } finally {
+    for (const d of Object.values(dirs).concat(foraBase)) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('item 6: linhaDoEstagio - uma linha ASCII por estagio, vazia sem estagio', () => {
+  const sem = plano.linhaDoEstagio({ estagio: 'sem plano' });
+  const ab = plano.linhaDoEstagio({ estagio: 'aberto', arquivo: 'docs/pláno.md', caixa: 'a próxima\ncaixa' });
+  const fe = plano.linhaDoEstagio({ estagio: 'fechado', arquivo: 'p.md' });
+  for (const l of [sem, ab, fe]) {
+    assert.ok(/^sworn \(estagio do pedido\): /.test(l), l);
+    assert.ok(/^[\x20-\x7E]+$/.test(l), 'uma linha ASCII: ' + JSON.stringify(l));
+  }
+  assert.match(sem, /nenhum plano nesta sessao/);
+  assert.match(sem, /o problema, o que fica fora e o criterio de pronto/);
+  assert.match(ab, /docs\/plano\.md, tem caixa aberta: "a proxima caixa"/);
+  assert.match(fe, /p\.md, tem todas as caixas marcadas/);
+  for (const v of [null, undefined, {}, { estagio: 'outro' }, 'aberto']) assert.strictEqual(plano.linhaDoEstagio(v), '', String(v));
+});

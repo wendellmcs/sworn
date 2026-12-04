@@ -1421,6 +1421,28 @@ function alvosDoApagar(comando, ferramenta) {
   return alvos.length && alvos.length <= ALVO_TETO ? alvos : null;
 }
 
+// Item 8 do radar (D955): o `git rm` simples (`git rm [-f] [-r] [-q] [--ignore-unmatch] [--] nomes`), para o aviso de
+// quem cita o arquivo apagado. Mesmo leitor dos outros; qualquer outra flag (o -n do ensaio, o --cached que deixa o
+// arquivo no disco, a que leva valor) e qualquer opcao do git antes do `rm` (`git -C x rm`) devolvem null, e o aviso
+// nao sai.
+const GIT_RM_FLAG = /^(?:-[rfq]+|--(?:force|quiet|ignore-unmatch))$/;
+
+/** Os nomes de um `git rm` simples, na ordem, ou null. So os nomes: quem chama confere o que cada um e. */
+function arquivosDoGitRm(comando, ferramenta) {
+  const lido = tokensDoApagar(comando, ferramenta);
+  if (!lido || lido.viaCmd || !/^git(?:\.exe)?$/i.test(lido.tokens[0].texto)) return null;
+  if (lido.tokens.length < 3 || lido.tokens[1].citado || lido.tokens[1].texto !== 'rm') return null;
+  const nomes = [];
+  let fimDasOpcoes = false;
+  for (const tok of lido.tokens.slice(2)) {
+    if (!fimDasOpcoes && !tok.citado && tok.texto === '--') { fimDasOpcoes = true; continue; }
+    if (!fimDasOpcoes && !tok.citado && GIT_RM_FLAG.test(tok.texto)) continue;
+    if (!alvoValido(tok.texto, fimDasOpcoes)) return null;
+    nomes.push(tok.texto);
+  }
+  return nomes.length && nomes.length <= ALVO_TETO ? nomes : null;
+}
+
 const VERBO_DE_APAGAR = /^(?:rm|del|erase|ri|remove-item|rmdir|rd)(?:\.exe)?$/i;
 // O portador de processo e o ABRE_RESTO (a lista unica de quem roda outro programa), menos quem nao roda o argumento
 // como comando local: o git e os gerenciadores de pacote (`git rm`, `npm uninstall rm`), o shell (o `-c` dele e lido
@@ -1612,5 +1634,5 @@ function motivo(comando, r, alvo) {
 }
 
 module.exports = { REGRAS, classificar, motivo, lerComando, regrasRecusadas, avisoRecusadas, arquivosNomeados, alvosDoApagar,
-  temApagar, MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR, apagaPorApi, MOTIVO_APAGA_POR_API,
+  arquivosDoGitRm, temApagar, MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR, apagaPorApi, MOTIVO_APAGA_POR_API,
   bloqueadoPeloProjeto };

@@ -143,6 +143,8 @@ principal fecha dizendo o que segue falhando, com a saída, em vez de perguntar 
 As travas 3 a 8 custam zero token. Sem `/sworn:init`, só as travas 3 e 5 funcionam. Só as travas 3 e 5 têm chave, em `travas`, na configuração: `travas.fecho` (trava 3), `travas.destrutivo` (o apagar, o `cd` solto, a sintaxe errada do shell e as armadilhas do shell da trava 5, juntos) e `travas.outraFrente` (a outra sessão da trava 5). As travas 4, 6, 7 e 8 não têm; o guia diz o que segura cada uma.
 A trava 3 também devolve o "pronto" quando um arquivo de teste editado na sessão nunca falhou depois da edição (`vermelhoAntes`: teste que nunca falhou pode não testar nada). Com `provaPorArquivoTocado` (desligada por padrão), cada turno pede só os testes que citam os arquivos de código mexidos, e a suíte inteira passa para o portão do commit.
 
+Fora das travas, a 1ª edição, na sessão, de um arquivo de código que mudou em pelo menos 5% dos últimos 500 commits (e em pelo menos 10 deles) traz ao Claude uma linha com a contagem. A linha diz que é só um indício de risco (arquivo que muda muito costuma concentrar defeito; nenhum defeito foi achado) e lembra de ler o teste que cobre o trecho, ou de escrever um se nenhum cobre. Nunca barra; para desligar, ponha `avisoDeAreaQuente` em `false` no `.claude/sworn/projeto.json`.
+
 ### Mais dez portões, fora da conta
 
 Não têm número porque cada um tem chave própria, depende de um módulo opcional ou só avisa. Toda chave é
@@ -165,10 +167,8 @@ um `true`/`false` em `.claude/sworn/projeto.json`; o [guia](GUIA.md#o-projetojso
 
 ### Regras que voltam em toda sessão
 
-A abertura da sessão injeta, nesta ordem: as regras do seu projeto e o escopo em vigor (de novo depois
-que o contexto é compactado, que é justamente quando a regra se perde), mais o que a sessão já fez; as
-regras de **trabalho em paralelo** (agente em segundo plano não é motivo para parar, agentes que editam ao
-mesmo tempo rodam isolados, relatório de agente é alegação a conferir, até 8 agentes por disparo);
+A abertura da sessão injeta, nesta ordem: as regras do seu projeto e o escopo em vigor (de novo depois que o contexto é compactado, que é justamente quando a regra se perde), mais o que a sessão já fez; as
+regras de **trabalho em paralelo** (agente em segundo plano não é motivo para parar, agentes que editam ao mesmo tempo rodam isolados, relatório de agente é alegação a conferir, até 8 agentes por disparo);
 **menos paradas** (validar antes de pedir ação a você; com o modo contínuo, decidir a escolha técnica
 dentro do escopo e perguntar só o irreversível, o externo e o que custa); **qualidade de resposta** (seis
 regras: conclusão primeiro, sem preâmbulo, termo técnico explicado na primeira vez, uma linha entre

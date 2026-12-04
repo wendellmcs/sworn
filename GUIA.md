@@ -783,7 +783,7 @@ O que os portões leem, além do que a tabela diz:
   `--no-verify`, o argumento do `-m` (`-mnovo` é a mensagem "novo") e o que vem depois do `--` passam, e vale a última
   opção, como no git (`-n --verify` volta a rodar os ganchos). Opção global do `git` com valor entre aspas não escapa. Seguem liberados `git checkout -- <arquivo>`,
   `git restore --staged .`, `git restore --staged -q .` (só o índice) e `git restore -p .` (interativo). Padrão
-  inválido em `comandosLiberados` não libera nada.
+  inválido em `comandosLiberados` não libera nada, nem o que passou do `ate` (a dispensa com validade, desde a 0.98.18).
 - **`cd` solto no `Bash`.** O comando corrigido para rodar num subshell não conta como bloqueio para o aviso de
   troca de chat. O aviso ao Claude sai inteiro na primeira correção da sessão (desde a
   0.9.1). Nas seguintes, até a 0.23.x saía uma linha curta; desde a 0.24.0, o comando é corrigido sem aviso. Seguem negados o `cd` solto no `PowerShell`, o comando que termina em barra e o que o portão não
@@ -1075,7 +1075,7 @@ sworn: ATENCAO - valor de tipo errado em .claude/sworn/projeto.json: portaoDecis
 ~~~
 
 E a conferência final do `/sworn:init` (`scripts/validar.js`) reprova o arquivo com a mesma frase, `<chave> tem
-de ser true ou false`. O `vigia`, o `revisaoTodoCodigo`, o `aberturaEnxuta` e o `provaPorArquivoTocado` são o contrário (só `true` liga), e `"true"` entre aspas também não liga. A lista das vinte e oito chaves, com o padrão de cada uma, está em "O `projeto.json` chave por chave".
+de ser true ou false`. O `vigia`, o `revisaoTodoCodigo`, o `aberturaEnxuta` e o `provaPorArquivoTocado` são o contrário (só `true` liga), e `"true"` entre aspas também não liga. A lista das vinte e nove chaves, com o padrão de cada uma, está em "O `projeto.json` chave por chave".
 
 ---
 
@@ -1413,7 +1413,7 @@ isso repete o já visto. O roteiro não bloqueia o fecho: sai junto, sem esperar
 | `/sworn:drift` | Ao fechar uma etapa, confere o código contra o plano: o `scripts/drift.js` cruza os arquivos mudados desde o commit que criou o plano (ou desde `--desde <commit>`) com o que o plano cita, e mostra o arquivo mudado que o plano não cita, a caixa feita cujo arquivo não mudou e o arquivo que a caixa feita dizia criar e não existe. Cada achado diz o próximo passo: citar no plano, desfazer, reabrir a caixa. |
 | `/sworn:diagnose` | Quando uma sessão deu errado (demorou, repetiu trabalho, ignorou o plano, o sworn barrou a mesma coisa várias vezes), pergunta o que você esperava, lê as transcrições da sessão no disco, sem mexer nelas, e despacha um analista por dimensão: custo e tempo, plano, trabalho repetido, tropeços, evidência, pedidos e travas. Cada achado cita a linha da transcrição, e o `scripts/conferir-diagnostico.js` descarta o que não está lá. O relatório diz o que aconteceu, e fica em `.claude/sworn/diagnose/`; o que mudar, você decide depois, em 3 opções. |
 | `/sworn:reference` | Estuda 2-3 produtos líderes do mesmo tipo do projeto, pelo que é público e em camadas (o que se vê, estados e fluxos, textos, rede e desempenho), e grava uma ficha em `.claude/sworn/referencias/<tipo>-<assunto>.md` em que cada achado diz de onde veio, com que grau (observado, derivado, inferido) e quem agiu, mais o que ficou sem saber (cada pergunta resolvida com a sua evidência). A ficha também diz quanto de cada camada se leu: completa, parcial ou desconhecida, e o que não se declarou conta como desconhecido. Página com login, só a aba que você abriu. **Só põe a ficha na `referencias` com o seu sim.** |
-| `/sworn:radar` | Busca projetos públicos parecidos com o que você está construindo (até 10, por tema, pela busca do GitHub), ou uma lista que você passar, e cruza cada um com o seu projeto: triagem de todos, até 5 lidos a fundo, e uma ficha em `.claude/sworn/radar/<AAAA-MM-DD>.md` com o que vale trazer, como entra, como fica melhor que o original, esforço, valor e licença. De projeto com licença que limita o uso (ELv2, que proíbe oferecer o software como serviço; AGPL, que obriga a abrir o código de quem o usa em rede), fechado ou sem licença, só a ideia entra, nunca o código. Na dúvida sobre o encaixe, faz no máximo 3 perguntas. **Só lê e propõe: o escolhido entra com teste vermelho e revisão cega, com o seu sim.**<br>Se oferece sozinho quando você pede melhoria ou função nova (uma vez por sessão, só com o seu sim; `"oferecerRadar": false` desliga). A lista dos projetos em alta da semana (`github.com/trending?since=weekly`) é só do mantenedor do plugin, para melhorar o sworn. |
+| `/sworn:radar` | Busca projetos públicos parecidos com o que você está construindo (até 10, por tema, pela busca do GitHub), ou uma lista que você passar, e cruza cada um com o seu projeto: triagem de todos, até 5 lidos a fundo, e uma ficha em `.claude/sworn/radar/<AAAA-MM-DD>.md` com o que vale trazer, como entra, como fica melhor que o original, esforço, valor e licença. De projeto com licença que limita o uso (ELv2, que proíbe oferecer o software como serviço; AGPL, que obriga a abrir o código de quem o usa em rede), fechado ou sem licença, só a ideia entra, nunca o código. Na dúvida sobre o encaixe, faz no máximo 3 perguntas. **Só lê e propõe: o escolhido entra com teste vermelho e revisão cega, com o seu sim.**<br>Se oferece sozinho quando você pede melhoria ou função nova (uma vez por sessão, só com o seu sim; `"oferecerRadar": false` desliga), e a oferta leva junto o estágio do plano da sessão (sem plano, caixa aberta ou todas marcadas; quando o estágio não se sabe, sai só a oferta). A lista dos projetos em alta da semana (`github.com/trending?since=weekly`) é só do mantenedor do plugin, para melhorar o sworn. |
 
 Quatro das dezesseis skills instaladas **não são comando**. A `playbook` é o manual de execução, que o agente carrega
 no começo da tarefa e que traz junto a conferência do mapa de modelos deste projeto. A `design` é o roteiro de construir
@@ -2235,17 +2235,23 @@ propósito, para não invalidar o `projeto.json` de quem já tem um.
 | `marchaPadrao` | a marcha (`rapida`, `padrao` ou `aaa`) do caminho que não está em nenhuma lista de `marchas`; valor desconhecido cai em `padrao` | `padrao` |
 | `marchas` | três listas de padrões de caminho (`aaa`, `padrao`, `rapida`); o caminho que casa em duas listas fica na mais rigorosa; caminho absoluto ou com esquema (`C:`, `file://`) é recusado | a proposta que o `/sworn:init` faz a partir da listagem do repositório, confirmada por você |
 | `comandosBloqueados` | expressões regulares (sem distinção de caixa) que o portão destrutivo trata como destrutivas, além das que já conhece; regex inválida reprova no validar, e o portão avisa uma vez por sessão que ela não barra nada | `[]` |
-| `comandosLiberados` | expressões regulares dos comandos que o portão de shell deixa passar sem conferir; o validar reprova padrão que está nas duas listas e o que neutraliza um bloqueado | `[]` |
+| `comandosLiberados` | expressões regulares dos comandos que o portão de shell deixa passar sem conferir; cada item é o texto do padrão ou o objeto `{ "padrao", "ate", "motivo" }`, em que `ate` (AAAA-MM-DD, opcional) é o último dia em que o padrão vale: vencido, o portão volta a barrar e a abertura avisa numa linha; o validar reprova padrão que está nas duas listas, o que neutraliza um bloqueado e a chave que não existe no objeto (a grafia torta do `ate` não vira liberação sem prazo) | `[]` |
 | `travas` | as quatro chaves de liga/desliga das travas (tabela abaixo) | todas `true` |
 | `limiares` | os números dos gatilhos de troca de chat e dos prazos da auditoria (tabela abaixo) | `{}`: valem os padrões |
 | `agentes` | `escada` (os nomes dos agentes, do mais barato ao mais caro) e `degraus` (cada agente com o apelido do modelo dele e, opcional, o esforço: `low`, `medium`, `high`, `xhigh` ou `max`, escrito assim), na mesma ordem; sem escada de pelo menos dois nomes, a trava 6 só conta | `{ "escada": [] }` |
+
+**A opcional.** Fica fora das obrigatórias: o `projeto.json` sem ela segue válido.
+
+| Chave | O que muda | Padrão que o init grava |
+|---|---|---|
+| `dispensas` | desde a 0.98.18: a dispensa de portão com motivo e validade, cada item `{ "portao", "padrao", "motivo", "ate" }`; `portao` é `destrutivo` (como um item de `comandosLiberados`) ou `commit` (o `git commit` que casa o `padrao` passa sem a revisão, como a marca `sem-revisao`; o segredo e, com `provaPorArquivoTocado`, a suíte seguem conferidos); `motivo` e `ate` (AAAA-MM-DD, o último dia) obrigatórios: vencida, o portão volta e a abertura avisa numa linha, com a chave e a posição do item; a do `destrutivo` entra na conferência de conflito com `comandosBloqueados` | ausente: sem a chave, nada muda |
 
 **As de liga/desliga.** Só o booleano decide, sem aspas (ver "Os portões que não são travas").
 
 | Chave | O que liga ou desliga | Padrão |
 |---|---|---|
 | `sugerirAprender` | a ordem de rodar o `/sworn:learn` quando você corrige o jeito de o Claude trabalhar (no máximo uma a cada cinco turnos) | ligado; `false` desliga |
-| `oferecerRadar` | a oferta do `/sworn:radar` quando você pede melhoria, sugestão ou função nova (uma vez por sessão, só com o seu sim; nunca no repositório do próprio plugin) | ligado; `false` desliga |
+| `oferecerRadar` | a oferta do `/sworn:radar` quando você pede melhoria, sugestão ou função nova (uma vez por sessão, só com o seu sim; nunca no repositório do próprio plugin), e junto dela a linha do estágio do plano da sessão, lido do disco: sem plano, caixa aberta (com o texto dela) ou todas marcadas; quando o estágio não se sabe, sai só a oferta | ligado; `false` desliga |
 | `auditarNaAbertura` | a auditoria automática da abertura, a cada `diasEntreAuditorias` dias | ligado; `false` desliga |
 | `atalhosNaAbertura` | a lista dos atalhos deliberados na abertura, a cada `diasEntreAtalhos` dias | ligado; `false` desliga |
 | `qualidadeDeResposta` | o bloco de seis regras de clareza das respostas | ligado; `false` desliga |
@@ -2260,6 +2266,7 @@ propósito, para não invalidar o `projeto.json` de quem já tem um.
 | `paralelismo` | as regras de trabalho em paralelo que a abertura injeta | ligado; `false` desliga |
 | `avisoDeVolta` | o aviso antes de gastar: a 1ª mensagem num chat de 200 mil tokens ou mais, parado há mais de 1 hora, é parada com a conta de continuar contra abrir um chat novo e o resumo do chat gravado para o chat novo; mandada de novo, passa | ligado; `false` desliga |
 | `avisoDeLeitura` | o aviso de leitura grande: antes do Read de um arquivo de texto acima de 64 KB sem `offset` nem `limit`, o Claude recebe o tamanho e o lembrete de ler só o trecho (Grep, depois `offset` e `limit`); avisa uma vez por arquivo na sessão e nunca nega | ligado; `false` desliga |
+| `avisoDeAreaQuente` | o aviso da área quente (`scripts/lib/area-quente.js`, pelo portão do escopo): na 1ª edição, na sessão, de um arquivo de código que mudou em pelo menos 5% dos últimos 500 commits (e em 10 deles, no mínimo), o Claude recebe a contagem, o rótulo de proxy (mudar muito não é defeito achado) e o lembrete de ler o teste que cobre o trecho; texto, dado, configuração, lockfile e arquivo gerado não contam; o `git log` roda uma vez por sessão, e a falha dele só tira o aviso; nunca nega | ligado; `false` desliga |
 | `pedidos` | a lista dos seus pedidos: cada mensagem que chega ao Claude vira uma linha numerada, com data e hora, em `.claude/sworn/pedidos/<frente>.md`, e o `/sworn:handoff` a lê | ligado; `false` desliga |
 | `juizAcima` | o inspetor da ronda 1 da revisão cega roda um degrau acima do modelo da sessão (Haiku vira Sonnet, Sonnet vira Opus; Opus fica), e o das rondas 2 e 3, que só conferem, um degrau abaixo desse (sessão Opus: Sonnet); sem saber o modelo da sessão, fica o do agente | ligado; `false` desliga |
 | `guiaDoModelo` | o guia oficial do modelo (em `modelos/claude/`): a parte "How to ask" entra no fim do pedido de cada agente, do sworn ou de fora dele, a do modelo que vai rodá-lo, e a abertura traz a do modelo da sessão, exceto na abertura enxuta | ligado; `false` desliga |

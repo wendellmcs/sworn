@@ -20,8 +20,9 @@ const CHAVES = [
 // F1c (D828): `provaDeCoerencia`, o comando do grupo de coerencia do disco que a prova por arquivo tocado tambem cobra.
 // H3 (D877): `perfil`, o perfil de instalacao (PERFIS abaixo).
 // H9-14 (D851, D881): `gravidade`, o teto de bagatelas da revisao cega, desligado por padrao (gravidade abaixo).
+// D958 P1: `dispensas`, a dispensa de portao com validade (dispensasDe abaixo).
 const CHAVES_OPCIONAIS = ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao', 'provaDeCoerencia', 'perfil',
-  'gravidade'];
+  'gravidade', 'dispensas'];
 const TIPOS_REFERENCIA = ['tela', 'codigo', 'texto'];
 
 const TRAVAS = ['fecho', 'escopo', 'destrutivo', 'outraFrente'];
@@ -67,7 +68,8 @@ const LISTAS_LIDAS = ['comandosLiberados', 'comandosBloqueados', 'intocaveis'];
 // Lote 5 item 12 (D846): `avisoDeLeitura` liga por padrao (so `=== false` desliga, aviso-leitura.js).
 // H6c (D895): `segredoNoCommit` liga por padrao (so `=== false` desliga, portao-commit.js); `portaoCommit` false tambem desliga.
 // H15(b) (D923): `portaoAdvisor` liga por padrao (so `=== false` desliga, portao-fecho.js); so cobra com o advisor ligado.
-const CHAVES_LIGA_DESLIGA = ['sugerirAprender', 'oferecerRadar', 'auditarNaAbertura', 'qualidadeDeResposta', 'portaoDecisao', 'portaoHandoff', 'vigia', 'paralelismo', 'modoContinuo', 'portaoReferencia', 'portaoRevisao', 'avisoDeVolta', 'menosCodigo', 'portaoManual', 'portaoCommit', 'atalhosNaAbertura', 'pedidos', 'juizAcima', 'revisaoTodoCodigo', 'aberturaEnxuta', 'provaPorArquivoTocado', 'guiaDoModelo', 'avisoDeLeitura', 'saidaEnxuta', 'segredoNoCommit', 'avisoNoCommit', 'vermelhoAntes', 'portaoAdvisor'];
+// Item 7 do radar (D956): `avisoDeAreaQuente` liga por padrao (so `=== false` desliga, lib/area-quente.js).
+const CHAVES_LIGA_DESLIGA = ['sugerirAprender', 'oferecerRadar', 'auditarNaAbertura', 'qualidadeDeResposta', 'portaoDecisao', 'portaoHandoff', 'vigia', 'paralelismo', 'modoContinuo', 'portaoReferencia', 'portaoRevisao', 'avisoDeVolta', 'menosCodigo', 'portaoManual', 'portaoCommit', 'atalhosNaAbertura', 'pedidos', 'juizAcima', 'revisaoTodoCodigo', 'aberturaEnxuta', 'provaPorArquivoTocado', 'guiaDoModelo', 'avisoDeLeitura', 'saidaEnxuta', 'segredoNoCommit', 'avisoNoCommit', 'vermelhoAntes', 'portaoAdvisor', 'avisoDeAreaQuente'];
 
 // Padrao que NUNCA casa um alvo relativo: letra de unidade (C: ou C:\) ou esquema
 // (file://). O alvo que chega aos portoes e sempre relativo a raiz do projeto
@@ -89,6 +91,93 @@ function ehData(v) {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(v + 'T00:00:00Z');
   return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+// D958 P1: a dispensa de portao com validade. O `comandosLiberados` aceita, alem do texto (vale ate o dono tirar),
+// { padrao, ate, motivo }; a chave `dispensas` traz { portao, padrao, motivo, ate } para os portoes abaixo. Vale ate o
+// fim do dia do `ate` (a regra do desvio do design.json, design.js:600); vencida, o portao volta, e a abertura avisa.
+const PORTOES_DISPENSAVEIS = ['destrutivo', 'commit'];
+
+// A forma de cada lista, na mensagem de erro; a chave fora destas e erro (a grafia torta do `ate` nao vira dispensa
+// sem prazo).
+const FORMA_DA_LISTA = {
+  comandosLiberados: { campos: ['padrao', 'ate', 'motivo'], texto: 'texto ou { padrao, ate, motivo }' },
+  dispensas: { campos: ['portao', 'padrao', 'motivo', 'ate'], texto: '{ portao, padrao, motivo, ate }' }
+};
+
+/** O defeito do item da lista `chave` (`comandosLiberados` ou `dispensas`), ou null. `semRegex`: nao compila o
+ *  padrao (o validar confere a regex do comandosLiberados no laco dele, com a mensagem de sempre). */
+function defeitoDaDispensa(item, chave, semRegex) {
+  const daChaveDispensas = chave === 'dispensas';
+  const forma = FORMA_DA_LISTA[chave];
+  if (!daChaveDispensas && typeof item === 'string') return ehTexto(item) ? null : 'tem de ser texto nao vazio';
+  if (!ehObjeto(item)) return 'tem de ser ' + forma.texto;
+  const sobra = Object.keys(item).filter(function (k) { return forma.campos.indexOf(k) === -1; });
+  if (sobra.length) return 'tem chave que nao existe: ' + sobra.join(', ') + ' (as que valem: ' + forma.campos.join(', ') + ')';
+  if (daChaveDispensas && PORTOES_DISPENSAVEIS.indexOf(item.portao) === -1) {
+    return '"portao" tem de ser um de: ' + PORTOES_DISPENSAVEIS.join(', ');
+  }
+  if (!ehTexto(item.padrao)) return '"padrao" tem de ser texto nao vazio';
+  if (!semRegex) { try { new RegExp(item.padrao); } catch (e) { return '"padrao" tem de ser regex valida'; } }
+  if (daChaveDispensas ? !ehTexto(item.motivo) : (item.motivo !== undefined && !ehTexto(item.motivo))) {
+    return '"motivo" tem de ser texto nao vazio';
+  }
+  // D958: na chave `dispensas` o `ate` e obrigatorio; no comandosLiberados, opcional (sem ele, como antes).
+  if ((daChaveDispensas || item.ate !== undefined) && !ehData(item.ate)) {
+    return '"ate" tem de ser uma data AAAA-MM-DD que existe';
+  }
+  return null;
+}
+
+/** Os itens bem formados das duas listas, cada um como { chave, posicao (de 1), portao, padrao, ate }; lista
+ *  torta = vazia. */
+function dispensasDe(projeto) {
+  const itens = [];
+  for (const chave of ['comandosLiberados', 'dispensas']) {
+    const lista = projeto && Array.isArray(projeto[chave]) ? projeto[chave] : [];
+    lista.forEach(function (item, i) {
+      if (defeitoDaDispensa(item, chave, false)) return;
+      const texto = typeof item === 'string';
+      itens.push({ chave: chave, posicao: i + 1, portao: chave === 'dispensas' ? item.portao : 'destrutivo',
+        padrao: texto ? item : item.padrao, ate: texto ? undefined : item.ate });
+    });
+  }
+  return itens;
+}
+
+/** Empurra em `erros` o defeito da lista `chave` do `obj` (a que nao e lista, ou cada item torto). */
+function errosDaLista(obj, chave, erros) {
+  if (!(chave in obj)) return;
+  if (!Array.isArray(obj[chave])) { erros.push(chave + ' tem de ser lista de ' + FORMA_DA_LISTA[chave].texto); return; }
+  obj[chave].forEach(function (item, i) {
+    const defeito = defeitoDaDispensa(item, chave, chave === 'comandosLiberados');
+    if (defeito) erros.push(chave + ': item ' + (i + 1) + ' ' + defeito);
+  });
+}
+
+// O `dia` que nao e data (undefined, vazio, outro formato) vence toda dispensa com prazo: o portao falha fechado.
+function venceu(item, dia) { return typeof item.ate === 'string' && (!ehData(dia) || item.ate < dia); }
+
+/** Os padroes que dispensam `portao` no `dia` (AAAA-MM-DD): bem formados e nao vencidos, na ordem do arquivo. */
+function padroesEmVigor(projeto, portao, dia) {
+  return dispensasDe(projeto).filter(function (d) { return d.portao === portao && !venceu(d, dia); })
+    .map(function (d) { return d.padrao; });
+}
+
+/** As dispensas que venceram antes do `dia`, para o aviso da abertura. */
+function dispensasVencidas(projeto, dia) {
+  return dispensasDe(projeto).filter(function (d) { return venceu(d, dia); });
+}
+
+/** O aviso da abertura, numa linha; '' sem nenhuma vencida. Nao copia o padrao do arquivo para o texto do gancho
+ *  (D64/R5): cita a chave e a posicao do item; o portao e o `ate` ja passaram pela validacao (lista fixa e data). */
+function avisoDeVencidas(vencidas) {
+  if (!vencidas.length) return '';
+  const uma = vencidas.length === 1;
+  return 'sworn: ' + vencidas.length + (uma ? ' dispensa de portao venceu' : ' dispensas de portao venceram') +
+    ' em .claude/sworn/projeto.json: ' + vencidas.map(function (d) {
+    return d.chave + ' item ' + d.posicao + ' (' + d.portao + ', ate ' + d.ate + ')';
+  }).join('; ') + '. O portao voltou; so o dono renova o "ate" ou tira ' + (uma ? 'o item' : 'os itens') + '.';
 }
 
 /** Recusa padrao de caminho que nao tem como casar o alvo, que e sempre relativo. */
@@ -201,8 +290,22 @@ function avisosDeTipo(projeto) {
     if (!Array.isArray(valor)) { avisos.push(lista + ' tem de ser lista'); continue; }
     // o tipo do ELEMENTO, nao so o da lista: new RegExp faz ToString e [".*"]
     // vira ".*". Um aviso por lista, nao um por item.
+    // D958 P1: no comandosLiberados vale tambem o objeto { padrao, ate, motivo }; o item torto o portao ignora.
     for (const item of valor) {
-      if (typeof item !== 'string') { avisos.push(lista + ' tem item que nao e texto'); break; }
+      const objeto = lista === 'comandosLiberados' && ehObjeto(item);
+      if (typeof item !== 'string' && !objeto) { avisos.push(lista + ' tem item que nao e texto' +
+        (lista === 'comandosLiberados' ? ' nem { padrao, ate, motivo } (rode scripts/validar.js para ver qual)' : '')); break; }
+      if (objeto && defeitoDaDispensa(item, lista, false)) {
+        avisos.push(lista + ' tem item fora da forma, que o portao ignora (rode scripts/validar.js para ver qual e o que falta)');
+        break;
+      }
+    }
+  }
+  // D958 P1: a dispensa torta o portao ignora; sem o aviso, o dono acha que dispensou.
+  if ('dispensas' in projeto) {
+    if (!Array.isArray(projeto.dispensas)) avisos.push('dispensas tem de ser lista');
+    else if (projeto.dispensas.some(function (item) { return defeitoDaDispensa(item, 'dispensas', false); })) {
+      avisos.push('dispensas tem item fora da forma, que o portao ignora (rode scripts/validar.js para ver qual e o que falta)');
     }
   }
   if ('marchas' in projeto) {
@@ -264,9 +367,20 @@ function validar(obj) {
   if (!obj.plataforma || !ehTexto(obj.plataforma.so) || !ehTexto(obj.plataforma.shell)) {
     erros.push('plataforma precisa de so e shell, os dois texto nao vazio');
   }
-  for (const lista of ['fontesCanonicas', 'intocaveis', 'comandosBloqueados', 'comandosLiberados']) {
+  for (const lista of ['fontesCanonicas', 'intocaveis', 'comandosBloqueados']) {
     if (lista in obj && !ehListaDeTexto(obj[lista])) erros.push(lista + ' tem de ser lista de texto');
   }
+  // D958 P1: o item do comandosLiberados e texto ou { padrao, ate, motivo }; o da chave dispensas, { portao, padrao,
+  // motivo, ate }. Vencido nao e erro: o portao so o ignora, e a abertura avisa.
+  errosDaLista(obj, 'comandosLiberados', erros);
+  errosDaLista(obj, 'dispensas', erros);
+  // as conferencias de regex e de conflito abaixo leem o padrao do objeto como o texto
+  const liberados = Array.isArray(obj.comandosLiberados)
+    ? obj.comandosLiberados.map(function (x) { return ehObjeto(x) ? x.padrao : x; }) : obj.comandosLiberados;
+  // a dispensa do destrutivo tambem escapa antes do bloqueio: entra na conferencia de conflito, com o nome dela
+  const escapes = [['comandosLiberados', liberados], ['dispensas', Array.isArray(obj.dispensas)
+    ? obj.dispensas.filter(function (x) { return ehObjeto(x) && x.portao === 'destrutivo'; }).map(function (x) { return x.padrao; })
+    : []]];
   if (!obj.marchas || typeof obj.marchas !== 'object') {
     erros.push('marchas tem de ser objeto');
   } else {
@@ -278,8 +392,9 @@ function validar(obj) {
   // `for..of` sobre {} ou numero ESTOURA, e validador que estoura nao reprova: ele
   // derruba quem o chamou. O tipo errado ja virou erro nomeado no laco acima.
   for (const lista of ['comandosBloqueados', 'comandosLiberados']) {
-    if (!Array.isArray(obj[lista])) continue;
-    for (const padrao of obj[lista]) {
+    const itens = lista === 'comandosLiberados' ? liberados : obj[lista];
+    if (!Array.isArray(itens)) continue;
+    for (const padrao of itens) {
       if (typeof padrao !== 'string') continue;
       try { new RegExp(padrao); } catch (e) { erros.push(lista + ': regex invalida "' + padrao + '"'); }
     }
@@ -287,26 +402,28 @@ function validar(obj) {
   // O portao testa o escape ANTES de classificar (portao-destrutivo.js:31): com o
   // mesmo padrao nos dois lados o liberado vence sempre, e a regra de bloqueio do
   // dono nao vale nada. Pega a grafia identica; a familia larga e o registro X5.
-  if (Array.isArray(obj.comandosBloqueados) && Array.isArray(obj.comandosLiberados)) {
-    for (const padrao of obj.comandosBloqueados) {
-      if (obj.comandosLiberados.indexOf(padrao) !== -1) {
-        erros.push('o padrao "' + padrao + '" esta em comandosBloqueados E em comandosLiberados');
+  for (const [nomeEscape, padroesDoEscape] of escapes) {
+    if (Array.isArray(obj.comandosBloqueados) && Array.isArray(padroesDoEscape)) {
+      for (const padrao of obj.comandosBloqueados) {
+        if (padroesDoEscape.indexOf(padrao) !== -1) {
+          erros.push('o padrao "' + padrao + '" esta em comandosBloqueados E em ' + nomeEscape);
+        }
       }
-    }
-    // X5b: UNIAO, nunca substituicao. O laco acima pega a grafia identica; este
-    // pega o liberado que CASA o texto do bloqueado ("npm publis" x "npm
-    // publish"), que o indexOf perde. Trocar um pelo outro perderia 7 de 10
-    // deteccoes de hoje, porque padrao ancorado nao casa a propria grafia:
-    // new RegExp("\\bnpm publish\\b").test("\\bnpm publish\\b") = false.
-    for (const bloqueado of obj.comandosBloqueados) {
-      if (typeof bloqueado !== 'string') continue;
-      for (const liberado of obj.comandosLiberados) {
-        if (typeof liberado !== 'string' || liberado === bloqueado) continue;
-        let casa = false;
-        // A4-21: a regex vem do projeto.json do dono (comandosLiberados), sem teto de custo de proposito: quem a
-        // escreve e quem roda a validacao e o mesmo dono. O try so pega a regex que nem compila.
-        try { casa = new RegExp(liberado, 'i').test(bloqueado); } catch (e) { casa = false; }
-        if (casa) erros.push('comandosLiberados: "' + liberado + '" neutraliza o comandosBloqueados "' + bloqueado + '"');
+      // X5b: UNIAO, nunca substituicao. O laco acima pega a grafia identica; este
+      // pega o liberado que CASA o texto do bloqueado ("npm publis" x "npm
+      // publish"), que o indexOf perde. Trocar um pelo outro perderia 7 de 10
+      // deteccoes de hoje, porque padrao ancorado nao casa a propria grafia:
+      // new RegExp("\\bnpm publish\\b").test("\\bnpm publish\\b") = false.
+      for (const bloqueado of obj.comandosBloqueados) {
+        if (typeof bloqueado !== 'string') continue;
+        for (const liberado of padroesDoEscape) {
+          if (typeof liberado !== 'string' || liberado === bloqueado) continue;
+          let casa = false;
+          // A4-21: a regex vem do projeto.json do dono (comandosLiberados), sem teto de custo de proposito: quem a
+          // escreve e quem roda a validacao e o mesmo dono. O try so pega a regex que nem compila.
+          try { casa = new RegExp(liberado, 'i').test(bloqueado); } catch (e) { casa = false; }
+          if (casa) erros.push(nomeEscape + ': "' + liberado + '" neutraliza o comandosBloqueados "' + bloqueado + '"');
+        }
       }
     }
   }
@@ -596,5 +713,6 @@ function motivoInerte(inertes) {
 module.exports = {
   AMEACAS, CHAVES, TRAVAS, CHAVES_LIGA_DESLIGA, CHAVES_OPCIONAIS, TIPOS_REFERENCIA, PERFIS, travasDe, comPerfil, avisosDeTipo,
   BAGATELAS_POR_RONDA, gravidade,
-  intocaveisInertes, motivoInerte, validar, montar, atualizar, fundir
+  intocaveisInertes, motivoInerte, validar, montar, atualizar, fundir,
+  PORTOES_DISPENSAVEIS, padroesEmVigor, dispensasVencidas, avisoDeVencidas
 };

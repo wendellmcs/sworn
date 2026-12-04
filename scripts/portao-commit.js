@@ -166,6 +166,12 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
     try { estado.alterar(e.session_id, function (s) { s.ordensPendentes = ordens.marcarRecusada(s, 'revisar'); return s; }); } catch (err) { /* passa igual */ }
     return null;
   }
+  // D958 P1: a dispensa do commit em vigor (`dispensas`, portao "commit") vale como a marca, sem a recusa da ordem;
+  // como a marca, dispensa a revisao, nao o segredo nem a suite acima. Vencida, o portao volta.
+  const dispensas = require('./lib/projeto.js').padroesEmVigor(projeto, 'commit',
+    require('./lib/guias-modelo.js').diaLocal(new Date()));
+  // fail-closed: o padrao que nao compila nao dispensa
+  if (dispensas.some(function (p) { try { return new RegExp(p, 'i').test(comando); } catch (err) { return false; } })) return null;
   if (!projeto || projeto.portaoCommit === false) return null;
   const s = estado.ler(e.session_id);
   // s379: a temporaria que o proprio comando cria (`T=$(mktemp -d) && git -C "$T" commit`) nao tem arquivo tocado
