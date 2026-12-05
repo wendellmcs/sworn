@@ -267,3 +267,112 @@ test('gancho: o painel que cai no meio da espera solta a sessao', async function
   p.servidor.close();
   silencioso(await g.fim, 'painel fechado');
 });
+
+// Fase 5 (D961), passo P5: a nota de uma maquina ligada a um painel central (R5, R6, R7).
+const modulo = require(GANCHO);
+const vivoDoPainel = require(path.join(comum.RAIZ, 'scripts', 'lib', 'painel-vivo.js'));
+const CODIGO = 'e5'.repeat(32);
+const CENTRAL = 'https://central.exemplo.ts.net';
+
+test('gancho, fase 5: o destino e a ponte local viva; sem ela, a ligacao; sem as duas, nenhum (R5)', async function (t) {
+  const config = pastaDeConfig(t);
+  const env = { CLAUDE_CONFIG_DIR: config };
+  assert.strictEqual(modulo.destino(env), null, 'sem nada');
+  ponte.gravarRemoto({ base: CENTRAL, codigo: CODIGO }, env);
+  assert.deepStrictEqual(modulo.destino(env), { base: CENTRAL, token: CODIGO }, 'so a ligacao');
+  gravarPonte(config, { porta: 4818 });
+  assert.deepStrictEqual(modulo.destino(env), { porta: 4818, token: rede.TOKEN }, 'a ponte local ganha');
+  assert.deepStrictEqual(modulo.destino(env, function () { return false; }), { base: CENTRAL, token: CODIGO },
+    'a ponte de pid morto nao conta');
+  // a ligacao ilegivel conta como nenhuma
+  const ruim = pastaDeConfig(t);
+  fs.mkdirSync(path.dirname(ponte.caminhoDoRemoto({ CLAUDE_CONFIG_DIR: ruim })), { recursive: true });
+  for (const texto of ['{ nao e json', JSON.stringify({ base: 'https://outro.com', codigo: CODIGO }),
+    JSON.stringify({ base: CENTRAL, codigo: 'curto' })]) {
+    fs.writeFileSync(ponte.caminhoDoRemoto({ CLAUDE_CONFIG_DIR: ruim }), texto);
+    assert.strictEqual(modulo.destino({ CLAUDE_CONFIG_DIR: ruim }), null, texto);
+  }
+});
+
+function levar(nota, dados) {
+  return new Promise(function (resolver) { modulo.levar(nota, dados, resolver); });
+}
+
+test('gancho, fase 5: a nota remota leva o codigo e o nome da maquina ao painel central (R5, R6)', async function (t) {
+  const p = await rede.subirVivo(t, { lerCodigo: function () { return { codigo: CODIGO }; },
+    nomeNaRede: 'central.exemplo.ts.net', avisar: function () {} });
+  const nota = vivoDoPainel.enxugar(entrada('SessionStart', { source: 'startup' }));
+  nota.quando = Date.now();
+  nota.maquina = 'Notebook-Teste';
+  // a base em http e 127.0.0.1 so no teste: o remoto.json nunca aceita esse endereco
+  assert.strictEqual(await levar(nota, { base: 'http://127.0.0.1:' + p.porta, token: CODIGO }), null);
+  const s = (await rede.dados(p.porta)).json.sessoes.find(function (x) { return x.id === ID; });
+  assert.ok(s, 'a mesa nova');
+  assert.strictEqual(s.maquina, 'r:Notebook-Teste', 'a mesa e da maquina remota que a nota diz');
+  assert.strictEqual(modulo.nomeDestaMaquina(), os.hostname().slice(0, 200));
+});
+
+// Quem responde na origem prova o token local mas nao o codigo (ou nao manda a prova do codigo): o gancho remoto nao
+// manda o codigo nem a nota.
+test('gancho, fase 5: a prova do codigo que falta ou nao confere nao recebe o codigo nem a nota (R5)', async function (t) {
+  for (const provaDoCodigo of [undefined, 'f'.repeat(64)]) {
+    const recebidos = [];
+    const impostor = http.createServer(function (req, res) {
+      recebidos.push({ caminho: req.url.split('?')[0], token: req.headers['x-painel-token'] });
+      const numero = new URL(req.url, 'http://127.0.0.1').searchParams.get('numero') || '';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ prova: ponte.prova(CODIGO, numero), provaDoCodigo, segurar: true, pedido: 'f'.repeat(32) }));
+    });
+    await new Promise(function (r) { impostor.listen(0, '127.0.0.1', r); });
+    t.after(function () { impostor.closeAllConnections(); impostor.close(); });
+    const nota = vivoDoPainel.enxugar(PERMISSAO);
+    nota.maquina = 'Notebook-Teste';
+    assert.strictEqual(await levar(nota, { base: 'http://127.0.0.1:' + impostor.address().port, token: CODIGO }), null);
+    assert.deepStrictEqual(recebidos, [{ caminho: '/ola', token: undefined }], String(provaDoCodigo));
+  }
+});
+
+// O gancho de verdade poe na nota o nome desta maquina (o painel local o ignora; aqui um painel de mentira, com a prova
+// certa do token, guarda o corpo).
+test('gancho, fase 5: a nota sai com o nome desta maquina (R6)', async function (t) {
+  const corpos = [];
+  const falso = http.createServer(function (req, res) {
+    let corpo = '';
+    req.setEncoding('utf8');
+    req.on('data', function (d) { corpo += d; });
+    req.on('end', function () {
+      if (req.url.startsWith('/gancho')) corpos.push(JSON.parse(corpo));
+      const numero = new URL(req.url, 'http://127.0.0.1').searchParams.get('numero') || '';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ prova: ponte.prova(rede.TOKEN, numero) }));
+    });
+  });
+  await new Promise(function (r) { falso.listen(0, '127.0.0.1', r); });
+  t.after(function () { falso.closeAllConnections(); falso.close(); });
+  const config = pastaDeConfig(t);
+  gravarPonte(config, { porta: falso.address().port });
+  silencioso(await iniciar(config, entrada('UserPromptSubmit', { prompt: 'Arrume o carrinho' })).fim, 'nota');
+  assert.strictEqual(corpos.length, 1);
+  assert.strictEqual(corpos[0].maquina, os.hostname().slice(0, 200));
+});
+
+test('gancho, fase 5: a ligacao ilegivel e sem ponte sai 0 calado (R7)', async function (t) {
+  const config = pastaDeConfig(t);
+  // a pasta fica no caminho do proprio remoto.json, de proposito: e o jeito de o arquivo existir e nao ser legivel
+  fs.mkdirSync(ponte.caminhoDoRemoto({ CLAUDE_CONFIG_DIR: config }), { recursive: true });
+  const r = await iniciar(config, PERMISSAO).fim;
+  silencioso(r, 'ligacao ilegivel');
+  assert.strictEqual(r.erro, '');
+});
+
+test('gancho, fase 5: a ligacao https vai pelo modulo https (TLS contra um servidor sem TLS falha e devolve null, sem lancar)', async function (t) {
+  let chegou = 0;
+  const servidor = http.createServer(function (req, res) { chegou += 1; res.end('{}'); });
+  await new Promise(function (r) { servidor.listen(0, '127.0.0.1', r); });
+  t.after(function () { servidor.close(); });
+  const r = await new Promise(function (resolver) {
+    modulo.pedir({ base: 'https://127.0.0.1:' + servidor.address().port, token: 'x' },
+      { metodo: 'GET', caminho: '/ola', prazo: 3000, semToken: true }, undefined, resolver);
+  });
+  assert.deepStrictEqual([r, chegou], [null, 0]);
+});

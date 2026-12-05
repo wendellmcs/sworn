@@ -196,7 +196,7 @@
       st.projetos.push(comNome({ id: nova.projeto, nome: ev.projetoNome }, 'Projeto sem nome'));
     }
     if (nova.maquina && !maquina(st, nova.maquina)) {
-      st.maquinas.push(comNome({ id: nova.maquina, conexao: 'online' }, 'Máquina sem nome'));
+      st.maquinas.push(comNome({ id: nova.maquina, nome: ev.maquinaNome, conexao: 'online' }, 'Máquina sem nome'));
     }
     return aceito(nova, t, { nova: true });
   }

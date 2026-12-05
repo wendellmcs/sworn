@@ -11,6 +11,11 @@
 //
 // O token so o gancho tem (vem da ponte, scripts/lib/painel-ponte.js); a chave, so quem leu o terminal. O pedido de
 // permissao so fica segurado enquanto uma aba visivel pode decidir; sem ela, volta na hora para o terminal.
+//
+// Fase 5 (D961), so com --tailscale: o /gancho e o /decisao aceitam tambem o codigo desta maquina (o gancho de outra
+// maquina ligada pelo --ligar-a), relido do disco a cada pedido sem o token local; o /ola devolve tambem a
+// `provaDoCodigo`; a nota pelo codigo e da maquina remota que ela diz, e o /decisao so decide pedido da mesma
+// credencial (local ou remota).
 const crypto = require('crypto');
 const path = require('path');
 const E = require(path.join(__dirname, '..', '..', 'painel', 'prototipo', 'estado.js'));
@@ -34,6 +39,8 @@ const NUMERO_DO_GANCHO = /^[0-9a-f]{64}$/;
 const ID_DA_ABA = /^[A-Za-z0-9_-]{8,64}$/;
 const ESCOLHAS = ['aprovar', 'negar'];
 const SEM_CHAVE = 'sem acesso: abra o painel pelo endereco com a chave que o terminal imprimiu ao subir';
+const CODIGO_ILEGIVEL = 'painel: o codigo desta maquina esta ilegivel: rode `node scripts/painel.js --novo-codigo`; ' +
+  'ate la, as outras maquinas nao mandam notas\n';
 
 // Le o corpo inteiro ate o teto. Passou do teto: segue lendo sem guardar e responde depois do fim, porque cortar a
 // conexao no meio faria o cliente perder a resposta.
@@ -73,7 +80,9 @@ function valorDoCookie(cabecalho, porta) {
 
 // `o`: token e chave (64 hex cada), prazoMs (quanto o pedido fica segurado), batidaMs (o comentario que mantem o
 // /eventos aberto), folgaMs (quanto espera uma aba voltar antes de soltar os pedidos), tetoDoAtraso (os bytes que uma
-// aba pode deixar de ler) e cabecalhos (os do servidor).
+// aba pode deixar de ler) e cabecalhos (os do servidor). Com --tailscale tambem: lerCodigo (o `lerCodigo` da ponte, ja
+// com a pasta), nomeNaRede (o nome da maquina na rede Tailscale, minusculo) e avisar (onde sai o aviso do codigo
+// ilegivel; o stderr sem ele).
 function criarVivo(o) {
   const prazoMs = o.prazoMs === undefined ? PRAZO_PADRAO_MS : o.prazoMs;
   const batidaMs = o.batidaMs === undefined ? BATIDA_PADRAO_MS : o.batidaMs;
@@ -94,6 +103,30 @@ function criarVivo(o) {
   const decididos = new Map();
   // O instante do ultimo evento de cada sessao: a nota async que chega fora de ordem nao volta o estado.
   const ultimas = new Map();
+  const avisar = o.avisar || function (t) { process.stderr.write(t); };
+  let avisouIlegivel = false;
+
+  // O codigo desta maquina como esta no disco agora: o --novo-codigo com o painel de pe vale no pedido seguinte. O
+  // ilegivel nao vale (o pedido com ele leva 401) e o terminal avisa uma vez. Sem --tailscale, null sempre (R1).
+  function codigoAtual() {
+    if (!o.lerCodigo) return null;
+    const c = o.lerCodigo();
+    if (c && typeof c.codigo === 'string') return c.codigo;
+    if (c && c.ilegivel && !avisouIlegivel) {
+      avisouIlegivel = true;
+      avisar(CODIGO_ILEGIVEL);
+    }
+    return null;
+  }
+
+  // Quem manda pelo X-Painel-Token: 'local' (o token desta subida, que o gancho desta maquina le da ponte), 'remota'
+  // (o codigo, do gancho de outra maquina) ou null. O token local nem chega a ler o disco.
+  function credencial(req) {
+    const dado = req.headers['x-painel-token'];
+    if (mesmoToken(dado, o.token)) return 'local';
+    const codigo = codigoAtual();
+    return codigo !== null && mesmoToken(dado, codigo) ? 'remota' : null;
+  }
 
   function json(res, status, corpo, extra) {
     res.writeHead(status, cabecalhos(Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, extra)));
@@ -173,11 +206,12 @@ function criarVivo(o) {
     folga.unref();
   }
 
-  function receberNota(nota) {
+  // `maquina`: { id, nome } da maquina que mandou (a local e { id: 'local' }).
+  function receberNota(nota, maquina) {
     // O instante do futuro (relogio errado, valor quebrado) vale como agora: senao a sessao congelava ate ele chegar.
     const agora = Date.now();
     const quando = Number.isFinite(nota.quando) && nota.quando <= agora ? nota.quando : agora;
-    let eventos = vivo.traduzir(nota, E.sessao(st, nota.sessao) || null);
+    let eventos = vivo.traduzir(nota, E.sessao(st, nota.sessao) || null, maquina);
     if (!eventos.length) return { segurar: false };
     const ultima = ultimas.get(nota.sessao);
     if (ultima !== undefined && quando < ultima) eventos = eventos.filter(function (ev) { return ev.tipo !== 'estado'; });
@@ -195,15 +229,19 @@ function criarVivo(o) {
       aplicar({ tipo: 'voltou', sessao: nota.sessao, pedido });
       return { segurar: false };
     }
-    const p = { sessao: nota.sessao, res: null, decisao: undefined, timer: null };
+    const p = { sessao: nota.sessao, maquina: maquina.id, res: null, decisao: undefined, timer: null };
     p.timer = setTimeout(function () { resolver(pedido, null); }, prazoMs);
     p.timer.unref();
     pendentes.set(pedido, p);
     return { segurar: true, pedido };
   }
 
+  // A nota pelo token local e da maquina local, qualquer que seja o campo `maquina` dela; pelo codigo, da maquina
+  // remota que o campo diz (R6). A sessao que ja e de outra maquina recusa a nota (409), pelos dois lados: uma maquina
+  // nao escreve na mesa da outra.
   function rotaGancho(req, res) {
-    if (!mesmoToken(req.headers['x-painel-token'], o.token)) {
+    const quem = credencial(req);
+    if (quem === null) {
       req.resume();
       return texto(res, 401, 'token recusado');
     }
@@ -211,15 +249,22 @@ function criarVivo(o) {
       if (excedeu) return texto(res, 413, 'nota grande demais', { Connection: 'close' });
       const nota = objetoDoCorpo(corpo);
       if (!nota) return texto(res, 400, 'a nota precisa ser um objeto JSON');
-      return json(res, 200, receberNota(nota));
+      const maquina = quem === 'local' ? { id: 'local' } : vivo.maquinaRemota(nota.maquina);
+      if (!maquina) return texto(res, 400, 'a nota de outra maquina precisa do campo maquina: o nome dela, ate 200 caracteres');
+      const s = typeof nota.sessao === 'string' ? E.sessao(st, nota.sessao) : null;
+      if (s && s.maquina !== maquina.id) return texto(res, 409, 'esta sessao e de outra maquina');
+      return json(res, 200, receberNota(nota, maquina));
     });
   }
 
   function rotaDecisao(req, res, query) {
-    if (!mesmoToken(req.headers['x-painel-token'], o.token)) return texto(res, 401, 'token recusado');
+    const quem = credencial(req);
+    if (quem === null) return texto(res, 401, 'token recusado');
     const id = query.get('pedido') || '';
     const p = ID_DO_PEDIDO.test(id) ? pendentes.get(id) : undefined;
     if (!p) return json(res, 200, { decisao: null });
+    // O codigo so decide pedido de maquina remota, e o token local so pedido local (R4).
+    if ((p.maquina === 'local') !== (quem === 'local')) return texto(res, 404, 'pedido nao encontrado');
     if (p.res) return texto(res, 409, 'este pedido ja tem quem espere');
     p.res = res;
     if (p.decisao !== undefined) return entregar(id, p);
@@ -237,7 +282,11 @@ function criarVivo(o) {
     if (!NUMERO_DO_GANCHO.test(numero)) {
       return texto(res, 400, 'o numero precisa ter 64 digitos hexadecimais minusculos');
     }
-    return json(res, 200, { prova: prova(o.token, numero) });
+    const resposta = { prova: prova(o.token, numero) };
+    // Com --tailscale, a prova do codigo tambem: a outra maquina so tem o codigo (R5).
+    const codigo = codigoAtual();
+    if (codigo !== null) resposta.provaDoCodigo = prova(codigo, numero);
+    return json(res, 200, resposta);
   }
 
   function comCookie(req, porta) {
@@ -251,7 +300,9 @@ function criarVivo(o) {
     if (req.headers['x-painel'] !== '1') return 403;
     if (!comCookie(req, porta)) return 401;
     const origem = req.headers.origin;
-    if (origem !== undefined && origem !== 'http://127.0.0.1:' + porta && origem !== 'http://localhost:' + porta) return 403;
+    const daRede = o.nomeNaRede ? 'https://' + o.nomeNaRede : null;
+    if (origem !== undefined && origem !== 'http://127.0.0.1:' + porta && origem !== 'http://localhost:' + porta &&
+        origem !== daRede) return 403;
     const site = req.headers['sec-fetch-site'];
     if (site !== undefined && site !== 'same-origin') return 403;
     return 0;
@@ -327,10 +378,20 @@ function criarVivo(o) {
     return undefined;
   }
 
-  function entrar(res, query, porta) {
+  // R3: o pedido que chegou pelo `tailscale serve` (o Host e o nome da rede, na 443 ou sem porta, e o primeiro valor
+  // do X-Forwarded-Proto e https). O pedido direto a 127.0.0.1 nunca e.
+  function pelaRede(req) {
+    if (!o.nomeNaRede) return false;
+    const host = String(req.headers.host || '').toLowerCase().replace(/:443$/, '');
+    const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    return host === o.nomeNaRede.toLowerCase() && proto === 'https';
+  }
+
+  function entrar(req, res, query, porta) {
     if (!mesmoToken(query.get('chave'), o.chave)) return texto(res, 401, SEM_CHAVE);
     res.writeHead(302, cabecalhos({ Location: '/',
-      'Set-Cookie': 'painel_' + porta + '=' + o.chave + '; HttpOnly; SameSite=Strict; Path=/' }));
+      'Set-Cookie': 'painel_' + porta + '=' + o.chave + '; HttpOnly; SameSite=Strict; Path=/' +
+        (pelaRede(req) ? '; Secure' : '') }));
     return res.end();
   }
 
@@ -349,7 +410,7 @@ function criarVivo(o) {
   // Atende a rota ao vivo e devolve true; o que nao e dela (os arquivos da pagina) fica com o servidor.
   function atender(req, res, nome, query, porta) {
     if (nome === '/' && query.has('chave') && (req.method === 'GET' || req.method === 'HEAD')) {
-      entrar(res, query, porta);
+      entrar(req, res, query, porta);
       return true;
     }
     const rota = Object.hasOwn(ROTAS, nome) ? ROTAS[nome] : null;

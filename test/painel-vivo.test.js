@@ -437,3 +437,34 @@ test('estado: a maquina que perde a conexao avisa que aprovar, negar e responder
   assert.match(r.aviso, /^Esta máquina perdeu a conexão: 1 sessão sem sinal, mostrando o último estado que chegou\. /);
   assert.match(r.aviso, /Aprovar, negar e responder esperam a conexão voltar\.$/);
 });
+
+// ---------------------------------------------------------------- fase 5 (D961, R6): a maquina remota
+
+test('maquinaRemota: o id e r: mais o nome limpo, nunca local; o que nao e texto ou passa de 200 e recusado', () => {
+  assert.deepStrictEqual(vivo.maquinaRemota('Notebook São João'), { id: 'r:NotebookSaoJoao', nome: 'NotebookSaoJoao' });
+  assert.deepStrictEqual(vivo.maquinaRemota('local'), { id: 'r:local', nome: 'local' }, 'o nome local nao vira a maquina local');
+  assert.deepStrictEqual(vivo.maquinaRemota('<b>pc</b>'), { id: 'r:bpcb', nome: 'bpcb' }, 'o < e o > saem');
+  assert.deepStrictEqual(vivo.maquinaRemota('a.b_c-9'), { id: 'r:a.b_c-9', nome: 'a.b_c-9' });
+  assert.strictEqual(vivo.maquinaRemota('x'.repeat(200)).nome, 'x'.repeat(40), 'corta em 40');
+  for (const vazio of ['', 'Пример', '日本']) {
+    const m = vivo.maquinaRemota(vazio);
+    assert.match(m.nome, /^sem-nome-[0-9a-f]{4}$/, JSON.stringify(vazio));
+    assert.strictEqual(m.id, 'r:' + m.nome);
+  }
+  assert.notStrictEqual(vivo.maquinaRemota('Пример').id, vivo.maquinaRemota('日本').id, 'dois sem nome nao caem juntos');
+  for (const ruim of [undefined, null, 7, {}, ['pc'], 'x'.repeat(201)]) {
+    assert.strictEqual(vivo.maquinaRemota(ruim), null, JSON.stringify(ruim));
+  }
+});
+
+test('traduzir: a mesa nova e da maquina dada, com o nome; sem maquina, ou torta, e a local', () => {
+  const remota = vivo.traduzir(vivo.enxugar(ENTRADAS.inicio), null, { id: 'r:pc2', nome: 'pc2' });
+  assert.deepStrictEqual([remota[0].maquina, remota[0].maquinaNome], ['r:pc2', 'pc2']);
+  for (const m of [undefined, null, { nome: 'x' }, { id: 7 }]) {
+    const ev = vivo.traduzir(vivo.enxugar(ENTRADAS.inicio), null, m);
+    assert.deepStrictEqual([ev[0].maquina, 'maquinaNome' in ev[0]], ['local', false], JSON.stringify(m));
+  }
+  const st = E.criar({ maquinas: [{ id: 'local', nome: 'Esta máquina', conexao: 'online' }], projetos: [], sessoes: [] }, 0);
+  E.aplicar(st, remota[0], 100);
+  assert.deepStrictEqual(st.maquinas.map(function (x) { return [x.id, x.nome]; }), [['local', 'Esta máquina'], ['r:pc2', 'pc2']]);
+});

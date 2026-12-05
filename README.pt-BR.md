@@ -203,17 +203,17 @@ uma vez, no fim de um turno, com o motivo:
 
 ### Painéis
 
-Quatro comandos que vêm com o plugin (Claude Code 2.1.287 ou mais novo): o `/sworn-session` mostra o
-contexto usado, as janelas de 5 horas e da semana, o gasto, a previsão e os sinais de troca; o
-`/sworn-plan` mostra o plano ativo, as tarefas feitas e abertas e a estimativa de sessões que faltam; o
-`/sworn-review` mostra cada ronda da revisão cega da sessão, por arquivo, com os inspetores e o custo; o
-`/sworn-replay` lista os arquivos que o último turno com edição mudou e, em cada um, as linhas de antes (-) e
-de depois (+), com as linhas longas cortadas. Para mostrá-las, o sworn copia cada arquivo antes e depois da
-edição para a pasta temporária do sistema (`sworn/replay/<sessão>`), que só você lê; as cópias nunca saem
-desta máquina. A linha de status traz o mesmo medidor em uma linha, e uma faixa acima do prompt mostra: o plano; um botão
-por vez, o do comando do sworn que está na hora; nos últimos 10 minutos antes de o cache do chat esfriar,
-quanto a próxima mensagem custaria depois disso; e, enquanto uma ronda da revisão cega roda, quantos dos
-inspetores dela já terminaram, o modelo deles e o custo até agora.
+Quatro comandos que vêm com o plugin (Claude Code 2.1.287 ou mais novo): o `/sworn-session` mostra o contexto usado,
+as janelas de 5 horas e da semana, o gasto, a previsão e os sinais de troca; o `/sworn-plan` mostra o plano ativo, as
+tarefas feitas e abertas e a estimativa de sessões que faltam; o `/sworn-review` mostra cada ronda da revisão cega da
+sessão, por arquivo, com os inspetores e o custo; o `/sworn-replay` lista os arquivos que o último turno com edição
+mudou e, em cada um, as linhas de antes (-) e de depois (+), com as linhas longas cortadas. Para mostrá-las, o sworn
+copia cada arquivo antes e depois da edição para a pasta temporária do sistema (`sworn/replay/<sessão>`), que só você
+lê; as cópias nunca saem desta máquina. A linha de status traz o mesmo medidor em uma linha, e uma faixa acima do
+prompt mostra: o plano; um botão por vez, o do comando do sworn que está na hora; nos últimos 10 minutos antes de o
+cache do chat esfriar, quanto a próxima mensagem custaria depois disso; e, enquanto uma ronda da revisão cega roda,
+quantos dos inspetores dela já terminaram, o modelo deles e o custo até agora. O painel de sessões também chega ao
+celular e às outras máquinas: [guia](GUIA.md#o-painel-na-rede-tailscale).
 
 ### Aprender, podar e estudar
 

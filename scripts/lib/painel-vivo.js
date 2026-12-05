@@ -17,7 +17,12 @@ const MINUTO = 60000;
 // O motivo que o agente le: sem o que fazer depois, ele tenta o mesmo pedido de novo.
 const NEGADO = 'Negado pelo dono no painel de sessões. Não repita o mesmo pedido: pergunte ao dono o que ele quer ' +
   'ou siga por outro caminho.';
+const crypto = require('crypto');
 const { ehObjeto } = require('./texto.js');
+// A maquina desta nota: a local (o token desta subida) ou a remota que mandou pelo codigo (fase 5, R6).
+const LOCAL = { id: 'local' };
+const TETO_DO_NOME_CRU = 200;
+const TETO_DO_NOME = 40;
 
 function ehTexto(x) { return typeof x === 'string' && x.trim() !== ''; }
 function ehContagem(n) { return Number.isInteger(n) && n >= 0; }
@@ -150,10 +155,23 @@ function nomeDaMesa(texto) {
 // A tarefa da mesa: o 1o prompt inteiro numa linha. Sem ela, a tela diz "sem tarefa escrita" de uma sessao que tem.
 function tarefaDaMesa(texto) { return cortar(texto.replace(/\s+/g, ' ').trim(), LIMITES.tarefa); }
 
-function mesaNova(nota) {
+// A maquina remota pelo nome que o gancho de la manda (o `hostname`): o id e `r:` mais o nome limpo, que nunca e
+// `local`. O acento sai sem perder a letra (NFD), depois fica so `A-Za-z0-9._-`, ate 40 caracteres; o nome que fica
+// vazio (so de outro alfabeto, ou vazio) vira `sem-nome-` mais 4 hex do SHA-256 do cru, para dois desses nao cairem
+// juntos. O que nao e texto ou passa de 200 caracteres devolve null (o painel recusa a nota com 400).
+function maquinaRemota(cru) {
+  if (typeof cru !== 'string' || cru.length > TETO_DO_NOME_CRU) return null;
+  const limpo = cru.normalize('NFD').replace(/[^A-Za-z0-9._-]/g, '').slice(0, TETO_DO_NOME);
+  const nome = limpo || 'sem-nome-' + crypto.createHash('sha256').update(cru).digest('hex').slice(0, 4);
+  return { id: 'r:' + nome, nome };
+}
+
+function mesaNova(nota, maquina) {
   const ev = { tipo: 'sessao', sessao: nota.sessao, nome: 'Sessão ' + nota.sessao.slice(0, 4) };
   if (ehTexto(nota.cwd)) Object.assign(ev, pastaDoProjeto(nota.cwd));
-  return Object.assign(ev, { maquina: 'local', origem: 'terminal', estado: 'parada' });
+  Object.assign(ev, { maquina: maquina.id, origem: 'terminal', estado: 'parada' });
+  if (maquina.nome) ev.maquinaNome = maquina.nome;
+  return ev;
 }
 
 function pedidoDePermissao(nota) {
@@ -195,14 +213,15 @@ function eventoDoArquivo(nota, conhecida) {
 }
 
 // A nota vira os eventos da tela, contra a sessao que o estado ja tem (`conhecida`, ou null). A 1a nota de uma sessao
-// desconhecida cria a mesa; a que acaba sem nunca ter aparecido nao cria.
-function traduzir(nota, conhecida) {
+// desconhecida cria a mesa, na `maquina` dada (a do `maquinaRemota`; sem ela, a local); a que acaba sem nunca ter
+// aparecido nao cria.
+function traduzir(nota, conhecida, maquina) {
   if (!ehObjeto(nota) || typeof nota.sessao !== 'string' || !ID_DA_SESSAO.test(nota.sessao) ||
       !EVENTOS.includes(nota.evento)) return [];
   const s = ehObjeto(conhecida) ? conhecida : null;
   if (!s && nota.evento === 'SessionEnd') return [];
   const id = nota.sessao;
-  const eventos = s ? [] : [mesaNova(nota)];
+  const eventos = s ? [] : [mesaNova(nota, ehObjeto(maquina) && ehTexto(maquina.id) ? maquina : LOCAL)];
   const estado = s ? s.estado : 'parada';
   const texto = typeof nota.texto === 'string' ? nota.texto : '';
   function para(novo, pedido) {
@@ -254,4 +273,4 @@ function saidaDaDecisao(escolha) {
   return decision ? { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } } : null;
 }
 
-module.exports = { LIMITES, enxugar, traduzir, retrato, saidaDaDecisao };
+module.exports = { LIMITES, enxugar, traduzir, maquinaRemota, retrato, saidaDaDecisao };

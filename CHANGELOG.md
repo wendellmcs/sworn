@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.99.0 — o painel de sessões no celular e nas outras máquinas
+
+**Novo**
+
+- **O painel na rede Tailscale** (`node scripts/painel.js --tailscale`, `scripts/lib/painel-tailscale.js`). O painel
+  segue escutando só em 127.0.0.1; o `tailscale serve` publica essa porta na 443 da sua rede, e o terminal imprime o
+  endereço para o celular (`https://<nome>.ts.net/?chave=...`) e o código desta máquina. Antes de escutar, confere o
+  Tailscale instalado e conectado, o HTTPS ligado e a 443 livre; cada falha diz o que fazer e não grava nada. O Ctrl+C
+  tira a publicação. Uma publicação que ficou de um painel deste que caiu sai na subida seguinte; a 443 ocupada por
+  outra coisa nunca é publicada por cima. O cookie da aba ganha `Secure` no pedido que chegou pela rede.
+- **As sessões de outra máquina no mesmo painel** (`--ligar-a https://<nome>.ts.net` e `--desligar`). O `--ligar-a`
+  guarda só a origem do endereço, pede o código pela entrada padrão (nunca como argumento, que fica no histórico),
+  confere com o painel central pelo `/ola` e só então grava a ligação. O gancho dessa máquina manda as notas ao
+  painel central por HTTPS, com o nome dela; o painel central mostra cada máquina na sua mesa. Um painel de pé na
+  própria máquina ganha da ligação. O gancho segue saindo 0 em qualquer falha.
+- **O código da máquina central** (`--novo-codigo`). Fixo entre subidas, para a ligação feita uma vez valer; trocá-lo
+  faz as máquinas ligadas pararem de mandar notas até o `--ligar-a` de novo. O código só autentica o gancho: o link da
+  aba leva a chave dela, nova a cada subida.
+- Os dois README ganham a seção do painel de sessões: os comandos, o que instalar e ligar no Tailscale e o que fazer
+  quando as sessões de outra máquina somem.
+
 ## 0.98.19 — o acerto de cada aviso
 
 **Novo**

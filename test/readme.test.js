@@ -357,3 +357,22 @@ test('D499 (D497/D498): o README conta a parte visual', () => {
     'contraste', 'claro e escuro', 'celular'
   ]), []);
 });
+
+// D961: o README esta no teto de linhas, entao o passo a passo do painel na rede mora no GUIA, e cada README aponta
+// para ele. O teste confere as duas pontas: o ponteiro nos README e a ancora que ele cita, com os 4 comandos e o socorro.
+test('D961: o GUIA ensina o painel na rede (os 4 comandos e o que fazer quando as sessoes somem) e os README apontam para ele', () => {
+  const ANCORA = 'GUIA.md#o-painel-na-rede-tailscale';
+  const faltam = [];
+  for (const arq of ['README.md', 'README.pt-BR.md']) {
+    if (fs.readFileSync(path.join(RAIZ, arq), 'utf8').indexOf('](' + ANCORA + ')') === -1) faltam.push(arq + ': ' + ANCORA);
+  }
+  const guia = fs.readFileSync(path.join(RAIZ, 'GUIA.md'), 'utf8');
+  const ini = guia.search(/^## O painel na rede \(Tailscale\)/m);
+  if (ini === -1) faltam.push('GUIA.md: ## O painel na rede (Tailscale)');
+  const fim = ini === -1 ? -1 : guia.slice(ini + 1).search(/^## /m);
+  const secao = ini === -1 ? '' : guia.slice(ini, fim === -1 ? undefined : ini + 1 + fim);
+  for (const t of ['--tailscale', '--ligar-a', '--desligar', '--novo-codigo', 'tailscale serve --https=443 off', 'As sessões de outra máquina sumiram']) {
+    if (secao.indexOf(t) === -1) faltam.push('GUIA.md: ' + t);
+  }
+  assert.deepStrictEqual(faltam, []);
+});

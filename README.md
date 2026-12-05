@@ -203,16 +203,16 @@ at the end of a turn, with the reason:
 
 ### Panels
 
-Four commands that come with the plugin (Claude Code 2.1.287 or newer): `/sworn-session` shows context
-used, the 5-hour and weekly windows, spend, a forecast and the switch signals; `/sworn-plan` shows the
-active plan, tasks done and open, and the estimate of sessions left; `/sworn-review` shows each blind-review
-round of the session by file, with its inspectors and cost; `/sworn-replay` lists the files the last editing
-turn changed and, for each file, the lines before (-) and after (+), with long lines cut. To show them, sworn
-copies each file before and after the edit into the system temp folder (`sworn/replay/<session>`), readable
-only by you; the copies never leave this machine. The status line carries the same meter in one
-line, and a band above the prompt shows: the plan; one button at a time, for the sworn command that is due; in
-the last 10 minutes before the chat's cache cools, what the next message would cost after that; and, while a
-blind-review round runs, how many of its inspectors have finished, their model and the cost so far.
+Four commands that come with the plugin (Claude Code 2.1.287 or newer): `/sworn-session` shows context used, the
+5-hour and weekly windows, spend, a forecast and the switch signals; `/sworn-plan` shows the active plan, tasks done
+and open, and the estimate of sessions left; `/sworn-review` shows each blind-review round of the session by file,
+with its inspectors and cost; `/sworn-replay` lists the files the last editing turn changed and, for each file, the
+lines before (-) and after (+), with long lines cut. To show them, sworn copies each file before and after the edit
+into the system temp folder (`sworn/replay/<session>`), readable only by you; the copies never leave this machine. The
+status line carries the same meter in one line, and a band above the prompt shows: the plan; one button at a time, for
+the sworn command that is due; in the last 10 minutes before the chat's cache cools, what the next message would cost
+after that; and, while a blind-review round runs, how many of its inspectors have finished, their model and the cost
+so far. The session panel also reaches your phone and other machines: [guide](GUIA.md#o-painel-na-rede-tailscale).
 
 ### Learning, pruning and studying
 

@@ -3,9 +3,14 @@
 // Painel de sessoes (pedido 15, D927): o servidor do painel.
 //
 //   node scripts/painel.js [--porta N]               fase 3: ao vivo, as sessoes do Claude Code desta maquina
+//   node scripts/painel.js --tailscale [--porta N]   fase 5: o mesmo, publicado tambem na rede Tailscale do dono
+//   node scripts/painel.js --novo-codigo             fase 5: troca o codigo que as outras maquinas usam
+//   node scripts/painel.js --ligar-a <endereco>      fase 5: manda as sessoes desta maquina ao painel central
+//   node scripts/painel.js --desligar                fase 5: apaga essa ligacao
 //   node scripts/painel.js --prototipo [--porta N]   fase 2: o prototipo navegavel, com dados simulados
 //
-// Escuta so em 127.0.0.1 ate a fase 5 (a rede e decisao do dono, D927). Serve so a pasta painel/prototipo, sem nada
+// Escuta so em 127.0.0.1; com --tailscale (fase 5, D961), o `tailscale serve` publica essa porta na 443 da rede
+// Tailscale (scripts/lib/painel-tailscale.js), e o painel aceita tambem o nome da maquina na rede. Serve so a pasta painel/prototipo, sem nada
 // com `..`. No prototipo, manda os eventos de painel/prototipo/simulado.json por SSE (`/eventos`), um a cada
 // RITMO_PADRAO ms, na ordem do arquivo. Ao vivo, as rotas de scripts/lib/painel-rotas.js recebem as notas do gancho
 // das sessoes e a ponte (scripts/lib/painel-ponte.js) diz ao gancho a porta e o token. So Node puro, sem dependencia.
@@ -17,6 +22,8 @@ const path = require('path');
 const { ondeQuebrou } = require('./lib/roteiro.js');
 const ponte = require('./lib/painel-ponte.js');
 const { criarVivo } = require('./lib/painel-rotas.js');
+const tailscale = require('./lib/painel-tailscale.js');
+const gancho = require('./painel-gancho.js');
 
 const ENDERECO = '127.0.0.1';
 const PASTA_PROTOTIPO = path.join(__dirname, '..', 'painel', 'prototipo');
@@ -36,12 +43,19 @@ const TIPO_EVENTO = /^[a-z]+$/;
 // O caminho pedido, ja decodificado: so letras sem acento, digitos, `.`, `_`, `-` e `/`. Fica de fora a barra
 // invertida, o `:` (unidade e fluxo alternativo no Windows), o `%` e o byte nulo.
 const CAMINHO_ACEITO = /^\/[A-Za-z0-9._\/-]*$/;
-const USO = 'uso: node scripts/painel.js [--prototipo] [--porta N] [--endereco 127.0.0.1]\n' +
+const USO = 'uso: node scripts/painel.js [--prototipo | --tailscale] [--porta N] [--endereco 127.0.0.1]\n' +
+  '     node scripts/painel.js --novo-codigo\n' +
+  '     node scripts/painel.js --ligar-a https://<nome>.ts.net\n' +
+  '     node scripts/painel.js --desligar\n' +
   '  sem --prototipo: o painel ao vivo das sessoes do Claude Code desta maquina; abra o endereco que ele imprime,\n' +
   '    que ja leva a chave de acesso\n' +
   '  --porta N: a porta do painel; 0, o padrao, escolhe uma livre\n' +
+  '  --tailscale: publica o painel ao vivo tambem na sua rede Tailscale (o celular e as outras maquinas dela)\n' +
+  '  --novo-codigo: troca o codigo desta maquina; as maquinas ligadas precisam do --ligar-a de novo\n' +
+  '  --ligar-a: manda as sessoes desta maquina ao painel central de pe com --tailscale; pede o codigo dele\n' +
+  '  --desligar: apaga a ligacao do --ligar-a\n' +
   '  --prototipo: o prototipo do painel, com dados simulados\n' +
-  '  --endereco so aceita 127.0.0.1 por enquanto: abrir o painel de outra maquina ainda nao existe\n';
+  '  --endereco so aceita 127.0.0.1: para abrir o painel de outra maquina, use o --tailscale\n';
 // Quanto o painel que sobe espera a porta do outro painel responder, antes de contar a ponte como velha.
 const ESPERA_DO_OUTRO_MS = 1500;
 
@@ -96,9 +110,12 @@ function dentro(arquivo, raiz) {
   return arquivo === raiz || arquivo.startsWith(raiz + path.sep);
 }
 
-// Defesa contra DNS rebinding: um site de fora que resolve para 127.0.0.1 chega com o nome dele no Host.
-function hostAceito(host, porta) {
-  const m = /^(127\.0\.0\.1|localhost)(?::(\d+))?$/.exec(String(host || '').toLowerCase());
+// Defesa contra DNS rebinding: um site de fora que resolve para 127.0.0.1 chega com o nome dele no Host. Com
+// --tailscale, vale tambem o nome da maquina na rede (`nomeNaRede`, minusculo), so sem porta ou na 443 (R3).
+function hostAceito(host, porta, nomeNaRede) {
+  const h = String(host || '').toLowerCase();
+  if (nomeNaRede && (h === nomeNaRede || h === nomeNaRede + ':443')) return true;
+  const m = /^(127\.0\.0\.1|localhost)(?::(\d+))?$/.exec(h);
   return Boolean(m) && (m[2] === undefined || Number(m[2]) === porta);
 }
 
@@ -132,7 +149,7 @@ function criarServidor(opcoes) {
   const servidor = http.createServer(function (req, res) {
     const porta = servidor.address().port;
     const endereco = 'http://' + ENDERECO + ':' + porta + '/';
-    if (!hostAceito(req.headers.host, porta)) {
+    if (!hostAceito(req.headers.host, porta, opcoes.vivo && opcoes.vivo.nomeNaRede)) {
       req.resume();
       return responder(res, 403, 'host recusado: abra o painel por ' + endereco);
     }
@@ -195,10 +212,27 @@ function erroDeUso(texto) {
 
 function principal(args) {
   let prototipo = false;
+  let comRede = false;
   let porta = 0;
+  if (args.includes('--novo-codigo')) {
+    if (args.length !== 1) return erroDeUso('--novo-codigo vai sozinho');
+    return trocarCodigo({});
+  }
+  if (args.includes('--ligar-a')) {
+    if (args.length !== 2 || args[0] !== '--ligar-a') {
+      return erroDeUso('--ligar-a vai sozinho, com o endereco do painel central: --ligar-a https://<nome>.ts.net');
+    }
+    ligarA(args[1], {});
+    return process.exitCode || 0;
+  }
+  if (args.includes('--desligar')) {
+    if (args.length !== 1) return erroDeUso('--desligar vai sozinho');
+    return desligar({});
+  }
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i];
     if (a === '--prototipo') prototipo = true;
+    else if (a === '--tailscale') comRede = true;
     else if (a === '--porta') {
       const v = args[i += 1];
       if (!/^\d{1,5}$/.test(v || '') || Number(v) > 65535) return erroDeUso('--porta precisa ser um numero de 0 a 65535');
@@ -209,9 +243,11 @@ function principal(args) {
       }
     } else return erroDeUso('opcao desconhecida: ' + a);
   }
+  if (prototipo && comRede) return erroDeUso('o --tailscale publica o painel ao vivo, nao o prototipo: tire um dos dois');
   if (!prototipo) {
-    subirAoVivo(porta);
-    return 0;
+    // A falha da subida pode vir antes do retorno (o Tailscale conferido na hora): o codigo dela fica.
+    subirAoVivo(porta, { tailscale: comRede });
+    return process.exitCode || 0;
   }
   let simulado;
   try { simulado = lerSimulado(path.join(PASTA_PROTOTIPO, 'simulado.json')); } catch (e) {
@@ -249,42 +285,251 @@ function outroDePe(dados, fim) {
   return undefined;
 }
 
+// O que o painel ao vivo usa do processo, trocavel pelo teste: o ambiente (a pasta de config), o `tailscale`, a
+// saida, o codigo de saida e o que roda ao sair. O `aoSair` de verdade tambem faz SIGINT, SIGTERM e SIGHUP sairem
+// pelo `exit`, onde o que foi registrado roda.
+let sinaisLigados = false;
+function aoSairDoProcesso(fazer) {
+  process.on('exit', fazer);
+  if (sinaisLigados) return;
+  sinaisLigados = true;
+  for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sinal, function () { process.exit(0); });
+}
+
+function doProcesso(opcoes) {
+  return Object.assign({
+    env: process.env, executar: tailscale.executar, pidVivo: ponte.pidVivo,
+    escrever: function (t) { process.stdout.write(t); }, errar: function (t) { process.stderr.write(t); },
+    sair: function (c) { process.exitCode = c; }, aoSair: aoSairDoProcesso, pronto: function () {}
+  }, opcoes);
+}
+
+// R4: troca o codigo desta maquina. O painel de pe rele o codigo a cada pedido, entao o velho para de valer na hora.
+function trocarCodigo(opcoes) {
+  const o = doProcesso(opcoes);
+  const codigo = ponte.novoToken();
+  try {
+    ponte.gravarCodigo(codigo, o.env);
+  } catch (e) {
+    o.errar('ERRO: nao consegui gravar o codigo desta maquina em ' + ponte.caminhoDoCodigo(o.env) + ' (' +
+      (e.code || e.message) + '): confira a permissao da pasta\n');
+    return 1;
+  }
+  o.escrever('codigo novo desta maquina, para o --ligar-a das outras: ' + codigo + '\n' +
+    'as maquinas ligadas param de mandar notas ate voce rodar o --ligar-a de novo em cada uma\n');
+  return 0;
+}
+
+// R5: o endereco que o painel central imprimiu vira so a origem, lida pelo `new URL` (o `\`, o `#` e o `?` ficam onde
+// o navegador os poria) e com o nome em minusculas. Devolve { origem } ou { erro }, cada causa com o seu texto.
+const COLE_O_ENDERECO = ': cole o endereco que o painel central imprimiu';
+function origemDoEndereco(texto) {
+  let u;
+  try {
+    u = new URL(String(texto).trim());
+  } catch (e) {
+    return { erro: 'o endereco nao e um link' + COLE_O_ENDERECO };
+  }
+  if (u.protocol !== 'https:') return { erro: 'o endereco precisa comecar com https://' + COLE_O_ENDERECO };
+  if (u.port || u.username || u.password) return { erro: 'o endereco nao pode ter porta nem usuario (@)' + COLE_O_ENDERECO };
+  const origem = 'https://' + u.hostname;
+  if (!ponte.origemValida(origem)) return { erro: 'o endereco precisa terminar em .ts.net' + COLE_O_ENDERECO };
+  return { origem };
+}
+
+// Uma linha da entrada padrao (o codigo colado, ou o que veio pelo cano), ate o primeiro LF, o fim ou o teto.
+const TETO_DA_LINHA = 4096;
+function lerLinha(entrada, fim) {
+  let texto = '';
+  let feito = false;
+  function acabar() {
+    if (feito) return;
+    feito = true;
+    entrada.removeListener('data', aoLer);
+    entrada.removeListener('end', acabar);
+    entrada.removeListener('error', acabar);
+    if (typeof entrada.pause === 'function') entrada.pause();
+    const quebra = texto.indexOf('\n');
+    fim(quebra < 0 ? texto : texto.slice(0, quebra));
+  }
+  function aoLer(d) {
+    texto += String(d);
+    if (texto.indexOf('\n') >= 0 || texto.length > TETO_DA_LINHA) acabar();
+  }
+  entrada.on('data', aoLer);
+  entrada.on('end', acabar);
+  entrada.on('error', acabar);
+}
+
+const CODIGO = /^[0-9a-f]{64}$/;
+const PRAZO_DO_OLA_MS = 5000;
+
+// R5: liga esta maquina ao painel central. Confere o endereco, le o codigo, prova pelo /ola que o painel central o
+// reconhece e so entao grava a ligacao. O fim vai ao `o.sair` e ao `o.pronto` (0 ligado, 1 recusado). `o.entrada` e
+// `o.pedir` trocam a entrada padrao e o pedido, para o teste.
+function ligarA(endereco, opcoes) {
+  const o = doProcesso(opcoes);
+  function terminar(c, erro) {
+    if (erro) o.errar('ERRO: ' + erro + '\n');
+    o.sair(c);
+    o.pronto(c);
+  }
+  const lido = origemDoEndereco(endereco);
+  if (lido.erro) return terminar(1, lido.erro);
+  const origem = lido.origem;
+  o.escrever('cole o codigo que o painel central imprimiu:\n');
+  return lerLinha(o.entrada || process.stdin, function (linha) {
+    const codigo = linha.trim().toLowerCase();
+    if (!CODIGO.test(codigo)) {
+      return terminar(1, 'o codigo tem 64 letras e numeros (0-9, a-f): copie o que o painel central imprimiu');
+    }
+    const numero = ponte.novoToken();
+    const pedir = o.pedir || gancho.pedir;
+    return pedir({ base: origem, token: codigo },
+      { metodo: 'GET', caminho: '/ola?numero=' + numero, prazo: PRAZO_DO_OLA_MS, semToken: true }, undefined,
+      function (ola) {
+        if (!ponte.mesmoToken(ola && ola.provaDoCodigo, ponte.prova(codigo, numero))) {
+          return terminar(1, 'o painel central nao respondeu ou nao reconheceu o codigo: confira se ele esta de pe ' +
+            'com --tailscale e copie o codigo de novo');
+        }
+        const velha = ponte.lerRemoto(o.env);
+        try {
+          ponte.gravarRemoto({ base: origem, codigo }, o.env);
+        } catch (e) {
+          return terminar(1, 'nao consegui gravar a ligacao em ' + ponte.caminhoDoRemoto(o.env) + ' (' +
+            (e.code || e.message) + '): confira a permissao da pasta');
+        }
+        o.escrever('ligado a ' + origem + ': as sessoes novas desta maquina aparecem no painel central' +
+          (velha ? ' (a ligacao anterior a ' + velha.base + ' foi trocada)' : '') + '\n');
+        if (ponte.ler(o.env, o.pidVivo)) {
+          o.escrever('ha um painel de pe nesta maquina: enquanto ele estiver de pe, as sessoes desta maquina aparecem nele; ' +
+            'pare-o (Ctrl+C no terminal dele) para elas irem ao painel central\n');
+        }
+        return terminar(0);
+      });
+  });
+}
+
+// R5: apaga a ligacao. Sem ligacao gravada, diz e sai 0; o arquivo que nao se apaga sai 1 com o caminho.
+function desligar(opcoes) {
+  const o = doProcesso(opcoes);
+  const arq = ponte.caminhoDoRemoto(o.env);
+  if (!fs.existsSync(arq)) {
+    o.escrever('nenhuma ligacao gravada\n');
+    return 0;
+  }
+  if (!ponte.apagarRemoto(o.env)) {
+    o.errar('ERRO: nao consegui apagar a ligacao em ' + arq + ': confira a permissao da pasta\n');
+    return 1;
+  }
+  o.escrever('ligacao apagada: as sessoes desta maquina nao vao mais ao painel central\n');
+  return 0;
+}
+
+// R2 e R9, antes do `listen`: o codigo legivel, o nome na rede com HTTPS e a 443 livre (ou com a publicacao velha
+// deste painel, que sai aqui). So depois de tudo conferido o codigo novo nasce. Devolve { nome, codigo } ou { erro }.
+function prepararRede(o) {
+  let c = ponte.lerCodigo(o.env);
+  if (c.ilegivel) return { erro: 'o codigo desta maquina esta ilegivel: rode `node scripts/painel.js --novo-codigo`' };
+  const n = tailscale.nomeNaRede(o.executar);
+  if (!n.ok) return { erro: tailscale.texto(n) };
+  const estado = tailscale.estadoDaPorta(o.executar);
+  if (!estado.ok) return { erro: tailscale.texto(estado) };
+  const registro = ponte.lerPublicacao(o.env);
+  const uso = tailscale.podeUsar(estado, registro, o.pidVivo);
+  if (!uso.ok) return { erro: tailscale.texto(uso) };
+  if (uso.caso === 'velha') {
+    const off = tailscale.despublicar(o.executar);
+    if (!off.ok) return { erro: tailscale.texto(off) };
+    ponte.apagarPublicacao(registro.pid, o.env);
+  }
+  if (c.ausente) {
+    const novo = ponte.novoToken();
+    try {
+      ponte.gravarCodigo(novo, o.env);
+    } catch (e) {
+      return { erro: 'nao consegui gravar o codigo desta maquina em ' + ponte.caminhoDoCodigo(o.env) + ' (' +
+        (e.code || e.message) + '): confira a permissao da pasta' };
+    }
+    c = { codigo: novo };
+  }
+  return { nome: n.nome, codigo: c.codigo };
+}
+
 // O painel ao vivo: um por maquina, porque o gancho das sessoes so conhece uma ponte. A chave vai so no endereco que o
-// terminal imprime; o token, so na ponte, que o gancho le.
-function subirAoVivo(porta) {
-  const outro = ponte.ler();
+// terminal imprime; o token, so na ponte, que o gancho le. Com `tailscale`, a ordem de R2: conferir antes do `listen`,
+// publicar antes da ponte, e cada falha desfaz o que ja fez, sem gravar a ponte. `pronto` recebe { ok, servidor, porta }.
+function subirAoVivo(porta, opcoes) {
+  const o = doProcesso(opcoes);
+  function falhar(texto) {
+    o.errar('ERRO: ' + texto + '\n');
+    o.sair(1);
+    o.pronto({ ok: false });
+  }
+  const outro = ponte.ler(o.env, o.pidVivo);
   outroDePe(outro, function (dePe) {
     if (dePe) {
-      process.stderr.write('ERRO: ja ha um painel ao vivo nesta maquina (pid ' + outro.pid + ', porta ' + outro.porta +
-        '): use o endereco que o terminal dele imprimiu, ou pare ele com Ctrl+C e suba de novo\n');
-      process.exitCode = 1;
-      return;
+      return falhar('ja ha um painel ao vivo nesta maquina (pid ' + outro.pid + ', porta ' + outro.porta +
+        '): use o endereco que o terminal dele imprimiu, ou pare ele com Ctrl+C e suba de novo');
     }
+    const rede = o.tailscale ? prepararRede(o) : null;
+    if (rede && rede.erro) return falhar(rede.erro);
     const token = ponte.novoToken();
     const chave = ponte.novoToken();
-    const servidor = criarServidor({ pasta: PASTA_PROTOTIPO, vivo: { token, chave } });
-    servidor.on('error', function (e) {
-      process.stderr.write('ERRO: o painel nao subiu: ' + motivoDaFalha(e, porta) + '\n');
-      process.exitCode = 1;
-    });
+    const vivo = { token, chave };
+    if (rede) {
+      Object.assign(vivo, { lerCodigo: function () { return ponte.lerCodigo(o.env); }, nomeNaRede: rede.nome,
+        avisar: o.errar });
+    }
+    const servidor = criarServidor({ pasta: PASTA_PROTOTIPO, vivo });
+    servidor.on('error', function (e) { falhar('o painel nao subiu: ' + motivoDaFalha(e, porta)); });
     servidor.listen(porta, ENDERECO, function () {
       const p = servidor.address().port;
+      // A retirada roda uma vez so: na falha da ponte e, de novo, no `exit`. O `off` que falha deixa publicacao.json,
+      // para a subida seguinte limpar (R9).
+      let publicado = false;
+      function retirar() {
+        if (!publicado) return;
+        publicado = false;
+        if (tailscale.despublicar(o.executar).ok) ponte.apagarPublicacao(process.pid, o.env);
+      }
+      if (rede) {
+        const pub = tailscale.publicar(p, o.executar);
+        if (!pub.ok) {
+          servidor.close();
+          return falhar(tailscale.texto(pub));
+        }
+        try {
+          ponte.gravarPublicacao({ porta: p, pid: process.pid }, o.env);
+        } catch (e) {
+          // Sem o registro, a subida seguinte nao sabe que a 443 e deste painel: o `off` que falha vai na mensagem.
+          const off = tailscale.despublicar(o.executar);
+          servidor.close();
+          return falhar('nao consegui gravar o registro da publicacao em ' + ponte.caminhoDaPublicacao(o.env) + ' (' +
+            (e.code || e.message) + '): confira a permissao da pasta' +
+            (off.ok ? '' : '; e a publicacao na porta 443 ficou (' + tailscale.texto(off) + ')'));
+        }
+        publicado = true;
+        o.aoSair(retirar);
+      }
       try {
-        ponte.gravar({ porta: p, token, pid: process.pid });
+        ponte.gravar({ porta: p, token, pid: process.pid }, o.env);
       } catch (e) {
-        process.stderr.write('ERRO: o painel subiu, mas nao gravou o arquivo que as sessoes leem para achar o painel (' +
-          ponte.caminho() + ': ' + (e.code || e.message) + '); confira se essa pasta aceita gravacao e se ha espaco ' +
-          'em disco, e suba o painel de novo\n');
-        process.exitCode = 1;
+        retirar();
         servidor.close();
-        return;
+        return falhar('o painel subiu, mas nao gravou o arquivo que as sessoes leem para achar o painel (' +
+          ponte.caminho(o.env) + ': ' + (e.code || e.message) + '); confira se essa pasta aceita gravacao e se ha ' +
+          'espaco em disco, e suba o painel de novo');
       }
-      process.on('exit', function () { ponte.apagar(process.pid); });
-      for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-        process.on(sinal, function () { process.exit(0); });
-      }
-      process.stdout.write('painel: http://' + ENDERECO + ':' + p + '/?chave=' + chave +
+      o.aoSair(function () { ponte.apagar(process.pid, o.env); });
+      o.escrever('painel: http://' + ENDERECO + ':' + p + '/?chave=' + chave +
         ' (ao vivo nesta maquina; Ctrl+C para parar)\n');
+      if (rede) {
+        o.escrever('painel na rede Tailscale: https://' + rede.nome + '/?chave=' + chave +
+          ' (o celular e as maquinas da sua rede)\n' +
+          'codigo desta maquina, para o --ligar-a das outras: ' + rede.codigo + '\n');
+      }
+      return o.pronto({ ok: true, servidor, porta: p });
     });
   });
 }
@@ -299,6 +544,9 @@ function motivoDaFalha(e, porta) {
   return 'nao deu para escutar na porta ' + porta + ' (' + detalhe + '); se a causa for a porta, ' + outra;
 }
 
-module.exports = { criarServidor, lerSimulado, principal, hostAceito, motivoDaFalha };
+module.exports = {
+  criarServidor, lerSimulado, principal, hostAceito, motivoDaFalha, subirAoVivo, trocarCodigo, origemDoEndereco,
+  ligarA, desligar
+};
 
 if (require.main === module) process.exitCode = principal(process.argv.slice(2));

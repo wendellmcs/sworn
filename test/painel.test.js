@@ -4,7 +4,8 @@
 // Passo P2 (do meio do arquivo): a pagina do prototipo e a logica sem tela dela, em estado.js.
 // Passo P3 (o bloco depois do P2): decidir e responder pelo painel lateral, a visao de equipe, o trecho do diff e as mensagens do
 // servidor que dizem o que fazer. Fase 3, passo P2 (o bloco "ao vivo"): o servidor ao vivo, com o /gancho, o /decisao,
-// as abas e a ponte, pelos ajudantes de test/lib/painel-rede.js.
+// as abas e a ponte, pelos ajudantes de test/lib/painel-rede.js. Fase 5 (D961, o bloco "fase 5" no fim): o codigo da
+// maquina e a nota remota, o --tailscale (com o Tailscale de mentira), o --novo-codigo, o --ligar-a e o --desligar.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -1258,4 +1259,543 @@ test('pela linha de comando: o painel ao vivo que para apaga a ponte', { skip: p
   assert.ok(ponteDoPainel.ler(env), 'gravou a ponte');
   await new Promise(function (resolver) { r.filho.on('close', resolver); r.filho.kill('SIGTERM'); });
   assert.strictEqual(fs.existsSync(ponteDoPainel.caminho(env)), false);
+});
+
+// Fase 5 (D961), passo P3: com --tailscale, o painel aceita tambem o codigo desta maquina (o gancho de outra maquina),
+// relido do disco a cada pedido. Aqui o `lerCodigo` e de mentira: devolve o que o teste poe em `disco`.
+const CODIGO = 'e5'.repeat(32);
+const ID_REMOTO = 'c8d9e0f1-2a3b-4c5d-8e6f-7a8b9c0d1e2f';
+function comCodigo(disco, extra) {
+  return Object.assign({ lerCodigo: function () { return disco.atual; }, nomeNaRede: 'central.exemplo.ts.net',
+    avisar: function () {} }, extra);
+}
+function deFora(evento, extra) { return Object.assign({ sessao: ID_REMOTO, evento, cwd: 'D:\\obra', maquina: 'Notebook São' }, extra); }
+
+test('ao vivo, fase 5: sem --tailscale o codigo nao vale e o /ola nao muda (R1)', async function (t) {
+  const { porta } = await rede.subirVivo(t, { nomeNaRede: 'central.exemplo.ts.net' });
+  assert.strictEqual((await rede.gancho(porta, deFora('SessionStart'), CODIGO)).status, 401);
+  assert.strictEqual((await rede.decisao(porta, 'f'.repeat(32), CODIGO)).status, 401);
+  const numero = 'd4'.repeat(32);
+  assert.deepStrictEqual(Object.keys((await rede.pedir(porta, { caminho: '/ola?numero=' + numero })).json), ['prova']);
+});
+
+test('ao vivo, fase 5: a nota pelo codigo e da maquina que ela diz, e o /ola prova o codigo (R4, R5, R6)', async function (t) {
+  const disco = { atual: { codigo: CODIGO } };
+  const { porta } = await rede.subirVivo(t, comCodigo(disco));
+  const numero = 'd4'.repeat(32);
+  const ola = (await rede.pedir(porta, { caminho: '/ola?numero=' + numero })).json;
+  assert.deepStrictEqual(ola, { prova: ponteDoPainel.prova(rede.TOKEN, numero), provaDoCodigo: ponteDoPainel.prova(CODIGO, numero) });
+  assert.ok(!JSON.stringify(ola).includes(CODIGO), 'o codigo nunca sai');
+  const r = await rede.gancho(porta, deFora('SessionStart'), CODIGO);
+  assert.deepStrictEqual([r.status, r.json], [200, { segurar: false }], r.texto);
+  // a nota local leva o campo maquina e segue local
+  await rede.gancho(porta, nota('SessionStart', { maquina: 'Notebook São' }));
+  const d = (await rede.dados(porta)).json;
+  const remota = d.sessoes.find(function (s) { return s.id === ID_REMOTO; });
+  assert.deepStrictEqual([remota.maquina, mesa(d).maquina], ['r:NotebookSao', 'local']);
+  assert.deepStrictEqual(d.maquinas.map(function (m) { return [m.id, m.nome]; }),
+    [['local', 'Esta máquina'], ['r:NotebookSao', 'NotebookSao']]);
+  // o campo maquina da nota remota: ausente, que nao e texto ou longo e 400
+  for (const m of [undefined, 7, null, ['pc'], 'x'.repeat(201)]) {
+    const corpo = deFora('UserPromptSubmit', { texto: 'oi' });
+    if (m === undefined) delete corpo.maquina; else corpo.maquina = m;
+    assert.strictEqual((await rede.gancho(porta, corpo, CODIGO)).status, 400, JSON.stringify(m));
+  }
+  // uma maquina nao escreve na mesa da outra, pelos dois lados (409)
+  assert.strictEqual((await rede.gancho(porta, deFora('UserPromptSubmit', { texto: 'oi', maquina: 'Outro' }), CODIGO)).status, 409);
+  assert.strictEqual((await rede.gancho(porta, deFora('UserPromptSubmit', { texto: 'oi' }))).status, 409, 'local na remota');
+  assert.strictEqual((await rede.gancho(porta, nota('UserPromptSubmit', { texto: 'oi', maquina: 'Notebook São' }), CODIGO)).status,
+    409, 'remota na local');
+});
+
+test('ao vivo, fase 5: o codigo trocado no disco vale no pedido seguinte; o ilegivel da 401 e avisa uma vez (R4)', async function (t) {
+  const disco = { atual: { codigo: CODIGO } };
+  const avisos = [];
+  const { porta } = await rede.subirVivo(t, comCodigo(disco, { avisar: function (x) { avisos.push(x); } }));
+  assert.strictEqual((await rede.gancho(porta, deFora('SessionStart'), CODIGO)).status, 200);
+  const novo = 'f6'.repeat(32);
+  disco.atual = { codigo: novo };
+  assert.strictEqual((await rede.gancho(porta, deFora('SessionStart'), CODIGO)).status, 401, 'o velho');
+  assert.strictEqual((await rede.gancho(porta, deFora('SessionStart'), novo)).status, 200, 'o novo');
+  disco.atual = { ilegivel: true };
+  assert.strictEqual((await rede.gancho(porta, deFora('SessionStart'), novo)).status, 401);
+  assert.strictEqual((await rede.decisao(porta, 'f'.repeat(32), novo)).status, 401);
+  assert.deepStrictEqual(Object.keys((await rede.pedir(porta, { caminho: '/ola?numero=' + 'd4'.repeat(32) })).json), ['prova']);
+  assert.strictEqual(avisos.length, 1, avisos.join(''));
+  assert.match(avisos[0], /--novo-codigo/);
+  assert.strictEqual((await rede.gancho(porta, nota('SessionStart'))).status, 200, 'o token local segue valendo');
+  disco.atual = { ausente: true };
+  assert.strictEqual((await rede.gancho(porta, deFora('SessionStart'), novo)).status, 401, 'ausente');
+});
+
+test('ao vivo, fase 5: o /decisao so entrega o pedido a mesma credencial que o fez (R4)', async function (t) {
+  const disco = { atual: { codigo: CODIGO } };
+  const { porta } = await rede.subirVivo(t, comCodigo(disco));
+  const aba = await rede.abrirAba(t, porta);
+  const deLa = await rede.gancho(porta, deFora('PermissionRequest', { ferramenta: 'PowerShell', comando: 'echo x' }), CODIGO);
+  assert.strictEqual(deLa.json.segurar, true, deLa.texto);
+  const daqui = await rede.gancho(porta, PEDE);
+  assert.strictEqual(daqui.json.segurar, true, daqui.texto);
+  assert.strictEqual((await rede.decisao(porta, deLa.json.pedido)).status, 404, 'o token local nao pega o pedido remoto');
+  assert.strictEqual((await rede.decisao(porta, daqui.json.pedido, CODIGO)).status, 404, 'o codigo nao pega o pedido local');
+  await aba.esperar(function (e) { return precisa(e) && e.dado.sessao === ID_REMOTO; }, 'o pedido remoto');
+  const sim = await rede.decidir(porta, { sessao: ID_REMOTO, pedido: deLa.json.pedido, escolha: 'aprovar' },
+    { Origin: 'https://central.exemplo.ts.net' });
+  assert.deepStrictEqual([sim.status, sim.json], [200, { ok: true }], 'a origem da rede vale: ' + sim.texto);
+  assert.deepStrictEqual((await rede.decisao(porta, deLa.json.pedido, CODIGO)).json, { decisao: 'aprovar' });
+  for (const origem of ['http://central.exemplo.ts.net', 'https://outra.exemplo.ts.net', 'https://central.exemplo.ts.net:8443']) {
+    const x = await rede.decidir(porta, { sessao: ID_VIVO, pedido: daqui.json.pedido, escolha: 'negar' }, { Origin: origem });
+    assert.strictEqual(x.status, 403, origem);
+  }
+});
+
+test('ao vivo, fase 5: o cookie so leva Secure no pedido que chegou pela rede, em https (R3)', function () {
+  const { criarVivo } = require(path.join(__dirname, '..', 'scripts', 'lib', 'painel-rotas.js'));
+  const rotas = criarVivo({ token: rede.TOKEN, chave: rede.CHAVE, nomeNaRede: 'central.exemplo.ts.net',
+    cabecalhos: function (x) { return x; } });
+  function cookieDe(headers) {
+    let dado = null;
+    const res = { writeHead: function (_s, c) { dado = c['Set-Cookie']; }, end: function () {} };
+    rotas.atender({ method: 'GET', headers }, res, '/', new URLSearchParams('chave=' + rede.CHAVE), 4817);
+    return dado;
+  }
+  const casos = [
+    [{ host: 'central.exemplo.ts.net', 'x-forwarded-proto': 'https' }, true],
+    [{ host: 'Central.Exemplo.TS.net:443', 'x-forwarded-proto': 'HTTPS, http' }, true],
+    [{ host: 'central.exemplo.ts.net', 'x-forwarded-proto': 'http, https' }, false],
+    [{ host: 'central.exemplo.ts.net:8443', 'x-forwarded-proto': 'https' }, false],
+    [{ host: 'central.exemplo.ts.net' }, false],
+    [{ host: '127.0.0.1:4817', 'x-forwarded-proto': 'https' }, false],
+  ];
+  for (const [headers, seguro] of casos) {
+    const c = cookieDe(headers);
+    assert.ok(c.startsWith('painel_4817=' + rede.CHAVE + '; HttpOnly; SameSite=Strict; Path=/'), c);
+    assert.strictEqual(c.endsWith('; Secure'), seguro, JSON.stringify(headers));
+  }
+  rotas.fechar();
+});
+
+// Fase 5 (D961), passo P4: a subida com --tailscale, no mesmo processo, com um `tailscale` de mentira que anota cada
+// chamada, a pasta de config num diretorio temporario (nunca a do usuario) e o que roda ao sair guardado para o teste.
+const STATUS_TS = { BackendState: 'Running', Self: { DNSName: 'Central.Exemplo.ts.net.' }, CertDomains: ['central.exemplo.ts.net'] };
+const PUBLICAR = 'serve --bg --https=443 http://127.0.0.1:';
+const TIRAR = 'serve --https=443 off';
+function tailscaleFalso(respostas) {
+  const chamadas = [];
+  function executar(args) {
+    const linha = args.join(' ');
+    chamadas.push(linha);
+    const chave = linha.startsWith(PUBLICAR) ? 'publicar' : linha;
+    const r = respostas && respostas[chave];
+    const padrao = { erro: null, codigo: 0, saida: chave === 'status --json' ? JSON.stringify(STATUS_TS) : '', erroTexto: '' };
+    return Object.assign(padrao, typeof r === 'function' ? r() : r);
+  }
+  return { executar, chamadas };
+}
+function subirComRede(t, extra) {
+  const x = extra || {};
+  const env = x.env || { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  const ts = x.ts || tailscaleFalso();
+  const r = { env, ts, saida: '', erros: '', codigo: 0, aoSair: [] };
+  return rede.comPrazo(new Promise(function (resolver) {
+    painel.subirAoVivo(0, Object.assign({ tailscale: true, env, executar: ts.executar, pidVivo: function () { return false; },
+      escrever: function (s) { r.saida += s; }, errar: function (s) { r.erros += s; }, sair: function (c) { r.codigo = c; },
+      aoSair: function (f) { r.aoSair.push(f); },
+      pronto: function (info) {
+        r.info = info;
+        if (info.servidor) t.after(function () { info.servidor.closeAllConnections(); info.servidor.close(); });
+        resolver(r);
+      } }, x.opcoes));
+  }), 'subirAoVivo');
+}
+function sairDoTeste(r) { for (const f of r.aoSair) f(); }
+function arquivos(env) {
+  return ['ponte.json', 'codigo.json', 'publicacao.json'].filter(function (n) {
+    return fs.existsSync(path.join(ponteDoPainel.pasta(env), n));
+  });
+}
+
+test('pela linha de comando, fase 5: --tailscale publica na 443 depois do listen e antes da ponte, e imprime o endereco da rede (R2)', async function (t) {
+  const r = await subirComRede(t);
+  assert.strictEqual(r.erros, '');
+  assert.strictEqual(r.codigo, 0);
+  const p = r.info.porta;
+  assert.deepStrictEqual(r.ts.chamadas, ['status --json', 'serve status --json', PUBLICAR + p]);
+  const codigo = ponteDoPainel.lerCodigo(r.env).codigo;
+  assert.match(codigo, /^[0-9a-f]{64}$/);
+  assert.deepStrictEqual(ponteDoPainel.lerPublicacao(r.env), { porta: p, pid: process.pid });
+  assert.strictEqual(ponteDoPainel.ler(r.env).porta, p);
+  const chave = (/\?chave=([0-9a-f]{64}) /.exec(r.saida) || [])[1];
+  assert.ok(chave, r.saida);
+  assert.strictEqual(r.saida, 'painel: http://127.0.0.1:' + p + '/?chave=' + chave + ' (ao vivo nesta maquina; Ctrl+C para parar)\n' +
+    'painel na rede Tailscale: https://central.exemplo.ts.net/?chave=' + chave + ' (o celular e as maquinas da sua rede)\n' +
+    'codigo desta maquina, para o --ligar-a das outras: ' + codigo + '\n');
+  assert.ok(!r.saida.includes(ponteDoPainel.ler(r.env).token), 'o token nunca vai para a saida');
+  // o nome da rede vale como Host (sem porta ou na 443); outra porta nao
+  assert.strictEqual((await pedidoCru(p, 'GET /?chave=' + chave + ' HTTP/1.1', 'central.exemplo.ts.net')).status, 302);
+  assert.strictEqual((await pedidoCru(p, 'GET /?chave=' + chave + ' HTTP/1.1', 'central.exemplo.ts.net:443')).status, 302);
+  assert.strictEqual((await pedidoCru(p, 'GET / HTTP/1.1', 'central.exemplo.ts.net:8443')).status, 403);
+  assert.strictEqual((await pedidoCru(p, 'GET / HTTP/1.1', 'outra.exemplo.ts.net')).status, 403);
+  // ao sair: tira a publicacao uma vez so e apaga os registros
+  assert.strictEqual(r.aoSair.length, 2);
+  sairDoTeste(r);
+  sairDoTeste(r);
+  assert.deepStrictEqual(r.ts.chamadas.slice(3), [TIRAR]);
+  assert.deepStrictEqual(arquivos(r.env), ['codigo.json']);
+});
+
+test('pela linha de comando, fase 5: o codigo que ja existe e reusado, e o ilegivel para a subida antes do Tailscale (R4)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  ponteDoPainel.gravarCodigo(CODIGO, env);
+  const r = await subirComRede(t, { env });
+  assert.match(r.saida, new RegExp('para o --ligar-a das outras: ' + CODIGO + '\\n$'));
+  sairDoTeste(r);
+  fs.writeFileSync(ponteDoPainel.caminhoDoCodigo(env), 'nao e json');
+  const ruim = await subirComRede(t, { env });
+  assert.deepStrictEqual([ruim.codigo, ruim.info.ok, ruim.ts.chamadas], [1, false, []]);
+  assert.strictEqual(ruim.erros, 'ERRO: o codigo desta maquina esta ilegivel: rode `node scripts/painel.js --novo-codigo`\n');
+  assert.deepStrictEqual(arquivos(env), ['codigo.json']);
+});
+
+test('pela linha de comando, fase 5: cada falha do Tailscale antes do listen sai 1, diz o que fazer e nao grava nada (R2, R9)', async function (t) {
+  const ocupada = JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'central.exemplo.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } } });
+  const casos = [
+    [{ 'status --json': { erro: 'ausente' } }, /^ERRO: o Tailscale nao esta instalado nesta maquina: instale/, 1],
+    [{ 'status --json': { codigo: 1, saida: '', erroTexto: 'failed to connect to local tailscaled' } },
+      /^ERRO: o Tailscale falhou \(failed to connect to local tailscaled\): confira o estado com `tailscale status`/, 1],
+    [{ 'status --json': { saida: JSON.stringify(Object.assign({}, STATUS_TS, { BackendState: 'Stopped' })) } },
+      /^ERRO: o Tailscale esta desligado: rode `tailscale up`/, 1],
+    [{ 'status --json': { saida: JSON.stringify(Object.assign({}, STATUS_TS, { CertDomains: [] })) } }, /a rede Tailscale esta sem HTTPS/, 1],
+    [{ 'serve status --json': { erro: 'prazo' } }, /nao respondeu em 15 s/, 2],
+    [{ 'serve status --json': { saida: ocupada } }, /^ERRO: a porta 443 do Tailscale ja publica outra coisa nesta maquina \(.*127\.0\.0\.1:3000.*\): tire com/, 2],
+  ];
+  for (const [respostas, mensagem, quantas] of casos) {
+    const r = await subirComRede(t, { ts: tailscaleFalso(respostas) });
+    assert.deepStrictEqual([r.codigo, r.info.ok, r.saida], [1, false, ''], JSON.stringify(respostas));
+    assert.match(r.erros, mensagem);
+    assert.strictEqual(r.ts.chamadas.length, quantas, r.ts.chamadas.join(' | '));
+    assert.deepStrictEqual([arquivos(r.env), r.aoSair.length], [[], 0], 'nada gravado: ' + r.erros);
+  }
+});
+
+test('pela linha de comando, fase 5: a publicacao velha deste painel sai antes; a de um painel vivo nao (R9)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  ponteDoPainel.gravarPublicacao({ porta: 5555, pid: 424242 }, env);
+  const velha = JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'central.exemplo.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:5555' } } } } });
+  const vivo = await subirComRede(t, { env, ts: tailscaleFalso({ 'serve status --json': { saida: velha } }),
+    opcoes: { pidVivo: function (pid) { return pid === 424242; } } });
+  assert.deepStrictEqual([vivo.codigo, vivo.ts.chamadas.length], [1, 2]);
+  assert.match(vivo.erros, /a porta 443 do Tailscale ja publica outra coisa/);
+  assert.deepStrictEqual(ponteDoPainel.lerPublicacao(env), { porta: 5555, pid: 424242 });
+  const r = await subirComRede(t, { env, ts: tailscaleFalso({ 'serve status --json': { saida: velha } }) });
+  assert.strictEqual(r.erros, '');
+  assert.deepStrictEqual(r.ts.chamadas, ['status --json', 'serve status --json', TIRAR, PUBLICAR + r.info.porta]);
+  assert.deepStrictEqual(ponteDoPainel.lerPublicacao(env), { porta: r.info.porta, pid: process.pid });
+  sairDoTeste(r);
+  // o `off` da velha que falha para a subida, sem publicar
+  ponteDoPainel.gravarPublicacao({ porta: 5555, pid: 424242 }, env);
+  const preso = await subirComRede(t, { env, ts: tailscaleFalso({ 'serve status --json': { saida: velha },
+    [TIRAR]: { codigo: 1, erroTexto: 'acesso negado' } }) });
+  assert.deepStrictEqual([preso.codigo, preso.ts.chamadas.length], [1, 3]);
+  assert.match(preso.erros, /o Tailscale nao tirou a publicacao \(acesso negado\)/);
+});
+
+test('pela linha de comando, fase 5: a falha depois do listen desfaz o que fez e nao grava a ponte (R2)', async function (t) {
+  // o `serve` recusado: nada publicado, nada a tirar
+  const recusa = await subirComRede(t, { ts: tailscaleFalso({ publicar: { codigo: 1, erroTexto: 'Access denied: serve config denied' } }) });
+  assert.strictEqual(recusa.codigo, 1);
+  assert.match(recusa.erros, /^ERRO: o Tailscale recusou a publicacao \(Access denied: serve config denied\): confira se o HTTPS/);
+  assert.deepStrictEqual([arquivos(recusa.env), recusa.aoSair.length], [['codigo.json'], 0]);
+  assert.strictEqual(recusa.ts.chamadas.filter(function (c) { return c === TIRAR; }).length, 0);
+  // o registro da publicacao que nao grava: tira a publicacao
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  fs.mkdirSync(ponteDoPainel.caminhoDaPublicacao(env), { recursive: true });
+  const semRegistro = await subirComRede(t, { env });
+  assert.strictEqual(semRegistro.codigo, 1);
+  const REGISTRO = 'ERRO: nao consegui gravar o registro da publicacao em ' + ponteDoPainel.caminhoDaPublicacao(env) + ' (';
+  assert.ok(semRegistro.erros.startsWith(REGISTRO), semRegistro.erros);
+  assert.match(semRegistro.erros, /\([A-Z]+\): confira a permissao da pasta\n$/, 'o codigo do erro vai na mensagem');
+  assert.deepStrictEqual(semRegistro.ts.chamadas.slice(-1), [TIRAR]);
+  assert.strictEqual(fs.existsSync(ponteDoPainel.caminho(env)), false);
+  // e o `off` que tambem falha: a mensagem diz que a publicacao ficou, porque sem o registro a subida seguinte nao a tira
+  const env2 = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  fs.mkdirSync(ponteDoPainel.caminhoDaPublicacao(env2), { recursive: true });
+  const ficou = await subirComRede(t, { env: env2, ts: tailscaleFalso({ [TIRAR]: { codigo: 1, erroTexto: 'acesso negado' } }) });
+  assert.strictEqual(ficou.codigo, 1);
+  assert.match(ficou.erros, /: confira a permissao da pasta; e a publicacao na porta 443 ficou \(o Tailscale nao tirou a publicacao \(acesso negado\): tire com `tailscale serve --https=443 off`\)\n$/);
+  // a ponte que nao grava: tira a publicacao e o registro, e o `exit` depois nao tira de novo
+  const env3 = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  fs.mkdirSync(ponteDoPainel.caminho(env3), { recursive: true });
+  const semPonte = await subirComRede(t, { env: env3 });
+  assert.strictEqual(semPonte.codigo, 1);
+  assert.match(semPonte.erros, /^ERRO: o painel subiu, mas nao gravou o arquivo que as sessoes leem/);
+  assert.strictEqual(semPonte.ts.chamadas.slice(-1)[0], TIRAR);
+  assert.strictEqual(ponteDoPainel.lerPublicacao(env3), null);
+  sairDoTeste(semPonte);
+  assert.strictEqual(semPonte.ts.chamadas.filter(function (c) { return c === TIRAR; }).length, 1);
+  assert.strictEqual(semPonte.saida, '');
+});
+
+test('pela linha de comando, fase 5: o `off` que falha ao sair deixa o registro para a subida seguinte (R9)', async function (t) {
+  let tirar = { codigo: 0 };
+  const r = await subirComRede(t, { ts: tailscaleFalso({ [TIRAR]: function () { return tirar; } }) });
+  tirar = { codigo: 1, erroTexto: 'falhou' };
+  sairDoTeste(r);
+  assert.deepStrictEqual(arquivos(r.env), ['codigo.json', 'publicacao.json']);
+  assert.deepStrictEqual(ponteDoPainel.lerPublicacao(r.env), { porta: r.info.porta, pid: process.pid });
+});
+
+test('pela linha de comando, fase 5: sem --tailscale nada chama o Tailscale nem grava o codigo (R1)', async function (t) {
+  const r = await subirComRede(t, { opcoes: { tailscale: false } });
+  assert.deepStrictEqual([r.erros, r.codigo, r.ts.chamadas, r.aoSair.length], ['', 0, [], 1]);
+  assert.match(r.saida, /^painel: http:\/\/127\.0\.0\.1:\d+\/\?chave=[0-9a-f]{64} \(ao vivo nesta maquina; Ctrl\+C para parar\)\n$/);
+  assert.deepStrictEqual(arquivos(r.env), ['ponte.json']);
+  assert.strictEqual((await pedidoCru(r.info.porta, 'GET / HTTP/1.1', 'central.exemplo.ts.net')).status, 403);
+  sairDoTeste(r);
+  assert.deepStrictEqual(arquivos(r.env), []);
+});
+
+test('pela linha de comando, fase 5: --novo-codigo troca o codigo e diz o que muda; vai sozinho (R4)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  ponteDoPainel.gravarCodigo(CODIGO, env);
+  const r = await rodar(['--novo-codigo'], env);
+  assert.strictEqual(r.codigo, 0, r.saida);
+  const novo = ponteDoPainel.lerCodigo(env).codigo;
+  assert.match(novo, /^[0-9a-f]{64}$/);
+  assert.notStrictEqual(novo, CODIGO);
+  assert.strictEqual(r.saida, 'codigo novo desta maquina, para o --ligar-a das outras: ' + novo + '\n' +
+    'as maquinas ligadas param de mandar notas ate voce rodar o --ligar-a de novo em cada uma\n');
+  for (const args of [['--novo-codigo', '--tailscale'], ['--novo-codigo', '--porta', '4818'], ['--prototipo', '--tailscale']]) {
+    const x = await rodar(args, env);
+    assert.strictEqual(x.codigo, 2, args.join(' ') + ': ' + x.saida);
+  }
+  assert.strictEqual(ponteDoPainel.lerCodigo(env).codigo, novo, 'o uso errado nao troca o codigo');
+  // a pasta que nao aceita o arquivo: sai 1 e diz onde
+  const ruim = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  fs.mkdirSync(ponteDoPainel.caminhoDoCodigo(ruim), { recursive: true });
+  const erros = [];
+  assert.strictEqual(painel.trocarCodigo({ env: ruim, errar: function (s) { erros.push(s); }, escrever: function () {} }), 1);
+  assert.match(erros.join(''), /^ERRO: nao consegui gravar o codigo desta maquina em .*codigo\.json \(\w+\): confira a permissao da pasta\n$/);
+});
+
+test('pela linha de comando, fase 5: --tailscale chega a subida com a rede (sem o Tailscale no PATH, sai 1 e diz como instalar)', async function (t) {
+  const config = pastaTemporaria(t);
+  const vazia = pastaTemporaria(t);
+  // o PATH so com uma pasta vazia: o teste nunca chama o Tailscale de verdade desta maquina
+  const env = {};
+  for (const k of Object.keys(process.env)) if (k.toLowerCase() !== 'path') env[k] = process.env[k];
+  env.PATH = vazia;
+  env.CLAUDE_CONFIG_DIR = config;
+  const r = await new Promise(function (resolver, rejeitar) {
+    const filho = spawn(process.execPath, [SCRIPT, '--tailscale', '--porta', '0'], { stdio: ['ignore', 'pipe', 'pipe'], env });
+    let saida = '';
+    const relogio = setTimeout(function () { filho.kill(); rejeitar(new Error('sem fim em ' + PRAZO_MS + ' ms: ' + saida)); }, PRAZO_MS);
+    filho.stdout.on('data', function (d) { saida += d; });
+    filho.stderr.on('data', function (d) { saida += d; });
+    filho.on('close', function (codigo) { clearTimeout(relogio); resolver({ codigo, saida }); });
+    filho.on('error', function (e) { clearTimeout(relogio); rejeitar(e); });
+  });
+  assert.strictEqual(r.codigo, 1, r.saida);
+  assert.strictEqual(r.saida, 'ERRO: o Tailscale nao esta instalado nesta maquina: instale em tailscale.com/download e entre na conta\n');
+  assert.deepStrictEqual(arquivos({ CLAUDE_CONFIG_DIR: config }), []);
+});
+
+test('pela linha de comando, fase 5: a publicacao velha tirada some do registro, mesmo quando a nova falha (R9)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  ponteDoPainel.gravarPublicacao({ porta: 5555, pid: 424242 }, env);
+  const velha = JSON.stringify({ Web: { 'central.exemplo.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:5555' } } } } });
+  const r = await subirComRede(t, { env, ts: tailscaleFalso({ 'serve status --json': { saida: velha }, publicar: { codigo: 1 } }) });
+  assert.strictEqual(r.codigo, 1);
+  assert.deepStrictEqual(r.ts.chamadas.slice(0, 3), ['status --json', 'serve status --json', TIRAR]);
+  assert.strictEqual(fs.existsSync(ponteDoPainel.caminhoDaPublicacao(env)), false);
+});
+
+// Fase 5 (D961), passo P5: a ligacao desta maquina a um painel central (R5). O endereco vira so a origem pelo
+// `new URL`; o teste troca o `pedir` para levar o /ola a um painel de teste em 127.0.0.1, sem que o remoto.json aceite
+// esse endereco.
+const CENTRAL = 'https://central.exemplo.ts.net';
+const COLE = ': cole o endereco que o painel central imprimiu';
+
+test('fase 5: o endereco do --ligar-a vira so a origem; cada recusa diz a causa (R5)', function () {
+  const aceitos = {
+    'https://central.exemplo.ts.net/?chave=abc': CENTRAL,
+    '  HTTPS://Central.Exemplo.TS.NET/painel  ': CENTRAL,
+    'https://central.exemplo.ts.net:443/': CENTRAL,
+    'https://central.exemplo.ts.net#@outro.com': CENTRAL,
+    'https://central.exemplo.ts.net?x=@outro.com': CENTRAL,
+  };
+  for (const [texto, origem] of Object.entries(aceitos)) {
+    assert.deepStrictEqual(painel.origemDoEndereco(texto), { origem }, texto);
+  }
+  const recusados = {
+    'central.exemplo.ts.net': 'o endereco nao e um link',
+    '': 'o endereco nao e um link',
+    'http://central.exemplo.ts.net': 'o endereco precisa comecar com https://',
+    'ftp://central.exemplo.ts.net': 'o endereco precisa comecar com https://',
+    'https://central.exemplo.ts.net:8443': 'o endereco nao pode ter porta nem usuario (@)',
+    ['https://dono' + '@central.exemplo.ts.net']: 'o endereco nao pode ter porta nem usuario (@)',
+    ['https://dono:senha' + '@central.exemplo.ts.net']: 'o endereco nao pode ter porta nem usuario (@)',
+    'https://outro.com\\@central.exemplo.ts.net': 'o endereco precisa terminar em .ts.net',
+    'https://outro.com?.ts.net': 'o endereco precisa terminar em .ts.net',
+    'https://outro.com#.ts.net': 'o endereco precisa terminar em .ts.net',
+    'https://central.exemplo.ts.net.outro.com': 'o endereco precisa terminar em .ts.net',
+    'https://ts.net': 'o endereco precisa terminar em .ts.net',
+    'https://127.0.0.1': 'o endereco precisa terminar em .ts.net',
+  };
+  for (const [texto, causa] of Object.entries(recusados)) {
+    assert.deepStrictEqual(painel.origemDoEndereco(texto), { erro: causa + COLE }, texto);
+  }
+});
+
+// Roda o ligarA com a entrada padrao de mentira e o /ola levado a `porta` (127.0.0.1). Resolve com o codigo, a saida,
+// os erros e os pedidos feitos.
+function ligar(endereco, o) {
+  const { Readable } = require('node:stream');
+  // com prazo, como toda espera de rede deste arquivo: o ligarA que sai sem chamar o `pronto` reprova em vez de travar
+  return rede.comPrazo(new Promise(function (resolver) {
+    const r = { saida: '', erros: '', pedidos: [] };
+    painel.ligarA(endereco, Object.assign({
+      entrada: Readable.from(o.linhas === undefined ? [] : o.linhas),
+      escrever: function (s) { r.saida += s; }, errar: function (s) { r.erros += s; },
+      sair: function (c) { r.codigo = c; },
+      pedir: function (dados, op, corpo, fim) {
+        r.pedidos.push({ base: dados.base, caminho: op.caminho, semToken: op.semToken === true, prazo: op.prazo });
+        const gancho = require(path.join(__dirname, '..', 'scripts', 'painel-gancho.js'));
+        return gancho.pedir(Object.assign({}, dados, { base: 'http://127.0.0.1:' + o.porta }), op, corpo, fim);
+      },
+      pronto: function (c) { r.pronto = c; resolver(r); }
+    }, o.opcoes));
+  }), 'ligarA');
+}
+
+test('fase 5: --ligar-a confere o codigo pelo /ola e so entao grava a ligacao; repetido, diz que trocou (R5)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  const { porta } = await rede.subirVivo(t, comCodigo({ atual: { codigo: CODIGO } }));
+  const r = await ligar('https://Central.Exemplo.ts.net/?chave=' + rede.CHAVE, { porta, linhas: ['  ' + CODIGO.toUpperCase() + '\r\n'], opcoes: { env } });
+  assert.deepStrictEqual([r.codigo, r.pronto, r.erros], [0, 0, '']);
+  assert.strictEqual(r.saida, 'cole o codigo que o painel central imprimiu:\n' +
+    'ligado a ' + CENTRAL + ': as sessoes novas desta maquina aparecem no painel central\n');
+  assert.deepStrictEqual(r.pedidos.map(function (p) { return [p.base, p.caminho.split('?')[0], p.semToken, p.prazo]; }),
+    [[CENTRAL, '/ola', true, 5000]]);
+  assert.deepStrictEqual(ponteDoPainel.lerRemoto(env), { base: CENTRAL, codigo: CODIGO });
+
+  // de novo, a outro endereco e com um painel de pe nesta maquina: troca a ligacao, diz qual era e avisa da ponte
+  ponteDoPainel.gravar({ porta: 4818, token: rede.TOKEN, pid: process.pid }, env);
+  const r2 = await ligar('https://outra.exemplo.ts.net', { porta, linhas: [CODIGO + '\n'], opcoes: { env } });
+  assert.strictEqual(r2.codigo, 0, r2.erros);
+  assert.strictEqual(r2.saida, 'cole o codigo que o painel central imprimiu:\n' +
+    'ligado a https://outra.exemplo.ts.net: as sessoes novas desta maquina aparecem no painel central' +
+    ' (a ligacao anterior a ' + CENTRAL + ' foi trocada)\n' +
+    'ha um painel de pe nesta maquina: enquanto ele estiver de pe, as sessoes desta maquina aparecem nele; pare-o (Ctrl+C no terminal dele) para elas irem ao painel central\n');
+  assert.deepStrictEqual(ponteDoPainel.lerRemoto(env), { base: 'https://outra.exemplo.ts.net', codigo: CODIGO });
+  // a ponte de pid morto nao conta como painel de pe
+  // o pid deste processo esta vivo de verdade: so o pidVivo das opcoes diz que nao, e e ele que vale
+  ponteDoPainel.gravar({ porta: 4818, token: rede.TOKEN, pid: process.pid }, env);
+  const r3 = await ligar(CENTRAL, { porta, linhas: [CODIGO], opcoes: { env, pidVivo: function () { return false; } } });
+  assert.strictEqual(r3.codigo, 0, r3.erros);
+  assert.doesNotMatch(r3.saida, /ha um painel de pe/);
+});
+
+test('fase 5: --ligar-a recusa o endereco, o codigo fora da forma e o painel que nao reconhece, sem gravar nada (R5)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  const { porta } = await rede.subirVivo(t, comCodigo({ atual: { codigo: CODIGO } }));
+  const naoReconheceu = 'ERRO: o painel central nao respondeu ou nao reconheceu o codigo: confira se ele esta de pe com --tailscale e copie o codigo de novo\n';
+  // o endereco errado: nem pede o codigo
+  const e1 = await ligar('http://central.exemplo.ts.net', { porta, linhas: [CODIGO], opcoes: { env } });
+  assert.deepStrictEqual([e1.codigo, e1.pronto, e1.saida, e1.erros, e1.pedidos.length],
+    [1, 1, '', 'ERRO: o endereco precisa comecar com https://' + COLE + '\n', 0]);
+  // o codigo fora da forma (curto, vazio, nao hex, a entrada que acaba sem nada): nem pergunta ao painel
+  for (const linhas of [['abc\n'], ['\n'], ['g'.repeat(64)], [], [CODIGO + 'a']]) {
+    const e = await ligar(CENTRAL, { porta, linhas, opcoes: { env } });
+    assert.strictEqual(e.codigo, 1, JSON.stringify(linhas));
+    assert.strictEqual(e.erros, 'ERRO: o codigo tem 64 letras e numeros (0-9, a-f): copie o que o painel central imprimiu\n');
+    assert.strictEqual(e.pedidos.length, 0);
+  }
+  // o codigo certo na forma e errado no painel; o painel sem --tailscale (sem codigo); a porta fechada
+  const outro = await rede.subirVivo(t);
+  const fechada = await new Promise(function (r) { const s = net.createServer().listen(0, '127.0.0.1', function () { const p = s.address().port; s.close(function () { r(p); }); }); });
+  for (const [rotulo, p, codigo] of [['codigo errado', porta, 'f0'.repeat(32)], ['sem codigo', outro.porta, CODIGO], ['fechada', fechada, CODIGO]]) {
+    const e = await ligar(CENTRAL, { porta: p, linhas: [codigo + '\n'], opcoes: { env } });
+    assert.deepStrictEqual([e.codigo, e.erros, e.pedidos.length], [1, naoReconheceu, 1], rotulo);
+  }
+  assert.strictEqual(fs.existsSync(ponteDoPainel.caminhoDoRemoto(env)), false, 'nada gravado');
+  // a pasta que nao aceita o arquivo: sai 1 e diz onde
+  fs.mkdirSync(ponteDoPainel.caminhoDoRemoto(env), { recursive: true });
+  const e3 = await ligar(CENTRAL, { porta, linhas: [CODIGO], opcoes: { env } });
+  assert.strictEqual(e3.codigo, 1);
+  assert.match(e3.erros, /^ERRO: nao consegui gravar a ligacao em .*remoto\.json \(\w+\): confira a permissao da pasta\n$/);
+});
+
+// O impostor responde a prova do token local, mas nao a do codigo: o --ligar-a nunca manda o codigo, nem grava.
+test('fase 5: --ligar-a com a prova do codigo divergente nao manda o codigo (R5)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  const recebidos = [];
+  const impostor = http.createServer(function (req, res) {
+    recebidos.push({ caminho: req.url, token: req.headers['x-painel-token'] });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    const numero = new URL(req.url, 'http://x').searchParams.get('numero') || '';
+    res.end(JSON.stringify({ prova: ponteDoPainel.prova(CODIGO, numero), provaDoCodigo: 'f'.repeat(64) }));
+  });
+  await new Promise(function (r) { impostor.listen(0, '127.0.0.1', r); });
+  t.after(function () { impostor.closeAllConnections(); impostor.close(); });
+  const e = await ligar(CENTRAL, { porta: impostor.address().port, linhas: [CODIGO], opcoes: { env } });
+  assert.strictEqual(e.codigo, 1);
+  assert.deepStrictEqual(recebidos.map(function (r) { return [r.caminho.split('?')[0], r.token]; }), [['/ola', undefined]]);
+  assert.ok(!recebidos[0].caminho.includes(CODIGO), 'o codigo nao vai no endereco');
+  assert.strictEqual(fs.existsSync(ponteDoPainel.caminhoDoRemoto(env)), false);
+});
+
+test('fase 5: --desligar apaga a ligacao; sem ligacao diz e sai 0; o arquivo que nao sai diz onde (R5)', function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  function desligar(e) {
+    const r = { saida: '', erros: '' };
+    r.codigo = painel.desligar({ env: e, escrever: function (s) { r.saida += s; }, errar: function (s) { r.erros += s; } });
+    return r;
+  }
+  assert.deepStrictEqual(desligar(env), { saida: 'nenhuma ligacao gravada\n', erros: '', codigo: 0 });
+  ponteDoPainel.gravarRemoto({ base: CENTRAL, codigo: CODIGO }, env);
+  assert.deepStrictEqual(desligar(env),
+    { saida: 'ligacao apagada: as sessoes desta maquina nao vao mais ao painel central\n', erros: '', codigo: 0 });
+  assert.strictEqual(fs.existsSync(ponteDoPainel.caminhoDoRemoto(env)), false);
+  fs.mkdirSync(ponteDoPainel.caminhoDoRemoto(env), { recursive: true });
+  const r = desligar(env);
+  assert.strictEqual(r.codigo, 1);
+  assert.match(r.erros, /^ERRO: nao consegui apagar a ligacao em .*remoto\.json: confira a permissao da pasta\n$/);
+});
+
+test('pela linha de comando, fase 5: --ligar-a e --desligar vao sozinhos; a entrada vazia recusa o codigo (R5)', async function (t) {
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  for (const args of [['--ligar-a'], ['--ligar-a', CENTRAL, '--tailscale'], ['--tailscale', '--ligar-a'], ['--desligar', '--tailscale'],
+    ['--desligar', CENTRAL]]) {
+    const x = await rodar(args, env);
+    assert.strictEqual(x.codigo, 2, args.join(' ') + ': ' + x.saida);
+    assert.match(x.saida, /^ERRO: --(ligar-a|desligar) vai sozinho/, args.join(' '));
+  }
+  const ruim = await rodar(['--ligar-a', 'http://central.exemplo.ts.net'], env);
+  assert.deepStrictEqual([ruim.codigo, ruim.saida], [1, 'ERRO: o endereco precisa comecar com https://' + COLE + '\n']);
+  // a entrada padrao que acaba sem nada (o rodar a liga ao nada)
+  const vazio = await rodar(['--ligar-a', CENTRAL], env);
+  assert.strictEqual(vazio.codigo, 1, vazio.saida);
+  assert.match(vazio.saida, /cole o codigo que o painel central imprimiu:\n/);
+  assert.match(vazio.saida, /ERRO: o codigo tem 64 letras e numeros/);
+  const sem = await rodar(['--desligar'], env);
+  assert.deepStrictEqual([sem.codigo, sem.saida], [0, 'nenhuma ligacao gravada\n']);
+  assert.deepStrictEqual(arquivos(env), []);
+});
+
+test('fase 5: --ligar-a recusa a senha sem usuario no endereco (https://:senha@...) (R5)', function () {
+  assert.deepStrictEqual(painel.origemDoEndereco('https://:senha' + '@central.exemplo.ts.net'),
+    { erro: 'o endereco nao pode ter porta nem usuario (@)' + COLE });
+});
+
+test('fase 5: --ligar-a le so a 1a linha e segue sem esperar o fim da entrada (o terminal nao fecha o stdin) (R5)', { timeout: 10000 }, async function (t) {
+  const { PassThrough } = require('node:stream');
+  const env = { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
+  const { porta } = await rede.subirVivo(t, comCodigo({ atual: { codigo: CODIGO } }));
+  const entrada = new PassThrough();
+  entrada.write(CODIGO + '\nlixo da linha seguinte');
+  // sem entrada.end(): quem digita no terminal nao fecha a entrada depois do Enter
+  const r = await ligar(CENTRAL, { porta, opcoes: { env, entrada } });
+  assert.strictEqual(r.codigo, 0, r.erros);
+  assert.deepStrictEqual(ponteDoPainel.lerRemoto(env), { base: CENTRAL, codigo: CODIGO });
 });

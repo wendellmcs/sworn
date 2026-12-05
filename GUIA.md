@@ -368,7 +368,7 @@ O plugin se pendura em dezoito pontos do ciclo de uma sessão:
 | um subagente termina | `scripts/gravar-veredito.js` · `scripts/escalar.js` · `scripts/conferir-entrega.js` | o inspetor da revisão cega: grava o veredito dele em `vereditos/<lente>.json` da ronda; o refutador: grava a resposta dele em `refutacoes/` na base do arquivo; não barra nada, não sobrescreve, e avisa o que não gravou (esse arquivo volta a ser gravado à mão). Um agente da escada que termina com a linha `ESCALAR: <agente> - <motivo>`: guarda o pedido do degrau de cima. Sem a linha, o pedido sai sozinho quando o agente volta pela segunda vez seguida dizendo que terminou sem a saída do teste que passa, ou quando as travas do sworn o barraram 3 vezes ou mais no mesmo despacho e ele voltou sem essa saída (lido na transcrição do subagente; só no Claude Code). O briefing que manda gravar um arquivo com caminho entre crases e o subagente que termina sem ele: o caminho fica na sessão, e o fim do turno de quem despachou avisa uma vez (só no Claude Code) |
 | a conversa vai ser compactada (só no Claude Code) | `scripts/antes-do-compact.js` | no handoff que esta sessão gravou, refaz do disco o `HEAD`, o `git status`, o próximo item do plano e as pendências; o que o Claude escreveu de julgamento fica como estava; nunca barra a compactação |
 | um subagente para no limite de uso da API (só no Claude Code) | `scripts/escalar.js` | o agente da escada que o Claude Code encerrou no limite de uso (erro `rate_limit`): o pedido sai sozinho para o agente seguinte; o último da escada não é despachado de novo, porque bateria no mesmo limite, e o fim do turno manda dizer o que ficou por fazer. Outro erro da API e a sessão principal no limite ficam de fora |
-| a sessão abre, você manda um pedido, o Claude faz uma pergunta, pede permissão, usa uma ferramenta, termina o turno ou fecha (só no Claude Code) | `scripts/painel-gancho.js` | leva o evento ao painel de sessões ao vivo (`node scripts/painel.js`), se ele estiver de pé; sem painel, sai na hora, sem escrever nada. No pedido de permissão com uma aba do painel visível, segura o pedido até 120 s para você aprovar ou negar lá; sem decisão, o pedido volta para o terminal. Só o da permissão espera: os outros rodam em segundo plano (`async`) |
+| a sessão abre, você manda um pedido, o Claude faz uma pergunta, pede permissão, usa uma ferramenta, termina o turno ou fecha (só no Claude Code) | `scripts/painel-gancho.js` | leva o evento ao painel de sessões ao vivo (`node scripts/painel.js`), se ele estiver de pé; sem ele, ao painel central ligado pelo `--ligar-a`, por HTTPS e com o nome desta máquina; sem nenhum dos dois, sai na hora, sem escrever nada. Sai 0 em qualquer falha. No pedido de permissão com uma aba do painel visível, segura o pedido até 120 s para você aprovar ou negar lá; sem decisão, o pedido volta para o terminal. Só o da permissão espera: os outros rodam em segundo plano (`async`) |
 | o turno termina | `scripts/portao-fecho.js` | cobra evidência, barra etapa com subitem aberto, barra o turno que gravou um handoff sem colar o prompt em bloco de código na resposta final, barra uma vez o turno que deixou sem despacho o degrau que um agente pediu, grava os contadores, avisa quando é hora do handoff |
 | a sessão fecha | `scripts/fim-sessao.js` | apaga os arquivos de sessão parados há mais de 7 dias, nunca o da sessão que está fechando; o orçamento é de 1,5 s (o `timeout` do `hooks.json` não o aumenta), e a limpeza para antes disso: o que sobrar sai na próxima. Solta também, fora desse orçamento, a conta do custo e do uso da sessão, gravada em `.sworn/custo/` (ver "Custo de cada sessão") |
 
@@ -1955,6 +1955,35 @@ arquivos copiou.
 
 ---
 
+## O painel na rede (Tailscale)
+
+`node "<plugin>/scripts/painel.js"` abre, em 127.0.0.1, uma página com as sessões do Claude Code desta máquina ao
+vivo: o que cada uma faz e os pedidos de permissão, que você aprova ou nega ali. Para vê-lo no celular e juntar as
+sessões das suas outras máquinas, ele usa o Tailscale, a sua rede privada; nada passa por um servidor nosso. Cada
+comando abaixo também está na tabela de "As ferramentas de linha de comando".
+
+- **Antes:** instale o Tailscale em cada aparelho (tailscale.com/download), entre com a mesma conta e ligue o HTTPS
+  no painel de administração do Tailscale (DNS, HTTPS Certificates). Cada máquina precisa de um nome diferente no
+  Tailscale. Ligar o HTTPS grava o nome de cada máquina no registro público de certificados: se o nome diz algo que
+  você não quer público, troque-o no Tailscale antes de ligar.
+- **`--tailscale`**, na máquina central: publica o painel na porta 443 da sua rede com o `tailscale serve` e imprime
+  o endereço para o celular (`https://<maquina>.<sua-rede>.ts.net/?chave=...`) e o código desta máquina, para as
+  outras. O Ctrl+C tira a publicação.
+- **`--ligar-a https://<maquina>.<sua-rede>.ts.net`**, em outra máquina: pede o código (cole o que a central
+  imprimiu), confere com o painel central e só então grava a ligação; as sessões novas dessa máquina aparecem lá,
+  com o nome dela. Rodar de novo troca a ligação. **`--desligar`** apaga a ligação.
+- **`--novo-codigo`**, na central: troca o código; as sessões das máquinas ligadas param de chegar até você rodar o
+  `--ligar-a` de novo em cada uma, com o código novo.
+- Se a máquina ligada também tiver um painel de pé, as sessões dela vão para esse painel, não para a central,
+  enquanto ele estiver de pé.
+- **As sessões de outra máquina sumiram:** a sessão nunca mostra erro por causa do painel, então confira: o painel
+  central está de pé com `--tailscale`; o código não foi trocado pelo `--novo-codigo` (se foi, rode o `--ligar-a`
+  de novo com o código novo); não há painel de pé na máquina que sumiu; ela está na rede (`tailscale status`).
+- Uma publicação que ficou (o painel fechado sem o Ctrl+C) sai sozinha na próxima subida com `--tailscale`; à mão,
+  `tailscale serve --https=443 off`.
+
+---
+
 ## As ferramentas de linha de comando
 
 Não são travas nem comandos do agente: são scripts que você roda quando quer o número.
@@ -2014,6 +2043,9 @@ dois lugares, como na tabela.
 | `node "<plugin>/scripts/vigia-triar.js" (--vigia \| --radar) --semana AAAA-MM-DD --como "<o que foi decidido>" [--pasta <dir>]` | só para quem mantém o plugin: grava no `visto.json` a marca de que a ficha da semana (a do vigia, ou com `--radar` a do radar) foi triada, e a abertura para de lembrar dela. Recusa a semana que não é a da ficha no disco. Saída 0 se gravou, 1 se recusou (sem ficha, semana errada, `--como` sem letras ou com o marcador `<o que foi decidido>` copiado sem troca, falha ao gravar), 2 se o uso veio errado (flag faltando, flag sem valor ou `--como ""`); com 1 ou 2 nada é gravado |
 | `node "<clone do plugin>/scripts/modelos.js" --conferir [--salvar <pasta>]` e `--citacoes <guia> <página> [<página>...]` | só para quem mantém o plugin: relê as páginas oficiais de cada guia de modelo (`modelos/claude/`) e o "Models overview" e diz, em JSON, o que mudou pela impressão digital e se saiu modelo novo, com os passos para propor o guia novo (sai 0 sem mudança, 1 com mudança, 2 quando alguma página não abriu); o `--citacoes` confere o formato do rascunho e se cada citação é trecho literal da página. O guia novo só entra com o seu sim. No repositório do plugin, a abertura lembra a conferência quando a última passa de 30 dias |
 | `node "<plugin>/scripts/painel.js" [--porta N]` | o painel de sessões ao vivo: as sessões do Claude Code desta máquina, o que cada uma faz e os pedidos de permissão, que você aprova ou nega ali. Imprime `painel: http://127.0.0.1:<porta>/?chave=<chave>`: abra por esse endereço, porque a aba sem a chave é recusada. Escuta só em 127.0.0.1, e é um painel por máquina: o segundo diz onde está o primeiro e sai 1. A pergunta de uma sessão aberta no terminal se responde no terminal, e o custo dela não chega ao painel. Ctrl+C para; sai 2 com opção errada e 1 quando o servidor não sobe |
+| `node "<plugin>/scripts/painel.js" --tailscale [--porta N]` | o mesmo painel, publicado também na sua rede Tailscale: o painel segue escutando só em 127.0.0.1, e o `tailscale serve` leva a porta dele à 443 da rede. Imprime o endereço para o celular (`https://<nome>.ts.net/?chave=<chave>`) e o código desta máquina, para o `--ligar-a` das outras. Antes de escutar, confere o Tailscale instalado e conectado, o HTTPS ligado e a 443 livre: cada falha diz o que fazer, não grava nada e sai 1. Ctrl+C tira a publicação; a que ficou de um painel que caiu sai na subida seguinte (à mão: `tailscale serve --https=443 off`) |
+| `node "<plugin>/scripts/painel.js" --novo-codigo` | troca o código desta máquina, o que as outras usam no `--ligar-a`. O código é fixo entre subidas; trocado, as máquinas ligadas param de mandar notas até o `--ligar-a` de novo em cada uma. Sai 1 quando não grava o código |
+| `node "<plugin>/scripts/painel.js" --ligar-a https://<nome>.ts.net` e `--desligar` | manda as sessões desta máquina ao painel central, de pé com `--tailscale` em outra. Guarda só a origem do endereço e pede o código pela entrada padrão (nunca como argumento, que fica no histórico do shell); confere o código com o painel central antes de gravar a ligação, e sai 1 quando o endereço, o código ou a conferência falham. Um painel de pé nesta máquina ganha da ligação. O `--desligar` apaga a ligação |
 | `node "<clone do plugin>/scripts/painel.js" --prototipo [--porta N]` | só para quem mantém o plugin: sobe o protótipo do painel de sessões em `http://127.0.0.1:<porta>/`, com dados inventados (`painel/prototipo/simulado.json`) que chegam aos poucos, como chegariam de sessões de verdade. Escuta só em 127.0.0.1 e recusa outro `--endereco`; `--porta 0` (o padrão) pega uma porta livre. Sai 2 com opção errada e 1 quando o servidor não sobe (a porta ocupada diz como escolher outra) |
 | `node "<clone do plugin>/scripts/exportar.js" --raiz "<clone do plugin>" --destino <pasta>` | só para quem publica o próprio plugin: monta, numa pasta à parte, exatamente o que iria para um repositório público (sem `--gravar` só mostra o que copiaria) |
 | `node "<clone do plugin>/scripts/apresentacao.js" [--gravar] [--slides <pasta>]` | só para quem publica o próprio plugin: monta a apresentação (`apresentacao/index.html`, a página do GitHub Pages) a partir de `apresentacao/fonte/`, da seção do topo do `CHANGELOG.md` (o slide de novidades) e da versão do `plugin.json`; sem nada, só confere e sai 1 com a página velha; `--slides` grava a fonte com as marcas trocadas, para publicar o deck em outro lugar |
