@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+require('./busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 const { fileURLToPath } = require('node:url');
 const captura = require('./captura.js');
 const textoLib = require('./texto.js');

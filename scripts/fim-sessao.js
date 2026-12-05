@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+require('./lib/busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 const path = require('node:path');
 const io = require('./lib/io.js');
 const estado = require('./lib/estado.js');

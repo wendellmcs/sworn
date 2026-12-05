@@ -27,6 +27,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { setTimeout: dormir } = require('node:timers/promises');
 const { spawn, spawnSync } = require('node:child_process');
+require('./lib/busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 const captura = require('./lib/captura.js');
 const config = require('./lib/config.js');
 const design = require('./lib/design.js');

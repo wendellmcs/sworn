@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.99.2 — o Windows não roda um programa plantado na pasta do projeto
+
+**Corrigido**
+
+- **Os scripts do sworn não rodam um `git.exe` plantado na pasta do projeto** (`scripts/lib/busca-do-programa.js`). No
+  Windows, um programa chamado só pelo nome (`git`, `tailscale`, `taskkill`) era procurado primeiro na pasta atual e só
+  depois no PATH: um `git.exe` deixado num repositório clonado rodaria no lugar do git. Agora cada script que abre
+  processo liga, ao carregar, a variável `NoDefaultCurrentDirectoryInExePath`, e o Windows pula a pasta atual. O Claude
+  Code já fazia isso; no Codex, no Qwen Code, no OpenCode e no terminal, o sworn passa a fazer. Um teste barra o
+  script novo que abrir processo sem a linha.
+
 ## 0.99.1 — o painel na rede também com o Tailscale do macOS
 
 **Corrigido**

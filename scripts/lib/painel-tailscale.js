@@ -4,6 +4,7 @@
 // package.json). Cada funcao recebe o `executar` (o teste passa um de mentira) e devolve `{ ok: true, ... }` ou
 // `{ causa, passo }`, com o texto que o terminal imprime como "causa: passo".
 const { spawnSync } = require('child_process');
+require('./busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 const fs = require('fs');
 
 const PRAZO = 15000;

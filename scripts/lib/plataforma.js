@@ -103,7 +103,7 @@ const PONTOS = [
     chave: 'process_platform',
     classe: SO_NO_SISTEMA,
     titulo: 'Deducao do sistema e do idioma de shell',
-    arquivos: ['scripts/antes-do-compact.js', 'scripts/autorizar-paralelo.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/lib/acerto.js', 'scripts/lib/admissao.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/ambiente.js', 'scripts/lib/area-quente.js', 'scripts/lib/commit.js', 'scripts/lib/entrega-pedida.js', 'scripts/lib/glob.js', 'scripts/lib/handoff-curto.js', 'scripts/lib/harness.js', 'scripts/lib/marcha.js',
+    arquivos: ['scripts/antes-do-compact.js', 'scripts/autorizar-paralelo.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/lib/acerto.js', 'scripts/lib/admissao.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/ambiente.js', 'scripts/lib/area-quente.js', 'scripts/lib/busca-do-programa.js', 'scripts/lib/commit.js', 'scripts/lib/entrega-pedida.js', 'scripts/lib/glob.js', 'scripts/lib/handoff-curto.js', 'scripts/lib/harness.js', 'scripts/lib/marcha.js',
                'scripts/lib/painel-tailscale.js', 'scripts/lib/pastas.js', 'scripts/lib/plataforma.js', 'scripts/lib/projeto.js', 'scripts/lib/prova-no-fecho.js', 'scripts/lib/replay.js', 'scripts/lib/saude.js', 'scripts/lib/shell.js',
                'scripts/lib/toques.js', 'scripts/lib/varredura.js', 'scripts/lib/vermelho-antes.js', 'scripts/marcar-trabalho.js', 'scripts/medir-qualidade.js',
                'scripts/preparar-revisao.js'],
@@ -160,7 +160,8 @@ const PONTOS = [
     ressalva: 'com shell:false o Node nao consulta PATHEXT: um git empacotado como .cmd ou .bat ' +
               'nao seria achado no Windows. Aqui ele e .exe e e achado. O navegador da captura e chamado ' +
               'pelo caminho inteiro, e o encerramento usa o taskkill do Windows. Fora do Windows o ' +
-              'problema nao existe, mas tambem nunca foi rodado la.'
+              'problema nao existe, mas tambem nunca foi rodado la. No Windows o nome solto (git, tailscale, taskkill) seria ' +
+              'procurado antes na pasta atual: o busca-do-programa.js liga a variavel que desliga isso.'
   },
   {
     chave: 'caminho_especifico',

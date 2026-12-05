@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+require('./busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 const gitLib = require('./git.js');
 const { apagarPasta } = require('./caminho.js'); // pendencia #10: o rmSync deixava a pasta com acento
 

@@ -1,5 +1,6 @@
 'use strict';
 const cp = require('node:child_process');
+require('./busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 
 const PRAZO_PADRAO_MS = 20000;
 const SAIDA_PADRAO_BYTES = 64 * 1024 * 1024;
