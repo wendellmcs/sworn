@@ -4,6 +4,7 @@
 // package.json). Cada funcao recebe o `executar` (o teste passa um de mentira) e devolve `{ ok: true, ... }` ou
 // `{ causa, passo }`, com o texto que o terminal imprime como "causa: passo".
 const { spawnSync } = require('child_process');
+const fs = require('fs');
 
 const PRAZO = 15000;
 
@@ -18,11 +19,26 @@ const CAUSAS = {
 
 function falha(nome) { return { causa: CAUSAS[nome].causa, passo: CAUSAS[nome].passo }; }
 
-// O executar de verdade: o programa `tailscale` do PATH, sem shell, com prazo. `erro` diz por que nao rodou:
-// 'ausente' (nao instalado), 'prazo' (passou dos 15 s; o spawnSync mata o processo) ou 'falha' (outro motivo, cujo
-// codigo abre o `erroTexto`). O teto de 16 MiB cabe o `status --json` de uma rede grande (o padrao do Node e 1 MiB).
-function executar(args) {
-  const r = spawnSync('tailscale', args, { encoding: 'utf8', timeout: PRAZO, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+// O app do Tailscale para macOS nao poe o `tailscale` no PATH: a linha de comando e o proprio binario do app (achado
+// da prova ao vivo, D963).
+const APP_MAC = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
+
+function rodar(programa, args) {
+  return spawnSync(programa, args, { encoding: 'utf8', timeout: PRAZO, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+}
+
+// O executar de verdade: o programa `tailscale` do PATH, sem shell, com prazo; no macOS sem ele no PATH, o binario do
+// app, se existir. `erro` diz por que nao rodou: 'ausente' (nao instalado), 'prazo' (passou dos 15 s; o spawnSync mata
+// o processo) ou 'falha' (outro motivo, cujo codigo abre o `erroTexto`). O teto de 16 MiB cabe o `status --json` de uma
+// rede grande (o padrao do Node e 1 MiB). `opcoes` (`plataforma`, `existe`, `app`, `rodar`) existe para o teste.
+function executar(args, opcoes) {
+  const o = opcoes || {};
+  const app = o.app || APP_MAC;
+  const roda = o.rodar || rodar;
+  let r = roda('tailscale', args);
+  if (r.error && r.error.code === 'ENOENT' && (o.plataforma || process.platform) === 'darwin' && (o.existe || fs.existsSync)(app)) {
+    r = roda(app, args);
+  }
   let erro = null;
   if (r.error) erro = r.error.code === 'ENOENT' ? 'ausente' : r.error.code === 'ETIMEDOUT' ? 'prazo' : 'falha';
   const antes = erro === 'falha' ? String(r.error.code || r.error.message) + '\n' : '';
@@ -188,4 +204,4 @@ function publicar(porta, exec) {
 
 function texto(f) { return f.causa + ': ' + f.passo; }
 
-module.exports = { PRAZO, CAUSAS, executar, nomeNaRede, estadoDaPorta, podeUsar, publicar, despublicar, texto };
+module.exports = { PRAZO, CAUSAS, APP_MAC, executar, nomeNaRede, estadoDaPorta, podeUsar, publicar, despublicar, texto };

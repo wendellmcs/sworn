@@ -1965,7 +1965,8 @@ comando abaixo também está na tabela de "As ferramentas de linha de comando".
 - **Antes:** instale o Tailscale em cada aparelho (tailscale.com/download), entre com a mesma conta e ligue o HTTPS
   no painel de administração do Tailscale (DNS, HTTPS Certificates). Cada máquina precisa de um nome diferente no
   Tailscale. Ligar o HTTPS grava o nome de cada máquina no registro público de certificados: se o nome diz algo que
-  você não quer público, troque-o no Tailscale antes de ligar.
+  você não quer público, troque-o no Tailscale antes de ligar. No macOS, o app não põe o `tailscale` no PATH: sem
+  ele, o painel usa o binário do app em `/Applications/Tailscale.app/Contents/MacOS/Tailscale`.
 - **`--tailscale`**, na máquina central: publica o painel na porta 443 da sua rede com o `tailscale serve` e imprime
   o endereço para o celular (`https://<maquina>.<sua-rede>.ts.net/?chave=...`) e o código desta máquina, para as
   outras. O Ctrl+C tira a publicação.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.99.1 — o painel na rede também com o Tailscale do macOS
+
+**Corrigido**
+
+- **O `--tailscale` acha o Tailscale do macOS** (`scripts/lib/painel-tailscale.js`). O app do Tailscale para macOS não
+  põe o `tailscale` no PATH, e o painel dizia "o Tailscale não está instalado". Agora, no macOS e sem o programa no
+  PATH, o painel usa o binário do app (`/Applications/Tailscale.app/Contents/MacOS/Tailscale`). Um `tailscale` do PATH
+  segue tendo a vez. Achado na prova ao vivo da fase 5, num Mac com o painel aprovado pelo iPhone.
+
 ## 0.99.0 — o painel de sessões no celular e nas outras máquinas
 
 **Novo**

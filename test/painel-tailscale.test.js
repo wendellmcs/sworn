@@ -196,10 +196,54 @@ test('executar de verdade: sem o programa no PATH, a causa e "ausente", sem lanc
   const antes = process.env.PATH;
   process.env.PATH = '';
   try {
-    assert.strictEqual(ts.executar(['version']).erro, 'ausente');
+    // `existe` falso: num Mac com o app instalado, o executar nao chama o Tailscale de verdade
+    assert.strictEqual(ts.executar(['version'], { existe: function () { return false; } }).erro, 'ausente');
   } finally {
     // sem PATH antes, apagar: atribuir undefined ao process.env grava o texto 'undefined'
     if (antes === undefined) delete process.env.PATH;
     else process.env.PATH = antes;
   }
+});
+
+// O app do Tailscale para macOS nao poe o `tailscale` no PATH (achado da P7, D963): no darwin, sem o programa no PATH,
+// o executar tenta o binario do app. O teste troca o binario do app pelo node, que imprime "ok", e o PATH por vazio.
+test('executar de verdade: no macOS sem o programa no PATH, tenta o binario do app; fora do macOS ou sem o app, "ausente"', function () {
+  assert.strictEqual(ts.APP_MAC, '/Applications/Tailscale.app/Contents/MacOS/Tailscale');
+  const antes = process.env.PATH;
+  process.env.PATH = '';
+  const vistos = [];
+  const existe = function (p) { vistos.push(p); return true; };
+  const args = ['-e', 'process.stdout.write("ok")'];
+  try {
+    const r = ts.executar(args, { plataforma: 'darwin', existe: existe, app: process.execPath });
+    assert.strictEqual(r.erro, null);
+    assert.strictEqual(r.codigo, 0);
+    assert.strictEqual(r.saida, 'ok');
+    assert.deepStrictEqual(vistos, [process.execPath]);
+    assert.strictEqual(ts.executar(args, { plataforma: 'linux', existe: existe, app: process.execPath }).erro, 'ausente');
+    assert.strictEqual(ts.executar(args, { plataforma: 'win32', existe: existe, app: process.execPath }).erro, 'ausente');
+    assert.deepStrictEqual(vistos, [process.execPath], 'fora do macOS o executar nem procura o app');
+    assert.strictEqual(ts.executar(args, { plataforma: 'darwin', existe: function () { return false; }, app: process.execPath }).erro, 'ausente');
+  } finally {
+    if (antes === undefined) delete process.env.PATH;
+    else process.env.PATH = antes;
+  }
+});
+
+test('executar no macOS: o `tailscale` do PATH que roda, ou que passa do prazo, nao e trocado pelo app', function () {
+  const chamados = [];
+  const rodarFalso = function (resposta) {
+    return function (programa) { chamados.push(programa); return resposta; };
+  };
+  const opcoes = function (resposta) {
+    return { plataforma: 'darwin', existe: function () { return true; }, app: '/app', rodar: rodarFalso(resposta) };
+  };
+  const ok = ts.executar(['version'], opcoes({ status: 0, stdout: '1.106.4', stderr: '' }));
+  assert.deepStrictEqual([ok.erro, ok.saida, chamados], [null, '1.106.4', ['tailscale']]);
+  chamados.length = 0;
+  const prazo = ts.executar(['version'], opcoes({ error: { code: 'ETIMEDOUT' }, status: null, stdout: '', stderr: '' }));
+  assert.deepStrictEqual([prazo.erro, chamados], ['prazo', ['tailscale']]);
+  chamados.length = 0;
+  const ausente = ts.executar(['version'], opcoes({ error: { code: 'ENOENT' }, status: null, stdout: '', stderr: '' }));
+  assert.deepStrictEqual([ausente.erro, chamados], ['ausente', ['tailscale', '/app']]);
 });
