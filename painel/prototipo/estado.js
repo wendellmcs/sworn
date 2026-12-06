@@ -285,11 +285,20 @@
     return NADA;
   }
 
-  // A fala da decisao: o indice da opcao numa pergunta; 'aprovar' ou 'negar' no resto. null no que nao cabe no pedido.
+  // A fala da decisao: o indice da opcao numa pergunta (a lista deles, na de escolha multipla); 'aprovar' ou 'negar'
+  // no resto. null no que nao cabe no pedido.
   function falaDaDecisao(pedido, escolha) {
     if (pedido.tipo === 'pergunta') {
       const opcoes = Array.isArray(pedido.opcoes) ? pedido.opcoes : [];
-      if (!Number.isInteger(escolha) || escolha < 0 || escolha >= opcoes.length) return null;
+      const valida = function (i) { return Number.isInteger(i) && i >= 0 && i < opcoes.length; };
+      if (pedido.multi === true) {
+        if (!Array.isArray(escolha) || !escolha.length || !escolha.every(valida) ||
+            new Set(escolha).size !== escolha.length) return null;
+        // Na ordem das opcoes, nao na dos cliques.
+        return 'Escolhido: ' + escolha.slice().sort(function (a, b) { return a - b; })
+          .map(function (i) { return rotuloDaOpcao(opcoes[i]); }).join(', ');
+      }
+      if (!valida(escolha)) return null;
       return 'Escolhido: ' + rotuloDaOpcao(opcoes[escolha]);
     }
     if (escolha !== 'aprovar' && escolha !== 'negar') return null;
@@ -325,15 +334,22 @@
   // A resposta recusada diz o porque em `recusa`, para a tela dar ao dono a causa certa.
   function recusada(motivo) { return { mudou: [], recusa: motivo }; }
 
+  // Por que a resposta `texto` nao vai a sessao `s`, ou null: a mesma regra no prototipo e antes do POST ao vivo.
+  function recusaDaResposta(st, s, texto) {
+    if (!podeResponder(s)) return 'terminal';
+    if (semSinal(st, s)) return 'sem-sinal';
+    if (ehObjeto(s.pedido) && s.pedido.voltou) return 'voltou';
+    if (!ehTexto(texto)) return 'vazia';
+    if (texto.trim().length > LIMITE_DA_RESPOSTA) return 'longa';
+    return null;
+  }
+
   function responder(st, id, texto, agora) {
     const s = sessao(st, id);
     if (!s) return recusada('sem-sessao');
-    if (!podeResponder(s)) return recusada('terminal');
-    if (semSinal(st, s)) return recusada('sem-sinal');
-    if (ehObjeto(s.pedido) && s.pedido.voltou) return recusada('voltou');
-    if (!ehTexto(texto)) return recusada('vazia');
+    const recusa = recusaDaResposta(st, s, texto);
+    if (recusa) return recusada(recusa);
     const limpo = texto.trim();
-    if (limpo.length > LIMITE_DA_RESPOSTA) return recusada('longa');
     const t = relogio(agora);
     const naFila = s.estado === 'precisa';
     falar(s, 'dono', limpo);
@@ -485,7 +501,7 @@
 
   const api = {
     ESTADOS, LIMITE_DA_CONVERSA, LIMITE_DA_RESPOSTA, LIMITE_DO_TRECHO, criar, sessao, maquina, projeto, semSinal,
-    minutos, fila, resumo, contar, custoTotal, todosOsProjetos, equipe, aplicar, decidir, responder, linhasDoTrecho,
+    minutos, fila, resumo, contar, custoTotal, todosOsProjetos, equipe, aplicar, decidir, responder, recusaDaResposta, linhasDoTrecho,
     rotuloDoProjeto, alvoDoPedido, tipoDoPedido, rotuloDaOpcao, resumoDasOpcoes, podeResponder, limiteDaMesa,
     rotuloDoEstado, urgencia, rotuloDaUrgencia, resumoDaContagem, nomeDoModelo, resumoDosArquivos, formatarTempo,
     formatarCusto, custoDaSessao, custoDoGrupo,

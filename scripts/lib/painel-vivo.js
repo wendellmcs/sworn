@@ -80,6 +80,7 @@ function perguntaDe(entrada) {
     texto: ehTexto(q.question) ? cortar(q.question, LIMITES.texto) : '',
     opcoes: opcoes.map(function (o) { return ehObjeto(o) && ehTexto(o.label) ? cortar(o.label, LIMITES.opcao) : null; })
       .filter(function (o) { return o !== null; }).slice(0, LIMITES.opcoes),
+    multi: q.multiSelect === true,
   };
 }
 
@@ -192,8 +193,13 @@ function pedidoDePermissao(nota) {
 }
 
 function pedidoDePergunta(pergunta) {
-  return { tipo: 'pergunta', texto: ehTexto(pergunta.texto) ? pergunta.texto : 'Tem uma pergunta para você.',
-    opcoes: textos(pergunta.opcoes), urgencia: 'alta' };
+  const p = { tipo: 'pergunta', texto: ehTexto(pergunta.texto) ? pergunta.texto : 'Tem uma pergunta para você.',
+    opcoes: textos(pergunta.opcoes) };
+  // A de escolha multipla leva a marca: a tela troca os botoes de decidir pelos de marcar e um "Enviar escolhas".
+  // Sem opcao nenhuma nao ha o que marcar: fica a pergunta comum, que se responde por texto.
+  if (pergunta.multi === true && p.opcoes.length) p.multi = true;
+  p.urgencia = 'alta';
+  return p;
 }
 
 // As linhas do arquivo somam na sessao, e o trecho junta os pedacos de cada edicao.
@@ -273,4 +279,4 @@ function saidaDaDecisao(escolha) {
   return decision ? { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } } : null;
 }
 
-module.exports = { LIMITES, enxugar, traduzir, maquinaRemota, retrato, saidaDaDecisao };
+module.exports = { LIMITES, NEGADO, enxugar, traduzir, maquinaRemota, retrato, saidaDaDecisao };

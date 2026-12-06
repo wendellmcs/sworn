@@ -1983,6 +1983,28 @@ comando abaixo também está na tabela de "As ferramentas de linha de comando".
 - Uma publicação que ficou (o painel fechado sem o Ctrl+C) sai sozinha na próxima subida com `--tailscale`; à mão,
   `tailscale serve --https=443 off`.
 
+### Abrir uma sessão pelo painel
+
+Com o Claude Agent SDK instalado na máquina do painel (`npm install -g @anthropic-ai/claude-agent-sdk`), o painel ao
+vivo mostra o bloco **Abrir uma sessão**: a pasta do projeto, com o caminho inteiro, e a primeira mensagem. A sessão
+nasce numa mesa de origem "painel", e nela você:
+- conversa: a resposta escrita vira a próxima mensagem da sessão;
+- responde a pergunta pelos botões das opções, uma parte por vez;
+- aprova ou nega cada ferramenta que as suas regras não liberam. Com um pedido de permissão esperando, a resposta
+  escrita nega o pedido e vai como motivo, e o campo avisa isso antes do envio.
+
+A sessão roda com as suas configurações (as do usuário, do projeto e locais) e o sworn dentro, sempre no modo de
+permissão padrão, e gasta o seu uso do Claude como uma sessão do terminal. Regras:
+- a pasta tem de existir e já ter sido aberta no Claude Code do terminal, com a confiança aceita. Senão, o painel
+  recusa e diz para abri-la lá uma vez;
+- até 4 sessões do painel ao mesmo tempo. Para abrir a 5ª, feche uma;
+- o botão **Fechar** da mesa e o Ctrl+C do painel encerram o processo da sessão. A mesa mostra os dois comandos que a
+  retomam no terminal: `cd` na pasta dela e `claude --resume <id>`.
+
+Sem o SDK, o painel funciona como antes (ver e aprovar ou negar) e diz por que não abre sessão. Ele procura o SDK, nesta
+ordem, na variável `SWORN_PAINEL_SDK` (a pasta do pacote), no `node_modules` do plugin e da sua pasta pessoal e na
+pasta global do npm. O SDK nunca entra no `package.json` do sworn.
+
 ---
 
 ## As ferramentas de linha de comando

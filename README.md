@@ -212,7 +212,7 @@ into the system temp folder (`sworn/replay/<session>`), readable only by you; th
 status line carries the same meter in one line, and a band above the prompt shows: the plan; one button at a time, for
 the sworn command that is due; in the last 10 minutes before the chat's cache cools, what the next message would cost
 after that; and, while a blind-review round runs, how many of its inspectors have finished, their model and the cost
-so far. The session panel also reaches your phone and other machines: [guide](GUIA.md#o-painel-na-rede-tailscale).
+so far. The session panel reaches your phone and other machines ([guide](GUIA.md#o-painel-na-rede-tailscale)) and, with the Claude Agent SDK installed, opens new sessions you drive from it ([guide](GUIA.md#abrir-uma-sessão-pelo-painel)).
 
 ### Learning, pruning and studying
 

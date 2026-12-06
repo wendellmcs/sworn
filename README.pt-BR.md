@@ -213,7 +213,7 @@ lê; as cópias nunca saem desta máquina. A linha de status traz o mesmo medido
 prompt mostra: o plano; um botão por vez, o do comando do sworn que está na hora; nos últimos 10 minutos antes de o
 cache do chat esfriar, quanto a próxima mensagem custaria depois disso; e, enquanto uma ronda da revisão cega roda,
 quantos dos inspetores dela já terminaram, o modelo deles e o custo até agora. O painel de sessões também chega ao
-celular e às outras máquinas: [guia](GUIA.md#o-painel-na-rede-tailscale).
+celular e às outras máquinas ([guia](GUIA.md#o-painel-na-rede-tailscale)) e, com o Claude Agent SDK instalado, abre sessões novas que você conduz por ele ([guia](GUIA.md#abrir-uma-sessão-pelo-painel)).
 
 ### Aprender, podar e estudar
 

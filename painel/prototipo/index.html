@@ -55,6 +55,26 @@
       </div>
       <div class="filtro" id="filtro" role="group" aria-label="Mostrar as mesas por estado"></div>
     </div>
+    <section class="abrir" id="abrir" aria-labelledby="abrir-titulo" hidden>
+      <h3 class="abrir__titulo" id="abrir-titulo">Abrir uma sessão</h3>
+      <form class="abrir__form" id="abrir-form" novalidate>
+        <div class="abrir__campo">
+          <label class="abrir__rotulo" for="abrir-pasta">Pasta do projeto</label>
+          <input class="abrir__entrada" id="abrir-pasta" type="text" autocomplete="off" spellcheck="false" data-foco="abrir-sessao:pasta" aria-describedby="abrir-dica abrir-erro">
+          <p class="abrir__dica" id="abrir-dica">O caminho inteiro, como no terminal. A pasta precisa já ter sido aberta no Claude Code.</p>
+        </div>
+        <div class="abrir__campo abrir__campo--texto">
+          <label class="abrir__rotulo" for="abrir-texto">Primeira mensagem</label>
+          <textarea class="abrir__entrada abrir__entrada--texto" id="abrir-texto" rows="2" data-foco="abrir-sessao:texto" aria-describedby="abrir-erro"></textarea>
+        </div>
+        <p class="abrir__erro" id="abrir-erro" aria-live="polite"></p>
+        <div class="abrir__acoes">
+          <p class="abrir__estado" id="abrir-estado" aria-live="polite"></p>
+          <button type="submit" class="botao botao--primario" id="abrir-enviar" data-foco="abrir-sessao:enviar">Abrir sessão</button>
+        </div>
+      </form>
+      <p class="abrir__semsdk" id="abrir-semsdk" hidden></p>
+    </section>
     <div class="salas" id="salas"></div>
     <p class="salas__vazia" id="salas-vazia">Carregando as sessões…</p>
   </section>
@@ -113,8 +133,9 @@
       <form class="resposta" id="resposta" novalidate>
         <label class="resposta__rotulo" for="resposta-texto">Sua resposta para a sessão</label>
         <!-- o limite e a dica vem do painel.js, de LIMITE_DA_RESPOSTA: um numero so, no estado.js -->
-        <textarea class="resposta__texto" id="resposta-texto" rows="3" data-foco="lateral:resposta" aria-describedby="resposta-dica resposta-erro"></textarea>
+        <textarea class="resposta__texto" id="resposta-texto" rows="3" data-foco="lateral:resposta" aria-describedby="resposta-dica resposta-aviso resposta-erro"></textarea>
         <p class="resposta__dica" id="resposta-dica"></p>
+        <p class="resposta__aviso" id="resposta-aviso" hidden></p>
         <p class="resposta__erro" id="resposta-erro" aria-live="polite"></p>
         <p class="resposta__semsinal" id="resposta-semsinal" hidden></p>
         <div class="resposta__acoes"><button type="submit" class="botao botao--primario" id="resposta-enviar" data-foco="lateral:enviar">Enviar resposta</button></div>

@@ -84,7 +84,14 @@ function main(argv, cwd) {
   const novos = git(['ls-files', '--others', '--exclude-standard', '-z'], raiz);
   if (novos.status !== 0) return erro('sworn: nao consegui listar os arquivos novos: ' + causa(novos));
   const mudados = nomes(diff).concat(nomes(novos));
-  const r = drift({ texto: texto, plano: plano, mudados: Array.from(new Set(mudados)),
+  // os arquivos do repositorio, para o "criar" que cita so o nome curto; sem eles, vale so a raiz, como antes
+  const versionados = git(['ls-files', '-z'], raiz);
+  if (versionados.status !== 0) {
+    process.stderr.write('sworn: aviso: nao consegui listar os arquivos do repositorio (' + causa(versionados) +
+      '); o "criar" que cita so o nome curto foi conferido so na raiz e entre os arquivos novos.\n');
+  }
+  const arquivos = (versionados.status === 0 ? nomes(versionados) : []).concat(nomes(novos));
+  const r = drift({ texto: texto, plano: plano, mudados: Array.from(new Set(mudados)), arquivos: arquivos,
     existe: function (p) { return fs.existsSync(path.join(raiz, p)); } });
   if (argv.indexOf('--json') !== -1) {
     process.stdout.write(JSON.stringify(Object.assign({ base: base }, r), null, 2) + '\n');

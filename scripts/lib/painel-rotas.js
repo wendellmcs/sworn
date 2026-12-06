@@ -16,10 +16,17 @@
 // maquina ligada pelo --ligar-a), relido do disco a cada pedido sem o token local; o /ola devolve tambem a
 // `provaDoCodigo`; a nota pelo codigo e da maquina remota que ela diz, e o /decisao so decide pedido da mesma
 // credencial (local ou remota).
+//
+// Fase 4: a aba abre sessao pelo Agent SDK (scripts/lib/painel-sessoes.js), pelas rotas de cookie
+//   POST /abrir {pasta, texto}   POST /responder {sessao, texto}   POST /fechar {sessao}
+// e o /decidir da mesa aberta pelo painel vai para ela (escolha: aprovar, negar, o indice da opcao ou a lista deles).
+// O /dados.json diz se o SDK esta ligado; a nota do gancho de uma mesa do painel e ignorada, porque o SDK ja manda os
+// eventos dela.
 const crypto = require('crypto');
 const path = require('path');
 const E = require(path.join(__dirname, '..', '..', 'painel', 'prototipo', 'estado.js'));
 const vivo = require('./painel-vivo.js');
+const { criarSessoes } = require('./painel-sessoes.js');
 const { mesmoToken, prova } = require('./painel-ponte.js');
 const { ehObjeto } = require('./texto.js');
 
@@ -41,6 +48,16 @@ const ESCOLHAS = ['aprovar', 'negar'];
 const SEM_CHAVE = 'sem acesso: abra o painel pelo endereco com a chave que o terminal imprimiu ao subir';
 const CODIGO_ILEGIVEL = 'painel: o codigo desta maquina esta ilegivel: rode `node scripts/painel.js --novo-codigo`; ' +
   'ate la, as outras maquinas nao mandam notas\n';
+const DECISAO_SEM_ALVO = 'a decisao precisa da sessao e do pedido, cada um em texto';
+// A escolha de um pedido segurado pelo gancho; a das sessoes do painel (aprovar, negar ou o indice da opcao) e conferida
+// em scripts/lib/painel-sessoes.js.
+const ESCOLHA_INVALIDA = 'a escolha precisa ser aprovar ou negar';
+// O status HTTP de cada recusa das sessoes do painel; a que nao esta aqui e do pedido (400).
+const STATUS_DA_RECUSA = { 'sem-sessao': 404, 'ja-decidido': 409, teto: 409, 'pasta-nao-confiada': 403, 'sem-sdk': 503,
+  fechando: 503 };
+const SEM_SDK_PADRAO = 'O painel subiu sem procurar o SDK do Claude; para abrir sessão por ele, feche o painel ' +
+  '(Ctrl+C) e suba de novo pelo terminal.';
+const FECHANDO = 'O painel está fechando; suba o painel de novo para abrir uma sessão.';
 
 // Le o corpo inteiro ate o teto. Passou do teto: segue lendo sem guardar e responde depois do fim, porque cortar a
 // conexao no meio faria o cliente perder a resposta.
@@ -82,7 +99,8 @@ function valorDoCookie(cabecalho, porta) {
 // /eventos aberto), folgaMs (quanto espera uma aba voltar antes de soltar os pedidos), tetoDoAtraso (os bytes que uma
 // aba pode deixar de ler) e cabecalhos (os do servidor). Com --tailscale tambem: lerCodigo (o `lerCodigo` da ponte, ja
 // com a pasta), nomeNaRede (o nome da maquina na rede Tailscale, minusculo) e avisar (onde sai o aviso do codigo
-// ilegivel; o stderr sem ele).
+// ilegivel; o stderr sem ele). Fase 4: sdk ({ modulo } carregado, ou { motivo } de nao estar); binario, env e confiada
+// vao direto ao criarSessoes (scripts/lib/painel-sessoes.js).
 function criarVivo(o) {
   const prazoMs = o.prazoMs === undefined ? PRAZO_PADRAO_MS : o.prazoMs;
   const batidaMs = o.batidaMs === undefined ? BATIDA_PADRAO_MS : o.batidaMs;
@@ -152,6 +170,12 @@ function criarVivo(o) {
     if (r.mudou.length) difundir(ev);
     return r;
   }
+
+  // As sessoes abertas pelo painel: so com o SDK carregado. Sem ele, o motivo vai no /dados.json e na recusa do /abrir.
+  const comSdk = Boolean(o.sdk && o.sdk.modulo);
+  const sdkInfo = comSdk ? { ok: true } : { ok: false, motivo: (o.sdk && o.sdk.motivo) || SEM_SDK_PADRAO };
+  const sessoes = comSdk ? criarSessoes({ sdk: o.sdk.modulo, aplicar, ler: function (id) { return E.sessao(st, id); },
+    binario: o.binario, env: o.env, confiada: o.confiada }) : null;
 
   function algumVisivel() {
     for (const c of clientes.values()) if (c.visivel) return true;
@@ -253,6 +277,8 @@ function criarVivo(o) {
       if (!maquina) return texto(res, 400, 'a nota de outra maquina precisa do campo maquina: o nome dela, ate 200 caracteres');
       const s = typeof nota.sessao === 'string' ? E.sessao(st, nota.sessao) : null;
       if (s && s.maquina !== maquina.id) return texto(res, 409, 'esta sessao e de outra maquina');
+      // A mesa aberta pelo painel recebe os eventos pelo SDK: a nota do gancho dela seria um evento repetido.
+      if (s && s.origem === 'painel') return json(res, 200, { segurar: false });
       return json(res, 200, receberNota(nota, maquina));
     });
   }
@@ -323,11 +349,39 @@ function criarVivo(o) {
     });
   }
 
+  // A resposta das sessoes do painel: a recusa com o status dela, o resto com ok.
+  function responderSessao(res, r) {
+    if (r.recusa) {
+      return json(res, Object.hasOwn(STATUS_DA_RECUSA, r.recusa) ? STATUS_DA_RECUSA[r.recusa] : 400,
+        Object.assign({ ok: false }, r));
+    }
+    return json(res, 200, Object.assign({ ok: true }, r));
+  }
+
+  function rotaAbrir(req, res, porta) {
+    return corpoDaAba(req, res, porta, function (d) {
+      // O fechar pode vir enquanto o corpo chegava: abrir agora deixaria um processo sem ninguem para fechar.
+      if (fechado) return responderSessao(res, { recusa: 'fechando', motivo: FECHANDO });
+      if (!sessoes) return responderSessao(res, { recusa: 'sem-sdk', motivo: sdkInfo.motivo });
+      return responderSessao(res, sessoes.abrir({ pasta: d.pasta, texto: d.texto }));
+    });
+  }
+
+  // /responder e /fechar: a sessao precisa ser texto; sem o SDK nao ha sessao do painel, e a resposta e sem-sessao (404).
+  function rotaDaSessao(req, res, porta, fazer) {
+    return corpoDaAba(req, res, porta, function (d) {
+      if (typeof d.sessao !== 'string') return texto(res, 400, 'o pedido precisa da sessao');
+      if (!sessoes) return responderSessao(res, { recusa: 'sem-sessao' });
+      return responderSessao(res, fazer(d));
+    });
+  }
+
   function rotaDecidir(req, res, porta) {
     return corpoDaAba(req, res, porta, function (d) {
-      if (!ESCOLHAS.includes(d.escolha) || typeof d.pedido !== 'string' || typeof d.sessao !== 'string') {
-        return texto(res, 400, 'a decisao precisa de sessao, pedido e escolha (aprovar ou negar)');
-      }
+      if (typeof d.pedido !== 'string' || typeof d.sessao !== 'string') return texto(res, 400, DECISAO_SEM_ALVO);
+      const s = E.sessao(st, d.sessao);
+      if (sessoes && s && s.origem === 'painel') return responderSessao(res, sessoes.decidir(d.sessao, d.pedido, d.escolha));
+      if (!ESCOLHAS.includes(d.escolha)) return texto(res, 400, ESCOLHA_INVALIDA);
       const p = pendentes.get(d.pedido);
       if (!p && decididos.get(d.pedido) === d.sessao) return json(res, 409, { ok: false, motivo: 'decidido' });
       if (!p || p.sessao !== d.sessao || p.decisao === null) return json(res, 409, { ok: false, motivo: 'voltou' });
@@ -401,8 +455,15 @@ function criarVivo(o) {
     '/ola': { metodos: ['GET'], fazer: rotaOla },
     '/decidir': { metodos: ['POST'], fazer: function (req, res, q, porta) { return rotaDecidir(req, res, porta); } },
     '/presenca': { metodos: ['POST'], fazer: function (req, res, q, porta) { return rotaPresenca(req, res, porta); } },
+    '/abrir': { metodos: ['POST'], fazer: function (req, res, q, porta) { return rotaAbrir(req, res, porta); } },
+    '/responder': { metodos: ['POST'], fazer: function (req, res, q, porta) {
+      return rotaDaSessao(req, res, porta, function (d) { return sessoes.responder(d.sessao, d.texto); });
+    } },
+    '/fechar': { metodos: ['POST'], fazer: function (req, res, q, porta) {
+      return rotaDaSessao(req, res, porta, function (d) { return sessoes.fechar(d.sessao); });
+    } },
     '/dados.json': { metodos: ['GET', 'HEAD'], aba: true, fazer: function (req, res) {
-      return json(res, 200, vivo.retrato(st, Date.now(), seq));
+      return json(res, 200, Object.assign(vivo.retrato(st, Date.now(), seq), { sdk: sdkInfo }));
     } },
     '/eventos': { metodos: ['GET', 'HEAD'], aba: true, fazer: rotaEventos },
   };
@@ -428,10 +489,12 @@ function criarVivo(o) {
     return true;
   }
 
-  // O servidor que fecha responde quem espera (o gancho segue pelo terminal) e encerra as abas.
+  // O servidor que fecha encerra as sessoes do painel (as abas ainda veem a mesa concluida), responde quem espera (o
+  // gancho segue pelo terminal) e encerra as abas.
   function fechar() {
     if (fechado) return;
     fechado = true;
+    if (sessoes) sessoes.fecharTodas();
     clearTimeout(folga);
     for (const p of pendentes.values()) {
       clearTimeout(p.timer);

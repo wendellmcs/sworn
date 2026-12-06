@@ -972,3 +972,485 @@ test('o aviso do navegador e generico nos dois modos: nem o nome da sessao nem o
     assert.strictEqual(p.avisos[0].o.body, 'Abra o painel de sessões para ver.', nome);
   }
 });
+
+// ---- fase 4: as sessoes que o painel abre pelo SDK ----
+const SESSAO_P = 'sessao-p';
+// O retrato ao vivo com o SDK carregado e uma sessao aberta pelo painel, depois de mexer(d), se houver.
+function dadosComPainel(mexer) {
+  const d = dadosAoVivo();
+  d.sdk = { ok: true };
+  d.sessoes.push({ id: SESSAO_P, nome: 'Revisar o login', projeto: 'C:/projetos/loja', maquina: 'local', origem: 'painel',
+    modelo: 'claude-opus-5-5', estado: 'trabalhando', minutosNoEstado: 1, conversa: [], arquivos: [] });
+  if (mexer) mexer(d);
+  return d;
+}
+function sessaoP(d) { return d.sessoes.find(function (s) { return s.id === SESSAO_P; }); }
+function corpoDe(p, url, i) { return JSON.parse(chamadas(p, url)[i || 0].o.body); }
+// A resposta que o teste solta quando quer: a tela fica esperando ate la.
+function respostaSegura() {
+  const h = {};
+  h.promessa = new Promise(function (pronto) { h.soltar = function (status, corpo) { pronto(resposta(status, corpo)); }; });
+  return h;
+}
+function abrirMesa(p, id) {
+  p.doc.querySelector('[data-foco="abrir:' + id + '"]').click();
+  assert.strictEqual(p.$('lateral').open, true);
+}
+const QUEBROU_A_REDE = function () { return Promise.reject(new TypeError('Failed to fetch')); };
+const ESGOTOU_O_PRAZO = function () { const e = new Error('prazo'); e.name = 'TimeoutError'; return Promise.reject(e); };
+
+test('ao vivo com o SDK: abrir sessao confere os campos, manda pasta e mensagem, espera ocupado e limpa ao abrir', async function () {
+  let h = null;
+  const p = await painelAoVivo({
+    retrato: dadosComPainel,
+    rede(url) {
+      if (url !== 'abrir') return resposta(200, { ok: true });
+      h = respostaSegura();
+      return h.promessa;
+    },
+  });
+  assert.strictEqual(p.$('abrir').hidden, false, 'com o SDK, o controle de abrir aparece');
+  assert.strictEqual(p.$('abrir-form').hidden, false);
+  assert.strictEqual(p.$('abrir-semsdk').hidden, true);
+  const form = p.$('abrir-form');
+  const pasta = p.$('abrir-pasta');
+  const texto = p.$('abrir-texto');
+
+  form.requestSubmit();
+  assert.strictEqual(chamadas(p, 'abrir').length, 0, 'sem a pasta, nada vai ao servidor');
+  assert.strictEqual(p.$('abrir-erro').textContent, 'Escreva o caminho da pasta do projeto.');
+  assert.strictEqual(pasta.getAttribute('aria-invalid'), 'true');
+  assert.ok(p.doc.activeElement === pasta, 'o foco vai ao campo que falta');
+  pasta.value = '   ';
+  pasta.disparar('input');
+  form.requestSubmit();
+  assert.strictEqual(chamadas(p, 'abrir').length, 0, 'a pasta so de espacos conta como vazia');
+  assert.strictEqual(p.$('abrir-erro').textContent, 'Escreva o caminho da pasta do projeto.');
+
+  pasta.value = '  C:/projetos/loja  ';
+  pasta.disparar('input');
+  assert.strictEqual(p.$('abrir-erro').textContent, '', 'escrever no campo tira o erro');
+  assert.strictEqual(pasta.getAttribute('aria-invalid'), null);
+  form.requestSubmit();
+  assert.strictEqual(chamadas(p, 'abrir').length, 0, 'sem a mensagem, nada vai ao servidor');
+  assert.strictEqual(p.$('abrir-erro').textContent, 'Escreva a primeira mensagem da sessão.');
+  assert.strictEqual(texto.getAttribute('aria-invalid'), 'true');
+  assert.ok(p.doc.activeElement === texto);
+
+  texto.value = 'Revise o login';
+  texto.disparar('input');
+  form.requestSubmit();
+  assert.strictEqual(chamadas(p, 'abrir').length, 1);
+  const o = chamadas(p, 'abrir')[0].o;
+  assert.strictEqual(o.method, 'POST');
+  assert.strictEqual(o.headers['X-Painel'], '1');
+  assert.deepStrictEqual(JSON.parse(o.body), { pasta: 'C:/projetos/loja', texto: 'Revise o login' });
+  assert.strictEqual(form.getAttribute('aria-busy'), 'true');
+  assert.strictEqual(p.$('abrir-enviar').getAttribute('aria-disabled'), 'true');
+  assert.strictEqual(p.$('abrir-estado').textContent, 'Abrindo a sessão…');
+  form.requestSubmit();
+  assert.strictEqual(chamadas(p, 'abrir').length, 1, 'o 2o envio, esperando, nao abre outra sessao');
+
+  h.soltar(200, { ok: true, id: 'nova' });
+  await esvaziar();
+  assert.deepStrictEqual(p.problemas, []);
+  assert.strictEqual(pasta.value, '');
+  assert.strictEqual(texto.value, '');
+  assert.strictEqual(form.getAttribute('aria-busy'), null);
+  assert.strictEqual(p.$('abrir-enviar').getAttribute('aria-disabled'), null);
+  assert.strictEqual(p.$('abrir-estado').textContent,
+    'Sessão aberta. A mesa dela entra no escritório em instantes; se não entrar, recarregue a página.');
+});
+
+test('ao vivo com o SDK: abrir recusado diz o porque e guarda os campos', async function () {
+  const CHAVE = /não reconheceu esta aba/;
+  const casos = [
+    { nome: 'pasta que nao existe', rede() { return resposta(400, { ok: false, recusa: 'pasta-inexistente', motivo: 'A pasta C:/nada não existe. Crie-a antes de abrir a sessão' }); },
+      texto: 'A pasta C:/nada não existe. Crie-a antes de abrir a sessão.', invalido: 'abrir-pasta' },
+    // O 403 com o motivo e a pasta nao confiada, nao a chave: o motivo manda.
+    { nome: 'pasta nao confiada', rede() { return resposta(403, { ok: false, recusa: 'pasta-nao-confiada', motivo: 'Esta pasta ainda não foi aberta no Claude Code do terminal.' }); },
+      texto: 'Esta pasta ainda não foi aberta no Claude Code do terminal.', invalido: 'abrir-pasta' },
+    { nome: 'teto', rede() { return resposta(409, { ok: false, recusa: 'teto', motivo: 'Já há 8 sessões abertas pelo painel. Feche uma (botão Fechar na mesa dela) para abrir outra.' }); },
+      texto: 'Já há 8 sessões abertas pelo painel. Feche uma (botão Fechar na mesa dela) para abrir outra.' },
+    { nome: 'sem a chave', rede() { return resposta(401, {}); }, texto: CHAVE },
+    { nome: 'erro do servidor', rede() { return resposta(500, {}); }, texto: /O servidor do painel recusou abrir a sessão \(código 500\)/ },
+    { nome: 'rede', rede: QUEBROU_A_REDE, texto: /O pedido de abrir a sessão não chegou ao servidor do painel: confira no terminal se ele está rodando e tente de novo\./ },
+    { nome: 'prazo', rede: ESGOTOU_O_PRAZO, texto: /demorou a responder, e a sessão pode ter aberto: veja se a mesa dela apareceu no escritório/ },
+  ];
+  for (const c of casos) {
+    const p = await painelAoVivo({ retrato: dadosComPainel, rede(url) { return url === 'abrir' ? c.rede() : resposta(200, { ok: true }); } });
+    p.$('abrir-pasta').value = 'C:/projetos/loja';
+    p.$('abrir-texto').value = 'Revise o login';
+    p.$('abrir-form').requestSubmit();
+    await esvaziar();
+    const erro = p.$('abrir-erro').textContent;
+    if (typeof c.texto === 'string') assert.strictEqual(erro, c.texto, c.nome);
+    else assert.match(erro, c.texto, c.nome);
+    if (c.texto !== CHAVE) assert.doesNotMatch(erro, CHAVE, c.nome);
+    assert.strictEqual(p.$('abrir-pasta').value, 'C:/projetos/loja', c.nome + ': a pasta fica');
+    assert.strictEqual(p.$('abrir-texto').value, 'Revise o login', c.nome + ': a mensagem fica');
+    assert.strictEqual(p.$('abrir-form').getAttribute('aria-busy'), null, c.nome);
+    assert.strictEqual(p.$('abrir-enviar').getAttribute('aria-disabled'), null, c.nome);
+    assert.strictEqual(p.$('abrir-estado').textContent, '', c.nome);
+    for (const campo of ['abrir-pasta', 'abrir-texto']) {
+      assert.strictEqual(p.$(campo).getAttribute('aria-invalid'), campo === c.invalido ? 'true' : null, c.nome + ': ' + campo);
+    }
+  }
+});
+
+test('ao vivo sem o SDK: o controle de abrir da lugar ao motivo, com o comando uma vez so', async function () {
+  const COMANDO = 'npm install -g @anthropic-ai/claude-agent-sdk';
+  for (const motivo of ['SDK do Claude não instalado; instale com ' + COMANDO + ', ou SWORN_PAINEL_SDK=<pasta do SDK>',
+    'a pasta C:/sdk do SDK não dá para ler (EACCES)']) {
+    const p = await painelAoVivo({ retrato() { return dadosComPainel(function (d) { d.sdk = { ok: false, motivo: motivo }; }); } });
+    assert.strictEqual(p.$('abrir').hidden, false, motivo);
+    assert.strictEqual(p.$('abrir-form').hidden, true, motivo);
+    const aviso = p.$('abrir-semsdk');
+    assert.strictEqual(aviso.hidden, false, motivo);
+    assert.ok(aviso.textContent.startsWith('Abrir sessão pelo painel pede o Claude Agent SDK: ' + motivo), aviso.textContent);
+    assert.strictEqual(aviso.textContent.split(COMANDO).length - 1, 1, 'o comando de instalar aparece uma vez: ' + aviso.textContent);
+    assert.match(aviso.textContent, /Ctrl\+C/, 'diz que o painel precisa subir de novo');
+    const codigos = Array.from(aviso.querySelectorAll('.codigo')).map(function (c) { return c.textContent; });
+    assert.ok(codigos.includes('node scripts/painel.js'), 'o comando de subir vem como codigo: ' + codigos);
+    assert.strictEqual(codigos.includes(COMANDO), !motivo.includes(COMANDO), 'o de instalar so vem a parte se o motivo nao o tem');
+  }
+  const semCampo = await painelAoVivo();
+  assert.strictEqual(semCampo.$('abrir').hidden, true, 'o servidor que nao diz do SDK nao mostra o controle');
+  const prototipo = await painelCarregado();
+  assert.strictEqual(prototipo.$('abrir').hidden, true, 'no prototipo nao ha o que abrir');
+});
+
+test('ao vivo: a mesa do painel sem modelo diz "Iniciando…" ate o modelo chegar; a do terminal nao', async function () {
+  const p = await painelAoVivo({ retrato() { return dadosComPainel(function (d) { delete sessaoP(d).modelo; }); } });
+  assert.strictEqual(mesaDe(p, SESSAO_P).querySelector('.mesa__modelo').textContent, 'Iniciando…');
+  assert.strictEqual(mesaDe(p, 'sessao-b').querySelector('.mesa__modelo').textContent, 'Modelo não informado');
+  abrirMesa(p, SESSAO_P);
+  assert.match(p.$('lateral-estado').textContent, /Iniciando…/);
+  p.fontes[0].emitir('sessao', JSON.stringify({ tipo: 'sessao', sessao: SESSAO_P, modelo: 'claude-opus-5-5' }), 6);
+  assert.deepStrictEqual(p.problemas, []);
+  assert.strictEqual(mesaDe(p, SESSAO_P).querySelector('.mesa__modelo').textContent, 'Opus 5.5');
+  assert.match(p.$('lateral-estado').textContent, /Opus 5\.5/);
+});
+
+test('ao vivo: Fechar na mesa do painel pede ao servidor, espera ocupado e some quando a sessao conclui', async function () {
+  let h = null;
+  const p = await painelAoVivo({
+    retrato: dadosComPainel,
+    rede(url) {
+      if (url !== 'fechar') return resposta(200, { ok: true });
+      h = respostaSegura();
+      return h.promessa;
+    },
+  });
+  assert.strictEqual(p.doc.querySelector('[data-foco="fechar:sessao-b"]'), null, 'a sessao do terminal nao tem Fechar');
+  const fechar = p.doc.querySelector('[data-foco="fechar:' + SESSAO_P + '"]');
+  assert.ok(fechar, 'a sessao do painel tem Fechar');
+  assert.strictEqual(fechar.textContent, 'Fechar sessão');
+  assert.strictEqual(fechar.getAttribute('aria-label'), 'Fechar sessão Revisar o login', 'o nome acessivel comeca pelo texto visivel');
+  fechar.focus();
+  fechar.click();
+  assert.strictEqual(chamadas(p, 'fechar').length, 1);
+  assert.strictEqual(chamadas(p, 'fechar')[0].o.headers['X-Painel'], '1');
+  assert.deepStrictEqual(corpoDe(p, 'fechar'), { sessao: SESSAO_P });
+  const ocupado = p.doc.querySelector('[data-foco="fechar:' + SESSAO_P + '"]');
+  assert.strictEqual(ocupado.getAttribute('aria-disabled'), 'true');
+  assert.strictEqual(ocupado.getAttribute('aria-busy'), 'true');
+  assert.strictEqual(ocupado.textContent, 'Fechando…');
+  assert.ok(p.doc.activeElement === ocupado, 'o foco segue no botao ocupado');
+  ocupado.click();
+  assert.strictEqual(chamadas(p, 'fechar').length, 1, 'o 2o clique nao pede de novo');
+  h.soltar(200, { ok: true });
+  await esvaziar();
+  assert.deepStrictEqual(p.problemas, []);
+  assert.strictEqual(p.$('anuncio').textContent, 'A sessão está fechando…');
+  p.fontes[0].emitir('estado', JSON.stringify({ tipo: 'estado', sessao: SESSAO_P, estado: 'concluida' }), 6);
+  assert.deepStrictEqual(p.problemas, []);
+  assert.strictEqual(p.doc.querySelector('[data-foco="fechar:' + SESSAO_P + '"]'), null, 'concluida, a mesa nao tem Fechar');
+  assert.ok(p.doc.activeElement === p.doc.querySelector('[data-foco="abrir:' + SESSAO_P + '"]'), 'o foco vai ao nome da mesa');
+});
+
+test('ao vivo: Fechar que falha diz o porque na mesa e devolve o botao', async function () {
+  const casos = [
+    { nome: 'sem a chave', rede() { return resposta(401, {}); }, texto: /não reconheceu esta aba/ },
+    { nome: 'erro do servidor', rede() { return resposta(500, {}); }, texto: /O servidor do painel recusou fechar \(código 500\)/ },
+    { nome: 'rede', rede: QUEBROU_A_REDE, texto: /O pedido de fechar não chegou ao servidor do painel: confira no terminal se ele está rodando e tente de novo\./ },
+    { nome: 'prazo', rede: ESGOTOU_O_PRAZO, texto: /demorou a responder: veja se a mesa passou a Concluída/ },
+  ];
+  for (const c of casos) {
+    const p = await painelAoVivo({ retrato: dadosComPainel, rede(url) { return url === 'fechar' ? c.rede() : resposta(200, { ok: true }); } });
+    p.doc.querySelector('[data-foco="fechar:' + SESSAO_P + '"]').click();
+    await esvaziar();
+    const mesa = mesaDe(p, SESSAO_P);
+    assert.match(mesa.querySelector('.mesa__erro').textContent, c.texto, c.nome);
+    const botao = mesa.querySelector('[data-foco="fechar:' + SESSAO_P + '"]');
+    assert.ok(botao, c.nome + ': o botao volta');
+    assert.strictEqual(botao.getAttribute('aria-disabled'), null, c.nome);
+    assert.strictEqual(botao.textContent, 'Fechar sessão', c.nome);
+    botao.click();
+    assert.strictEqual(chamadas(p, 'fechar').length, 2, c.nome + ': da para tentar de novo');
+  }
+});
+
+test('ao vivo: Fechar de uma sessao que o servidor ja nao tem diz o porque e nao devolve o botao', async function () {
+  const p = await painelAoVivo({
+    retrato: dadosComPainel,
+    rede(url) { return url === 'fechar' ? resposta(404, { ok: false, recusa: 'sem-sessao' }) : resposta(200, { ok: true }); },
+  });
+  p.doc.querySelector('[data-foco="fechar:' + SESSAO_P + '"]').click();
+  await esvaziar();
+  const mesa = mesaDe(p, SESSAO_P);
+  assert.match(mesa.querySelector('.mesa__erro').textContent, /O servidor não tem mais esta sessão aberta: ela já terminou/);
+  assert.strictEqual(mesa.querySelector('[data-foco="fechar:' + SESSAO_P + '"]'), null, 'tentar de novo daria o mesmo 404');
+  assert.strictEqual(chamadas(p, 'fechar').length, 1);
+});
+
+test('ao vivo: Fechar aceito sem o "concluida" em 30 segundos devolve o botao com o aviso; com ele, nao', async function () {
+  for (const chega of [false, true]) {
+    const p = await painelAoVivo({ retrato: dadosComPainel, rede() { return resposta(200, { ok: true }); } });
+    p.doc.querySelector('[data-foco="fechar:' + SESSAO_P + '"]').click();
+    await esvaziar();
+    assert.strictEqual(p.doc.querySelector('[data-foco="fechar:' + SESSAO_P + '"]').textContent, 'Fechando…');
+    if (chega) p.fontes[0].emitir('estado', JSON.stringify({ tipo: 'estado', sessao: SESSAO_P, estado: 'concluida' }), 6);
+    p.passar(30000);
+    const mesa = mesaDe(p, SESSAO_P);
+    const botao = mesa.querySelector('[data-foco="fechar:' + SESSAO_P + '"]');
+    if (chega) {
+      assert.strictEqual(botao, null, 'concluida, nao ha o que fechar');
+      assert.strictEqual(mesa.querySelector('.mesa__erro'), null, 'nem aviso de prazo');
+    } else {
+      assert.ok(botao && botao.getAttribute('aria-busy') === null, 'o botao volta livre');
+      assert.match(mesa.querySelector('.mesa__erro').textContent, /não confirmou que fechou em 30 segundos/);
+    }
+    assert.deepStrictEqual(p.problemas, [], String(chega));
+  }
+});
+
+test('ao vivo: a sessao do painel concluida diz como retomar no terminal, com o cd, na mesa e no painel lateral', async function () {
+  const p = await painelAoVivo({
+    retrato() { return dadosComPainel(function (d) { sessaoP(d).estado = 'concluida'; d.sessoes[1].estado = 'concluida'; }); },
+  });
+  const retomar = mesaDe(p, SESSAO_P).querySelector('.mesa__retomar');
+  assert.ok(retomar, 'a mesa concluida do painel diz como retomar');
+  assert.match(retomar.textContent, /cd "C:\/projetos\/loja"/);
+  assert.match(retomar.textContent, /claude --resume sessao-p/);
+  assert.strictEqual(mesaDe(p, SESSAO_P).querySelector('[data-foco^="fechar:"]'), null);
+  assert.strictEqual(mesaDe(p, 'sessao-b').querySelector('.mesa__retomar'), null, 'a do terminal nao');
+  abrirMesa(p, SESSAO_P);
+  assert.strictEqual(p.$('resposta').hidden, true, 'a sessao concluida nao recebe resposta pelo painel');
+  assert.strictEqual(p.$('resposta-limite').hidden, false);
+  assert.match(p.$('resposta-limite').textContent, /cd "C:\/projetos\/loja"/);
+  assert.match(p.$('resposta-limite').textContent, /claude --resume sessao-p/);
+  assert.strictEqual(p.$('resposta-limite').querySelectorAll('.codigo').length, 2, 'no lateral, cada comando e um chip');
+  const prototipo = await painelCarregado();
+  assert.strictEqual(prototipo.doc.querySelector('.mesa__retomar'), null, 'no prototipo nao ha sessao para retomar');
+});
+
+test('ao vivo: o "como retomar" aspeia a pasta com espaco e, com aspas ou cifrao nela, da o caminho sem o comando', async function () {
+  const casos = [
+    { projeto: 'C:/meus projetos/loja', comando: true },
+    { projeto: 'C:/projetos/"loja"', comando: false },
+    { projeto: 'C:/projetos/$loja', comando: false },
+  ];
+  for (const c of casos) {
+    const p = await painelAoVivo({
+      retrato() { return dadosComPainel(function (d) { sessaoP(d).estado = 'concluida'; sessaoP(d).projeto = c.projeto; }); },
+    });
+    const texto = mesaDe(p, SESSAO_P).querySelector('.mesa__retomar').textContent;
+    if (c.comando) {
+      assert.ok(texto.includes('cd "' + c.projeto + '"'), texto);
+      assert.match(texto, /claude --resume sessao-p/);
+    } else {
+      assert.doesNotMatch(texto, /cd "/, c.projeto);
+      assert.match(texto, /abra um terminal na pasta da sessão e rode claude --resume, que lista as sessões dali\./, c.projeto);
+    }
+    // O painel lateral da mesma sessao diz o mesmo, sem quebrar com a pasta que nao cabe no comando.
+    abrirMesa(p, SESSAO_P);
+    const lateral = p.$('resposta-limite').textContent;
+    if (c.comando) assert.ok(lateral.includes('cd "' + c.projeto + '"'), lateral);
+    else assert.match(lateral, /abra um terminal na pasta da sessão e rode claude --resume/, c.projeto);
+    assert.deepStrictEqual(p.problemas, [], c.projeto);
+  }
+});
+
+test('ao vivo: a resposta escrita vai ao servidor, espera ocupada e so limpa o campo quando ele aceita', async function () {
+  let h = null;
+  const p = await painelAoVivo({
+    retrato: dadosComPainel,
+    rede(url) {
+      if (url !== 'responder') return resposta(200, { ok: true });
+      h = respostaSegura();
+      return h.promessa;
+    },
+  });
+  abrirMesa(p, SESSAO_P);
+  assert.strictEqual(p.$('resposta').hidden, false);
+  const campo = p.$('resposta-texto');
+  campo.value = '  Siga pelo cadastro  ';
+  campo.disparar('input');
+  p.$('resposta').requestSubmit();
+  assert.strictEqual(chamadas(p, 'responder').length, 1);
+  assert.deepStrictEqual(corpoDe(p, 'responder'), { sessao: SESSAO_P, texto: 'Siga pelo cadastro' });
+  assert.strictEqual(p.$('conversa-lista').childElementCount, 0, 'a fala so entra quando o servidor a difunde');
+  assert.strictEqual(p.$('resposta').getAttribute('aria-busy'), 'true');
+  assert.strictEqual(p.$('resposta-enviar').getAttribute('aria-disabled'), 'true');
+  assert.strictEqual(p.$('resposta-enviar').textContent, 'Enviando…');
+  p.$('resposta').requestSubmit();
+  assert.strictEqual(chamadas(p, 'responder').length, 1, 'o 2o envio, esperando, nao manda de novo');
+  h.soltar(200, { ok: true, como: 'mensagem' });
+  await esvaziar();
+  assert.deepStrictEqual(p.problemas, []);
+  assert.strictEqual(campo.value, '');
+  assert.strictEqual(p.$('resposta').getAttribute('aria-busy'), null);
+  assert.strictEqual(p.$('resposta-enviar').getAttribute('aria-disabled'), null);
+  assert.strictEqual(p.$('resposta-enviar').textContent, 'Enviar resposta');
+  assert.strictEqual(p.$('lateral-anuncio').textContent, 'Resposta enviada à sessão.');
+  // Fechar e abrir de novo: o rascunho nao volta.
+  p.$('lateral').close();
+  abrirMesa(p, SESSAO_P);
+  assert.strictEqual(campo.value, '');
+});
+
+test('ao vivo: a resposta exatamente no limite de 4.000 caracteres vai ao servidor', async function () {
+  const p = await painelAoVivo({ retrato: dadosComPainel, rede() { return resposta(200, { ok: true, como: 'mensagem' }); } });
+  abrirMesa(p, SESSAO_P);
+  p.$('resposta-texto').value = 'x'.repeat(4000);
+  p.$('resposta').requestSubmit();
+  await esvaziar();
+  assert.strictEqual(chamadas(p, 'responder').length, 1);
+  assert.strictEqual(corpoDe(p, 'responder').texto.length, 4000);
+  assert.strictEqual(p.$('resposta-erro').textContent, '');
+});
+
+test('ao vivo: a resposta que a propria tela recusa, ou que o servidor recusa ou perde, diz o porque e guarda o texto', async function () {
+  const casos = [
+    { nome: 'vazia', escrito: '   ', texto: 'Escreva a resposta antes de enviar.', chamadas: 0 },
+    { nome: 'longa', escrito: 'x'.repeat(4001), texto: /passa de 4\.000 caracteres/, chamadas: 0 },
+    { nome: 'recusa com motivo', rede() { return resposta(400, { ok: false, recusa: 'varias-partes', motivo: 'Esta pergunta tem 2 partes: responda pelos botões' }); },
+      texto: 'Esta pergunta tem 2 partes: responda pelos botões.' },
+    { nome: 'sessao que ja fechou', rede() { return resposta(404, { ok: false, recusa: 'sem-sessao' }); },
+      texto: /Esta sessão já terminou, e a resposta não chegou\..*claude --resume sessao-p/ },
+    { nome: 'rede', rede: QUEBROU_A_REDE, texto: /A resposta não chegou ao servidor do painel: confira no terminal se ele está rodando e envie de novo\./ },
+    { nome: 'prazo', rede: ESGOTOU_O_PRAZO, texto: /demorou a responder, e a resposta pode ter chegado: veja na conversa/ },
+  ];
+  for (const c of casos) {
+    const p = await painelAoVivo({ retrato: dadosComPainel, rede(url) { return url === 'responder' ? c.rede() : resposta(200, { ok: true }); } });
+    abrirMesa(p, SESSAO_P);
+    const escrito = c.escrito || 'Siga pelo cadastro';
+    p.$('resposta-texto').value = escrito;
+    p.$('resposta').requestSubmit();
+    await esvaziar();
+    assert.strictEqual(chamadas(p, 'responder').length, c.chamadas === 0 ? 0 : 1, c.nome);
+    const erro = p.$('resposta-erro').textContent;
+    if (typeof c.texto === 'string') assert.strictEqual(erro, c.texto, c.nome);
+    else assert.match(erro, c.texto, c.nome);
+    assert.strictEqual(p.$('resposta-texto').value, escrito, c.nome + ': o texto fica');
+    assert.strictEqual(p.$('resposta').getAttribute('aria-busy'), null, c.nome);
+    assert.strictEqual(p.$('resposta-enviar').getAttribute('aria-disabled'), null, c.nome);
+  }
+});
+
+test('o aviso do campo diz o que a resposta faz com o pedido que espera', async function () {
+  const permissao = await painelAoVivo({
+    retrato() {
+      return dadosComPainel(function (d) {
+        sessaoP(d).estado = 'precisa';
+        sessaoP(d).pedido = { id: PEDIDO_B, tipo: 'permissao', texto: 'Rodar os testes', comando: 'npm test' };
+      });
+    },
+  });
+  abrirMesa(permissao, SESSAO_P);
+  const aviso = permissao.$('resposta-aviso');
+  assert.strictEqual(aviso.hidden, false);
+  assert.strictEqual(aviso.textContent, 'Enviar agora nega o pedido (npm test) e manda o texto como motivo.');
+  assert.match(permissao.$('resposta-texto').getAttribute('aria-describedby'), /resposta-aviso/);
+
+  const pergunta = await painelAoVivo({
+    retrato() {
+      return dadosComPainel(function (d) {
+        sessaoP(d).estado = 'precisa';
+        sessaoP(d).pedido = { id: PEDIDO_B, tipo: 'pergunta', texto: 'Qual banco?', opcoes: ['Postgres', 'SQLite'] };
+      });
+    },
+  });
+  abrirMesa(pergunta, SESSAO_P);
+  assert.strictEqual(pergunta.$('resposta-aviso').textContent, 'Enviar agora responde a pergunta com o seu texto.');
+
+  const nada = await painelAoVivo({ retrato: dadosComPainel });
+  abrirMesa(nada, SESSAO_P);
+  assert.strictEqual(nada.$('resposta-aviso').hidden, true, 'sem pedido, sem aviso');
+});
+
+test('ao vivo: a opcao da pergunta do painel manda o indice; a de escolha multipla manda a lista na ordem', async function () {
+  const uma = await painelAoVivo({
+    retrato() {
+      return dadosComPainel(function (d) {
+        sessaoP(d).estado = 'precisa';
+        sessaoP(d).pedido = { id: PEDIDO_B, tipo: 'pergunta', texto: 'Qual banco?', opcoes: ['Postgres', 'SQLite'] };
+      });
+    },
+  });
+  abrirMesa(uma, SESSAO_P);
+  uma.$('lateral-pedido').querySelector('[data-foco="decidir:1"]').click();
+  assert.deepStrictEqual(corpoDe(uma, 'decidir'), { pedido: PEDIDO_B, sessao: SESSAO_P, escolha: 1 });
+
+  const multi = await painelAoVivo({
+    retrato() {
+      return dadosComPainel(function (d) {
+        sessaoP(d).estado = 'precisa';
+        sessaoP(d).pedido = { id: PEDIDO_B, tipo: 'pergunta', texto: 'Quais testes?', opcoes: ['unidade', 'tela', 'carga'], multi: true };
+      });
+    },
+  });
+  abrirMesa(multi, SESSAO_P);
+  const caixa = multi.$('lateral-pedido');
+  const opcao = function (i) { return caixa.querySelector('[data-foco="opcao:' + i + '"]'); };
+  const enviar = function () { return caixa.querySelector('[data-foco="decidir:enviar"]'); };
+  assert.strictEqual(caixa.querySelector('.decisao').getAttribute('aria-label'), 'Escolha uma ou mais opções');
+  assert.strictEqual(caixa.querySelectorAll('[data-foco^="decidir:"]').length, 1, 'na multipla, so o Enviar decide');
+  for (const i of [0, 1, 2]) assert.strictEqual(opcao(i).getAttribute('aria-pressed'), 'false');
+  assert.strictEqual(enviar().textContent, 'Enviar escolhas');
+  assert.strictEqual(enviar().getAttribute('aria-disabled'), 'true', 'sem escolha, nada a enviar');
+  assert.strictEqual(caixa.querySelector('.pedido__limite').textContent, 'Marque ao menos uma opção para enviar.',
+    'o Enviar desligado diz o porque');
+  enviar().click();
+  assert.strictEqual(chamadas(multi, 'decidir').length, 0);
+  opcao(2).focus();
+  opcao(2).click();
+  assert.ok(multi.doc.activeElement === opcao(2), 'o foco fica na opcao marcada');
+  assert.strictEqual(caixa.querySelector('.pedido__limite'), null, 'com uma marcada, a dica sai');
+  opcao(0).click();
+  opcao(1).click();
+  opcao(1).click();
+  assert.deepStrictEqual([0, 1, 2].map(function (i) { return opcao(i).getAttribute('aria-pressed'); }), ['true', 'false', 'true']);
+  assert.strictEqual(enviar().getAttribute('aria-disabled'), null);
+  enviar().click();
+  assert.deepStrictEqual(corpoDe(multi, 'decidir'), { pedido: PEDIDO_B, sessao: SESSAO_P, escolha: [0, 2] });
+  await esvaziar();
+  assert.deepStrictEqual(multi.problemas, []);
+  assert.strictEqual(multi.doc.querySelector('[data-foco="fila:' + SESSAO_P + '"]'), null, 'confirmada, sai da fila');
+  assert.match(multi.$('conversa-lista').textContent, /Escolhido: unidade, carga/);
+});
+
+test('ao vivo: a decisao na sessao do painel que o servidor recusa por ja decidida ou fechada diz o porque, sem botoes', async function () {
+  const casos = [
+    { nome: 'ja decidido', rede() { return resposta(409, { ok: false, recusa: 'ja-decidido' }); }, texto: /Este pedido já foi decidido/ },
+    { nome: 'sessao fechada', rede() { return resposta(404, { ok: false, recusa: 'sem-sessao' }); }, texto: /Esta sessão já terminou: a decisão não chegou a ela\./ },
+  ];
+  for (const c of casos) {
+    const p = await painelAoVivo({
+      retrato() {
+        return dadosComPainel(function (d) {
+          sessaoP(d).estado = 'precisa';
+          sessaoP(d).pedido = { id: PEDIDO_B, tipo: 'permissao', texto: 'Rodar os testes', comando: 'npm test' };
+        });
+      },
+      rede(url) { return url === 'decidir' ? c.rede() : resposta(200, { ok: true }); },
+    });
+    abrirMesa(p, SESSAO_P);
+    p.$('lateral-pedido').querySelector('[data-foco="decidir:aprovar"]').click();
+    await esvaziar();
+    assert.match(p.$('lateral-pedido').textContent, c.texto, c.nome);
+    assert.strictEqual(p.$('lateral-pedido').querySelectorAll('[data-foco^="decidir:"]').length, 0, c.nome);
+    assert.deepStrictEqual(p.problemas, [], c.nome + ': recusa esperada nao vai ao console');
+  }
+});

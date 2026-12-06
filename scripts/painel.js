@@ -22,6 +22,7 @@ const path = require('path');
 const { ondeQuebrou } = require('./lib/roteiro.js');
 const ponte = require('./lib/painel-ponte.js');
 const { criarVivo } = require('./lib/painel-rotas.js');
+const { acharSdk, carregarSdk, COMO_INSTALAR } = require('./lib/painel-sdk.js');
 const tailscale = require('./lib/painel-tailscale.js');
 const gancho = require('./painel-gancho.js');
 
@@ -296,9 +297,15 @@ function aoSairDoProcesso(fazer) {
   for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sinal, function () { process.exit(0); });
 }
 
+// O SDK do Claude que abre sessao pelo painel (fase 4): { modulo } carregado, ou { motivo } de nao estar.
+async function buscarSdk(env) {
+  const achado = acharSdk(env);
+  return achado.caminho ? carregarSdk(achado.caminho) : achado;
+}
+
 function doProcesso(opcoes) {
   return Object.assign({
-    env: process.env, executar: tailscale.executar, pidVivo: ponte.pidVivo,
+    env: process.env, executar: tailscale.executar, pidVivo: ponte.pidVivo, buscarSdk,
     escrever: function (t) { process.stdout.write(t); }, errar: function (t) { process.stderr.write(t); },
     sair: function (c) { process.exitCode = c; }, aoSair: aoSairDoProcesso, pronto: function () {}
   }, opcoes);
@@ -474,9 +481,19 @@ function subirAoVivo(porta, opcoes) {
     }
     const rede = o.tailscale ? prepararRede(o) : null;
     if (rede && rede.erro) return falhar(rede.erro);
+    // Sem o SDK o painel sobe do mesmo jeito: so nao abre sessao, e a linha do terminal diz por que. O erro que o
+    // escutar lanca na hora (a porta invalida, por exemplo) vira a falha da subida, nunca uma promessa rejeitada solta.
+    return Promise.resolve().then(function () { return o.buscarSdk(o.env); }).catch(function (e) {
+      return { motivo: 'nao deu para carregar o SDK do Claude (' + detalheDoErro(e) + ')' };
+    }).then(function (sdk) { escutar(rede, sdk); }).catch(function (e) {
+      falhar('o painel nao subiu (' + detalheDoErro(e) + ')');
+    });
+  });
+
+  function escutar(rede, sdk) {
     const token = ponte.novoToken();
     const chave = ponte.novoToken();
-    const vivo = { token, chave };
+    const vivo = { token, chave, sdk, binario: o.env.CLAUDE_CODE_EXECPATH || undefined, env: o.env };
     if (rede) {
       Object.assign(vivo, { lerCodigo: function () { return ponte.lerCodigo(o.env); }, nomeNaRede: rede.nome,
         avisar: o.errar });
@@ -521,9 +538,11 @@ function subirAoVivo(porta, opcoes) {
           ponte.caminho(o.env) + ': ' + (e.code || e.message) + '); confira se essa pasta aceita gravacao e se ha ' +
           'espaco em disco, e suba o painel de novo');
       }
+      // O servidor que fecha encerra as sessoes abertas pelo painel: o Ctrl+C nao deixa o processo delas para tras.
+      o.aoSair(function () { servidor.close(); });
       o.aoSair(function () { ponte.apagar(process.pid, o.env); });
       o.escrever('painel: http://' + ENDERECO + ':' + p + '/?chave=' + chave +
-        ' (ao vivo nesta maquina; Ctrl+C para parar)\n');
+        ' (ao vivo nesta maquina; Ctrl+C para parar)\n' + linhaDoSdk(sdk));
       if (rede) {
         o.escrever('painel na rede Tailscale: https://' + rede.nome + '/?chave=' + chave +
           ' (o celular e as maquinas da sua rede)\n' +
@@ -531,7 +550,20 @@ function subirAoVivo(porta, opcoes) {
       }
       return o.pronto({ ok: true, servidor, porta: p });
     });
-  });
+  }
+}
+
+// A linha que diz se o painel abre sessao. O motivo que ja diz como instalar nao repete o como.
+function linhaDoSdk(sdk) {
+  if (sdk && sdk.modulo) return 'Abrir sessao pelo painel: ligado\n';
+  const motivo = (sdk && sdk.motivo) || 'o SDK do Claude nao respondeu';
+  return 'Abrir sessao pelo painel: desligado (' + motivo + ')' +
+    (motivo.includes('npm install') ? '' : '. Para ligar: ' + COMO_INSTALAR) + '\n';
+}
+
+// O texto de um erro qualquer: a mensagem, o proprio texto quando lancaram um texto, ou uma reserva que diz que faltou.
+function detalheDoErro(e) {
+  return (e && e.message) || (typeof e === 'string' && e) || 'sem detalhe';
 }
 
 // Por que o servidor nao subiu, em portugues e com o que fazer.

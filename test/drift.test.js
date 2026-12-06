@@ -85,6 +85,70 @@ test('C2 drift: o caminho da continuacao responde pela linha da caixa; o bloco d
   assert.deepStrictEqual(til.achados, [], JSON.stringify(til.achados));
 });
 
+test('P6b drift: o "criar" pelo nome curto vale o arquivo que termina com o nome, como o resto do drift', () => {
+  // o arquivo existe em src/, e o plano o cita so pelo nome; na raiz nao ha nenhum
+  const existe = function (p) { return p === 'src/curto.js'; };
+  const plano = '- [x] Criar o `curto.js` (novo). Prova: `npm test`\n';
+  const r = lib.drift({ texto: plano, mudados: [], existe: existe, arquivos: ['src/curto.js', 'lib/outro.js'] });
+  assert.deepStrictEqual(tipos(r), ['feita-sem-mudanca:curto.js'], JSON.stringify(r.achados));
+  // o nome que so casa no meio de outro nome nao conta: xcurto.js nao e curto.js
+  const meio = lib.drift({ texto: plano, mudados: [], existe: existe, arquivos: ['src/xcurto.js'] });
+  assert.deepStrictEqual(tipos(meio), ['criar-ausente:curto.js'], JSON.stringify(meio.achados));
+  // o que o indice do git lista e o disco ja apagou nao conta
+  const apagado = lib.drift({ texto: plano, mudados: [], existe: existe, arquivos: ['velho/curto.js'] });
+  assert.deepStrictEqual(tipos(apagado), ['criar-ausente:curto.js'], JSON.stringify(apagado.achados));
+  // sem a lista, vale so a raiz, como antes
+  const semLista = lib.drift({ texto: plano, mudados: [], existe: existe });
+  assert.deepStrictEqual(tipos(semLista), ['criar-ausente:curto.js'], JSON.stringify(semLista.achados));
+});
+
+test('P6b drift: o comando passa ao drift os arquivos do repositorio, e o nome curto que existe nao sai ausente', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-drift-'));
+  try {
+    const git = function (args) {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false']
+        .concat(args), { cwd: dir, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, r.stderr);
+    };
+    git(['init', '-q']);
+    fs.mkdirSync(path.join(dir, 'src'));
+    fs.writeFileSync(path.join(dir, 'src', 'curto.js'), 'c\n');
+    fs.writeFileSync(path.join(dir, 'plano.md'), '- [x] Criar o `curto.js` (novo). Prova: `npm test`\n');
+    git(['add', '.']);
+    git(['commit', '-q', '-m', 'base']);
+    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js'), 'plano.md', '--json'],
+      { cwd: dir, encoding: 'utf8' });
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout).achados.map(function (a) { return a.tipo + ':' + a.valor; }),
+      ['feita-sem-mudanca:curto.js'], r.stdout + r.stderr);
+    // o git que falha ao listar os arquivos versionados: o drift segue so pela raiz e diz a causa, nunca calado
+    const gitLib = require('../scripts/lib/git.js');
+    const rodar = gitLib.rodar;
+    const originais = { out: process.stdout.write, err: process.stderr.write };
+    let erroLido = '';
+    let codigo;
+    gitLib.rodar = function (cwd, args) {
+      if (args.length === 2 && args[0] === 'ls-files' && args[1] === '-z') {
+        return { status: 128, stdout: '', stderr: 'fatal: index file corrupt\n' };
+      }
+      return rodar.apply(this, arguments);
+    };
+    process.stdout.write = function () { return true; };
+    process.stderr.write = function (t) { erroLido += t; return true; };
+    try {
+      codigo = require('../scripts/drift.js').main(['plano.md', '--json'], dir);
+    } finally {
+      gitLib.rodar = rodar;
+      process.stdout.write = originais.out;
+      process.stderr.write = originais.err;
+    }
+    assert.strictEqual(codigo, 1, erroLido);
+    assert.match(erroLido, /nao consegui listar os arquivos do repositorio \(o git falhou: fatal: index file corrupt\); o "criar" que cita so o nome curto foi conferido so na raiz e entre os arquivos novos\./);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('C2 drift: o proprio plano e o que o sworn grava ficam fora do "fora do plano"', () => {
   const r = lib.drift({ texto: '- [x] Mudar `src/a.js`. Prova: `npm test`\n', mudados: ['src/a.js',
     'docs/plano.md', '.claude/sworn/estado.json', '.sworn/handoff/x.md'], existe: function () { return true; },

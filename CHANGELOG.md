@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.100.0 — abrir e conduzir sessões pelo painel
+
+**Novo**
+
+- **O painel abre sessões novas do Claude Code** (`scripts/lib/painel-sessoes.js`, `scripts/lib/painel-sdk.js`). Com o
+  Claude Agent SDK já instalado na máquina, o bloco "Abrir uma sessão" do painel ao vivo pede a pasta do projeto e a
+  primeira mensagem, e a sessão nasce numa mesa de origem "painel". Nessa mesa você conversa (a resposta escrita vira a
+  próxima mensagem da sessão), responde a pergunta pelos botões das opções, uma parte por vez, e aprova ou nega cada
+  ferramenta que as suas regras não liberam. A sessão roda com as suas configurações e o sworn dentro, sempre no modo
+  de permissão padrão. Até 4 sessões do painel ao mesmo tempo.
+- **O SDK segue opcional e fora do `package.json`.** O painel o procura, sem rodar processo, na variável
+  `SWORN_PAINEL_SDK`, no `node_modules` do plugin e da sua pasta pessoal e na pasta global do npm. Sem ele, o painel
+  funciona como antes e diz por que não abre sessão, com o comando para instalar
+  (`npm install -g @anthropic-ai/claude-agent-sdk`).
+- **Fechar a mesa ou o painel encerra a sessão.** O botão Fechar e o Ctrl+C do painel matam o processo da sessão, e a
+  mesa mostra os dois comandos que a retomam no terminal (`cd` na pasta e `claude --resume <id>`).
+- **Só uma pasta que você já abriu no Claude Code do terminal.** A pasta pedida tem de existir, com o caminho
+  inteiro, e já ter a confiança aceita no terminal; senão o painel recusa e diz o que fazer.
+
+**Corrigido**
+
+- **A pergunta de várias partes não se dá mais por respondida antes da hora** (`scripts/lib/painel-sessoes.js`). Na
+  prova ponta a ponta, numa pergunta de duas partes a aba aplicava a confirmação da 1ª parte também na 2ª e mostrava
+  "Escolhido" enquanto a sessão ainda esperava. Cada parte tem agora o seu id.
+- **O `drift` acha o arquivo que o plano cita pelo nome curto numa linha que diz "criar"** (`scripts/lib/drift.js`).
+  Antes ele dava `criar-ausente` a um arquivo que existia fora da raiz.
+
 ## 0.99.2 — o Windows não roda um programa plantado na pasta do projeto
 
 **Corrigido**

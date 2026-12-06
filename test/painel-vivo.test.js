@@ -403,6 +403,43 @@ test('estado: decisao decide so o pedido que a sessao tem, como o decidir, e rep
     'a mesma decisao de novo');
 });
 
+// A pergunta de varias escolhas leva `multi` no pedido; a tela manda a lista de indices, e a fala junta os rotulos na
+// ordem das opcoes. A de uma escolha segue sem o campo (o deepStrictEqual da sessao inteira, acima, confere).
+test('traduzir e estado: a pergunta multiSelect leva multi, e a decisao com a lista fala os rotulos na ordem', () => {
+  const st = estadoVazio();
+  aplicarEntrada(st, ENTRADAS.inicio, 0);
+  aplicarEntrada(st, base('PreToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Quais?',
+    header: 'Testes', multiSelect: true, options: [{ label: 'unidade' }, { label: 'tela' }, { label: 'carga' }] }] } }), 1);
+  const s = E.sessao(st, ID);
+  assert.deepStrictEqual(s.pedido, { tipo: 'pergunta', texto: 'Quais?', opcoes: ['unidade', 'tela', 'carga'], multi: true,
+    urgencia: 'alta' });
+  s.pedido.id = 'p1';
+  for (const ruim of [[], [0, 0], [0, 3], [1.5], ['0'], 1, [-1], [null]]) {
+    assert.deepStrictEqual(E.aplicar(st, { tipo: 'decisao', sessao: ID, pedido: 'p1', escolha: ruim }, 2).mudou, [],
+      JSON.stringify(ruim));
+  }
+  const r = E.aplicar(st, { tipo: 'decisao', sessao: ID, pedido: 'p1', escolha: [2, 0] }, 2);
+  assert.deepStrictEqual(r.mudou, [ID]);
+  assert.strictEqual(s.conversa.at(-1).texto, 'Escolhido: unidade, carga');
+  assert.strictEqual(s.estado, 'trabalhando');
+  // A lista numa pergunta de uma escolha nao vale: so o pedido multi aceita a lista.
+  aplicarEntrada(st, ENTRADAS.pergunta, 3);
+  s.pedido.id = 'p2';
+  assert.deepStrictEqual(E.aplicar(st, { tipo: 'decisao', sessao: ID, pedido: 'p2', escolha: [0] }, 4).mudou, []);
+});
+
+test('traduzir: a pergunta multiSelect sem opcao que preste fica a pergunta comum, sem multi', () => {
+  for (const options of [[], [{ label: '' }, { semRotulo: true }]]) {
+    const st = estadoVazio();
+    aplicarEntrada(st, ENTRADAS.inicio, 0);
+    aplicarEntrada(st, base('PreToolUse', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Quais?',
+      header: 'Testes', multiSelect: true, options }] } }), 1);
+    const pedido = E.sessao(st, ID).pedido;
+    assert.deepStrictEqual(pedido.opcoes, [], JSON.stringify(options));
+    assert.strictEqual('multi' in pedido, false, JSON.stringify(options));
+  }
+});
+
 // A sessao chegou pelo servidor, entao a maquina dela tem sinal: sem ela na lista, o semSinal recusaria toda decisao,
 // ate a que o servidor ja aceitou.
 test('estado: a sessao nova de maquina desconhecida poe a maquina na lista, e a decisao do servidor chega', () => {

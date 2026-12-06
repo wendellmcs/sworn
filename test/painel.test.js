@@ -4,8 +4,11 @@
 // Passo P2 (do meio do arquivo): a pagina do prototipo e a logica sem tela dela, em estado.js.
 // Passo P3 (o bloco depois do P2): decidir e responder pelo painel lateral, a visao de equipe, o trecho do diff e as mensagens do
 // servidor que dizem o que fazer. Fase 3, passo P2 (o bloco "ao vivo"): o servidor ao vivo, com o /gancho, o /decisao,
-// as abas e a ponte, pelos ajudantes de test/lib/painel-rede.js. Fase 5 (D961, o bloco "fase 5" no fim): o codigo da
+// as abas e a ponte, pelos ajudantes de test/lib/painel-rede.js. Fase 5 (D961, o bloco "fase 5" perto do fim, com os
+// testes da fase 4 pela linha de comando no meio dele, porque usam o mesmo subirComRede): o codigo da
 // maquina e a nota remota, o --tailscale (com o Tailscale de mentira), o --novo-codigo, o --ligar-a e o --desligar.
+// Fase 4 (o bloco "Fase 4, passo P3", depois do ao vivo, e os testes "pela linha de comando, fase 4"): abrir, responder,
+// decidir e fechar a sessao pelo painel, com o SDK de mentira de test/lib/sdk-falso.js.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -1375,6 +1378,200 @@ test('ao vivo, fase 5: o cookie so leva Secure no pedido que chegou pela rede, e
   rotas.fechar();
 });
 
+// Fase 4, passo P3: abrir a sessao pelo painel. O SDK e o falso de test/lib/sdk-falso.js; a pasta e uma temporaria que o
+// `confiada` de teste aceita (a `naoConfiada` do vivoComSdk, nao).
+const { sdkFalso } = require('./lib/sdk-falso.js');
+const { LIMITE_DO_TEXTO_INICIAL } = require('../scripts/lib/painel-sessoes.js');
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SEM_SDK = 'SDK do Claude não instalado; instale com npm install -g @anthropic-ai/claude-agent-sdk';
+async function vivoComSdk(t, extra) {
+  const sdk = sdkFalso();
+  const pasta = pastaTemporaria(t);
+  const naoConfiada = pastaTemporaria(t);
+  const p = await rede.subirVivo(t, Object.assign({ sdk: { modulo: sdk }, env: { SWORN_TESTE: '1' },
+    confiada: function (x) { return path.resolve(x) !== path.resolve(naoConfiada); } }, extra));
+  return Object.assign(p, { sdk, pasta, naoConfiada });
+}
+function abrir(porta, corpo, cab) { return rede.daAba(porta, '/abrir', corpo, cab); }
+function mesaDe(d, id) { return d.sessoes.find(function (s) { return s.id === id; }); }
+async function esperarAte(cond, rotulo) {
+  const fim = Date.now() + PRAZO_MS;
+  while (!(await cond())) {
+    if (Date.now() > fim) throw new Error('nao chegou: ' + rotulo);
+    await new Promise(function (ok) { setTimeout(ok, 10); });
+  }
+}
+
+test('ao vivo, fase 4: /abrir abre a sessao pelo SDK; /responder, /decidir por indice e /fechar chegam a ela', async function (t) {
+  const p = await vivoComSdk(t);
+  assert.deepStrictEqual((await rede.dados(p.porta)).json.sdk, { ok: true });
+  const a = await abrir(p.porta, { pasta: p.pasta, texto: '  Arrume o carrinho  ' });
+  assert.strictEqual(a.status, 200, a.texto);
+  assert.strictEqual(a.json.ok, true);
+  assert.match(a.json.id, UUID);
+  const id = a.json.id;
+  assert.strictEqual(p.sdk.consultas.length, 1);
+  const c = p.sdk.consultas[0];
+  assert.deepStrictEqual([c.options.cwd, c.options.env.SWORN_PAINEL_SESSAO, c.options.env.SWORN_TESTE],
+    [path.resolve(p.pasta), id, '1'], 'a pasta e o ambiente do painel, com a marca da sessao');
+  const m = mesaDe((await rede.dados(p.porta)).json, id);
+  assert.deepStrictEqual([m.origem, m.maquina], ['painel', 'local']);
+  await esperarAte(function () { return c.recebidas.length === 1; }, 'a 1a mensagem');
+  assert.deepStrictEqual(c.recebidas, ['Arrume o carrinho']);
+
+  // a pergunta do agente: o indice da opcao vira a resposta
+  const pergunta = { questions: [{ question: 'Qual banco?', options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] };
+  const promessa = c.options.canUseTool('AskUserQuestion', pergunta, { signal: new AbortController().signal });
+  let pedido = null;
+  await esperarAte(async function () {
+    const x = mesaDe((await rede.dados(p.porta)).json, id);
+    pedido = x.pedido && x.pedido.id;
+    return Boolean(pedido);
+  }, 'a pergunta na mesa');
+  const fora = await rede.decidir(p.porta, { sessao: id, pedido, escolha: 2 });
+  assert.deepStrictEqual([fora.status, fora.json], [400, { ok: false, recusa: 'opcao-invalida' }]);
+  const sim = await rede.decidir(p.porta, { sessao: id, pedido, escolha: 1 });
+  assert.deepStrictEqual([sim.status, sim.json], [200, { ok: true }], sim.texto);
+  assert.deepStrictEqual(await rede.comPrazo(promessa, 'a resposta do canUseTool'), { behavior: 'allow',
+    updatedInput: Object.assign({}, pergunta, { answers: { 'Qual banco?': 'SQLite' } }) });
+  const de2 = await rede.decidir(p.porta, { sessao: id, pedido, escolha: 0 });
+  assert.deepStrictEqual([de2.status, de2.json], [409, { ok: false, recusa: 'ja-decidido' }]);
+  const semPedido = await rede.decidir(p.porta, { sessao: id, escolha: 0 });
+  assert.strictEqual(semPedido.status, 400, 'o pedido precisa ser texto');
+
+  // a mensagem seguinte
+  const r = await rede.daAba(p.porta, '/responder', { sessao: id, texto: 'agora o checkout' });
+  assert.deepStrictEqual([r.status, r.json], [200, { ok: true, como: 'mensagem' }], r.texto);
+  await esperarAte(function () { return c.recebidas.length === 2; }, 'a 2a mensagem');
+  assert.strictEqual(c.recebidas[1], 'agora o checkout');
+  const vazia = await rede.daAba(p.porta, '/responder', { sessao: id, texto: '   ' });
+  assert.deepStrictEqual([vazia.status, vazia.json], [400, { ok: false, recusa: 'vazia' }]);
+  const outra = await rede.daAba(p.porta, '/responder', { sessao: 'nao-ha', texto: 'oi' });
+  assert.deepStrictEqual([outra.status, outra.json], [404, { ok: false, recusa: 'sem-sessao' }]);
+  for (const rota of ['/responder', '/fechar']) {
+    assert.strictEqual((await rede.daAba(p.porta, rota, { sessao: 7, texto: 'oi' })).status, 400, rota + ': a sessao e texto');
+  }
+
+  // fechar
+  const f = await rede.daAba(p.porta, '/fechar', { sessao: id });
+  assert.deepStrictEqual([f.status, f.json], [200, { ok: true }], f.texto);
+  assert.strictEqual(c.abortado, true, 'o processo da sessao para');
+  assert.strictEqual(mesaDe((await rede.dados(p.porta)).json, id).estado, 'concluida');
+  const f2 = await rede.daAba(p.porta, '/fechar', { sessao: id });
+  assert.deepStrictEqual([f2.status, f2.json], [404, { ok: false, recusa: 'sem-sessao' }]);
+});
+
+test('ao vivo, fase 4: /abrir recusa com o codigo e o status de cada caso, e a recusa nao abre nada', async function (t) {
+  const p = await vivoComSdk(t);
+  const arquivo = path.join(p.pasta, 'nota.txt');
+  fs.writeFileSync(arquivo, 'x');
+  const casos = [
+    [{ pasta: 'relativa/app', texto: 'oi' }, 400, 'pasta-relativa'],
+    [{ pasta: path.join(p.pasta, 'nao-existe'), texto: 'oi' }, 400, 'pasta-inexistente'],
+    [{ pasta: arquivo, texto: 'oi' }, 400, 'pasta-arquivo'],
+    [{ pasta: p.pasta, texto: '  ' }, 400, 'texto-vazio'],
+    [{ pasta: p.pasta, texto: 'x'.repeat(LIMITE_DO_TEXTO_INICIAL + 1) }, 400, 'texto-longo'],
+    [{ pasta: p.naoConfiada, texto: 'oi' }, 403, 'pasta-nao-confiada'],
+  ];
+  for (const [corpo, status, recusa] of casos) {
+    const r = await abrir(p.porta, corpo);
+    assert.deepStrictEqual([r.status, r.json.ok, r.json.recusa], [status, false, recusa], recusa + ': ' + r.texto);
+    assert.ok(typeof r.json.motivo === 'string' && r.json.motivo.length > 0, recusa + ': a frase para o dono');
+  }
+  assert.strictEqual(p.sdk.consultas.length, 0, 'nenhuma recusa abre sessao');
+  assert.strictEqual((await abrir(p.porta, '{ quebrado')).status, 400);
+  // o teto: 4 abertas, a 5a recusa com 409
+  for (let i = 0; i < 4; i += 1) assert.strictEqual((await abrir(p.porta, { pasta: p.pasta, texto: 'n' + i })).status, 200);
+  const teto = await abrir(p.porta, { pasta: p.pasta, texto: 'a quinta' });
+  assert.deepStrictEqual([teto.status, teto.json.recusa], [409, 'teto'], teto.texto);
+  assert.strictEqual(p.sdk.consultas.length, 4);
+});
+
+test('ao vivo, fase 4: sem o SDK, /abrir recusa com o motivo, que o /dados.json tambem da', async function (t) {
+  const p = await vivoComSdk(t, { sdk: { motivo: SEM_SDK } });
+  assert.deepStrictEqual((await rede.dados(p.porta)).json.sdk, { ok: false, motivo: SEM_SDK });
+  const r = await abrir(p.porta, { pasta: p.pasta, texto: 'oi' });
+  assert.deepStrictEqual([r.status, r.json], [503, { ok: false, recusa: 'sem-sdk', motivo: SEM_SDK }]);
+  for (const rota of ['/responder', '/fechar']) {
+    const x = await rede.daAba(p.porta, rota, { sessao: 'nao-ha', texto: 'oi' });
+    assert.deepStrictEqual([x.status, x.json], [404, { ok: false, recusa: 'sem-sessao' }], rota);
+  }
+  // o painel montado sem nada sobre o SDK tambem diz que esta desligado, com um motivo
+  const semNada = await rede.subirVivo(t);
+  const sdk = (await rede.dados(semNada.porta)).json.sdk;
+  assert.strictEqual(sdk.ok, false);
+  assert.ok(typeof sdk.motivo === 'string' && sdk.motivo.length > 0, JSON.stringify(sdk));
+  assert.strictEqual((await abrir(semNada.porta, { pasta: p.pasta, texto: 'oi' })).status, 503);
+});
+
+test('ao vivo, fase 4: /abrir, /responder e /fechar pedem o cookie, o cabecalho do painel, a mesma origem e o Host do painel', async function (t) {
+  const p = await vivoComSdk(t);
+  const id = (await abrir(p.porta, { pasta: p.pasta, texto: 'oi' })).json.id;
+  const rotas = [['/abrir', { pasta: p.pasta, texto: 'outra' }], ['/responder', { sessao: id, texto: 'oi' }],
+    ['/fechar', { sessao: id }]];
+  const partes = [[{ Cookie: undefined }, 401], [{ 'X-Painel': undefined }, 403], [{ Origin: 'http://exemplo.invalid' }, 403],
+    [{ 'Sec-Fetch-Site': 'cross-site' }, 403], [{ Host: 'exemplo.invalid:' + p.porta }, 403]];
+  for (const [rota, corpo] of rotas) {
+    for (const [cab, status] of partes) {
+      const r = await rede.daAba(p.porta, rota, corpo, cab);
+      assert.strictEqual(r.status, status, rota + ' ' + JSON.stringify(cab) + ': ' + r.texto);
+    }
+    assert.strictEqual((await rede.pedir(p.porta, { caminho: rota, cabecalhos: { Cookie: rede.cookie(p.porta) } })).status,
+      405, rota + ' so aceita POST');
+  }
+  assert.strictEqual(p.sdk.consultas.length, 1, 'nenhum pedido recusado abriu sessao');
+  assert.deepStrictEqual(p.sdk.consultas[0].recebidas, ['oi'], 'nem mandou mensagem');
+  assert.strictEqual(p.sdk.consultas[0].abortado, false, 'nem fechou');
+});
+
+test('ao vivo, fase 4: o /gancho ignora a nota da sessao aberta pelo painel, que ja manda os eventos dela', async function (t) {
+  const p = await vivoComSdk(t);
+  await rede.abrirAba(t, p.porta);
+  const id = (await abrir(p.porta, { pasta: p.pasta, texto: 'oi' })).json.id;
+  const antes = (await rede.dados(p.porta)).json;
+  for (const evento of ['PermissionRequest', 'UserPromptSubmit', 'Stop']) {
+    const r = await rede.gancho(p.porta, Object.assign({}, PEDE, { sessao: id, evento, prompt: 'duplicada' }));
+    assert.deepStrictEqual([r.status, r.json], [200, { segurar: false }], evento);
+  }
+  const depois = (await rede.dados(p.porta)).json;
+  assert.strictEqual(depois.seq, antes.seq, 'nenhum evento novo');
+  // o tempo no estado anda com o relogio; o resto da mesa fica igual
+  const semRelogio = function (m) { return Object.assign({}, m, { minutosNoEstado: 0 }); };
+  assert.deepStrictEqual(semRelogio(mesaDe(depois, id)), semRelogio(mesaDe(antes, id)));
+});
+
+test('ao vivo, fase 4: o servidor que fecha encerra as sessoes do painel', async function (t) {
+  const p = await vivoComSdk(t);
+  const aba = await rede.abrirAba(t, p.porta);
+  const id = (await abrir(p.porta, { pasta: p.pasta, texto: 'oi' })).json.id;
+  // so o close: a aba ainda le o que o fechar manda antes do fim do fluxo
+  p.servidor.close();
+  assert.strictEqual(p.sdk.consultas[0].abortado, true, 'o processo da sessao para');
+  await aba.esperar(function (e) { return e.tipo === 'estado' && e.dado.sessao === id && e.dado.estado === 'concluida'; },
+    'a mesa encerrada');
+});
+
+test('ao vivo, fase 4: o /abrir que chega depois do fechar recusa e nao abre sessao', async function (t) {
+  const { criarVivo } = require(path.join(__dirname, '..', 'scripts', 'lib', 'painel-rotas.js'));
+  const { EventEmitter } = require('events');
+  const sdk = sdkFalso();
+  const pasta = pastaTemporaria(t);
+  const rotas = criarVivo({ token: rede.TOKEN, chave: rede.CHAVE, sdk: { modulo: sdk }, confiada: function () { return true; },
+    cabecalhos: function (x) { return x; } });
+  const porta = 47998;
+  const req = Object.assign(new EventEmitter(), { method: 'POST', resume: function () {},
+    headers: { cookie: rede.cookie(porta), 'x-painel': '1' } });
+  const resposta = {};
+  const res = { writeHead: function (s) { resposta.status = s; }, end: function (x) { resposta.corpo = x; } };
+  assert.strictEqual(rotas.atender(req, res, '/abrir', new URLSearchParams(''), porta), true);
+  rotas.fechar();
+  req.emit('data', Buffer.from(JSON.stringify({ pasta, texto: 'oi' })));
+  req.emit('end');
+  assert.strictEqual(resposta.status, 503, resposta.corpo);
+  assert.strictEqual(JSON.parse(resposta.corpo).recusa, 'fechando');
+  assert.strictEqual(sdk.consultas.length, 0);
+});
+
 // Fase 5 (D961), passo P4: a subida com --tailscale, no mesmo processo, com um `tailscale` de mentira que anota cada
 // chamada, a pasta de config num diretorio temporario (nunca a do usuario) e o que roda ao sair guardado para o teste.
 const STATUS_TS = { BackendState: 'Running', Self: { DNSName: 'Central.Exemplo.ts.net.' }, CertDomains: ['central.exemplo.ts.net'] };
@@ -1392,6 +1589,8 @@ function tailscaleFalso(respostas) {
   }
   return { executar, chamadas };
 }
+// O `buscarSdk` padrao daqui devolve o SDK faltando (SEM_SDK), e os testes da fase 5 nao abrem sessao; os da fase 4
+// passam o seu em `opcoes`, que sobrescreve este.
 function subirComRede(t, extra) {
   const x = extra || {};
   const env = x.env || { CLAUDE_CONFIG_DIR: pastaTemporaria(t) };
@@ -1400,7 +1599,7 @@ function subirComRede(t, extra) {
   return rede.comPrazo(new Promise(function (resolver) {
     painel.subirAoVivo(0, Object.assign({ tailscale: true, env, executar: ts.executar, pidVivo: function () { return false; },
       escrever: function (s) { r.saida += s; }, errar: function (s) { r.erros += s; }, sair: function (c) { r.codigo = c; },
-      aoSair: function (f) { r.aoSair.push(f); },
+      aoSair: function (f) { r.aoSair.push(f); }, buscarSdk: function () { return { motivo: SEM_SDK }; },
       pronto: function (info) {
         r.info = info;
         if (info.servidor) t.after(function () { info.servidor.closeAllConnections(); info.servidor.close(); });
@@ -1428,6 +1627,7 @@ test('pela linha de comando, fase 5: --tailscale publica na 443 depois do listen
   const chave = (/\?chave=([0-9a-f]{64}) /.exec(r.saida) || [])[1];
   assert.ok(chave, r.saida);
   assert.strictEqual(r.saida, 'painel: http://127.0.0.1:' + p + '/?chave=' + chave + ' (ao vivo nesta maquina; Ctrl+C para parar)\n' +
+    'Abrir sessao pelo painel: desligado (' + SEM_SDK + ')\n' +
     'painel na rede Tailscale: https://central.exemplo.ts.net/?chave=' + chave + ' (o celular e as maquinas da sua rede)\n' +
     'codigo desta maquina, para o --ligar-a das outras: ' + codigo + '\n');
   assert.ok(!r.saida.includes(ponteDoPainel.ler(r.env).token), 'o token nunca vai para a saida');
@@ -1436,8 +1636,8 @@ test('pela linha de comando, fase 5: --tailscale publica na 443 depois do listen
   assert.strictEqual((await pedidoCru(p, 'GET /?chave=' + chave + ' HTTP/1.1', 'central.exemplo.ts.net:443')).status, 302);
   assert.strictEqual((await pedidoCru(p, 'GET / HTTP/1.1', 'central.exemplo.ts.net:8443')).status, 403);
   assert.strictEqual((await pedidoCru(p, 'GET / HTTP/1.1', 'outra.exemplo.ts.net')).status, 403);
-  // ao sair: tira a publicacao uma vez so e apaga os registros
-  assert.strictEqual(r.aoSair.length, 2);
+  // ao sair: tira a publicacao uma vez so, apaga os registros e fecha o servidor
+  assert.strictEqual(r.aoSair.length, 3);
   sairDoTeste(r);
   sairDoTeste(r);
   assert.deepStrictEqual(r.ts.chamadas.slice(3), [TIRAR]);
@@ -1547,12 +1747,75 @@ test('pela linha de comando, fase 5: o `off` que falha ao sair deixa o registro 
 
 test('pela linha de comando, fase 5: sem --tailscale nada chama o Tailscale nem grava o codigo (R1)', async function (t) {
   const r = await subirComRede(t, { opcoes: { tailscale: false } });
-  assert.deepStrictEqual([r.erros, r.codigo, r.ts.chamadas, r.aoSair.length], ['', 0, [], 1]);
-  assert.match(r.saida, /^painel: http:\/\/127\.0\.0\.1:\d+\/\?chave=[0-9a-f]{64} \(ao vivo nesta maquina; Ctrl\+C para parar\)\n$/);
+  assert.deepStrictEqual([r.erros, r.codigo, r.ts.chamadas, r.aoSair.length], ['', 0, [], 2]);
+  assert.match(r.saida, /^painel: http:\/\/127\.0\.0\.1:\d+\/\?chave=[0-9a-f]{64} \(ao vivo nesta maquina; Ctrl\+C para parar\)\nAbrir sessao pelo painel: desligado \(SDK do Claude/);
+  assert.strictEqual(r.saida.split('\n').length, 3, 'so as duas linhas: ' + r.saida);
   assert.deepStrictEqual(arquivos(r.env), ['ponte.json']);
   assert.strictEqual((await pedidoCru(r.info.porta, 'GET / HTTP/1.1', 'central.exemplo.ts.net')).status, 403);
   sairDoTeste(r);
   assert.deepStrictEqual(arquivos(r.env), []);
+});
+
+test('pela linha de comando, fase 4: o ao vivo com o SDK diz que abre sessao, passa o ambiente e fecha a sessao ao sair (R1, R7)', async function (t) {
+  const sdk = sdkFalso();
+  const config = pastaTemporaria(t);
+  const pasta = pastaTemporaria(t);
+  // a pasta aceita no terminal, no .claude.json da pasta de config que o painel recebeu
+  fs.writeFileSync(path.join(config, '.claude.json'), JSON.stringify({ projects: { [pasta]: { hasTrustDialogAccepted: true } } }));
+  const env = { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_EXECPATH: path.join(config, 'claude.exe') };
+  let buscadoCom = null;
+  const r = await subirComRede(t, { env, opcoes: { tailscale: false,
+    buscarSdk: function (e) { buscadoCom = e; return Promise.resolve({ modulo: sdk }); } } });
+  assert.strictEqual(buscadoCom, env, 'procura o SDK com o ambiente do painel');
+  assert.deepStrictEqual([r.erros, r.codigo], ['', 0]);
+  const chave = (/\?chave=([0-9a-f]{64}) /.exec(r.saida) || [])[1];
+  assert.strictEqual(r.saida, 'painel: http://127.0.0.1:' + r.info.porta + '/?chave=' + chave +
+    ' (ao vivo nesta maquina; Ctrl+C para parar)\nAbrir sessao pelo painel: ligado\n');
+  const cab = { Cookie: rede.cookie(r.info.porta, chave) };
+  const dados = await rede.pedir(r.info.porta, { caminho: '/dados.json', cabecalhos: cab });
+  assert.deepStrictEqual(JSON.parse(dados.texto).sdk, { ok: true });
+  const a = await rede.daAba(r.info.porta, '/abrir', { pasta, texto: 'oi' }, cab);
+  assert.strictEqual(a.status, 200, a.texto);
+  const c = sdk.consultas[0];
+  assert.deepStrictEqual([c.options.pathToClaudeCodeExecutable, c.options.env.CLAUDE_CONFIG_DIR, c.options.env.SWORN_PAINEL_SESSAO],
+    [env.CLAUDE_CODE_EXECPATH, config, a.json.id], 'o claude do terminal e o ambiente do painel');
+  sairDoTeste(r);
+  assert.strictEqual(c.abortado, true, 'o Ctrl+C fecha a sessao aberta');
+});
+
+test('pela linha de comando, fase 4: sem o SDK o ao vivo sobe e diz por que nao abre sessao, e como ligar (R1)', async function (t) {
+  const casos = [
+    [{ motivo: SEM_SDK }, 'desligado (' + SEM_SDK + ')'],
+    [{ motivo: 'o SDK do Claude em /x nao carregou (quebrado)' },
+      'desligado (o SDK do Claude em /x nao carregou (quebrado)). Para ligar: npm install -g @anthropic-ai/claude-agent-sdk, ou SWORN_PAINEL_SDK=<pasta do SDK>'],
+    [{ rejeita: new Error('explodiu') }, 'desligado (nao deu para carregar o SDK do Claude (explodiu)). Para ligar: npm install -g @anthropic-ai/claude-agent-sdk, ou SWORN_PAINEL_SDK=<pasta do SDK>'],
+    // o que rejeita sem um Error: o texto lancado vale; sem texto nenhum, a reserva
+    [{ rejeita: 'quebrou' }, 'desligado (nao deu para carregar o SDK do Claude (quebrou)). Para ligar: npm install -g @anthropic-ai/claude-agent-sdk, ou SWORN_PAINEL_SDK=<pasta do SDK>'],
+    [{ rejeita: undefined }, 'desligado (nao deu para carregar o SDK do Claude (sem detalhe)). Para ligar: npm install -g @anthropic-ai/claude-agent-sdk, ou SWORN_PAINEL_SDK=<pasta do SDK>'],
+  ];
+  for (const [resposta, linha] of casos) {
+    const r = await subirComRede(t, { opcoes: { tailscale: false, buscarSdk: function () {
+      return 'rejeita' in resposta ? Promise.reject(resposta.rejeita) : resposta;
+    } } });
+    assert.deepStrictEqual([r.erros, r.codigo, r.info.ok], ['', 0, true], linha);
+    assert.strictEqual(r.saida.split('\n')[1], 'Abrir sessao pelo painel: ' + linha);
+    const chave = (/\?chave=([0-9a-f]{64}) /.exec(r.saida) || [])[1];
+    const d = await rede.pedir(r.info.porta, { caminho: '/dados.json', cabecalhos: { Cookie: rede.cookie(r.info.porta, chave) } });
+    assert.strictEqual(JSON.parse(d.texto).sdk.ok, false);
+    sairDoTeste(r);
+  }
+});
+
+test('pela linha de comando, fase 4: o erro que a subida lanca depois de procurar o SDK vira a falha dita, sem ponte', async function (t) {
+  const config = pastaTemporaria(t);
+  // o ambiente que explode quando a subida le o caminho do claude, ja depois do SDK procurado
+  const env = new Proxy({ CLAUDE_CONFIG_DIR: config }, { get: function (alvo, k) {
+    if (k === 'CLAUDE_CODE_EXECPATH') throw new Error('ambiente ilegivel');
+    return alvo[k];
+  } });
+  const r = await subirComRede(t, { env, opcoes: { tailscale: false } });
+  assert.deepStrictEqual([r.erros, r.codigo, r.info.ok, r.saida], ['ERRO: o painel nao subiu (ambiente ilegivel)\n', 1, false, '']);
+  assert.deepStrictEqual(arquivos({ CLAUDE_CONFIG_DIR: config }), []);
 });
 
 test('pela linha de comando, fase 5: --novo-codigo troca o codigo e diz o que muda; vai sozinho (R4)', async function (t) {

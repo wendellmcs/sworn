@@ -22,6 +22,9 @@
   const SEM_A_CHAVE = 'O painel não reconheceu esta aba: abra-o de novo pelo endereço com a chave que o terminal mostrou ' +
     'ao iniciar o painel.';
   const ENVIANDO = 'Enviando a decisão à sessão…';
+  const INSTALAR_O_SDK = 'npm install -g @anthropic-ai/claude-agent-sdk';
+  // A sessao aberta pelo painel que ainda nao disse o modelo: o SDK so o conta na 1a mensagem.
+  const INICIANDO = 'Iniciando…';
   const SELO = { 'ao-vivo': 'Ao vivo · esta máquina', prototipo: 'Protótipo · dados simulados' };
   const ICONES = {
     precisa: ['M12 3.5 2.8 19.5h18.4z', 'M12 10v4', 'M12 16.8h.01'],
@@ -78,6 +81,17 @@
   // passou ({ pedido, texto, semBotoes }), que vale enquanto o pedido for o mesmo.
   const decidindo = new Set();
   const notas = new Map();
+  // Ao vivo, nas sessoes abertas pelo painel: as que pediram para fechar e esperam o 'concluida' (e o erro do fechar
+  // que falhou, na mesa), as que tem resposta escrita a caminho do servidor e, por pedido de escolha multipla, os
+  // indices marcados.
+  const fechando = new Set();
+  const errosDaMesa = new Map();
+  // As que o servidor disse nao ter mais (404 sem-sessao): o Fechar nao volta nelas.
+  const semServidor = new Set();
+  const PRAZO_DO_FECHAR = 30000;
+  const respondendo = new Set();
+  const marcadas = new Map();
+  let abrindo = false;
   // O id desta aba, que o servidor usa para saber se ha painel olhando (POST /presenca).
   const idDaAba = window.crypto && typeof window.crypto.randomUUID === 'function'
     ? window.crypto.randomUUID()
@@ -156,7 +170,13 @@
   // pedido que saiu da fila, o primeiro que ficou, ou a caixa vazia.
   function reservaDoFoco(chave) {
     if ($('lateral').open) return $('lateral-titulo');
-    if (chave.startsWith('abrir:')) return chips.get(filtro);
+    // O Fechar que saiu da mesa (a sessao concluiu): o foco fica na mesma mesa, no nome dela.
+    // Pela lista, nao por seletor: o id da sessao e dado e pode trazer aspas.
+    if (chave.startsWith('fechar:')) {
+      const alvo = 'abrir:' + chave.slice('fechar:'.length);
+      for (const n of document.querySelectorAll('[data-foco]')) if (n.dataset.foco === alvo && visivel(n)) return n;
+    }
+    if (chave.startsWith('abrir:') || chave.startsWith('fechar:')) return chips.get(filtro);
     const primeiro = $('fila-lista').querySelector('[data-foco^="fila:"]');
     return primeiro && visivel(primeiro) ? primeiro : $('fila');
   }
@@ -502,10 +522,10 @@
       partes.push(aviso);
     }
 
-    const modelo = E.nomeDoModelo(s.modelo);
+    const modelo = nomeDoAgente(s);
     const agente = el('div', 'mesa__agente');
-    // Array.from separa por caractere, nao por metade de um emoji.
-    const avatar = el('span', 'avatar', Array.from(modelo)[0]);
+    // Array.from separa por caractere, nao por metade de um emoji. A que inicia ainda nao tem inicial de modelo.
+    const avatar = el('span', 'avatar', modelo === INICIANDO ? '…' : Array.from(modelo)[0]);
     avatar.setAttribute('aria-hidden', 'true');
     avatar.appendChild(el('span', 'avatar__luz'));
     const quem = el('div', 'mesa__quem');
@@ -517,11 +537,164 @@
     custo.append(soLeitor('Custo: '), document.createTextNode(E.custoDaSessao(s)));
     dados.append(custo, el('span', 'num', E.resumoDosArquivos(s.arquivos)));
 
-    const limite = el('p', 'mesa__limite');
-    limite.append(icone(E.podeResponder(s) ? 'painel' : 'terminal'), el('span', null, E.limiteDaMesa(s)));
+    // Ao vivo, a sessao do painel que terminou nao recebe mais nada daqui: no lugar do limite, como retoma-la.
+    const terminou = daSessaoAoVivo(s) && s.estado === 'concluida';
+    const limite = el('p', terminou ? 'mesa__limite mesa__retomar' : 'mesa__limite');
+    const textoDoLimite = el('span');
+    if (terminou) textoDoLimite.append('Esta sessão terminou. ', ...retomarNaTela(s));
+    else textoDoLimite.textContent = E.limiteDaMesa(s);
+    limite.append(icone(E.podeResponder(s) && !terminou ? 'painel' : 'terminal'), textoDoLimite);
 
     partes.push(agente, dados, limite);
+    // A que o servidor ja nao tem nao volta a oferecer o Fechar: o clique so daria o mesmo erro.
+    if (daSessaoAoVivo(s) && !terminou && !semServidor.has(s.id)) partes.push(botaoDeFechar(s));
+    if (daSessaoAoVivo(s) && !terminou && errosDaMesa.has(s.id)) partes.push(el('p', 'mesa__erro', errosDaMesa.get(s.id)));
     mesa.replaceChildren(...partes);
+  }
+
+  // O modelo da sessao; a aberta pelo painel que ainda nao o disse esta iniciando, nao sem modelo.
+  function nomeDoAgente(s) {
+    if (s.origem === 'painel' && !temTexto(s.modelo) && !s.conversa.length && s.estado !== 'concluida') return INICIANDO;
+    return E.nomeDoModelo(s.modelo);
+  }
+
+  // A sessao que o painel abriu e o servidor ao vivo segura: so ela fecha e retoma por aqui.
+  function daSessaoAoVivo(s) { return modo === 'ao-vivo' && s.origem === 'painel'; }
+
+  // Os dois comandos que retomam a sessao no terminal, na pasta dela (o claude --resume so acha a sessao de la), ou
+  // null quando a pasta ou o id nao cabem num comando copiavel sem risco: aspas, $, crase, ! ou quebra de linha.
+  const SEGURO_NO_SHELL = /^[^"$`!\r\n]+$/;
+  const ID_DE_SESSAO = /^[A-Za-z0-9_-]+$/;
+  function comandosDeRetomar(s) {
+    if (!temTexto(s.projeto) || !SEGURO_NO_SHELL.test(s.projeto) || !ID_DE_SESSAO.test(String(s.id))) return null;
+    return ['cd "' + s.projeto + '"', 'claude --resume ' + s.id];
+  }
+  const RETOMAR_SEM_COMANDO = 'abra um terminal na pasta da sessão e rode claude --resume, que lista as sessões dali.';
+  function retomarNaTela(s) {
+    const c = comandosDeRetomar(s);
+    if (!c) return ['Para retomar, ' + RETOMAR_SEM_COMANDO];
+    return ['Para retomar no terminal: ', el('code', 'codigo', c[0]), ' e depois ', el('code', 'codigo', c[1])];
+  }
+  function retomarEmTexto(s) {
+    const c = comandosDeRetomar(s);
+    return c ? 'retome no terminal: ' + c[0] + ' e depois ' + c[1] : RETOMAR_SEM_COMANDO;
+  }
+
+  // O formulario esperando o servidor: aria-busy nele e aria-disabled no botao (o foco segue no botao, e o clique
+  // repetido nao manda nada).
+  function marcarOcupado(form, botao, ocupado) {
+    if (ocupado) {
+      form.setAttribute('aria-busy', 'true');
+      botao.setAttribute('aria-disabled', 'true');
+    } else {
+      form.removeAttribute('aria-busy');
+      botao.removeAttribute('aria-disabled');
+    }
+  }
+
+  // Ao vivo, o texto enviado com um pedido esperando responde a ele: o aviso diz como, antes de enviar.
+  function avisoDoCampo(p) {
+    if (p.tipo === 'pergunta') return 'Enviar agora responde a pergunta com o seu texto.';
+    const alvo = E.alvoDoPedido(p);
+    return 'Enviar agora nega o pedido' + (alvo ? ' (' + alvo.valor + ')' : '') + ' e manda o texto como motivo.';
+  }
+
+  // Fechar nao pede confirmacao: a sessao fechada volta pelo claude --resume. Pedido o fechar, o botao fica ocupado ate
+  // o 'concluida' chegar, e o clique repetido nao manda nada.
+  function botaoDeFechar(s) {
+    const rotulo = fechando.has(s.id) ? 'Fechando…' : 'Fechar sessão';
+    const b = el('button', 'botao mesa__fechar', rotulo);
+    b.type = 'button';
+    b.dataset.foco = 'fechar:' + s.id;
+    // O nome acessivel comeca pelo texto visivel (WCAG 2.5.3): quem fala "Fechar sessão" acha o botao.
+    b.setAttribute('aria-label', rotulo + ' ' + s.nome);
+    if (fechando.has(s.id)) {
+      b.setAttribute('aria-disabled', 'true');
+      b.setAttribute('aria-busy', 'true');
+    }
+    b.addEventListener('click', function () { fecharSessao(s.id); });
+    return b;
+  }
+
+  // A mesa de `id` desenhada de novo, com o foco onde estava.
+  function refazerMesa(id) {
+    const mesa = mesas.get(id);
+    const s = E.sessao(st, id);
+    if (!mesa || !s) return;
+    const foco = chaveDoFoco();
+    preencherMesa(mesa, s);
+    restaurarFoco(foco);
+  }
+
+  function fecharSessao(id) {
+    if (fechando.has(id)) return;
+    fechando.add(id);
+    errosDaMesa.delete(id);
+    refazerMesa(id);
+    postar('fechar', { sessao: id }).then(function (r) {
+      if (r.ok && r.corpo.ok === true) {
+        // O botao segue ocupado ate o 'concluida' chegar pelo SSE (o depois tira o id de fechando); sem ele no prazo, o
+        // botao volta com o aviso.
+        anunciar('A sessão está fechando…');
+        setTimeout(function () {
+          if (!fechando.has(id)) return;
+          fechando.delete(id);
+          const s = E.sessao(st, id);
+          if (s && s.estado === 'concluida') return;
+          falharNaMesa(id, 'A sessão não confirmou que fechou em ' + PRAZO_DO_FECHAR / 1000 + ' segundos: recarregue a ' +
+            'página para ver o estado dela, ou tente fechar de novo.');
+        }, PRAZO_DO_FECHAR);
+        return;
+      }
+      fechando.delete(id);
+      if (r.status === 404 && r.corpo.recusa === 'sem-sessao') {
+        semServidor.add(id);
+        falharNaMesa(id, 'O servidor não tem mais esta sessão aberta: ela já terminou. Recarregue a página para ver o ' +
+          'estado final.');
+        return;
+      }
+      if (temTexto(r.corpo.motivo)) { falharNaMesa(id, frase(r.corpo.motivo)); return; }
+      console.warn('painel: o servidor recusou fechar a sessão, código ' + r.status);
+      if (r.status === 401 || r.status === 403) { falharNaMesa(id, SEM_A_CHAVE); return; }
+      falharNaMesa(id, 'O servidor do painel recusou fechar (código ' + r.status + '): recarregue a página e tente de novo.');
+    }, function (erro) {
+      fechando.delete(id);
+      if (prazoVenceu(erro)) {
+        console.warn('painel: o servidor não respondeu ao fechar no prazo', erro);
+        falharNaMesa(id, 'O servidor do painel demorou a responder: veja se a mesa passou a Concluída antes de tentar de novo.');
+        return;
+      }
+      console.warn('painel: o pedido de fechar não chegou ao servidor', erro);
+      falharNaMesa(id, 'O pedido de fechar não chegou ao servidor do painel: confira no terminal se ele está rodando e ' +
+        'tente de novo.');
+    });
+  }
+
+  function falharNaMesa(id, texto) {
+    errosDaMesa.set(id, texto);
+    refazerMesa(id);
+    anunciar(texto);
+  }
+
+  // O texto do servidor vem sem o ponto final; o que ja termina numa pontuacao fica como esta.
+  function frase(t) {
+    const s = String(t).trim();
+    return /[.!?…]$/.test(s) ? s : s + '.';
+  }
+
+  function prazoVenceu(erro) { return Boolean(erro) && (erro.name === 'TimeoutError' || erro.name === 'AbortError'); }
+
+  // O POST ao servidor ao vivo, com o prazo: devolve o status e o corpo (o corpo que nao e JSON vira {}). A falha de
+  // rede e o prazo vencido rejeitam, como no fetch.
+  function postar(url, corpo) {
+    const opcoes = { method: 'POST', headers: CABECALHOS, cache: 'no-store', body: JSON.stringify(corpo) };
+    const prazo = prazoDoPedido();
+    if (prazo) opcoes.signal = prazo;
+    return fetch(url, opcoes).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (c) {
+        return { ok: r.ok, status: r.status, corpo: c && typeof c === 'object' ? c : {} };
+      });
+    });
   }
 
   // ---- a visao de equipe ----
@@ -599,7 +772,7 @@
     estado.dataset.estado = s.estado;
     estado.replaceChildren(icone(s.estado), el('span', 'lateral__rotulo', E.rotuloDoEstado(s.estado)),
       tempo(s, 'lateral__tempo'),
-      el('span', 'lateral__quem', E.nomeDoModelo(s.modelo) + ' · ' + nomeDaMaquina(s) + (semSinal ? ', sem sinal' : '')));
+      el('span', 'lateral__quem', nomeDoAgente(s) + ' · ' + nomeDaMaquina(s) + (semSinal ? ', sem sinal' : '')));
     $('lateral-tarefa').replaceChildren(soLeitor('Tarefa: '), document.createTextNode(s.tarefa || 'sem tarefa escrita'));
     preencherPedido(s, semSinal);
     preencherConversa(s);
@@ -618,6 +791,43 @@
     b.addEventListener('click', function () {
       if (b.getAttribute('aria-disabled') === 'true') return;
       decidirAgora(escolha);
+    });
+    return b;
+  }
+
+  // Na pergunta de escolha multipla, cada opcao marca e desmarca (aria-pressed); o "Enviar escolhas" decide.
+  function escolhasDe(pedido) {
+    if (!marcadas.has(pedido)) marcadas.set(pedido, new Set());
+    return marcadas.get(pedido);
+  }
+
+  function botaoDeMarcar(pedido, rotulo, i, semSinal, ocupado) {
+    const escolhas = escolhasDe(pedido);
+    const b = el('button', 'botao botao--alterna', rotulo);
+    b.type = 'button';
+    b.dataset.foco = 'opcao:' + i;
+    b.setAttribute('aria-pressed', escolhas.has(i) ? 'true' : 'false');
+    b.disabled = semSinal;
+    if (ocupado) b.setAttribute('aria-disabled', 'true');
+    b.addEventListener('click', function () {
+      if (b.getAttribute('aria-disabled') === 'true') return;
+      if (escolhas.has(i)) escolhas.delete(i); else escolhas.add(i);
+      refazerLateral(aberta);
+    });
+    return b;
+  }
+
+  function botaoDeEnviarEscolhas(pedido, semSinal, ocupado) {
+    const escolhas = escolhasDe(pedido);
+    const b = el('button', 'botao botao--primario decisao__enviar', 'Enviar escolhas');
+    b.type = 'button';
+    b.dataset.foco = 'decidir:enviar';
+    b.disabled = semSinal;
+    // Sem escolha, aria-disabled e nao disabled: o botao segue no Tab, e o leitor de tela diz que ainda nao vale.
+    if (ocupado || !escolhas.size) b.setAttribute('aria-disabled', 'true');
+    b.addEventListener('click', function () {
+      if (b.getAttribute('aria-disabled') === 'true') return;
+      decidirAgora(Array.from(escolhas).sort(function (a, c) { return a - c; }));
     });
     return b;
   }
@@ -675,6 +885,15 @@
       // Aqui so chega a pergunta da sessao do painel: a do terminal saiu acima.
       const opcoes = Array.isArray(p.opcoes) ? p.opcoes : [];
       acoes.setAttribute('role', 'group');
+      if (p.multi === true && opcoes.length && temTexto(p.id)) {
+        acoes.setAttribute('aria-label', 'Escolha uma ou mais opções');
+        opcoes.forEach(function (o, i) { acoes.appendChild(botaoDeMarcar(p.id, E.rotuloDaOpcao(o), i, semSinal, ocupado)); });
+        partes.push(acoes, botaoDeEnviarEscolhas(p.id, semSinal, ocupado));
+        if (ocupado) partes.push(el('p', 'pedido__limite', ENVIANDO));
+        else if (!escolhasDe(p.id).size) partes.push(el('p', 'pedido__limite', 'Marque ao menos uma opção para enviar.'));
+        caixa.replaceChildren(...partes);
+        return;
+      }
       acoes.setAttribute('aria-label', 'Escolha uma opção');
       opcoes.forEach(function (o, i) { acoes.appendChild(botaoDeDecisao(E.rotuloDaOpcao(o), i, false, semSinal, ocupado)); });
       if (!opcoes.length) partes.push(el('p', 'bloco__nota', 'A pergunta veio sem opções: responda por escrito, abaixo.'));
@@ -696,8 +915,11 @@
 
   function decidirAgora(escolha) {
     if (modo === 'ao-vivo') { decidirNoServidor(escolha); return; }
+    const s = E.sessao(st, aberta);
+    const pedido = s && s.pedido ? s.pedido.id : undefined;
     const r = E.decidir(st, aberta, escolha, Date.now());
     if (!r.mudou.length) { pedidoMudou(); return; }
+    marcadas.delete(pedido);
     depois(r);
   }
 
@@ -724,17 +946,11 @@
     decidindo.add(pedido);
     refazerLateral(id);
     anunciar(ENVIANDO);
-    const opcoes = { method: 'POST', headers: CABECALHOS, cache: 'no-store',
-      body: JSON.stringify({ pedido: pedido, sessao: id, escolha: escolha }) };
-    const prazo = prazoDaCarga();
-    if (prazo) opcoes.signal = prazo;
-    fetch('decidir', opcoes)
-      .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (corpo) { return { ok: r.ok, status: r.status, corpo: corpo || {} }; });
-      })
+    postar('decidir', { pedido: pedido, sessao: id, escolha: escolha })
       .then(function (r) {
         decidindo.delete(pedido);
         if (r.ok && r.corpo.ok === true) {
+          marcadas.delete(pedido);
           depois(E.aplicar(st, { tipo: 'decisao', sessao: id, pedido: pedido, escolha: escolha }, Date.now()));
           refazerLateral(id);
           return;
@@ -745,10 +961,16 @@
           anunciar(VOLTOU);
           return;
         }
-        // O 409 nao diz quem decidiu nem o que: a conversa da sessao mostra o que veio depois.
-        if (r.status === 409 && r.corpo.motivo === 'decidido') {
+        // O 409 nao diz quem decidiu nem o que: a conversa da sessao mostra o que veio depois. A sessao aberta pelo
+        // painel diz o mesmo pela recusa 'ja-decidido'.
+        if (r.status === 409 && (r.corpo.motivo === 'decidido' || r.corpo.recusa === 'ja-decidido')) {
           recusarDecisao(id, pedido, 'Este pedido já foi decidido (nesta aba ou em outra): veja na conversa da sessão o ' +
             'que ela fez.', true);
+          return;
+        }
+        // A sessao do painel que o servidor nao tem mais aberta terminou: decidir de novo nao chega a ninguem.
+        if (r.status === 404 && r.corpo.recusa === 'sem-sessao') {
+          recusarDecisao(id, pedido, 'Esta sessão já terminou: a decisão não chegou a ela.', true);
           return;
         }
         console.warn('painel: o servidor recusou a decisão, código ' + r.status);
@@ -760,7 +982,7 @@
         decidindo.delete(pedido);
         // O prazo que vence nao diz se o servidor recebeu: a tela nao afirma que a decisao nao chegou. Decidir de novo
         // e seguro, porque o pedido ja decidido volta com o 409 'decidido'.
-        if (erro && (erro.name === 'TimeoutError' || erro.name === 'AbortError')) {
+        if (prazoVenceu(erro)) {
           console.warn('painel: o servidor não respondeu à decisão no prazo', erro);
           recusarDecisao(id, pedido, SEM_RESPOSTA, false);
           return;
@@ -791,10 +1013,21 @@
   }
 
   function preencherResposta(s, semSinal) {
-    const pode = E.podeResponder(s);
+    // Ao vivo, a sessao do painel que terminou nao recebe mais nada daqui: o lugar do campo diz como retoma-la.
+    const terminou = daSessaoAoVivo(s) && s.estado === 'concluida';
+    const pode = E.podeResponder(s) && !terminou;
     $('resposta').hidden = !pode;
     $('resposta-limite').hidden = pode;
-    $('resposta-limite').textContent = E.limiteDaMesa(s);
+    if (terminou) $('resposta-limite').replaceChildren('Esta sessão terminou. ', ...retomarNaTela(s));
+    else $('resposta-limite').textContent = E.limiteDaMesa(s);
+    const ocupada = respondendo.has(s.id);
+    const enviar = $('resposta-enviar');
+    enviar.textContent = ocupada ? 'Enviando…' : 'Enviar resposta';
+    marcarOcupado($('resposta'), enviar, ocupada);
+    const aviso = pode && daSessaoAoVivo(s) && s.estado === 'precisa' && s.pedido && !s.pedido.voltou
+      ? avisoDoCampo(s.pedido) : '';
+    $('resposta-aviso').textContent = aviso;
+    $('resposta-aviso').hidden = !aviso;
     $('resposta-enviar').disabled = semSinal;
     $('resposta-semsinal').hidden = !semSinal;
     $('resposta-semsinal').textContent = semSinal
@@ -895,6 +1128,7 @@
     e.preventDefault();
     const s = E.sessao(st, aberta);
     if (!s) return;
+    if (modo === 'ao-vivo') { responderNoServidor(s); return; }
     const campo = $('resposta-texto');
     const r = E.responder(st, aberta, campo.value, Date.now());
     if (!r.mudou.length) {
@@ -905,6 +1139,60 @@
     rascunhos.delete(aberta);
     limparErro();
     depois(r);
+  }
+
+  // Ao vivo, a resposta vai ao servidor, que a entrega a sessao (como resposta ao pedido que espera, ou como a proxima
+  // mensagem) e difunde a fala: a conversa so muda quando ela chega pelo SSE. O texto fica no campo ate o servidor
+  // aceitar.
+  function responderNoServidor(s) {
+    const id = s.id;
+    if (respondendo.has(id)) return;
+    const campo = $('resposta-texto');
+    const texto = campo.value.trim();
+    const recusa = E.recusaDaResposta(st, s, texto);
+    if (recusa) { mostrarErro(textoDaRecusa(s, recusa)); return; }
+    respondendo.add(id);
+    limparErro();
+    refazerLateral(id);
+    postar('responder', { sessao: id, texto: texto }).then(function (r) {
+      respondendo.delete(id);
+      if (r.ok && r.corpo.ok === true) {
+        // O que o dono escreveu depois de enviar fica: so o texto enviado sai do campo e do rascunho.
+        if ((rascunhos.get(id) || '').trim() === texto) rascunhos.delete(id);
+        if (aberta === id && campo.value.trim() === texto) campo.value = '';
+        refazerLateral(id);
+        anunciar('Resposta enviada à sessão.');
+        return;
+      }
+      if (temTexto(r.corpo.motivo)) { falharNaResposta(id, frase(r.corpo.motivo)); return; }
+      if (r.status === 404 && r.corpo.recusa === 'sem-sessao') {
+        falharNaResposta(id, 'Esta sessão já terminou, e a resposta não chegou. O texto fica no campo; para seguir, ' +
+          retomarEmTexto(s));
+        return;
+      }
+      console.warn('painel: o servidor recusou a resposta, código ' + r.status);
+      if (r.status === 401 || r.status === 403) { falharNaResposta(id, SEM_A_CHAVE); return; }
+      falharNaResposta(id, 'O servidor do painel recusou a resposta (código ' + r.status + '). Copie o seu texto, ' +
+        'recarregue a página e tente de novo.');
+    }, function (erro) {
+      respondendo.delete(id);
+      if (prazoVenceu(erro)) {
+        console.warn('painel: o servidor não respondeu à resposta no prazo', erro);
+        falharNaResposta(id, 'O servidor do painel demorou a responder, e a resposta pode ter chegado: veja na conversa ' +
+          'antes de enviar de novo.');
+        return;
+      }
+      console.warn('painel: a resposta não chegou ao servidor', erro);
+      falharNaResposta(id, 'A resposta não chegou ao servidor do painel: confira no terminal se ele está rodando e envie ' +
+        'de novo. O texto fica no campo.');
+    });
+  }
+
+  // O erro so vai para o campo se o painel lateral ainda mostra a sessao; senao, o anuncio o diz.
+  function falharNaResposta(id, texto) {
+    refazerLateral(id);
+    if ($('lateral').open && aberta === id) mostrarErro(texto);
+    else anunciar(texto);
   }
 
   function montarLateral() {
@@ -958,6 +1246,11 @@
     for (const id of r.mudou) {
       const mesa = mesas.get(id);
       const s = E.sessao(st, id);
+      // A sessao que concluiu nao fecha mais: o Fechar ocupado e o erro dele saem com ela.
+      if (s && s.estado === 'concluida') {
+        fechando.delete(id);
+        errosDaMesa.delete(id);
+      }
       if (mesa && s) preencherMesa(mesa, s);
     }
     redesenhar();
@@ -1071,11 +1364,95 @@
 
   function buscarDados() {
     const opcoes = { cache: 'no-store' };
-    const prazo = prazoDaCarga();
+    const prazo = prazoDoPedido();
     if (prazo) opcoes.signal = prazo;
     return fetch('dados.json', opcoes).then(function (r) {
       if (!r.ok) { const erro = new Error('HTTP ' + r.status); erro.status = r.status; throw erro; }
       return r.json();
+    });
+  }
+
+  // Abrir sessao pelo painel: so ao vivo, e so quando o servidor diz do SDK (o servidor antigo nao diz, e la nao ha
+  // rota de abrir). Sem o SDK, o lugar do formulario diz por que e o que fazer.
+  function montarAbrir(dados) {
+    const sdk = modo === 'ao-vivo' && dados && dados.sdk && typeof dados.sdk === 'object' ? dados.sdk : null;
+    $('abrir').hidden = !sdk;
+    if (!sdk) return;
+    if (sdk.ok !== true) {
+      const motivo = temTexto(sdk.motivo) ? frase(sdk.motivo) : 'ele não foi encontrado.';
+      const partes = ['Abrir sessão pelo painel pede o Claude Agent SDK: ' + motivo];
+      // O motivo de pasta ou de variavel nao traz o comando de instalar; o de instalar e o de atualizar ja o trazem.
+      if (motivo.indexOf('npm install') < 0) partes.push(' Para instalar: ', el('code', 'codigo', INSTALAR_O_SDK), '.');
+      partes.push(' Depois, pare o painel (Ctrl+C) e rode de novo ', el('code', 'codigo', 'node scripts/painel.js'),
+        ': ele só procura o SDK quando começa.');
+      $('abrir-form').hidden = true;
+      $('abrir-semsdk').replaceChildren(...partes);
+      $('abrir-semsdk').hidden = false;
+      return;
+    }
+    $('abrir-form').hidden = false;
+    $('abrir-semsdk').hidden = true;
+    for (const id of ['abrir-pasta', 'abrir-texto']) {
+      $(id).addEventListener('input', function () {
+        if (!$(id).hasAttribute('aria-invalid')) return;
+        $(id).removeAttribute('aria-invalid');
+        $('abrir-erro').textContent = '';
+      });
+    }
+    $('abrir-form').addEventListener('submit', abrirSessao);
+  }
+
+  function errarAoAbrir(texto, campo) {
+    $('abrir-estado').textContent = '';
+    $('abrir-erro').textContent = texto;
+    for (const id of ['abrir-pasta', 'abrir-texto']) {
+      if (id === campo) $(id).setAttribute('aria-invalid', 'true'); else $(id).removeAttribute('aria-invalid');
+    }
+    // O erro do campo leva o foco a ele; o texto ja e lido pela regiao viva do abrir-erro.
+    if (campo) $(campo).focus();
+  }
+
+  function abrirSessao(e) {
+    e.preventDefault();
+    if (abrindo) return;
+    const pasta = $('abrir-pasta').value.trim();
+    const texto = $('abrir-texto').value.trim();
+    if (!pasta || !texto) {
+      const campo = !pasta ? 'abrir-pasta' : 'abrir-texto';
+      errarAoAbrir(!pasta ? 'Escreva o caminho da pasta do projeto.' : 'Escreva a primeira mensagem da sessão.', campo);
+      return;
+    }
+    errarAoAbrir('', null);
+    abrindo = true;
+    marcarOcupado($('abrir-form'), $('abrir-enviar'), true);
+    $('abrir-estado').textContent = 'Abrindo a sessão…';
+    function fim() { abrindo = false; marcarOcupado($('abrir-form'), $('abrir-enviar'), false); }
+    postar('abrir', { pasta: pasta, texto: texto }).then(function (r) {
+      fim();
+      if (r.ok && r.corpo.ok === true) {
+        $('abrir-pasta').value = '';
+        $('abrir-texto').value = '';
+        $('abrir-estado').textContent = 'Sessão aberta. A mesa dela entra no escritório em instantes; se não entrar, ' +
+          'recarregue a página.';
+        return;
+      }
+      const recusa = typeof r.corpo.recusa === 'string' ? r.corpo.recusa : '';
+      const campo = recusa.indexOf('pasta-') === 0 ? 'abrir-pasta' : recusa.indexOf('texto-') === 0 ? 'abrir-texto' : null;
+      if (temTexto(r.corpo.motivo)) { errarAoAbrir(frase(r.corpo.motivo), campo); return; }
+      console.warn('painel: o servidor recusou abrir a sessão, código ' + r.status);
+      if (r.status === 401 || r.status === 403) { errarAoAbrir(SEM_A_CHAVE, null); return; }
+      errarAoAbrir('O servidor do painel recusou abrir a sessão (código ' + r.status + '). Recarregue a página e tente ' +
+        'de novo.', campo);
+    }, function (erro) {
+      fim();
+      if (prazoVenceu(erro)) {
+        console.warn('painel: o servidor não respondeu ao abrir no prazo', erro);
+        errarAoAbrir('O servidor do painel demorou a responder, e a sessão pode ter aberto: veja se a mesa dela apareceu ' +
+          'no escritório antes de abrir de novo.', null);
+        return;
+      }
+      console.warn('painel: o pedido de abrir não chegou ao servidor', erro);
+      errarAoAbrir('O pedido de abrir a sessão não chegou ao servidor do painel: confira no terminal se ele está rodando e tente de novo.', null);
     });
   }
 
@@ -1094,6 +1471,7 @@
     if (carregando) carregando.remove();
     montarFiltro();
     montarSalas();
+    montarAbrir(dados);
     montarLateral();
     montarAvisos();
     redesenhar();
@@ -1120,8 +1498,8 @@
   const RODAR_O_SERVIDOR = 'Confira se o servidor do painel está rodando: no terminal, rode node scripts/painel.js (ou ' +
     'node scripts/painel.js --prototipo, para os dados simulados) e recarregue a página.';
   function causaDaCarga(erro) {
-    // AbortError e o prazo do navegador sem AbortSignal.timeout (prazoDaCarga): nada mais aborta a carga.
-    if (erro && (erro.name === 'TimeoutError' || erro.name === 'AbortError')) {
+    // AbortError e o prazo do navegador sem AbortSignal.timeout (prazoDoPedido): nada mais aborta a carga.
+    if (prazoVenceu(erro)) {
       return { motivo: 'o servidor não respondeu em ' + ESPERA_MS / 1000 + ' segundos', passo: RODAR_O_SERVIDOR };
     }
     if (erro && erro.name === 'SyntaxError') {
@@ -1140,9 +1518,9 @@
     return { motivo: 'o servidor não respondeu', passo: RODAR_O_SERVIDOR };
   }
 
-  // O prazo da carga: AbortSignal.timeout onde existe; no navegador que tem o resto e nao ele, um AbortController com o
+  // O prazo de cada pedido ao servidor: AbortSignal.timeout onde existe; no navegador que tem o resto e nao ele, um AbortController com o
   // mesmo prazo, que aborta com AbortError. Sem nenhum dos dois, a carga fica sem prazo, como antes de existirem.
-  function prazoDaCarga() {
+  function prazoDoPedido() {
     if (typeof AbortSignal === 'function' && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ESPERA_MS);
     if (typeof AbortController !== 'function') return undefined;
     const c = new AbortController();

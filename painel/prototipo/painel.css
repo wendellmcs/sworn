@@ -368,6 +368,47 @@ h2 { font-size: 0.9375rem; font-weight: 650; }
 .salas { display: grid; gap: 1.5rem; }
 .salas__vazia { font-size: 0.875rem; color: var(--texto-2); }
 
+/* ---- abrir sessao pelo painel (so ao vivo, com o SDK) ---- */
+.abrir {
+  display: grid;
+  gap: 0.625rem;
+  margin-bottom: 1.25rem;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--linha);
+  border-radius: var(--raio-g);
+  background: var(--superficie);
+}
+.abrir__titulo { margin: 0; font-size: 0.9375rem; font-weight: 650; }
+.abrir__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.625rem 1rem; }
+@media (min-width: 40rem) {
+  .abrir__form { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .abrir__erro,
+  .abrir__acoes { grid-column: 1 / -1; }
+}
+.abrir__campo { display: grid; gap: 0.25rem; align-content: start; min-width: 0; }
+.abrir__rotulo { font-size: 0.8125rem; font-weight: 550; }
+.abrir__entrada {
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--borda-campo);
+  border-radius: var(--raio-p);
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--texto);
+  background: var(--fundo);
+}
+.abrir__entrada--texto { min-height: 5rem; resize: vertical; }
+.abrir__entrada[aria-invalid="true"] { border-color: var(--cor-amber); }
+/* A dica e o estado ficam sobre a superficie: o texto-2, nao o texto-3, que la fica abaixo de 4,5:1. */
+.abrir__dica { font-size: 0.75rem; color: var(--texto-2); overflow-wrap: anywhere; }
+.abrir__erro { font-size: 0.8125rem; font-weight: 550; color: var(--cor-amber); overflow-wrap: anywhere; }
+.abrir__erro:empty { display: none; }
+.abrir__acoes { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 1rem; }
+.abrir__estado { font-size: 0.8125rem; color: var(--texto-2); overflow-wrap: anywhere; }
+.abrir__estado:empty { display: none; }
+.abrir__semsdk { font-size: 0.8125rem; color: var(--texto-2); overflow-wrap: anywhere; }
+
 /* A sala tem piso de planta baixa: a grade leve lembra o escritorio sem disputar com as mesas. */
 .sala {
   padding: 1rem;
@@ -583,6 +624,16 @@ h2 { font-size: 0.9375rem; font-weight: 650; }
   color: var(--texto-3);
 }
 .mesa__limite .icone { margin-top: 0.125rem; }
+/* O Fechar e o como retomar ficam acima do ::after do nome, que cobre a mesa: senao o clique abriria a mesa. */
+.mesa__fechar,
+.mesa__retomar { position: relative; z-index: 2; }
+.mesa__fechar { align-self: flex-start; }
+.mesa__retomar { overflow-wrap: anywhere; cursor: text; }
+/* Sem ligadura: o -- do claude --resume nao pode virar um travessao, que nao se copia certo de cabeca. */
+.mesa__retomar code,
+.resposta__limite code { font-family: var(--mono); font-size: 0.75rem; font-variant-ligatures: none; overflow-wrap: anywhere; }
+.mesa__erro { font-size: 0.75rem; font-weight: 550; color: var(--cor-amber); overflow-wrap: anywhere; }
+.mesa__erro:empty { display: none; }
 
 /* ---- a equipe: os numeros por projeto e por maquina ---- */
 .equipe { display: grid; gap: 0.75rem; min-width: 0; }
@@ -703,6 +754,12 @@ h2 { font-size: 0.9375rem; font-weight: 650; }
 .bloco__nada,
 .bloco__nota { font-size: 0.8125rem; color: var(--texto-2); }
 .decisao { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+/* A opcao marcada tem o sinal alem do preenchimento: a cor nao fala sozinha. O texto alternativo vazio deixa o
+   leitor de tela so com o aria-pressed; o navegador que nao conhece o "/" fica com a 1a linha. */
+.decisao .botao--alterna[aria-pressed="true"]::before { content: "✓"; content: "✓" / ""; }
+/* O enviar das escolhas fica numa linha propria, depois das opcoes que se marcam. */
+.decisao__enviar { flex-basis: 100%; justify-content: center; }
+@media (min-width: 30rem) { .decisao__enviar { flex-basis: auto; margin-left: auto; } }
 
 .conversa {
   max-height: 20rem;
@@ -745,6 +802,7 @@ h2 { font-size: 0.9375rem; font-weight: 650; }
 .resposta__erro { font-size: 0.8125rem; font-weight: 550; color: var(--cor-amber); }
 .resposta__erro:empty { display: none; }
 .resposta__semsinal { font-size: 0.75rem; color: var(--cor-amber); }
+.resposta__aviso { font-size: 0.75rem; color: var(--texto-2); overflow-wrap: anywhere; }
 .resposta__acoes { display: flex; justify-content: flex-end; }
 .resposta__limite {
   padding: 0.625rem 0.75rem;
@@ -821,7 +879,10 @@ summary.arquivo__topo::before {
 @media (pointer: coarse) {
   .botao,
   .chip,
+  .abrir__entrada,
   summary.arquivo__topo { min-height: 2.75rem; }
+  /* A caixa de varias linhas ja passa do alvo de toque: fica nos 5rem de antes. */
+  .abrir__entrada--texto { min-height: 5rem; }
 }
 
 @keyframes pulsar { 50% { opacity: 0.35; } }

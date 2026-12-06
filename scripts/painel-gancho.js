@@ -144,6 +144,10 @@ if (require.main === module) {
     process.exit(0);
   });
   lerEntrada(function (entrada) {
+    // A sessao que o painel abriu (fase 4) ja manda os eventos pelo SDK: o painel poe o id dela nesta variavel, e o
+    // gancho dela sai calado. So o id igual cala: um Claude Code aberto de dentro dela herda a variavel e segue avisando.
+    const marca = process.env.SWORN_PAINEL_SESSAO;
+    if (marca && entrada.session_id === marca) return sair(null);
     const nota = vivo.enxugar(entrada);
     if (!nota) return sair(null);
     const dados = destino();

@@ -35,9 +35,11 @@ const PERMISSAO = entrada('PermissionRequest', { tool_name: 'PowerShell',
 
 // Roda o gancho: a entrada no stdin, a pasta de config no ambiente isolado. `fim` resolve com o codigo, o stdout, o
 // stderr e quanto levou; `filho` fica para o teste ver que ele segue vivo enquanto segura.
-function iniciar(config, stdin) {
+function iniciar(config, stdin, env) {
   const inicio = Date.now();
-  const filho = spawn(process.execPath, [GANCHO], { env: comum.ambiente({ CLAUDE_CONFIG_DIR: config }),
+  // SWORN_PAINEL_SESSAO vazia por padrao: a herdada de quem roda o teste nao cala o gancho.
+  const filho = spawn(process.execPath, [GANCHO], { env: comum.ambiente(Object.assign({ CLAUDE_CONFIG_DIR: config,
+    SWORN_PAINEL_SESSAO: '' }, env)),
     stdio: ['pipe', 'pipe', 'pipe'] });
   let saida = '';
   let erro = '';
@@ -250,6 +252,35 @@ test('gancho: sem aba visivel o pedido volta na hora para o terminal, sem decisa
   const precisa = await escondida.esperar(function (e) { return e.tipo === 'estado' && e.dado.estado === 'precisa'; });
   await escondida.esperar(function (e) { return e.tipo === 'voltou' && e.dado.pedido === precisa.dado.pedido.id; },
     'o pedido que voltou');
+});
+
+// A sessao que o painel abriu pelo SDK (scripts/lib/painel-sessoes.js) ja manda os eventos dela e decide pelo
+// canUseTool: o painel poe o id dela em SWORN_PAINEL_SESSAO, e o gancho dela sai na hora, calado; o painel nao recebe a
+// nota nem segura o pedido. So o id igual cala: outra sessao (um Claude Code aberto de dentro dela, que herda a
+// variavel) e a variavel vazia seguem mandando a nota.
+test('gancho: na sessao aberta pelo painel (SWORN_PAINEL_SESSAO com o id dela) sai na hora sem mandar nada ao painel', async function (t) {
+  const p = await painelComPonte(t, { prazoMs: 15000 });
+  await rede.abrirAba(t, p.porta);
+  const sessao = { SWORN_PAINEL_SESSAO: ID };
+  silencioso(await iniciar(p.config, entrada('SessionStart', { source: 'startup' }), sessao).fim, 'SessionStart');
+  const r = await iniciar(p.config, PERMISSAO, sessao).fim;
+  silencioso(r, 'PermissionRequest');
+  assert.ok(r.ms < NA_HORA_MS, 'o gancho levou ' + r.ms + ' ms');
+  const d = (await rede.dados(p.porta)).json;
+  assert.deepStrictEqual([d.seq, d.sessoes], [0, []], 'nada entrou no painel');
+  const OUTRA = '22222222-2222-4222-8222-222222222222';
+  const casos = [
+    ['a sessao aninhada, que herdou a marca', { session_id: OUTRA }, { SWORN_PAINEL_SESSAO: ID }, OUTRA],
+    ['a marca de outra sessao', {}, { SWORN_PAINEL_SESSAO: OUTRA }, ID],
+    ['a marca vazia', {}, { SWORN_PAINEL_SESSAO: '' }, ID],
+  ];
+  for (const [rotulo, extra, env, esperado] of casos) {
+    const antes = (await rede.dados(p.porta)).json.seq;
+    silencioso(await iniciar(p.config, entrada('UserPromptSubmit', Object.assign({ prompt: 'oi' }, extra)), env).fim, rotulo);
+    const depois = (await rede.dados(p.porta)).json;
+    assert.ok(depois.seq > antes, rotulo + ': a nota chegou');
+    assert.ok(depois.sessoes.some(function (s) { return s.id === esperado; }), rotulo + ': na mesa ' + esperado);
+  }
 });
 
 test('gancho: o prazo do painel vence e o pedido volta para o terminal sem decisao', async function (t) {

@@ -52,7 +52,7 @@ function casa(mudado, citado) {
 
 /**
  * O drift: { mudados, noPlano, achados: [{ tipo, valor, linha, motivo }] }; tipos: fora-do-plano (linha null),
- * feita-sem-mudanca, criar-ausente, requisito-sem-mudanca. entrada: { texto, mudados (caminhos do repositorio), existe(caminho), plano }.
+ * feita-sem-mudanca, criar-ausente, requisito-sem-mudanca. entrada: { texto, mudados (caminhos do repositorio), existe(caminho), plano, arquivos (os do repositorio, opcional) }.
  */
 function drift(entrada) {
   // sem a funcao existe, nada existe: a pasta de cima nao confirma caminho e o "criar" sai ausente
@@ -61,6 +61,7 @@ function drift(entrada) {
   const mudados = (entrada.mudados || []).filter(function (m) {
     return m !== entrada.plano && !DO_SWORN.test(m);
   });
+  const arquivos = Array.isArray(entrada.arquivos) ? entrada.arquivos : [];
   const achados = [];
   let noPlano = 0;
   mudados.forEach(function (m) {
@@ -69,7 +70,9 @@ function drift(entrada) {
   });
   cit.filter(function (c) { return c.caixa === 'feita'; }).forEach(function (c) {
     if (mudados.some(function (m) { return casa(m, c.t); })) return;
-    const ausente = c.criar && !existe(c.t);
+    // o nome curto (`curto.js`) casa o arquivo de qualquer pasta, como o resto do drift: so a raiz nao basta; o que o
+    // indice do git ainda lista e o disco ja apagou nao conta
+    const ausente = c.criar && !existe(c.t) && !arquivos.some(function (a) { return casa(a, c.t) && existe(a); });
     achados.push({ tipo: ausente ? 'criar-ausente' : 'feita-sem-mudanca', valor: c.t, linha: c.linha,
       motivo: ausente ? 'a caixa feita dizia criar o arquivo e ele nao existe: crie o arquivo, ou reabra a caixa'
         : 'a caixa esta feita e o arquivo nao mudou desde a base: reabra a caixa, ou corrija o caminho no plano' });

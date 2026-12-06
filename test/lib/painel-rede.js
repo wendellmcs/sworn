@@ -109,14 +109,16 @@ function decisao(porta, pedido, token) {
     cabecalhos: { 'X-Painel-Token': token === undefined ? TOKEN : token } });
 }
 
-// O que a aba manda ao decidir: o cookie, o cabecalho do painel e a origem do proprio painel. `cabecalhos` troca ou
-// tira (undefined) cada um.
-function decidir(porta, corpo, cabecalhos) {
+// O que a aba manda a uma rota (o /decidir, o /abrir, o /responder, o /fechar): o cookie, o cabecalho do painel e a
+// origem do proprio painel. `cabecalhos` troca ou tira (undefined) cada um.
+function daAba(porta, caminho, corpo, cabecalhos) {
   const cab = Object.assign({ 'Content-Type': 'application/json', Cookie: cookie(porta), 'X-Painel': '1',
     Origin: 'http://127.0.0.1:' + porta, 'Sec-Fetch-Site': 'same-origin' }, cabecalhos);
   for (const k of Object.keys(cab)) if (cab[k] === undefined) delete cab[k];
-  return pedir(porta, { metodo: 'POST', caminho: '/decidir', corpo, cabecalhos: cab });
+  return pedir(porta, { metodo: 'POST', caminho, corpo, cabecalhos: cab });
 }
+
+function decidir(porta, corpo, cabecalhos) { return daAba(porta, '/decidir', corpo, cabecalhos); }
 
 function presenca(porta, corpo) {
   return pedir(porta, { metodo: 'POST', caminho: '/presenca', corpo,
@@ -251,4 +253,4 @@ function abrirAba(t, porta, o) {
 }
 
 module.exports = { RAIZ, PROTOTIPO, PRAZO_MS, TOKEN, CHAVE, CLIENTE, subirVivo, cookie, comPrazo, chegou, pedir, gancho,
-  decisao, decidir, presenca, dados, abrirAba };
+  decisao, daAba, decidir, presenca, dados, abrirAba };
