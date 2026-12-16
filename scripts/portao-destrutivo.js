@@ -97,6 +97,7 @@ function apagaSoNoEscopo(e, comando, raiz, projeto) {
       ? fotoDaAbertura(s, raiz).map(function (p) { return String(p).toLowerCase(); }) : [];
     const base = e.cwd || process.cwd();
     const raizReal = fs.realpathSync.native(raiz);
+    const pastaVazia = destrutivo.apagaPastaVazia(comando, e.tool_name); // #29: rmdir e rm -d
     const passa = function (bruto) {
       // A2-07: o arquivo da worktree do subagente isolado vale pelo caminho de dentro dela (lib/caminho.js)
       const naWorktree = caminho.naWorktreeDoClaude(bruto);
@@ -121,7 +122,8 @@ function apagaSoNoEscopo(e, comando, raiz, projeto) {
         }
         return passa(caminho.relativoAoProjeto(abs, raiz));
       }
-      if (!st.isFile()) return false;
+      /* #29: a pasta so no rmdir/rm -d e so vazia (o lstat da juncao e do link nao e pasta: barra) */
+      if (!st.isFile() && !(pastaVazia && st.isDirectory() && fs.readdirSync(abs).length === 0)) return false;
       /* confere o nome REAL, que e o que o shell apaga: o nome curto 8.3 (`SEGRED~1.TXT`) e a juncao numa pasta-mae
          (para fora do projeto, ou para .claude/) dao um texto escrito que nao e o do arquivo */
       return passa(caminho.relativoAoProjeto(fs.realpathSync.native(abs), raizReal));
@@ -298,7 +300,10 @@ io.blindar(function () {
       return io.negarFerramenta(destrutivo.motivo(comando, { motivo: destrutivo.MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR }));
     }
     if (r.destrutivo && apagaSoNoEscopo(e, comando, raiz, projeto)) return permitirComQuemCita(e, comando, raiz);
-    const fora = r.destrutivo ? null : apagarForaDoEscopo(e, comando, raiz, projeto);
+    /* #29: o apagar nomeado com -f fora do escopo (ou num padrao de comandosBloqueados) leva o motivo do escopo, o
+       mesmo do rm sem -f, nao o "forcado" */
+    const fora = r.destrutivo && !destrutivo.arquivosNomeados(comando, e.tool_name) ? null
+      : apagarForaDoEscopo(e, comando, raiz, projeto);
     if (fora) {
       try { estado.incrementar(e.session_id, 'comando_destrutivo'); } catch (err) { /* o balde vale menos */ }
       return io.negarFerramenta(destrutivo.motivo(comando, { motivo: fora }));

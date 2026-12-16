@@ -11,8 +11,8 @@
 //   como prompt novo (com o servidor vivo; no `opencode run` sozinho o reenvio nao chega);
 // - aviso (systemMessage): sem canal ao usuario aqui (vai a matriz).
 // Falha da ponte ou do client do OpenCode libera (R6) e fica dita no stderr, como no ponte.js. O .opencode/plugins/sworn.js do projeto,
-// gravado pelo instalar.js, so reexporta o SwornPlugin: o OpenCode chama como plugin cada funcao que o arquivo
-// carregado exporta.
+// gravado pelo instalar.js, so reexporta o default deste arquivo (`export { default } from ...`): o objeto do criarV2,
+// que serve a 2.x pelo setup e a 1.x pelo server (o SwornPlugin nomeado fica para quem importa direto).
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -31,6 +31,11 @@ function motivo(e) {
 }
 const dizer = (onde, e, efeito = SEM_PORTAO) => process.stderr.write('sworn: ' + onde + ' falhou (' + motivo(e) +
   '); ' + efeito + '\n');
+// Revisao 0.100.1: o fim de turno que nao se conferiu diz o efeito no turno, nao so que algo falhou.
+const TURNO_SEM_FECHO = 'este turno fechou sem a conferencia do fecho. ' + SEM_PORTAO.replace(/^o gancho seguiu sem o portao\. /, '');
+const SEM_ESCUTA = 'o portao de fecho nao confere mais o fim dos turnos deste processo. Reinicie o OpenCode para religa-lo.';
+// `criar` junta o contexto ao fim da saida da ferramenta com esta juntura; o adaptador da 2.x a corta de volta.
+const JUNTURA = '\n\n';
 
 /**
  * O plugin com a ponte dada (`rodar(harness, script, entrada)` -> stdout da ponte); o teste troca a ponte e a leitura
@@ -100,7 +105,7 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
         const d = decidir('tool.execute.after', { tool_name: input && input.tool, input, output });
         if (!d.contexto || !output) return;
         // R1 s294: ferramenta sem saida recebe so o contexto (o String() punha "undefined" na frente).
-        output.output = output.output == null ? d.contexto : String(output.output) + '\n\n' + d.contexto;
+        output.output = output.output == null ? d.contexto : String(output.output) + JUNTURA + d.contexto;
       },
       event: async ({ event }) => {
         if (event && event.type === 'session.deleted') {
@@ -116,7 +121,7 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
           s = await client.session.get({ path: { id } });
           // O SDK devolve o erro HTTP em `error`, sem lancar.
           if (!s || !s.data) throw new Error(s && s.error ? JSON.stringify(s.error) : 'sem resposta');
-        } catch (e) { dizer('a consulta da sessao (session.get)', e); return; }
+        } catch (e) { dizer('a consulta da sessao (session.get)', e, TURNO_SEM_FECHO); return; }
         if (s.data.parentID) return;
         const d = decidir('session.idle', { properties: event.properties });
         if (d.bloquear === undefined) return;
@@ -132,3 +137,165 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
 }
 
 export const SwornPlugin = criar(ponte.rodar);
+
+// Pendencia #27 (2026-12-16): o OpenCode 2.x (2.5.1) so carrega `export default { id, setup(ctx) }` (o log dizia
+// "Plugin must export a default definition"). Os ganchos chegam pelo ctx, um evento so e mutavel por gancho, e o ctx nao
+// tem `client`. O adaptador abaixo leva cada evento a forma da 1.x e chama os mesmos ganchos de `criar`, para a ponte e
+// o lib/harness.js seguirem iguais. Formatos das sondas na 2.5.1 (RELATORIO-OC2.md):
+// - ferramenta: {tool, sessionID, id, input}; o after traz {status, result: {output, content[]}}; o OpenCode renomeou
+//   bash->shell, task->subagent, apply_patch->patch, e le `path ?? filePath` (a mesma tabela do binario dele);
+// - system do `context` e do `compaction`: lista de {type:'text', text}; prompt: {sessionID, prompt: {text}};
+// - fim de turno: o evento session.execution.succeeded (nao ha session.idle); session.get({sessionID}) traz o parentID
+//   da sessao filha; session.prompt({sessionID, text}) reenvia.
+/** O chamado da 2.x -> {tool, args} da 1.x (a tabela fica no lib/harness.js, que a transcricao tambem usa). */
+const ferramentaDa1x = (e) => harnessLib.daOpencode2(e.tool, e.input);
+
+/** A saida da ferramenta na 2.x (texto, {output} do shell, {content} do read ou so o content[]) -> texto, ou nada. */
+function textoDaSaida(r) {
+  if (!r || typeof r !== 'object') return undefined;
+  const o = r.output;
+  if (typeof o === 'string') return o;
+  if (o && typeof o === 'object') {
+    if (typeof o.output === 'string') return o.output;
+    if (typeof o.content === 'string') return o.content;
+  }
+  if (Array.isArray(r.content)) return r.content.filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
+  return undefined;
+}
+
+const comoTexto = (t) => ({ type: 'text', text: t });
+
+// Sonda 5 (2.5.1): o `subagent` volta na hora ({sessionID, status: 'running'}) e o texto do filho chega depois, numa
+// mensagem de usuario <background-result kind="subagent" sessionID="..." state="...">texto</background-result>, que so
+// o gancho `context` ve. Ela vira o resultado do `task` da 1.x, que o lib/harness.js ja leva a SubagentHandback.
+const RESULTADO_DE_FUNDO = /<background-result\b(?=[^>]*\bkind="subagent")(?=[^>]*\bsessionID="([^"]*)")[^>]*>\r?\n?([\s\S]*?)\r?\n?<\/background-result>/g;
+
+/** A sessao do filho na saida do `subagent` (output.sessionID ou metadata.sessionID), ou nada. */
+function filhoDaSaida(r) {
+  if (!r || typeof r !== 'object') return undefined;
+  for (const o of [r.output, r.metadata]) if (o && typeof o === 'object' && typeof o.sessionID === 'string') return o.sessionID;
+  return undefined;
+}
+
+/**
+ * Os resultados de subagente nas mensagens de usuario depois da ultima do assistente: os que o modelo ainda nao leu.
+ * Os de antes ja viraram handback (ou sao de um processo anterior, num `--continue`), e nao se repetem.
+ */
+function resultadosDeFundo(mensagens) {
+  if (!Array.isArray(mensagens)) return [];
+  let i = mensagens.length;
+  while (i > 0 && !(mensagens[i - 1] && mensagens[i - 1].role === 'assistant')) i -= 1;
+  const achados = [];
+  for (const m of mensagens.slice(i)) {
+    if (!m || m.role !== 'user' || !Array.isArray(m.content)) continue;
+    for (const c of m.content) {
+      if (!c || c.type !== 'text' || typeof c.text !== 'string') continue;
+      // Revisao 0.100.1: uma parte de texto pode trazer mais de um resultado (dois filhos que acabam juntos).
+      for (const r of c.text.matchAll(RESULTADO_DE_FUNDO)) achados.push({ chave: (m.id || '') + '|' + r[1] + '|' + r[2].length, filho: r[1], texto: r[2] });
+    }
+  }
+  return achados;
+}
+
+/** O plugin da 2.x com a ponte dada; o teste troca a ponte e a leitura do hooks.json, como no `criar`. */
+export function criarV2(rodar, lerGanchos = ponte.lerGanchos) {
+  return {
+    id: 'sworn',
+    // O 1.19.5 le o default antes dos nomeados e recusa o arquivo inteiro se o default nao tiver `server()` ("must
+    // default export an object with server()"): o mesmo objeto serve as duas versoes, e o stub so exporta o default.
+    server: criar(rodar, lerGanchos),
+    async setup(ctx) {
+      // O `client` da 1.x, por cima do ctx.session: so o que o gancho `event` de `criar` usa.
+      const client = { session: {
+        get: async ({ path: { id } }) => ({ data: await ctx.session.get({ sessionID: id }) }),
+        prompt: async ({ path: { id }, body }) => ctx.session.prompt({ sessionID: id,
+          text: body.parts.map((p) => p.text).join('\n') })
+      } };
+      const v1 = await criar(rodar, lerGanchos)({ client, directory: ctx.location && ctx.location.directory });
+
+      const filhos = new Map(); // sessao do filho -> os args do task (subagent_type, description, prompt)
+      const vistos = new Set();
+      // Revisao 0.100.1: contexto sem onde entrar (chamada sem system, resultado que nao e objeto) espera aqui, por
+      // sessao, e vai uma vez so no system da chamada seguinte ao modelo.
+      const guardados = new Map();
+      const guardar = (id, t) => guardados.set(id, (guardados.get(id) || []).concat(t));
+      await ctx.session.hook('context', async (e) => {
+        const extras = [];
+        for (const r of resultadosDeFundo(e.messages)) {
+          if (vistos.has(r.chave)) continue;
+          const antes = '<task id="' + r.filho + '">\n<task_result>\n' + r.texto + '\n</task_result>\n</task>';
+          const fim = { output: antes };
+          await v1['tool.execute.after']({ tool: 'task', sessionID: e.sessionID, callID: 'fundo-' + r.filho,
+            args: filhos.get(r.filho) || {} }, fim);
+          if (typeof fim.output === 'string' && fim.output !== antes) extras.push(fim.output.slice(antes.length + JUNTURA.length));
+          vistos.add(r.chave);
+        }
+        const saida = { system: [] };
+        await v1['experimental.chat.system.transform']({ sessionID: e.sessionID, agent: e.agent }, saida);
+        if (!Array.isArray(e.system)) { if (extras.length) guardar(e.sessionID, extras); return; }
+        const esperando = guardados.get(e.sessionID) || [];
+        guardados.delete(e.sessionID);
+        for (const t of saida.system.concat(esperando, extras)) e.system.push(comoTexto(t));
+      });
+      // A 2.x nao tem o `context` do resumo da 1.x: a abertura do compact vai ao system da chamada que resume, e
+      // `criar` a guarda para as chamadas seguintes.
+      await ctx.session.hook('compaction', async (e) => {
+        const saida = { context: [] };
+        await v1['experimental.session.compacting']({ sessionID: e.sessionID }, saida);
+        if (Array.isArray(e.system)) for (const t of saida.context) e.system.push(comoTexto(t));
+      });
+      // O segurar vira throw, como na 1.x; a 2.5.1 recusa o prompt (a sonda viu "UnexpectedStatus: 500", sem o motivo).
+      await ctx.session.hook('prompt', async (e) => {
+        const texto = e.prompt && typeof e.prompt.text === 'string' ? e.prompt.text : '';
+        try {
+          await v1['chat.message']({ sessionID: e.sessionID, messageID: e.messageID }, { parts: [comoTexto(texto)] });
+        } catch (err) {
+          // Revisao 0.100.1: o motivo vai ao stderr, ja que a 2.5.1 so mostra o 500.
+          process.stderr.write('sworn: o turno foi segurado: ' + motivo(err) + '\n');
+          throw err;
+        }
+      });
+      await ctx.tool.hook('execute.before', async (e) => {
+        const { tool, args } = ferramentaDa1x(e);
+        await v1['tool.execute.before']({ tool, sessionID: e.sessionID, callID: e.id }, { args });
+      });
+      await ctx.tool.hook('execute.after', async (e) => {
+        const { tool, args } = ferramentaDa1x(e);
+        if (tool === 'task' && filhoDaSaida(e.result)) filhos.set(filhoDaSaida(e.result), args);
+        const antes = textoDaSaida(e.result);
+        const saida = { output: antes };
+        await v1['tool.execute.after']({ tool, sessionID: e.sessionID, callID: e.id, args }, saida);
+        if (saida.output === antes || typeof saida.output !== 'string') return;
+        // `criar` poe o contexto no fim da saida; aqui ele vai como mais um bloco do resultado, que o modelo le.
+        const extra = antes == null ? saida.output : saida.output.slice(String(antes).length + JUNTURA.length);
+        if (!e.result || typeof e.result !== 'object') { guardar(e.sessionID, [extra]); return; }
+        if (Array.isArray(e.result.content)) e.result.content.push(comoTexto(extra));
+        else e.result.content = [comoTexto(extra)];
+      });
+
+      const parar = new AbortController();
+      (async () => {
+        for await (const x of ctx.event.subscribe({ signal: parar.signal })) {
+          // O evento do subscribe traz `data` direto nele (o teste 1 no 2.5.1 viu `properties` vazio); a 2.x
+          // tambem tem a forma `properties.data`, aceita aqui.
+          if (!x) continue; // Revisao 0.100.1: um evento nulo nao derruba a escuta (e o fecho com ela).
+          const d = (x.properties && x.properties.data) || x.data || {};
+          let ev;
+          if (x.type === 'session.execution.succeeded') ev = { type: 'session.idle', properties: { sessionID: d.sessionID } };
+          // atalho: o nome do evento de sessao apagada na 2.x nao foi visto na sonda. limite: so limpa a memoria do
+          // plugin. trocar quando: uma sonda mostrar o nome certo.
+          else if (x.type === 'session.deleted' || x.type === 'session.removed') {
+            ev = { type: 'session.deleted', properties: { info: { id: d.sessionID || d.id } } };
+          }
+          // Sem await: o reenvio do fecho abre um turno novo, e a escuta segue enquanto ele roda.
+          if (ev) v1.event({ event: ev }).catch((err) => dizer('a conferencia do fim do turno', err, TURNO_SEM_FECHO));
+        }
+        // Revisao 0.100.1: a escuta que acaba sem erro tambem desliga o fecho; calada, ninguem saberia.
+        if (!parar.signal.aborted) process.stderr.write('sworn: a escuta de eventos do OpenCode acabou; ' + SEM_ESCUTA + '\n');
+      })().catch((err) => { if (!parar.signal.aborted) dizer('a escuta de eventos do OpenCode', err, SEM_ESCUTA); });
+      return () => parar.abort();
+    }
+  };
+}
+
+export default criarV2(ponte.rodar);

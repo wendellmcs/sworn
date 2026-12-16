@@ -164,12 +164,15 @@ test('instalar: no dsh, a lista vazia [] que o dsh plugin add grava sai da camad
   }
 });
 
-test('instalar: o OpenCode ganha .opencode/plugins/sworn.js, que reexporta o plugin do sworn', () => {
+// Pendencia #27: o default serve as duas versoes ({id, setup} na 2.x, server() na 1.x). O 1.19.5 recusa o
+// arquivo inteiro se houver default sem server(), e com server() ignora os nomeados: o stub so reexporta o default.
+test('instalar: o OpenCode ganha .opencode/plugins/sworn.js, que reexporta so o default (serve a 1.x e a 2.x)', () => {
   const p = pastas();
   instalar.instalar('opencode', p);
   const stub = fs.readFileSync(path.join(p.projeto, '.opencode', 'plugins', 'sworn.js'), 'utf8');
   const alvo = pathToFileURL(path.join(RAIZ, 'opencode', 'sworn.mjs')).href;
-  assert.ok(stub.includes("export { SwornPlugin } from '" + alvo + "'"), stub);
+  assert.ok(stub.includes("export { default } from '" + alvo + "'"), stub);
+  assert.ok(!stub.includes('SwornPlugin'), stub);
 });
 
 test('instalar: o arquivo de instrucoes ganha o bloco que manda conferir, um por harness, sem apagar o resto', () => {
@@ -783,4 +786,334 @@ test('opencode: hooks.json ilegivel libera (R6): o plugin carrega, nenhum portao
   const f = fixture('opencode-tool.execute.before-write');
   await o.ganchos['tool.execute.before'](f.input, f.output);
   assert.strictEqual(o.chamadas.length, 0);
+});
+
+// Pendencia #27 (2026-12-16): o OpenCode 2.x (2.5.1) so carrega `export default { id, setup(ctx) }`, e os ganchos
+// chegam como um evento so, mutavel. Formatos tirados das sondas na 2.5.1 (RELATORIO-OC2.md).
+/** O plugin V2 com a ponte de mentira e um ctx de mentira que guarda os ganchos e entrega os eventos dados. */
+async function pluginV2(responder, sessoes = {}, opcoes = {}) {
+  const mod = await import(pathToFileURL(path.join(RAIZ, 'opencode', 'sworn.mjs')).href);
+  const chamadas = [];
+  const prompts = [];
+  // A ponte real serializa a entrada na hora; a copia evita ver o que o plugin muda depois.
+  const rodar = (harness, script, bruta) => {
+    chamadas.push({ harness, script, bruta: JSON.parse(JSON.stringify(bruta)) });
+    return (responder && responder(script, bruta)) || '';
+  };
+  const ganchos = {};
+  let soltar;
+  const fila = [];
+  const ctx = {
+    location: { directory: 'C:\\dev\\proj' },
+    tool: { hook: async (nome, fn) => { ganchos['tool.' + nome] = fn; } },
+    session: {
+      hook: async (nome, fn) => { ganchos['session.' + nome] = fn; },
+      // Como na 2.5.1: get(id) solto da SchemaError; so get({sessionID}) responde.
+      get: opcoes.get || async function (a) {
+        if (!a || typeof a !== 'object') throw new Error('SchemaError(Expected object)');
+        return Object.assign({ id: a.sessionID }, sessoes[a.sessionID] || {});
+      },
+      prompt: async (a) => { prompts.push(a); return { id: 'msg_1' }; }
+    },
+    event: { subscribe: opcoes.subscribe || (({ signal }) => ({ [Symbol.asyncIterator]() {
+      return { next: () => new Promise((ok) => {
+        if (signal.aborted) return ok({ done: true });
+        if (fila.length) return ok({ value: fila.shift(), done: false });
+        soltar = ok;
+        signal.addEventListener('abort', () => ok({ done: true }), { once: true });
+      }) };
+    } })) }
+  };
+  const emitir = async (type, data, cru) => {
+    // A forma do evento do subscribe no 2.5.1 real: `data` direto no evento; `cru` manda o valor como veio.
+    const ev = cru !== undefined ? cru.valor : { type, data };
+    if (soltar) { const s = soltar; soltar = undefined; s({ value: ev, done: false }); } else fila.push(ev);
+    for (let i = 0; i < 20; i += 1) await new Promise((ok) => setImmediate(ok));
+  };
+  const parar = await mod.criarV2(rodar, ponte.lerGanchos).setup(ctx);
+  return { ganchos, chamadas, prompts, emitir, parar };
+}
+
+test('opencode 2: o modulo exporta o default com id e setup, e o SwornPlugin da 1.x segue', async () => {
+  const mod = await import(pathToFileURL(path.join(RAIZ, 'opencode', 'sworn.mjs')).href);
+  assert.strictEqual(mod.default.id, 'sworn');
+  assert.strictEqual(typeof mod.default.setup, 'function');
+  assert.strictEqual(typeof mod.SwornPlugin, 'function');
+});
+
+test('opencode 2: o default tambem tem o server() da 1.x, com os ganchos do SwornPlugin, e o server do criarV2 nega', async () => {
+  const mod = await import(pathToFileURL(path.join(RAIZ, 'opencode', 'sworn.mjs')).href);
+  assert.strictEqual(typeof mod.default.server, 'function');
+  // montar nao roda script nenhum: o default.server() e o SwornPlugin() montam os mesmos ganchos
+  const alvo = { client: {}, directory: 'C:\\dev\\proj' };
+  assert.deepStrictEqual(Object.keys(await mod.default.server(alvo)).sort(), Object.keys(await mod.SwornPlugin(alvo)).sort());
+  const rodar = (h, s) => (s === 'portao-escopo' ? JSON.stringify({ negar: 'fora do escopo' }) : '');
+  const v1 = await mod.criarV2(rodar, ponte.lerGanchos).server({ client: {}, directory: 'C:\\dev\\proj' });
+  await assert.rejects(v1['tool.execute.before']({ tool: 'bash', sessionID: 's', callID: 'c' }, { args: { command: 'echo oi' } }), /fora do escopo/);
+});
+
+test('opencode 2: o shell negado vira throw, e a ponte recebe o nome e os campos da 1.x (Bash, command)', async () => {
+  const o = await pluginV2((s) => (s === 'portao-escopo' ? JSON.stringify({ negar: 'fora do escopo' }) : ''));
+  const e = { tool: 'shell', sessionID: 'ses_a', agent: 'build', id: 'call_1', input: { command: 'echo oi' } };
+  await assert.rejects(o.ganchos['tool.execute.before'](e), /fora do escopo/);
+  const c = o.chamadas.find((x) => x.script === 'portao-escopo');
+  assert.strictEqual(c.bruta.cwd, 'C:\\dev\\proj');
+  const [n] = harnessLib.normalizar('opencode', c.bruta, 'PreToolUse');
+  assert.strictEqual(n.tool_name, 'Bash');
+  assert.strictEqual(n.tool_input.command, 'echo oi');
+  assert.strictEqual(n.session_id, 'ses_a');
+  o.parar();
+});
+
+test('opencode 2: write, edit e read com `path` chegam ao portao como Write, Edit e Read com file_path', async () => {
+  const o = await pluginV2();
+  const casos = [
+    ['write', { path: 'C:\\dev\\proj\\b.txt', content: 'b' }, 'Write'],
+    ['edit', { path: 'a.txt', oldString: 'um', newString: 'dois' }, 'Edit'],
+    ['read', { path: 'a.txt' }, 'Read']
+  ];
+  for (const [tool, input, nome] of casos) {
+    o.chamadas.length = 0;
+    await o.ganchos['tool.execute.before']({ tool, sessionID: 'ses_a', id: 'c', input });
+    const [n] = harnessLib.normalizar('opencode', o.chamadas[0].bruta, 'PreToolUse');
+    assert.strictEqual(n.tool_name, nome);
+    assert.strictEqual(n.tool_input.file_path, input.path);
+    if (tool === 'edit') assert.deepStrictEqual([n.tool_input.old_string, n.tool_input.new_string], ['um', 'dois']);
+  }
+  // a 2.5.1 le `path ?? filePath`: com os dois, o portao confere o `path`, o arquivo que o OpenCode grava de fato
+  for (const tool of ['write', 'edit', 'read']) {
+    o.chamadas.length = 0;
+    await o.ganchos['tool.execute.before']({ tool, sessionID: 'ses_a', id: 'c',
+      input: { path: 'fora.txt', filePath: 'src/a.js', content: 'x', oldString: 'a', newString: 'b' } });
+    const [n] = harnessLib.normalizar('opencode', o.chamadas[0].bruta, 'PreToolUse');
+    assert.strictEqual(n.tool_input.file_path, 'fora.txt', tool + ': o path manda sobre o filePath');
+  }
+  // sem o path (ou nulo), vale o filePath
+  o.chamadas.length = 0;
+  await o.ganchos['tool.execute.before']({ tool: 'write', sessionID: 'ses_a', id: 'c',
+    input: { path: null, filePath: 'src/a.js', content: 'x' } });
+  assert.strictEqual(harnessLib.normalizar('opencode', o.chamadas[0].bruta, 'PreToolUse')[0].tool_input.file_path, 'src/a.js');
+  o.parar();
+});
+
+test('opencode 2: o patch (patchText) vira um Write ou Edit por arquivo, como o apply_patch da 1.x', async () => {
+  const o = await pluginV2();
+  const patchText = '*** Begin Patch\n*** Add File: novo.js\n+x\n*** Update File: velho.js\n@@\n-a\n+b\n*** End Patch';
+  await o.ganchos['tool.execute.before']({ tool: 'patch', sessionID: 'ses_a', id: 'c', input: { patchText } });
+  const lista = harnessLib.normalizar('opencode', o.chamadas[0].bruta, 'PreToolUse');
+  assert.deepStrictEqual(lista.map((x) => x.tool_input.file_path).sort(), ['novo.js', 'velho.js']);
+  o.parar();
+});
+
+// Sonda 5 (2.5.1): o subagent recebe {agent, description, prompt}, volta na hora com {sessionID, status: 'running'} e o
+// texto do filho chega depois como <background-result kind="subagent" ...>, numa mensagem de usuario.
+const FUNDO = (filho, texto) => ({ id: 'msg_fundo_' + filho, role: 'user', metadata: { source: 'subagent', childID: filho },
+  content: [{ type: 'text', text: '<background-result kind="subagent" sessionID="' + filho + '" state="completed" ' +
+    'description="revisar">\n' + texto + '\n</background-result>' }] });
+const SUBAGENTE = { tool: 'subagent', sessionID: 'ses_a', id: 'c9',
+  input: { agent: 'sworn-inspector', description: 'revisar', prompt: 'leia A e B' } };
+
+test('opencode 2: o subagent chega ao portao como Agent, com o `agent` no subagent_type', async () => {
+  const o = await pluginV2();
+  await o.ganchos['tool.execute.before'](Object.assign({}, SUBAGENTE));
+  const c = o.chamadas.find((x) => x.script === 'portao-agente');
+  const [n] = harnessLib.normalizar('opencode', c.bruta, 'PreToolUse');
+  assert.strictEqual(n.tool_name, 'Agent');
+  assert.strictEqual(n.tool_input.subagent_type, 'sworn:inspector');
+  assert.strictEqual(n.tool_input.prompt, 'leia A e B');
+  o.parar();
+});
+
+test('opencode 2: o background-result do subagent vira SubagentHandback, uma vez, com o tipo do agente', async () => {
+  const o = await pluginV2((s) => (s === 'gravar-veredito' ? JSON.stringify({ contexto: 'GRAVADO' }) : ''));
+  await o.ganchos['tool.execute.after'](Object.assign({ status: 'completed', result: {
+    output: { sessionID: 'ses_filho', status: 'running', output: 'The subagent is working in the background' },
+    content: [{ type: 'text', text: 'The subagent is working in the background' }],
+    metadata: { sessionID: 'ses_filho', status: 'running' } } }, SUBAGENTE));
+  const msgs = [{ role: 'user', content: [{ type: 'text', text: 'revise' }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'lancei' }] }, FUNDO('ses_filho', '{"vereditos": []}')];
+  const um = { sessionID: 'ses_a', agent: 'build', system: [], messages: msgs };
+  await o.ganchos['session.context'](um);
+  // o mesmo passo de novo (nova tentativa do modelo) nao repete o handback
+  await o.ganchos['session.context']({ sessionID: 'ses_a', agent: 'build', system: [], messages: msgs });
+  const handbacks = o.chamadas.filter((x) => x.script === 'gravar-veredito')
+    .map((x) => harnessLib.normalizar('opencode', x.bruta, 'PostToolUse')[0])
+    .filter((n) => n.tool_name === 'SubagentHandback');
+  assert.strictEqual(handbacks.length, 1);
+  assert.strictEqual(handbacks[0].agent_id, 'ses_filho');
+  assert.strictEqual(handbacks[0].agent_type, 'sworn:inspector');
+  assert.strictEqual(handbacks[0].tool_input.message, '{"vereditos": []}');
+  // o contexto do pos-ferramenta do handback chega ao modelo pelo system
+  assert.ok(um.system.some((t) => t.text === 'GRAVADO'), JSON.stringify(um.system));
+  o.parar();
+});
+
+test('opencode 2: o background-result de antes da ultima resposta (um --continue) nao vira handback de novo', async () => {
+  const o = await pluginV2();
+  const msgs = [FUNDO('ses_velho', 'feito'), { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
+    { role: 'user', content: [{ type: 'text', text: 'e agora?' }] }];
+  await o.ganchos['session.context']({ sessionID: 'ses_a', agent: 'build', system: [], messages: msgs });
+  const tasks = o.chamadas.filter((x) => x.bruta && x.bruta.tool_name === 'task');
+  assert.strictEqual(tasks.length, 0);
+  o.parar();
+});
+
+test('opencode 2: o contexto do pos-ferramenta entra no conteudo do resultado, e a ponte le a saida como texto', async () => {
+  const o = await pluginV2((s) => (s === 'marcar-trabalho' ? JSON.stringify({ contexto: 'KIWI' }) : ''));
+  const e = { tool: 'shell', sessionID: 'ses_a', id: 'c', input: { command: 'echo oi' }, status: 'completed',
+    result: { output: { exitCode: 0, output: 'oi\n' }, content: [{ type: 'text', text: 'oi\n' }] } };
+  await o.ganchos['tool.execute.after'](e);
+  assert.deepStrictEqual(e.result.content, [{ type: 'text', text: 'oi\n' }, { type: 'text', text: 'KIWI' }]);
+  const c = o.chamadas.find((x) => x.script === 'marcar-trabalho');
+  const [n] = harnessLib.normalizar('opencode', c.bruta, 'PostToolUse');
+  assert.strictEqual(n.tool_name, 'Bash');
+  assert.strictEqual(n.tool_response, 'oi\n');
+  // Sem contexto, o resultado fica como veio.
+  const s = await pluginV2();
+  const intacto = { tool: 'read', sessionID: 'ses_a', id: 'c', input: { path: 'a.txt' },
+    result: { output: { type: 'text', content: 'linha\n' }, content: [{ type: 'text', text: 'linha' }] } };
+  await s.ganchos['tool.execute.after'](intacto);
+  assert.strictEqual(intacto.result.content.length, 1);
+  o.parar(); s.parar();
+});
+
+test('opencode 2: a abertura entra no system como {type, text}, uma vez por sessao, com o contexto do turno', async () => {
+  const o = await pluginV2((s) => {
+    if (s === 'abertura') return JSON.stringify({ contexto: 'ABERTURA' });
+    if (s === 'abrir-turno') return JSON.stringify({ contexto: 'TURNO' });
+    return '';
+  });
+  const base = { type: 'text', text: 'base' };
+  const um = { sessionID: 'ses_a', agent: 'build', system: [base], messages: [] };
+  await o.ganchos['session.context'](um);
+  await o.ganchos['session.prompt']({ sessionID: 'ses_a', messageID: 'm', prompt: { text: 'faca X', files: [] } });
+  const dois = { sessionID: 'ses_a', agent: 'build', system: [base], messages: [] };
+  await o.ganchos['session.context'](dois);
+  assert.deepStrictEqual(um.system, [base, { type: 'text', text: 'ABERTURA' }]);
+  assert.deepStrictEqual(dois.system.map((t) => t.text), ['base', 'ABERTURA', 'TURNO']);
+  assert.strictEqual(o.chamadas.filter((c) => c.script === 'abertura').length, 1);
+  const p = o.chamadas.find((c) => c.script === 'abrir-turno');
+  const [n] = harnessLib.normalizar('opencode', p.bruta, 'UserPromptSubmit');
+  assert.strictEqual(n.prompt, 'faca X');
+  o.parar();
+});
+
+test('opencode 2: o segurar do prompt vira throw no gancho prompt', async () => {
+  const o = await pluginV2((s) => (s === 'abrir-turno' ? JSON.stringify({ segurar: 'espere' }) : ''));
+  await assert.rejects(o.ganchos['session.prompt']({ sessionID: 'ses_a', prompt: { text: 'x' } }), /espere/);
+  o.parar();
+});
+
+test('opencode 2: a compactacao poe a abertura do compact no system do resumo e nas chamadas seguintes', async () => {
+  const o = await pluginV2((s, b) => (s === 'abertura' ? JSON.stringify({
+    contexto: b.hook_event_name === 'experimental.session.compacting' ? 'RELEIA' : 'ABERTURA' }) : ''));
+  await o.ganchos['session.context']({ sessionID: 'ses_a', system: [] });
+  const resumo = { sessionID: 'ses_a', system: [], messages: [] };
+  await o.ganchos['session.compaction'](resumo);
+  const depois = { sessionID: 'ses_a', system: [] };
+  await o.ganchos['session.context'](depois);
+  assert.deepStrictEqual(resumo.system, [{ type: 'text', text: 'RELEIA' }]);
+  assert.deepStrictEqual(depois.system, [{ type: 'text', text: 'RELEIA' }]);
+  o.parar();
+});
+
+test('opencode 2: o fim do turno (execution.succeeded) que barra reenvia o motivo na sessao de topo; a filha passa', async () => {
+  const o = await pluginV2((s) => (s === 'portao-fecho' ? JSON.stringify({ bloquear: 'falta a prova' }) : ''),
+    { ses_filha: { parentID: 'ses_topo' } });
+  await o.emitir('session.execution.succeeded', { sessionID: 'ses_filha' });
+  assert.strictEqual(o.prompts.length, 0);
+  await o.emitir('session.execution.started', { sessionID: 'ses_topo' });
+  assert.strictEqual(o.prompts.length, 0);
+  await o.emitir('session.execution.succeeded', { sessionID: 'ses_topo' });
+  assert.deepStrictEqual(o.prompts, [{ sessionID: 'ses_topo', text: 'falta a prova' }]);
+  const c = o.chamadas.find((x) => x.script === 'portao-fecho');
+  const [n] = harnessLib.normalizar('opencode', c.bruta, 'Stop');
+  assert.strictEqual(n.session_id, 'ses_topo');
+  o.parar();
+});
+
+// Revisao cega da 0.100.1, ronda 1 (opencode/sworn.mjs).
+test('opencode 2: evento nulo na escuta nao derruba o portao de fecho', async () => {
+  const o = await pluginV2((s) => (s === 'portao-fecho' ? JSON.stringify({ bloquear: 'falta a prova' }) : ''));
+  const erro = await stderrDe(async () => {
+    await o.emitir(null, null, { valor: null });
+    await o.emitir('session.execution.succeeded', { sessionID: 'ses_topo' });
+  });
+  assert.strictEqual(erro, '');
+  assert.deepStrictEqual(o.prompts, [{ sessionID: 'ses_topo', text: 'falta a prova' }]);
+  o.parar();
+});
+
+test('opencode 2: a escuta de eventos que acaba sem erro avisa no stderr que o fecho parou', async () => {
+  const fim = { subscribe: () => ({ [Symbol.asyncIterator]() { return { next: async () => ({ done: true }) }; } }) };
+  let o;
+  const erro = await stderrDe(async () => {
+    o = await pluginV2(undefined, {}, fim);
+    for (let i = 0; i < 20; i += 1) await new Promise((ok) => setImmediate(ok));
+  });
+  assert.match(erro, /escuta de eventos do OpenCode acabou/);
+  assert.match(erro, /fecho/);
+  assert.match(erro, /[Rr]einicie o OpenCode/);
+  // parado de proposito (o plugin descarregado) nao avisa
+  const quieto = await stderrDe(async () => {
+    const p = await pluginV2();
+    p.parar();
+    for (let i = 0; i < 20; i += 1) await new Promise((ok) => setImmediate(ok));
+  });
+  assert.strictEqual(quieto, '');
+  o.parar();
+});
+
+test('opencode 2: a falha no fim do turno diz que o fecho nao conferiu este turno', async () => {
+  // session.get sem dado: o v1.event rejeita depois da consulta
+  const o = await pluginV2(undefined, {}, { get: async () => null });
+  const erro = await stderrDe(async () => {
+    await o.emitir('session.execution.succeeded', { sessionID: 'ses_x' });
+  });
+  assert.doesNotMatch(erro, /o fim do turno falhou/);
+  assert.match(erro, /este turno fechou sem a conferencia do fecho/);
+  o.parar();
+});
+
+test('opencode 2: o segurar do prompt diz o motivo no stderr (a 2.5.1 mostra so UnexpectedStatus: 500)', async () => {
+  const o = await pluginV2((s) => (s === 'abrir-turno' ? JSON.stringify({ segurar: 'grave o handoff antes' }) : ''));
+  const erro = await stderrDe(async () => {
+    await assert.rejects(o.ganchos['session.prompt']({ sessionID: 'ses_a', prompt: { text: 'x' } }), /grave o handoff/);
+  });
+  assert.match(erro, /grave o handoff antes/);
+  o.parar();
+});
+
+test('opencode 2: dois background-result na mesma parte de texto viram dois handbacks', async () => {
+  const o = await pluginV2();
+  const dois = { id: 'msg_dois', role: 'user', content: [{ type: 'text', text:
+    '<background-result kind="subagent" sessionID="ses_1" state="completed">\num\n</background-result>\n' +
+    '<background-result kind="subagent" sessionID="ses_2" state="completed">\ndois\n</background-result>' }] };
+  await o.ganchos['session.context']({ sessionID: 'ses_a', system: [], messages: [
+    { role: 'assistant', content: [{ type: 'text', text: 'lancei' }] }, dois] });
+  const filhos = o.chamadas.filter((x) => x.script === 'gravar-veredito')
+    .map((x) => harnessLib.normalizar('opencode', x.bruta, 'PostToolUse')[0])
+    .filter((n) => n.tool_name === 'SubagentHandback').map((n) => n.agent_id);
+  assert.deepStrictEqual(filhos, ['ses_1', 'ses_2']);
+  o.parar();
+});
+
+test('opencode 2: contexto sem onde entrar (system ou resultado que nao e objeto) chega na chamada seguinte', async () => {
+  const o = await pluginV2((s) => (s === 'gravar-veredito' || s === 'marcar-trabalho'
+    ? JSON.stringify({ contexto: 'GUARDADO-' + s }) : ''));
+  const msgs = [{ role: 'assistant', content: [{ type: 'text', text: 'lancei' }] }, FUNDO('ses_f', 'feito')];
+  await o.ganchos['session.context']({ sessionID: 'ses_a', messages: msgs }); // sem system
+  await o.ganchos['tool.execute.after']({ tool: 'shell', sessionID: 'ses_a', id: 'c', input: { command: 'ls' },
+    result: 'texto cru' });
+  const depois = { sessionID: 'ses_a', system: [], messages: msgs };
+  await o.ganchos['session.context'](depois);
+  // o juntar da ponte une os contextos de uma chamada num texto so: uma entrada por chamada guardada
+  const textos = depois.system.map((t) => t.text);
+  assert.strictEqual(textos.filter((t) => /GUARDADO-gravar-veredito/.test(t) && /GUARDADO-marcar-trabalho/.test(t)).length, 2,
+    JSON.stringify(textos));
+  // entregue uma vez so
+  const mais = { sessionID: 'ses_a', system: [], messages: msgs };
+  await o.ganchos['session.context'](mais);
+  assert.ok(!mais.system.some((t) => /^GUARDADO/.test(t.text)), JSON.stringify(mais.system));
+  o.parar();
 });

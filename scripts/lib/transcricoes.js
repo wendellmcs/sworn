@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
-const { nomeDaFerramenta, camposDaFerramenta, arquivosDoPatch, TEXTO_DO_PATCH } = require('./harness.js');
+const { nomeDaFerramenta, camposDaFerramenta, arquivosDoPatch, TEXTO_DO_PATCH, daOpencode2 } = require('./harness.js');
 
 /**
  * Pedido 6, Etapa 4: a transcricao de cada harness numa forma so, para o saude.js (contexto e cobranca 7b/8) e para a
@@ -277,14 +277,17 @@ function legivel(harness) {
   try { return typeof sqlite().DatabaseSync === 'function'; } catch (e) { return false; }
 }
 
-/** OpenCode: o banco so leitura, mensagens e partes da sessao na ordem; `pos` = a mensagem. Sem a sessao, null. */
+/**
+ * OpenCode: o banco so leitura, mensagens e partes da sessao na ordem; `pos` = a mensagem. Sessao sem linha nas tabelas
+ * da 1.x: le as da 2.x (doOpencode2). Sem a sessao em nenhuma, null.
+ */
 function doOpencode(banco, sessao) {
   let db;
   try { db = new (sqlite().DatabaseSync)(banco, { readOnly: true }); } catch (e) { return null; }
   try {
     const mensagens = db.prepare('select id, data from message where session_id = ? order by time_created, id')
       .all(sessao);
-    if (!mensagens.length) return null;
+    if (!mensagens.length) return doOpencode2(db, sessao);
     const partes = {};
     for (const p of db.prepare('select message_id, data from part where session_id = ? order by time_created, id')
       .all(sessao)) {
@@ -319,6 +322,52 @@ function doOpencode(banco, sessao) {
   } catch (e) {
     return null;
   } finally { db.close(); }
+}
+
+/**
+ * Pendencia #27: o OpenCode 2.x grava a sessao em session_message (type user, assistant, idle, compaction...; ordem
+ * por seq) e session_part (por mensagem, na ordem de ordinal: reasoning, text, tool). A parte tool traz {name, state:
+ * {status, input, content[], error, metadata.exit}}; o nome e os argumentos voltam a forma da 1.x (daOpencode2). Lido
+ * no banco do 2.5.1. Sem a tabela (banco da 1.x) ou sem a sessao, null.
+ */
+function doOpencode2(db, sessao) {
+  let mensagens;
+  try {
+    mensagens = db.prepare('select id, type, data from session_message where session_id = ? and type in ' +
+      "('assistant', 'compaction') order by seq").all(sessao);
+  } catch (e) { return null; }
+  if (!mensagens.length) return null;
+  const partes = {};
+  for (const p of db.prepare('select message_id, data from session_part where session_id = ? order by message_id, ' +
+    'ordinal').all(sessao)) {
+    (partes[p.message_id] = partes[p.message_id] || []).push(json(p.data));
+  }
+  const r = { formato: 'opencode', ultimaChamada: null, eventos: [], ultimaMensagem: null };
+  mensagens.forEach(function (m, i) {
+    // A5-04, como o compact_boundary do Claude Code: o uso de antes da compactacao e o contexto que saiu.
+    if (m.type === 'compaction') { r.ultimaChamada = null; return; }
+    const info = json(m.data) || {};
+    const t = info.tokens || {};
+    const cache = t.cache || {};
+    uso(r, (t.input || 0) + (cache.read || 0) + (cache.write || 0), info.time && info.time.created,
+      info.model && info.model.id);
+    const lista = (partes[m.id] || []).filter(Boolean);
+    for (const p of lista) {
+      const s = p.type === 'tool' && p.state ? p.state : null;
+      if (!s) continue;
+      const { tool, args } = daOpencode2(p.name, s.input);
+      if (tool === 'apply_patch') {
+        for (const f of arquivosDoPatch(args[TEXTO_DO_PATCH.opencode])) chamada(r, i, null, p.id, f.tool_name, f.tool_input);
+      } else chamada(r, i, 'opencode', p.id, tool, args);
+      if (s.status !== 'completed' && s.status !== 'error') continue;
+      const saida = (s.metadata || {}).exit;
+      resultado(r, i, p.id, s.status === 'error' || (typeof saida === 'number' && saida !== 0),
+        s.status === 'error' ? (s.error && s.error.message) : textoDosBlocos(s.content));
+    }
+    const texto = textos(lista.map(function (p) { return p.type === 'text' ? p.text : null; }));
+    if (texto) r.ultimaMensagem = texto;
+  });
+  return r;
 }
 
 module.exports = { ler, legivel, caudaDoTranscript };

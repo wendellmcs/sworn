@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.100.1 — o OpenCode 2.x e o `unlink` na trava 5
+
+**Novo**
+
+- **O sworn roda no OpenCode 2.x** (`opencode/sworn.mjs`, `scripts/lib/harness.js`, `scripts/lib/transcricoes.js`). O
+  mesmo `.opencode/plugins/sworn.js` serve a 1.x e a 2.x: a 2.x carrega o `setup`, a 1.x o `server`. A ponte volta os
+  nomes novos das ferramentas (`shell`, `subagent`, `patch`, o `path`) aos da 1.x, e o leitor de transcrição lê as
+  tabelas novas da 2.x. Na 2.x o portão de fecho e o do handoff valem também no `opencode run` sozinho, sem o servidor,
+  e o veredito do subagente da revisão cega vem do resultado que chega depois. Provado no 2.5.1 do app Desktop.
+
+**Corrigido**
+
+- **A trava 5 trata o `unlink`, o `rmdir` e o `rm -d` como o `rm`** (`scripts/lib/destrutivo.js`,
+  `scripts/portao-destrutivo.js`). Antes o `unlink` de um arquivo fora do escopo passava sem pergunta. Agora os três só
+  apagam o que o escopo cobre: o `unlink` um arquivo, o `rmdir` e o `rm -d` só uma pasta vazia. O `rmdir` do `cmd`, que
+  tem o `/s` recursivo, segue barrado.
+- **O motivo do `rm -f` fora do escopo diz "fora do escopo"**, o mesmo do `rm` sem `-f`, e não mais "recursivo ou
+  forçado".
+- **A revisão cega da ponte do OpenCode 2.x achou e esta versão corrige** (`opencode/sworn.mjs`,
+  `scripts/lib/harness.js`, `scripts/lib/transcricoes.js`):
+  - um evento nulo não derruba mais a escuta;
+  - quando a escuta acaba, o stderr manda reiniciar o OpenCode;
+  - o turno segurado diz o motivo no stderr;
+  - o fim do turno sem a conferência do fecho diz como conferir;
+  - todos os resultados de fundo de uma parte são lidos, não só o primeiro;
+  - o contexto de uma chamada sem `system` fica guardado para a próxima, em vez de se perder;
+  - um nome de ferramenta como `constructor` não pega mais a função do protótipo;
+  - a linha de compactação da 2.x zera a medida da última chamada, como o `compact_boundary` do Claude Code.
+
 ## 0.100.0 — abrir e conduzir sessões pelo painel
 
 **Novo**

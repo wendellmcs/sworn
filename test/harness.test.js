@@ -800,3 +800,10 @@ test('harness: ler o SKILL.md fora do Claude Code vira tambem o Skill, so depois
   assert.deepStrictEqual(skills(ler('qwen', 'qwen-PostToolUse-read_file', { tool_name: 'glob',
     tool_input: { pattern: 'skills/playbook/SKILL.md' } })), []);
 });
+
+test('opencode 2: nome de ferramenta que e chave do Object.prototype segue o proprio nome (sem a funcao do prototipo)', () => {
+  for (const nome of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+    assert.strictEqual(harness.daOpencode2(nome, {}).tool, nome, nome);
+  }
+  assert.strictEqual(harness.daOpencode2('shell', {}).tool, 'bash');
+});

@@ -383,7 +383,7 @@ function instalar(harness, opcoes) {
   if (harness === 'opencode') {
     gravar(path.join(projeto, '.opencode', 'plugins', 'sworn.js'),
       '// Gravado pelo instalar.js do sworn: o plugin do sworn no OpenCode. Para atualizar, rode o instalador.\n' +
-      "export { SwornPlugin } from '" + pathToFileURL(path.join(raiz, 'opencode', 'sworn.mjs')).href + "'\n", gravados);
+      "export { default } from '" + pathToFileURL(path.join(raiz, 'opencode', 'sworn.mjs')).href + "'\n", gravados);
   }
   if (!ok) return { gravados, passos };
   skillsComRaiz(harness, projeto, raiz, gravados, passos);

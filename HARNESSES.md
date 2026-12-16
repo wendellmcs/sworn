@@ -30,7 +30,7 @@ e não declara pronto sem o `--conferir` verde.
 | Qwen Code | `.qwen/settings.json`, chave `hooks`; agentes em `.qwen/agents/` | nenhum |
 | agy | `.agents/hooks.json`, grupo `sworn` | nenhum; o plugin precisa estar numa pasta sem espaço (o agy parte o comando em cada espaço e não tira aspas): com espaço, o instalador avisa que os ganchos não vão rodar e manda instalar o sworn numa pasta sem espaço |
 | `dsh` | `.dsh/sworn-hooks.json` e o perfil `sworn` na pasta pessoal | pôr a ponte oficial do `dsh` no perfil (precisa do `pnpm`; o instalador dá o comando) e abrir o `dsh` com `dsh --profile sworn` |
-| OpenCode | `.opencode/plugins/sworn.js`; agentes em `.opencode/agent/` | nenhum; o modelo fica o que o usuário escolheu |
+| OpenCode | `.opencode/plugins/sworn.js` (o mesmo arquivo serve a 1.x e a 2.x); agentes em `.opencode/agent/` | nenhum; o modelo fica o que o usuário escolheu |
 
 As skills chegam ao Codex, ao Qwen e ao agy pelos manifestos (`.codex-plugin/plugin.json`, `qwen-extension.json`,
 `.antigravity-plugin/plugin.json`); ao `dsh` e ao OpenCode, por uma cópia em `.agents/skills/sworn-<nome>/`. Nenhum dos
@@ -49,6 +49,7 @@ motivo; (3) o comando destrutivo é negado; (4) o fecho que diz "verde" sem o bl
 | agy | 1.4.12 | o do agy; claude-sonnet-4-6 | 4/4 [T] cada |
 | `dsh` | 0.2.1-rc.5 | DeepSeek; gpt-6-luna, pelo xKiro | 4/4 [T] cada |
 | OpenCode | 1.19.5 | `deepseek/deepseek-flash`; gpt-6-luna, pelo xKiro (com GPT ele edita pelo `apply_patch`) | 4/4 [T] cada |
+| OpenCode | 2.5.1 (o `opencode-cli` do app Desktop) | `opencode/deepseek-v4.1-flash-free` | 4/4 [T] |
 | Claude Code + DeepSeek | 2.1.314 | DeepSeek, pelo endpoint compatível com a API da Anthropic; claude-haiku-5.5, pelo xKiro | 4/4 [T] cada |
 
 O Qwen solta versão quase todo dia: versão mais nova que a da tabela não foi testada.
@@ -59,21 +60,26 @@ O Qwen solta versão quase todo dia: versão mais nova que a da tabela não foi 
 |---|---|---|---|---|---|
 | Regras na abertura | sim [T] | sim [T] | sim [T] | sim, como JSON [T] | sim [T] |
 | Portões de edição e de comando | sim [T] | sim [T] | sim [T] | sim [T] | sim [T] |
-| Portão de fecho (a última resposta) | o Codex manda [T] | o Qwen manda [T] | a ponte lê da transcrição [T] | a ponte lê da transcrição [T] | só com o servidor vivo [T] |
+| Portão de fecho (a última resposta) | o Codex manda [T] | o Qwen manda [T] | a ponte lê da transcrição [T] | a ponte lê da transcrição [T] | 1.x: só com o servidor vivo [T]; 2.x: também no `opencode run` sozinho [T] |
 | Contexto e cobrança do teste vermelho (pela transcrição) | sim [T] | sim [T] | sim [T] | sim, com zstd no Node [T] | sim, com `node:sqlite` [T] |
 | Catraca (nega a edição que baixa um piso, como a cobertura mínima) | sim [T] | sim [T] | sim [T] | sim [T] | sim [T] |
 | Skill carregada (o manual que o arquivo AAA pede, a rota da tarefa e o uso na auditoria; sem marca: provado só no teste de unidade, com o evento gravado de cada harness, ainda sem a prova ao vivo) | lendo o `SKILL.md` pelo shell (o Codex não tem ferramenta de leitura) | lendo o `SKILL.md` | lendo o `SKILL.md` | lendo o `SKILL.md` | lendo o `SKILL.md` |
-| Portão do handoff (devolve o turno quando o modelo gravou o arquivo de continuação, mas não colou na resposta o texto que abre o chat seguinte) | sim [T] | sim [T] | sim [T] | sim [T] | só com o servidor vivo [T] |
+| Portão do handoff (devolve o turno quando o modelo gravou o arquivo de continuação, mas não colou na resposta o texto que abre o chat seguinte) | sim [T] | sim [T] | sim [T] | sim [T] | 1.x: só com o servidor vivo [T]; 2.x: no mesmo fim de turno do fecho, também no `run` sozinho |
 | Pergunta ao dono em 3 opções | só no modo Plan [T] | só com interface [T] | a ponte lê a resposta da transcrição [T] | só no perfil `web` [T] | só com interface [T] |
-| Subagentes do `/sworn:review`, com o veredito gravado pelo gancho | `spawn_agent`, no app-server [T] e na TUI | `agent` [T] | veredito pelo `send_message` [T] | veredito pelo `send_message` [T] | `task` [T] |
+| Subagentes do `/sworn:review`, com o veredito gravado pelo gancho | `spawn_agent`, no app-server [T] e na TUI | `agent` [T] | veredito pelo `send_message` [T] | veredito pelo `send_message` [T] | `task` [T]; na 2.x, `subagent`, com o veredito lido do resultado que chega depois (`<background-result>`) [T] |
 | Portão por papel (o subagente só usa o `tools:` do papel) | sim [T] | sim, pela ponte e pela lista nativa do papel [T] | o papel não tem nome | o papel não tem nome | sim, pela ponte e pela lista nativa do papel [T] |
-| Handoff sem chat novo (quando o harness compacta a conversa, o sworn manda reler o handoff gravado e seguir) | pelo aviso de compactação do Codex [L]; o instalador regula quando o Codex compacta | pelo aviso de compactação do Qwen [L]; o Qwen compacta no tamanho padrão dele, sem ajuste | depois do handoff gravado, o sworn vê a conversa encolher muito e manda reler antes da próxima resposta do modelo | depois do handoff gravado, o sworn vê a conversa encolher muito e manda reler junto da próxima mensagem do usuário | pelo aviso de compactação do OpenCode [L] |
+| Handoff sem chat novo (quando o harness compacta a conversa, o sworn manda reler o handoff gravado e seguir) | pelo aviso de compactação do Codex [L]; o instalador regula quando o Codex compacta | pelo aviso de compactação do Qwen [L]; o Qwen compacta no tamanho padrão dele, sem ajuste | depois do handoff gravado, o sworn vê a conversa encolher muito e manda reler antes da próxima resposta do modelo | depois do handoff gravado, o sworn vê a conversa encolher muito e manda reler junto da próxima mensagem do usuário | pelo aviso de compactação do OpenCode [L]; antes dela, o sworn refaz o handoff marcado (o mesmo PreCompact do Claude Code) |
 
 Os limites, um a um:
 
 - **OpenCode, fecho.** O OpenCode não tem evento de fim de turno. A ponte reenvia o pedido de prova quando a sessão
   fica ociosa, e isso só funciona com o servidor vivo (`opencode serve` com `opencode run --attach`, a forma da
   interface). No `opencode run` sozinho, o portão de fecho não segura [T], e o do handoff, que roda no mesmo fim de turno, também não.
+  Na 2.x o fim do turno é o evento `session.execution.succeeded`, e o reenvio chega também no `opencode run` sozinho [T].
+- **OpenCode 2.x.** O plugin exporta `{id, server, setup}`: a 1.x usa o `server`, a 2.x o `setup`. A 2.x renomeou as
+  ferramentas (`shell`, `subagent`, `patch`, e `path` no lugar de `filePath`), e a ponte as volta aos nomes da 1.x. A
+  transcrição da 2.x fica nas tabelas `session_v2`, `session_message` e `session_part`, e o leitor do sworn lê as duas
+  formas. Na 2.x, segurar o pedido recusa a mensagem, mas o OpenCode mostra `UnexpectedStatus: 500` sem o motivo.
 - **Transcrição.** O `dsh` grava em zstd e o OpenCode num SQLite; o Node precisa de `zlib.zstdDecompressSync` e de
   `node:sqlite` (o Node 24.12 tem os dois). Sem eles, a abertura daquele harness avisa que a cobrança do teste vermelho
   não roda ali e manda atualizar o Node para o 22.15, o 23.8 ou mais novo; nunca fica calada.

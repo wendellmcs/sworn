@@ -383,6 +383,15 @@ test('ponte: OpenCode - o experimental.session.compacting roda a abertura de nov
     'SessionStart']);
 });
 
+test("ponte: OpenCode - a compactacao roda o antes-do-compact como PreCompact, antes da abertura (pendencia #27)", () => {
+  const f = falso(() => "");
+  const e = { hook_event_name: "experimental.session.compacting", input: { sessionID: "oc-compacta-2" }, cwd: "C:\\dev\\proj" };
+  assert.deepStrictEqual(require("../scripts/lib/harness.js").eventosDoHarness("opencode", e), ["PreCompact", "SessionStart"]);
+  ponte.rodar("opencode", "antes-do-compact", e, { executar: f.executar });
+  assert.deepStrictEqual(f.chamadas.map((c) => [c.script, c.entrada.hook_event_name, c.entrada.session_id]),
+    [["antes-do-compact.js", "PreCompact", "oc-compacta-2"]]);
+});
+
 // D786 passo 4: agy e dsh nao avisam a compactacao; a ponte a ve pela queda do contexto depois do handoff marcado.
 function compactaSemAviso(h, nome, campo, id) {
   const e = Object.assign(fixture(nome), { [campo]: id });

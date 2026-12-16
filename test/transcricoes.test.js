@@ -182,6 +182,87 @@ test('transcricoes opencode: a edicao pelo apply_patch deixa a prova pendente; a
   assert.strictEqual(saude.testesDoTranscript(patch('docs\\notas.md'), PROVA).provaPendente, false);
 });
 
+// Pendencia #27: o OpenCode 2.x (2.5.1) grava em session_message (type, seq) e session_part (ordinal), com os nomes
+// novos (shell, write com `path`, patch); o banco ainda tem as tabelas da 1.x, vazias para a sessao nova. Formas lidas no
+// banco real do 2.5.1 (s do teste 4 da RELATORIO-OC2.md).
+function banco2(sessao, mensagens) {
+  const { DatabaseSync } = require('node:sqlite');
+  const arquivo = temp('opencode.db');
+  const db = new DatabaseSync(arquivo);
+  db.exec('create table message (id text primary key, session_id text, time_created integer, time_updated integer, ' +
+    'data text); create table part (id text primary key, message_id text, session_id text, time_created integer, ' +
+    'time_updated integer, data text); create table session_message (id text primary key, session_id text, type text, ' +
+    'seq integer, time_created integer, time_updated integer, data text); create table session_part (message_id text, ' +
+    'session_id text, ordinal integer, type text, call_id text, time_created integer, time_updated integer, data text)');
+  const msg = db.prepare('insert into session_message values (?, ?, ?, ?, ?, ?, ?)');
+  const parte = db.prepare('insert into session_part values (?, ?, ?, ?, ?, ?, ?, ?)');
+  // Outra sessao no mesmo banco, com teste que falha: nao pode vazar para a lida.
+  const todas = [['ses_outra', [{ id: 'msg_outra', type: 'assistant', data: {}, parts: [{ type: 'tool', id: 'x',
+    name: 'shell', state: { status: 'completed', input: { command: 'node --test' }, metadata: { exit: 1 } } }] }]],
+  [sessao, mensagens]];
+  for (const [s, lista] of todas) {
+    lista.forEach((m, i) => {
+      msg.run(m.id, s, m.type || 'assistant', (i + 1) * 10, 1000 + i, 1000 + i, JSON.stringify(m.data || {}));
+      (m.parts || []).forEach((p, o) => parte.run(m.id, s, o, p.type, p.id || null, 1000 + i, 1000 + i,
+        JSON.stringify(p)));
+    });
+  }
+  db.close();
+  return arquivo + '#' + sessao;
+}
+
+const SHELL2 = (id, comando, exit, texto) => ({ type: 'tool', id, name: 'shell', state: { status: 'completed',
+  input: { command: comando }, content: [{ type: 'text', text: texto }], metadata: { status: 'completed', exit } } });
+
+test('transcricoes opencode 2.x: contexto, modelo, ultimo teste e ultima mensagem das tabelas session_*', () => {
+  const caminho = banco2('ses_v2', [
+    { id: 'msg_u', type: 'user', data: { text: 'rode o teste' } },
+    { id: 'msg_a', data: { time: { created: 1797427947662 }, model: { id: 'deepseek-v4.1-flash-free' },
+      tokens: { input: 11318, output: 11, cache: { read: 1280, write: 2 } } }, parts: [
+      { type: 'reasoning', text: 'pensando' }, SHELL2('c1', 'node --test', 0, 'ℹ pass 1\nℹ fail 0'),
+      { type: 'text', text: 'Passou.' }] },
+    { id: 'msg_i', type: 'idle', data: { outcome: 'succeeded' } }]);
+  const lida = transcricoes.ler(caminho);
+  assert.strictEqual(lida.formato, 'opencode');
+  assert.strictEqual(lida.ultimaMensagem, 'Passou.');
+  assert.deepStrictEqual(lida.ultimaChamada, { contexto: 12600, horario: 1797427947662, modelo: 'deepseek-v4.1-flash-free' });
+  assert.deepStrictEqual(saude.testesDoTranscript(caminho, PROVA),
+    { ultimoTeste: { comando: 'node --test', falhou: false }, provaPendente: false, provaRodando: false });
+});
+
+test('transcricoes opencode 2.x: exit 1 e status error contam falha; write com `path` deixa a prova pendente', () => {
+  const falhou = banco2('ses_f', [{ id: 'm1', parts: [SHELL2('c1', 'node --test', 1, 'saida neutra')] }]);
+  assert.strictEqual(saude.testesDoTranscript(falhou, PROVA).ultimoTeste.falhou, true);
+  const erro = banco2('ses_e', [{ id: 'm1', parts: [{ type: 'tool', id: 'c1', name: 'shell', state: { status: 'error',
+    input: { command: 'node --test' }, error: { type: 'unknown', message: 'barrado' } } }] }]);
+  assert.strictEqual(saude.testesDoTranscript(erro, PROVA).ultimoTeste.falhou, true);
+  const editou = banco2('ses_w', [{ id: 'm1', parts: [SHELL2('c1', 'node --test', 0, 'ok')] },
+    { id: 'm2', parts: [{ type: 'tool', id: 'c2', name: 'write', state: { status: 'completed',
+      input: { path: 'C:\\dev\\proj\\src\\a.js', content: 'x' }, content: [{ type: 'text', text: 'ok' }] } }] }]);
+  assert.deepStrictEqual(transcricoes.ler(editou).eventos.filter((e) => e.tipo === 'chamada')
+    .map((e) => [e.nome, e.entrada.file_path]), [['Bash', undefined], ['Write', 'C:\\dev\\proj\\src\\a.js']]);
+  assert.strictEqual(saude.testesDoTranscript(editou, PROVA).provaPendente, true);
+});
+
+test('transcricoes opencode 2.x: a linha de compaction zera a medida, como o compact_boundary (A5-04)', () => {
+  const grande = { tokens: { input: 180000, cache: { read: 0, write: 0 } }, model: { id: 'm' } };
+  const sem = transcricoes.ler(banco2('ses_c', [{ id: 'm1', data: grande },
+    { id: 'm2', type: 'compaction', data: {} }]));
+  assert.strictEqual(sem.ultimaChamada, null);
+  const depois = transcricoes.ler(banco2('ses_d', [{ id: 'm1', data: grande },
+    { id: 'm2', type: 'compaction', data: {} },
+    { id: 'm3', data: { tokens: { input: 900, cache: { read: 0, write: 0 } }, model: { id: 'm' } } }]));
+  assert.strictEqual(depois.ultimaChamada.contexto, 900);
+});
+
+test('transcricoes opencode 2.x: o patch (patchText) vira Edit por arquivo', () => {
+  const caminho = banco2('ses_p', [{ id: 'm1', parts: [{ type: 'tool', id: 'c1', name: 'patch', state: {
+    status: 'completed', input: { patchText: '*** Begin Patch\n*** Update File: C:\\dev\\proj\\src\\a.js\n@@\n-a\n+b\n' +
+      '*** End Patch' }, content: [{ type: 'text', text: 'Success.' }] } }] }]);
+  assert.deepStrictEqual(transcricoes.ler(caminho).eventos.filter((e) => e.tipo === 'chamada')
+    .map((e) => [e.nome, e.entrada.file_path]), [['Edit', 'C:\\dev\\proj\\src\\a.js']]);
+});
+
 test('transcricoes: o cache entra no contexto do agy, e o texto do usuario nao e a ultima mensagem do OpenCode', () => {
   const agy = jsonl('agy.jsonl', [{ step_index: 1, type: 'PLANNER_RESPONSE', input_tokens: 10, cache_read_tokens: 5,
     content: 'pronto' }]);

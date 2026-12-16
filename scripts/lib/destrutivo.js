@@ -1284,7 +1284,10 @@ function regraDoProjeto(cmd, projeto) {
 // no escopo e fora dos intocaveis (a conferencia do escopo e do portao-destrutivo.js). Leitura propria e estrita, fora
 // do leitor acima de proposito: so um comando simples, sem nada que o shell separe, expanda ou redirecione; o que nao
 // for exatamente esta forma devolve null e segue pela trava como sempre.
-const REMOVE_NOME = /^(?:rm|remove-item|ri|del|erase)$/i;
+// #29 (2026-12-16): o `unlink` e o `rmdir` tambem (o unlink passava sem portao; o rmdir caia no "comando composto")
+const REMOVE_NOME = /^(?:rm|remove-item|ri|del|erase|unlink|rmdir)$/i;
+// #29: o `-d` do rm do bash (apaga tambem pasta vazia), sozinho ou junto do -f; no PowerShell o rm e o Remove-Item
+const REMOVE_FLAG_PASTA = /^(?:-d|--dir|-fd|-df)$/;
 // A5a (s369, leva 12: `cmd /c del /q saida\LICENCAS.txt`): o `del`/`erase` do cmd (ou o apelido do PowerShell) so com
 // as chaves que nao recursam; `/s` e qualquer outra barra devolvem null (segue pela trava).
 const DEL_NOME = /^(?:del|erase)$/i;
@@ -1334,6 +1337,10 @@ function arquivosNomeados(comando, ferramenta) {
   if (!lido || !REMOVE_NOME.test(lido.tokens[0].texto)) return null;
   const tokens = lido.tokens;
   const viaCmd = lido.viaCmd;
+  /* #29: o rmdir do cmd tem o /s, que recursa, e o cmd o le ate colado ao nome (`rmdir src\dir/s`): so o do bash e o do
+     PowerShell */
+  if (viaCmd && /^rmdir$/i.test(tokens[0].texto)) return null;
+  const rmDoBash = ferramenta !== 'PowerShell' && /^rm$/i.test(tokens[0].texto);
   const ehDel = DEL_NOME.test(tokens[0].texto);
   const arquivos = [];
   let fimDasOpcoes = false;
@@ -1345,7 +1352,7 @@ function arquivosNomeados(comando, ferramenta) {
       return null;
     }
     /* depois do `--` tudo e nome: `rm -- -f a` apaga o arquivo `-f`, que o teste do traco abaixo barra */
-    if (!fimDasOpcoes && !tok.citado && REMOVE_FLAG.test(tok.texto)) {
+    if (!fimDasOpcoes && !tok.citado && (REMOVE_FLAG.test(tok.texto) || (rmDoBash && REMOVE_FLAG_PASTA.test(tok.texto)))) {
       if (tok.texto === '--') fimDasOpcoes = true;
       continue;
     }
@@ -1353,6 +1360,20 @@ function arquivosNomeados(comando, ferramenta) {
     arquivos.push(tok.texto);
   }
   return arquivos.length ? arquivos : null;
+}
+
+/** #29: o apagar nomeado (arquivosNomeados) leva tambem pasta vazia - `rmdir`, ou o `rm -d` do bash? Quem chama aceita
+ *  a pasta do escopo so quando ela esta vazia (portao-destrutivo.js). */
+function apagaPastaVazia(comando, ferramenta) {
+  if (!arquivosNomeados(comando, ferramenta)) return false;
+  const tokens = tokensDoApagar(comando, ferramenta).tokens;
+  if (/^rmdir$/i.test(tokens[0].texto)) return true;
+  if (ferramenta === 'PowerShell' || !/^rm$/i.test(tokens[0].texto)) return false;
+  for (const tok of tokens.slice(1)) {
+    /* o rm do bash le a flag depois do nome tambem; o `-d` depois do `--` ja zerou o arquivosNomeados */
+    if (!tok.citado && REMOVE_FLAG_PASTA.test(tok.texto)) return true;
+  }
+  return false;
 }
 
 // Colheita lote 5, V1 (D846): o alvo de um apagar barrado (recursivo, forcado ou de pasta), para o aviso listar o que
@@ -1443,7 +1464,7 @@ function arquivosDoGitRm(comando, ferramenta) {
   return nomes.length && nomes.length <= ALVO_TETO ? nomes : null;
 }
 
-const VERBO_DE_APAGAR = /^(?:rm|del|erase|ri|remove-item|rmdir|rd)(?:\.exe)?$/i;
+const VERBO_DE_APAGAR = /^(?:rm|del|erase|ri|remove-item|rmdir|rd|unlink)(?:\.exe)?$/i;
 // O portador de processo e o ABRE_RESTO (a lista unica de quem roda outro programa), menos quem nao roda o argumento
 // como comando local: o git e os gerenciadores de pacote (`git rm`, `npm uninstall rm`), o shell (o `-c` dele e lido
 // abaixo), o find (o `-exec`) e quem roda noutra maquina ou container (`ssh host rm` nao apaga daqui).
@@ -1634,5 +1655,5 @@ function motivo(comando, r, alvo) {
 }
 
 module.exports = { REGRAS, classificar, motivo, lerComando, regrasRecusadas, avisoRecusadas, arquivosNomeados, alvosDoApagar,
-  arquivosDoGitRm, temApagar, MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR, apagaPorApi, MOTIVO_APAGA_POR_API,
+  arquivosDoGitRm, apagaPastaVazia, temApagar, MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR, apagaPorApi, MOTIVO_APAGA_POR_API,
   bloqueadoPeloProjeto };

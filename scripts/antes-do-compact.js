@@ -10,7 +10,8 @@ const estado = require('./lib/estado.js');
 // eram outros. Aqui, logo antes de compactar, o handoff-curto.js refaz so essas secoes (refazer); as de julgamento
 // ficam. So o handoff que esta sessao marcou (marcar-trabalho.js), ou o da ordem de reler da compactacao anterior,
 // na pasta de handoff da raiz deste projeto. Nunca bloqueia: qualquer falha deixa o arquivo como estava e a
-// compactacao segue. So no Claude Code: os outros harnesses nao tem o evento (harness.js, DISPARA e EVENTOS).
+// compactacao segue. No Claude Code e no OpenCode (o compacting da ponte, pendencia #27); os outros harnesses nao tem o
+// evento (harness.js, DISPARA e EVENTOS).
 io.blindar(function () {
   io.lerEntrada(function (e) {
     try { refazerOHandoff(e); } catch (erro) {

@@ -3344,6 +3344,31 @@ test('D785/2.4: portao-destrutivo deixa apagar arquivo nomeado no escopo e barra
     for (const c of ['rm fora-nada.txt', 'rm -f fora-nada.txt', 'rm -f src/vendor/nada.js', 'rm "src/nada.js. "']) {
       assert.match(chamar(c), /siga por outro caminho/, 'inexistente fora: ' + c);
     }
+    // #29 (2026-12-16, visto ao vivo no OpenCode 1.19.5): o `unlink` passava sem portao; o `rmdir` e o `rm -d` seguem a
+    // regra do `rm` (pasta vazia no escopo passa), e o motivo do apagar nomeado fora do escopo diz "fora do escopo" (o
+    // `rm -f` dizia "forcado"; o `rmdir` e o `rm -d`, "comando composto")
+    fs.mkdirSync(path.join(dir, 'build'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'src', 'vazia'), { recursive: true });
+    for (const [c, f] of [['unlink fora.txt', 'Bash'], ['unlink src/vendor/v.js', 'Bash'], ['unlink -- fora.txt', 'Bash'],
+      ['rm -f fora.txt', 'Bash'], ['rm -f src/vendor/v.js', 'Bash'], ['rmdir build', 'Bash'], ['rm -d build', 'Bash'],
+      ['rm -fd build', 'Bash'], ['rmdir build', 'PowerShell'], ['rm --dir build', 'Bash']]) {
+      const t = chamar(c, f);
+      assert.match(t, /fora do escopo/, '#29, fora: ' + c + ': ' + t);
+      assert.doesNotMatch(t, /composto|recursivo ou forcado/, '#29, motivo: ' + c + ': ' + t);
+    }
+    for (const [c, f] of [['unlink src/a.js', 'Bash'], ['rmdir src/vazia', 'Bash'], ['rm -d src/vazia', 'Bash'],
+      ['rmdir src/vazia', 'PowerShell'], ['rm -d src/a.js', 'Bash']]) {
+      assert.strictEqual(chamar(c, f), 'passa', '#29, dentro: ' + c);
+    }
+    // a pasta com conteudo, o rmdir que recursa e o composto seguem barrados
+    for (const [c, f] of [['rmdir src/dir', 'Bash'], ['rm -d src/dir', 'Bash'], ['rmdir src/dir', 'PowerShell'],
+      ['rmdir -Recurse src/vazia', 'PowerShell'], ['cmd /c rmdir /s /q src\\vazia', 'PowerShell'],
+      ['cmd /c rmdir src\\dir/s', 'PowerShell'],
+      ['rmdir -p src/vazia', 'Bash'], ['ls; unlink src/a.js', 'Bash'], ['unlink src/*.js', 'Bash'],
+      ['rm -d src/vendor', 'Bash']]) {
+      assert.match(chamar(c, f), /siga por outro caminho/, '#29, barrado: ' + c);
+    }
+    assert.strictEqual(destrutivo.temApagar('ls && unlink a.txt'), true, '#29: o unlink e verbo de apagar');
     const barrados = ['rm -f fora.txt', 'rm -f src/vendor/v.js', 'rm -f src/segredo.txt', 'rm -f src/dir',
       'rm -f src/*.js', 'rm -rf src/a.js', 'rm -f src/a.js && echo ok', 'rm -f ../x',
       'rm -f notas/n.md', 'rm -f .claude/sworn/projeto.json', 'rm -f .claude/sworn/escopo.md', 'rm -f .git/config',
@@ -3381,6 +3406,7 @@ test('D785/2.4: portao-destrutivo deixa apagar arquivo nomeado no escopo e barra
     // o padrao do dono em comandosBloqueados ganha da excecao
     gravarProjeto(Object.assign({}, projeto, { comandosBloqueados: ['src/a\\.js'] }));
     assert.notStrictEqual(chamar('rm -f src/a.js'), 'passa', 'comandosBloqueados');
+    assert.match(chamar('rm -f src/a.js'), /fora do escopo ou dos permitidos/, '#29: o padrao do dono, sem o "forcado"');
     assert.strictEqual(chamar('rm -f src/b.js'), 'passa', 'so o padrao do dono barra');
     gravarProjeto(projeto);
     // arquivo modificado quando a sessao abriu (outra frente) barra mesmo dentro do escopo; a trava desligada solta

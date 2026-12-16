@@ -34,12 +34,13 @@ const FERRAMENTAS = {
 // Evento do harness -> eventos do Claude Code que ele cobre. Codex, Qwen e dsh ja usam os nomes do Claude Code.
 // agy: sem abertura e sem evento do prompt; a PreInvocation faz os dois papeis (a ponte roda a abertura uma vez).
 // OpenCode: o plugin opencode/sworn.js manda o nome do gancho dele; o da compactacao e o SessionStart `compact` (D786).
+// Pendencia #27: a compactacao roda antes o PreCompact (o antes-do-compact.js refaz o handoff marcado), na 1.x e na 2.x.
 const COMPACTACAO_DO_OPENCODE = 'experimental.session.compacting';
 const EVENTOS = {
   agy: { PreInvocation: ['SessionStart', 'UserPromptSubmit'], PreToolUse: ['PreToolUse'],
     PostToolUse: ['PostToolUse'], Stop: ['Stop'] },
   opencode: { 'tool.execute.before': ['PreToolUse'], 'tool.execute.after': ['PostToolUse'],
-    'experimental.chat.system.transform': ['SessionStart'], [COMPACTACAO_DO_OPENCODE]: ['SessionStart'],
+    'experimental.chat.system.transform': ['SessionStart'], [COMPACTACAO_DO_OPENCODE]: ['PreCompact', 'SessionStart'],
     'chat.message': ['UserPromptSubmit'], 'session.idle': ['Stop'] }
 };
 // D786 passo 4: quem nao avisa a compactacao (sem evento conhecido): a ponte a ve pela queda do contexto.
@@ -69,6 +70,29 @@ const TEXTO_DO_PATCH = { codex: 'command', opencode: 'patchText' };
 // D768 (s300): modelo sem o apply_patch nativo (MiniMax no Codex) o chama de dentro do shell. O comando segue ao portao
 // de shell, e cada arquivo do patch vai a trava 4; o resto da escrita pelo shell segue fora (D40).
 const SHELLS = ['PowerShell', 'Bash'];
+
+// Pendencia #27: o OpenCode 2.x renomeou bash->shell, task->subagent, apply_patch->patch e le `path ?? filePath` (a
+// mesma tabela do binario 2.5.1). O plugin (opencode/sworn.mjs) e a transcricao (lib/transcricoes.js) voltam a forma da
+// 1.x por aqui, e o resto do sworn segue so com a tabela `opencode` de FERRAMENTAS.
+const NOME_DA_OPENCODE_1X = { shell: 'bash', subagent: 'task', patch: 'apply_patch' };
+const COM_PATH_NA_OPENCODE_2 = ['read', 'write', 'edit'];
+
+/** Ferramenta do OpenCode 2.x (nome, argumentos) -> {tool, args} da 1.x. */
+function daOpencode2(nome, entrada) {
+  const tool = Object.hasOwn(NOME_DA_OPENCODE_1X, nome) ? NOME_DA_OPENCODE_1X[nome] : nome;
+  const args = Object.assign({}, entrada);
+  if (COM_PATH_NA_OPENCODE_2.includes(nome) && 'path' in args) {
+    // o OpenCode grava no `path ?? filePath`: o path que vem manda, para o portao conferir o mesmo arquivo
+    if (args.path !== undefined && args.path !== null) args.filePath = args.path;
+    delete args.path;
+  }
+  // sonda 5 (2.5.1): o subagent recebe {agent, description, prompt}; o task da 1.x, {subagent_type, ...}
+  if (nome === 'subagent' && 'agent' in args && !('subagent_type' in args)) {
+    args.subagent_type = args.agent;
+    delete args.agent;
+  }
+  return { tool, args };
+}
 
 /**
  * O matcher do hooks.json fala os nomes do Claude Code, e o harness casa o nome dele antes de chamar a ponte. A lista
@@ -624,4 +648,4 @@ function escreverSaida(harness, evento, decisao) {
 module.exports = { HARNESSES, FERRAMENTAS, EVENTOS, EMULA_STOP, ABRE_UMA_VEZ, COMPACTA_SEM_AVISO, eventosDoHarness,
   eventosQueDispara,
   matcherDoHarness, normalizar, nomeDaFerramenta, camposDaFerramenta, ehMemoria, chaveDoPrompt, lerSaida, juntar,
-  escreverSaida, stopViraBlock, respostaDoAgy, arquivosDoPatch, TEXTO_DO_PATCH };
+  escreverSaida, stopViraBlock, respostaDoAgy, arquivosDoPatch, TEXTO_DO_PATCH, daOpencode2 };
