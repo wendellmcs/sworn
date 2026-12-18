@@ -272,14 +272,8 @@ test('publicacao: a skill padrao conta as duas familias de lentes, com os numero
   const secao = skill.slice(skill.indexOf('### 4.2'), skill.indexOf('### 4.3'));
   assert.ok(secao.includes('skills/review/SKILL.md'), 'a secao 4.2 tem de apontar para a tabela do revisar');
   assert.ok(!/(?:in|on|for) every change/.test(secao), 'a secao 4.2 manda as de codigo em toda mudanca: ' + secao);
-  const revisar = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8').split('\n');
-  // D825: so tela leva tambem a lente do pedido; codigo e tela ja a trazem pela familia de codigo
-  const despacho = { 'Code only': FAMILIA.codigo, 'Screen only': veredito.lentesSoTela().length,
-    'Code and screen': FAMILIA.codigo + FAMILIA.tela };
-  for (const [mudanca, n] of Object.entries(despacho)) {
-    const linha = revisar.find((l) => l.startsWith('| ' + mudanca + ' |'));
-    assert.ok(linha && linha.includes('**' + n + '**'), 'o revisar manda "' + mudanca + '" com outro numero: ' + linha);
-  }
+  // D972: o numero de lentes nao vira numero de inspetores; quem escolhe as lentes e o script, e a secao 4.2 diz isso
+  assert.match(secao, /[Oo]ne inspector/, 'a secao 4.2 tem de dizer que e um inspetor so');
 });
 
 /**
@@ -324,20 +318,12 @@ test('publicacao: a padrao aponta, na secao do pronto, para o bloco de qualidade
 // 5 de 6 achados refutados na ronda 1 de 41 revisoes); D824 (2026-11-09): a `escopo` volta, agora julgando contra o
 // pedido.md, e saem so `design` e `medidor`. O numero nao e escrito a mao: e LENTES.length menos
 // SAEM_SO_LOGICA, e cada lente que sai tem de existir em LENTES. Na duvida, todas (LENTES.length; D554: 10).
-test('publicacao: a linha "So logica" do revisar diz LENTES menos SAEM_SO_LOGICA, e cada lente que sai existe', () => {
+test('publicacao: o GUIA diz LENTES menos SAEM_SO_LOGICA no caso so logica, e cada lente que sai existe', () => {
   const saem = veredito.SAEM_SO_LOGICA;
   // D824: a lente escopo voltou ao arquivo so de logica (julga contra o pedido.md)
   assert.deepStrictEqual(saem, ['design', 'medidor'], 'D448/D824: saem design e medidor');
   saem.forEach((k) => assert.ok(veredito.LENTES.some((l) => l.chave === k), 'lente que sai nao existe: ' + k));
   const n = veredito.LENTES.length - saem.length;
-  const revisar = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8').split('\n');
-  const linha = revisar.find((l) => l.startsWith('| Logic only '));
-  assert.ok(linha, 'a tabela do Passo 2 do revisar nao tem a linha "Só lógica"');
-  assert.ok(linha.includes('**' + n + '**'), 'so logica tem de dizer LENTES menos SAEM_SO_LOGICA: ' + linha);
-  saem.forEach((k) => assert.ok(linha.includes('`' + k + '`'), 'a linha tem de nomear a lente que sai (' + k + '): ' + linha));
-  assert.match(linha, /SAEM_SO_LOGICA/, 'a linha tem de apontar a constante, nao a lista de memoria: ' + linha);
-  assert.match(revisar.join('\n'), new RegExp('when in doubt, the ' + veredito.LENTES.length + '\\b', 'i'),
-    'o revisar tem de dizer que na duvida vao as ' + veredito.LENTES.length);
   const m = README.match(/\*\*(\S+)\*\* quando [ée] s[oó] l[oó]gica/);
   assert.ok(m, 'a linha do /sworn:review no README nao diz o caso so logica');
   assert.strictEqual(NUMEROS[m[1].toLowerCase()], n, 'o README conta so logica errado');
@@ -357,11 +343,10 @@ test('D485: a tabela de faixas do revisar diz as lentes e os cortes do veredito.
     lentes.forEach((k) => assert.ok(linha.includes('`' + k + '`'), 'a faixa ' + faixa + ' nao nomeia ' + k + ': ' + linha));
   }
   const completa = linhas.find((l) => l.startsWith('| `completa` |'));
-  assert.ok(completa && /table of families/i.test(completa), 'a completa tem de mandar para a tabela de familias: ' + completa);
+  assert.ok(completa && /chosen by risk, in `scripts\/lib\/veredito\.js`/.test(completa), 'a completa tem de dizer que o script escolhe: ' + completa);
   assert.ok(revisar.includes('up to ' + veredito.FAIXA_UMA_ATE + ' changed lines'), 'o corte da faixa uma nao e o do codigo');
   assert.ok(revisar.includes('up to ' + veredito.FAIXA_DUAS_ATE + ' lines'), 'o corte da faixa duas nao e o do codigo');
   assert.match(revisar, /move up a band, never down/i, 'falta a regra de que a faixa so sobe');
-  assert.ok(revisar.indexOf('| `uma` |') < revisar.indexOf('| Logic only '), 'a faixa vem antes da tabela de familias');
 });
 
 // D486 (s107): na faixa pequena, A e B sao recortes. O briefing do revisar ganha a linha do recorte quando a saida
@@ -372,11 +357,13 @@ test('D486: o revisar e o inspetor dizem o que fazer com o recorte do trecho mud
   assert.ok(revisar.includes('[fora do trecho: linhas a-b]'), 'o revisar nao diz a marca do vao');
   // D946: o briefing so diz que sao recortes; a marca, o "nao consigo ver" e o `pendente` estao na definicao do
   // inspetor (o prompt de sistema dele), que explica a linha do briefing
-  const linhas = revisar.split(/\r?\n/);
-  const brief = linhas.find((l) => l.startsWith('> A and B are excerpts'));
-  assert.strictEqual(brief, '> A and B are excerpts.', 'o briefing do recorte mudou sem o inspetor saber: ' + brief);
-  assert.ok(linhas.includes('> A and B are excerpts, with lines kept visible inside the gaps.'),
-    'o briefing do recorte com as linhas visiveis sumiu do revisar');
+  // D972: quem escreve a linha e o script (lib/briefing.js)
+  const montar = require('../scripts/lib/briefing.js').montar;
+  const base = { grupo: 'todas', lentes: ['correcao'], a: 'A.txt', b: 'B.txt', vereditos: 'vereditos' };
+  const linhasDe = (trecho) => montar(Object.assign({ trecho }, base)).split('\n');
+  assert.ok(linhasDe({}).includes('A and B are excerpts.'), 'o briefing do recorte mudou sem o inspetor saber');
+  assert.ok(linhasDe({ extras: 2 }).includes('A and B are excerpts, with lines kept visible inside the gaps.'),
+    'o briefing do recorte com as linhas visiveis sumiu');
   assert.ok(!/Deliver the \*\*whole file\*\* to the inspector\./.test(revisar), 'o revisar ainda manda sempre o arquivo inteiro');
   const inspetor = fs.readFileSync(path.join(RAIZ, 'agents', 'inspector.md'), 'utf8');
   assert.ok(inspetor.includes('`A and B are excerpts.` — the gap rule above applies'), 'o inspetor nao explica a linha do recorte');
@@ -396,8 +383,9 @@ test('L3: o revisar cita --completa, manda ler vereditosDescartados e diz que o 
   const revisar = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8');
   assert.ok(revisar.includes('--completa'), 'o revisar nao diz como subir a completa');
   assert.ok(revisar.includes('`vereditosDescartados`'), 'o revisar nao manda ler os descartados');
-  assert.match(revisar, /lens that found P0, P1 or P2 `erro` in the round before \(a finding in `novos`\) didn't come back/i,
-    'o revisar nao diz que a lente tem de voltar');
+  const detalhes = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'references', 'details.md'), 'utf8');
+  assert.match(detalhes, /a lens that found P0, P1 or P2 `erro` in the round before\s+\(a finding in `achadosNovosP0P1`\) came back/i,
+    'os detalhes nao dizem que a lente tem de voltar');
 });
 
 // Ronda 2 do Passo 8b: "oito travas" batia o README com o CHANGELOG e o manifesto, e o
@@ -723,7 +711,7 @@ test('D396 n. 12, 17, 20, 21, 26, 28: os textos de skill e README dizem o que o 
   // sessao 27: so a gerada deixava de fora a skill de execucao escrita a mao, que a secao 1 diz que vence
   assert.ok(/ask the owner which one applies; with none like that, the handwritten one/.test(padrao),
     'sessao 27: o Passo 0-bis exclui a skill de execucao escrita a mao');
-  const revisar = ler('skills/review/SKILL.md');
+  const revisar = ler('skills/review/references/details.md');
   assert.ok(!/~50 pairs/.test(revisar) && /with more than 50 pairs, batches of up to 50/.test(revisar), 'n. 26: lote do juiz ambiguo');
   const i = README.indexOf('\n## Como desligar uma trava');
   const f = README.indexOf('\n## ', i + 4);
@@ -835,8 +823,10 @@ test('D387: o Passo 3 do revisar manda despachar sworn:dedupe-judge e gravar o m
   assert.ok(i !== -1 && f > i, 'sumiu o Passo 3 do revisar');
   const passo3 = t.slice(i, f);
   assert.ok(passo3.includes('sworn:dedupe-judge'), 'o Passo 3 nao cita o sworn:dedupe-judge');
-  assert.ok(passo3.includes('mesmos.json') && passo3.includes('paresCandidatos') && passo3.includes('provaveisMesmos'),
-    'o Passo 3 nao cita mesmos.json, paresCandidatos e provaveisMesmos');
+  assert.ok(passo3.includes('mesmos.json'), 'o Passo 3 nao cita o mesmos.json');
+  const detalhes = ler('skills/review/references/details.md');
+  assert.ok(detalhes.includes('paresCandidatos') && detalhes.includes('provaveisMesmos') && detalhes.includes('mesmos.json'),
+    'os detalhes nao citam mesmos.json, paresCandidatos e provaveisMesmos');
 });
 
 test('D388: o hooks.json liga o portao-decisao.js no PreToolUse com o matcher AskUserQuestion, depois do Task|Agent', () => {
@@ -870,7 +860,11 @@ const secao = (s, de, ate) => {
 };
 
 test('D497: a escolha visual prefere a pagina Artifact e cai na imagem sem a ferramenta', () => {
-  const p = secao(ler('skills/playbook/SKILL.md'), '**Visual choice:', '**A manual action by the owner');
+  // D972: a skill fica com a regra e o ponteiro; o rito inteiro mora na referencia
+  assert.match(plano(ler('skills/playbook/SKILL.md')),
+    /show the image before asking\*\*, by an Artifact page[^.]*next turn[^]*08-conversa-e-decisao\.md/);
+  const p = secao(ler('skills/playbook/references/08-conversa-e-decisao.md'), '**Visual choice:',
+    '**A manual action by the owner');
   assert.ok(/Artifact page/.test(p), 'D497: o paragrafo nao cita a pagina Artifact');
   assert.ok(/light and dark/.test(p), 'D497: o paragrafo nao pede claro e escuro');
   assert.ok(/laptop/.test(p) && /phone/.test(p), 'D497: o paragrafo nao pede notebook e celular');

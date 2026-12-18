@@ -933,12 +933,22 @@ function eixosDosNovos(novos, chaves, metas) {
   return eixos;
 }
 
+const MOTIVO_DA_RONDA_1 = {
+  nada: 'ronda 1 completa sem achado nenhum: aprovado',
+  melhoria: 'ronda 1 completa so com melhoria (vai ao registro): aprovado',
+  outros: 'ronda 1 completa sem erro a consertar no trabalho: aprovado'
+};
+
 /**
- * O fim da apuracao: { encerrar, aprovado, motivo }. Duas secas aprovam; a ronda 1 completa sem achado aprova sozinha (F2b);
- * o teto encerra sem aprovar; senao, a ronda seguinte. A referencia nao alcancada na ultima ronda barra a aprovacao.
- * c = { ronda, secas, quantosAbertos, referencia, faixa1, ronda1SemAchado, ronda1ComMelhoria, quantosAindaAbertos,
+ * O fim da apuracao: { encerrar, aprovado, motivo }. D972: uma ronda seca aprova (a ronda 1, ou a que confere o
+ * conserto); o teto encerra sem aprovar; senao, a ronda seguinte. Medido em 2418 revisoes: a ronda depois de uma seca
+ * achou P0/P1 em 2% dos casos na ronda 3 e em menos de 1% na ronda 2 que repetia a 1 limpa. Duas secas so se pedem
+ * quando ninguem conferiu quais lentes votaram (base sem faixa) ou quando a ultima ronda traz achado que o script nao
+ * conferiu (naoConferidos). A referencia nao alcancada na ultima ronda barra a aprovacao.
+ * c = { ronda, secas, quantosAbertos, referencia, faixa1, naoConferidos, oQueTrouxe, quantosAindaAbertos,
  * quantosDaUltima }; quantosDaUltima: quantos de quantosAbertos sao novos da ultima ronda (P6 item 4, s378);
- * ronda1SemAchado ignora a melhoria confirmada (H1-custo), e ronda1ComMelhoria so muda o motivo; quantosAbertos e o
+ * naoConferidos: quantos achados ou lacunas da ultima ronda vieram fora do formato, ou com trecho que nao esta no
+ * arquivo citado; oQueTrouxe ('nada', 'melhoria' ou 'outros') so muda o motivo da ronda 1; quantosAbertos e o
  * numero (no apurar, `abertos` e o Set das chaves). A3-06: com quantosAindaAbertos > 0 (achado que segurou uma ronda
  * e voltou igual na ultima) tambem nao aprova: a lente disse que o defeito segue ali. A3-17: `aprovado` e o booleano
  * que o apurar-ronda.js le para marcar o arquivo como revisado; o motivo e so texto para quem le.
@@ -954,10 +964,10 @@ function fimDaApuracao(c) {
   if (c.secas >= 2 && !atras && !segue) {
     return { encerrar: true, aprovado: true, motivo: 'duas rondas secas seguidas: aprovado' };
   }
-  // F2b (D828): sem a faixa (base de antes) ninguem conferiu quais lentes votaram, e a ronda 1 nao aprova sozinha.
-  if (c.ronda === 1 && c.faixa1 !== null && c.ronda1SemAchado && !atras && !segue) {
-    return { encerrar: true, aprovado: true, motivo: c.ronda1ComMelhoria
-      ? 'ronda 1 completa so com melhoria (vai ao registro): aprovado' : 'ronda 1 completa sem achado nenhum: aprovado' };
+  // F2b (D828), D972: sem a faixa (base de antes) ninguem conferiu quais lentes votaram, e uma ronda nao aprova sozinha.
+  if (c.secas >= 1 && c.faixa1 !== null && c.naoConferidos === 0 && !atras && !segue) {
+    return { encerrar: true, aprovado: true, motivo: c.ronda > 1
+      ? 'ronda ' + c.ronda + ' conferiu o conserto sem erro novo: aprovado' : MOTIVO_DA_RONDA_1[c.oQueTrouxe] };
   }
   if (c.ronda >= TETO) {
     return { encerrar: true, aprovado: false,
@@ -972,9 +982,17 @@ function fimDaApuracao(c) {
         'com a suite inteira verde, o commit sai com "# sworn: sem-revisao" no fim do comando, sem perguntar; o que ' +
         'sobrar vira registro no plano' };
   }
+  // a ronda seca so nao aprovou por falta da faixa: nenhuma lente tem achado, entao dizer "as que acharam" nao diz quem chamar
+  if (c.secas >= 1 && c.faixa1 === null && c.naoConferidos === 0 && !atras && !segue) {
+    return { encerrar: false, aprovado: false,
+      motivo: 'ronda seca, mas o mapa.json da ronda 1 nao diz a faixa (base de versao antiga), e nao da para conferir quais ' +
+        'lentes votaram: a ronda ' + (c.ronda + 1) + ' repete as mesmas lentes, e a segunda seca seguida aprova' };
+  }
   return { encerrar: false, aprovado: false,
     motivo: 'ronda ' + (c.ronda + 1) + ' chama so as lentes que acharam P0, P1 ou P2 de erro' +
       (segue ? ' e as que repetiram um achado ainda aberto' : '') +
+      (c.naoConferidos > 0 ? ' e as de ' + c.naoConferidos + ' achado(s) ou lacuna(s) que o script nao conferiu (fora do ' +
+        'formato, ou com trecho que nao esta no arquivo citado)' : '') +
       (atras ? ' e as que nao empatam com a referencia ou tem lacuna P0/P1' + quaisAtras : '') };
 }
 
@@ -999,7 +1017,7 @@ function fimDaApuracao(c) {
  *   invertidas[i] = { mapa, vereditos } (D503, E6-E8): a 2a passada (A/B trocados) da ronda i com referencia. Os
  *                vereditos das duas passadas exigem vsReferencia e lacunas, e os mapas das duas passadas exigem o
  *                lado de A e de B (mapaDoTrabalho); os achados da 2a contam pelo mapa dela e saem com passada 2. Sai `referencia` (null sem ela): { pronta, lentes, lacunas, lentesAtras };
- *                com a ultima ronda fora da referencia, duas secas nao aprovam.
+ *                com a ultima ronda fora da referencia, a ronda seca nao aprova.
  *   faixas[i]  = a faixa do mapa.json da ronda i (L3, A3-03). Com a da ronda 1: a ronda 1 sem as lentes da faixa (na
  *                completa, menos de MINIMO_DA_COMPLETA lentes conhecidas) e a ronda sem a lente que achou P0, P1 ou P2 de erro do lado
  *                novo na anterior lancam erro com codigo VOTO_QUE_FALTA.
@@ -1059,11 +1077,10 @@ function apurar(rondas, opcoes) {
   const registros = [];
   let medido = true;
   let verificaveis = new Set();
-  // F2b (D828): a ronda 1 em que nenhum veredito traz achado nenhum (nem pendente, nem melhoria, nem do lado antigo,
-  // nem fora do formato; com referencia, nem lacuna) aprova sozinha, se as lentes da faixa foram conferidas.
-  // H1-custo (D868): a melhoria confirmada vai ao registro e nao segura a ronda 1; o erro e o pendente seguram.
-  let ronda1SemAchado = true;
-  let ronda1ComMelhoria = false;
+  // D972: o que nao e erro novo do trabalho (pendente, melhoria, lado antigo, registro, refutado) sai nas listas e nao
+  // pede outra ronda; so o que o script nao conseguiu conferir na ultima ronda pede.
+  let naoConferidos = 0;
+  let oQueTrouxe = 'nada';
 
   // L3 (A3-03): com a faixa da ronda 1 (o mapa.json do preparar-revisao.js a grava), o script confere as lentes; sem
   // ela (base de antes), a conta de antes.
@@ -1115,18 +1132,17 @@ function apurar(rondas, opcoes) {
             (vd && vd.lente ? ', lente "' + String(vd.lente) + '"' : '') + ': ' + invalido.join('; '));
         }
         const r = validarVeredito(vd, { comReferencia: comReferencia });
-        // so o P2 de melhoria valido (o validarVeredito nao o descartou) do lado do trabalho, lido como no ehMelhoria
-        // (caixa e espaco); o P0/P1 marcado melhoria, a melhoria descartada ou fora do formato e a do lado velho (ou sem
-        // lado) seguem segurando
-        const melhoriasQueNaoSeguram = r.achadosValidos.filter(function (a) {
-          const rotulo = a ? rotuloDoArquivo(a.arquivo) : null;
-          const doTrabalho = !!(mapaP && rotulo && mapaP[rotulo] === 'trabalho');
-          return !!a && a.estado === 'confirmado' && severidadeDoConfirmado(a) === 'P2' && tipoDoP2(a) === 'melhoria' &&
-            doTrabalho;
-        }).length;
-        const seguram = vd.achados.length - melhoriasQueNaoSeguram;
-        if (indice === 0 && (seguram > 0 || (comReferencia && vd.lacunas.length > 0))) ronda1SemAchado = false;
-        if (indice === 0 && melhoriasQueNaoSeguram > 0) ronda1ComMelhoria = true;
+        if (indice === rondas.length - 1) {
+          naoConferidos += vd.achados.length - r.achadosValidos.length - r.pendentesValidos.length +
+            (comReferencia ? vd.lacunas.length - r.lacunasValidas.length : 0);
+          // so o P2 de melhoria do lado do trabalho, lido como no ehMelhoria (caixa e espaco), conta como melhoria no motivo
+          const melhorias = r.achadosValidos.filter(function (a) {
+            const rotulo = rotuloDoArquivo(a.arquivo);
+            return ehMelhoria(a) && !!(mapaP && rotulo && mapaP[rotulo] === 'trabalho');
+          }).length;
+          if (vd.achados.length > melhorias || (comReferencia && vd.lacunas.length > 0)) oQueTrouxe = 'outros';
+          else if (melhorias > 0 && oQueTrouxe === 'nada') oQueTrouxe = 'melhoria';
+        }
         // O placar (qual rotulo saiu melhor) conta so a ordem normal: a ordem trocada julga os mesmos dois arquivos
         // com os rotulos invertidos, e somar as duas contaria cada lente duas vezes, uma em cada rotulo.
         if (passada === 1 && indice === rondas.length - 1 && placar[vd.melhor] !== undefined) placar[vd.melhor] += 1;
@@ -1165,6 +1181,8 @@ function apurar(rondas, opcoes) {
               op.trechoNoArquivo(indice, rotulo, a.linha, a.trecho, passada) !== false) return true;
           trechoNaoConfere.push(marca({ severidade: a.severidade, arquivo: a.arquivo, linha: a.linha, trecho: a.trecho,
             descricao: a.descricao }));
+          // o refutado na fonte ja foi conferido por quem orquestra
+          if (indice === rondas.length - 1 && !refutado(refutados, indice + 1, lenteChave, a, passada)) naoConferidos += 1;
           return false;
         });
         // L3 (A3-01) / D602: a mesma chave com outra descricao no mesmo veredito leva ordinal (ordinaisDasDescricoes)
@@ -1261,7 +1279,7 @@ function apurar(rondas, opcoes) {
   const eixos = eixosDosNovos(novosDaUltima, novosChavesDaUltima, metas);
   const ronda = rondas.length;
   const fim = fimDaApuracao({ ronda: ronda, secas: secas, quantosAbertos: abertos.size, referencia: referencia, faixa1: faixa1,
-    ronda1SemAchado: ronda1SemAchado, ronda1ComMelhoria: ronda1ComMelhoria, quantosAindaAbertos: aindaAbertos.size,
+    naoConferidos: naoConferidos, oQueTrouxe: oQueTrouxe, quantosAindaAbertos: aindaAbertos.size,
     quantosDaUltima: ehNovoDaUltima.size });
   const achadosAindaAbertos = Array.from(aindaAbertos.values());
   // A3-06: o motivo diz quantos voltaram iguais; com eles a apuracao nao aprova (fimDaApuracao). No teto o proximo
@@ -1352,5 +1370,5 @@ module.exports = {
   LENTES, LENTES_UI, FAMILIAS, LENTE_DO_PEDIDO, lentesSoTela, SAEM_SO_LOGICA, familiasPara, FAIXA_UMA_ATE,
   FAIXA_DUAS_ATE, faixaDaMudanca, lentesDaFaixa, textoQueInstrui, temRisco, lentesDaCompleta, LENTES_DO_TESTE, ehArquivoDeTeste, TETO, chaveDaLente, errosDoVeredito,
   validarVeredito, apurar, conferirMesmos, DISTANCIA_PAR, mapaDoTrabalho, VOTO_QUE_FALTA, FAIXA_DESCONHECIDA,
-  apurarConferencia, CONFERENCIA_INCOMPLETA, rotuloDoArquivo, provaConfere
+  apurarConferencia, CONFERENCIA_INCOMPLETA, rotuloDoArquivo, provaConfere, refutado, ehMelhoria
 };

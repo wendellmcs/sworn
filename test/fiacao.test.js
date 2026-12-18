@@ -1282,6 +1282,9 @@ test('fiacao: qualidadeDeResposta false some com o bloco, e ligado e desligado +
     // D503 (Tarefa 6): o aviso da referencia sai uma vez por projeto, so na 1a abertura; a marca ja dada o tira da
     // comparacao, que e do bloco de qualidade.
     escrever(dir, path.join('.claude', 'sworn', 'referencia-avisada.json'), '{}');
+    // Idem o aviso da compactacao automatica: a 1a abertura grava a chave e avisa uma vez so.
+    projetoComRegras(dir);
+    rodar('abertura.js', dir, { session_id: 'q3-antes', cwd: dir, source: 'startup' });
     for (const origem of ORIGENS_Q) {
       projetoComRegras(dir, { [qualidade.CHAVE]: false });
       const desligado = rodar('abertura.js', dir, { session_id: 'q3d-' + origem, cwd: dir, source: origem });

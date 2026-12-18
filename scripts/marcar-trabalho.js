@@ -62,6 +62,37 @@ function jaTocado(lista, base, arquivo) {
   });
 }
 
+/**
+ * #33 (0.100.2): o fecho so mede o tamanho no fim do turno, e a compactacao do Claude Code roda no meio dele: o turno
+ * longo era compactado sem handoff. Aqui, a cada ferramenta do agente principal, a conversa que passou do gatilho recebe
+ * a ordem uma vez por compactacao. O handoff gravado ja acima do gatilho cumpre a ordem antes de ela sair. Com agente de
+ * fundo rodando, espera, como no fecho (D704). Devolve o texto da ordem, ou null.
+ */
+function ordemNoMeioDoTurno(e, gravouAgora) {
+  if (e.agent_id) return null;
+  const s = estado.ler(e.session_id);
+  if (s.avisouSaude === true || s.avisouMeioDoTurno === true) return null;
+  const config = require('./lib/config.js');
+  const projeto = config.carregarProjeto(config.raizDoProjeto(e.cwd || process.cwd()));
+  const gatilho = saude.gatilhoDoTamanho(saude.contextoDoTranscript(e.transcript_path), projeto);
+  if (!gatilho.cruzou) return null;
+  if (!gravouAgora && saude.agentesRodando(e.transcript_path, Date.now()).length) return null;
+  let primeira = false;
+  estado.alterar(e.session_id, function (atual) {
+    primeira = atual.avisouMeioDoTurno !== true;
+    atual.avisouMeioDoTurno = true;
+    // como a ordem do fecho: o handoff de antes fica velho, e o que ela pede abre a continuacao do trabalho
+    if (primeira && !gravouAgora) {
+      atual.handoffDaSessao = null;
+      atual.handoffDoGatilho = true;
+      delete atual.gravouHandoff;
+      delete atual.trabalhoDepoisDoHandoff;
+    }
+    return atual;
+  });
+  return primeira && !gravouAgora ? saude.instrucaoNoMeioDoTurno(gatilho.texto) : null;
+}
+
 // PostToolUse no matcher do hooks.json (Write, Edit, NotebookEdit, Grep, Glob, Read, Skill, AskUserQuestion; Bash e
 // PowerShell chegam pelo depois-do-shell.js): houve trabalho real
 // neste turno (o AskUserQuestion so conta a decisao do dono; perguntar nao e trabalho).
@@ -226,6 +257,11 @@ io.blindar(function () {
         }
       }
     } catch (err) { aviso = null; }
+    try {
+      const alvo = (e.tool_input || {}).file_path || doShell;
+      const ordem = ordemNoMeioDoTurno(e, ferramenta !== 'read' && saude.ehArquivoDeHandoff(alvo));
+      if (ordem) aviso = aviso ? aviso + '\n\n' + ordem : ordem;
+    } catch (err) { /* fail-open: sem a ordem aqui, o fecho do turno e a compactacao ainda a dao */ }
     if (aviso) return io.permitir({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: aviso } });
     io.permitir();
   });

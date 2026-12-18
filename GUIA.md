@@ -301,8 +301,8 @@ Escolha uma:
 
 O defeito da cobrança chega a você no fim da resposta, para decidir depois, em vez de um diff que ninguém pediu.
 
-**4. Revise às cegas.** `/sworn:review src/carrinho/frete.js` despacha os inspetores, um por
-lente; o script `apurar-ronda.js` do plugin (que o `/sworn:review` roda por você) diz se a ronda foi seca. Você
+**4. Revise às cegas.** `/sworn:review src/carrinho/frete.js` despacha um inspetor, que lê o
+arquivo uma vez e responde a todas as lentes; o script `apurar-ronda.js` do plugin (que o `/sworn:review` roda por você) diz se a ronda foi seca. Você
 fica sabendo quantos agentes rodaram — custo é informação sua.
 
 **5. Feche com prova.** "Pronto, os testes passam" sem saída colada volta, como no terminal lá em
@@ -1403,7 +1403,7 @@ isso repete o já visto. O roteiro não bloqueia o fecho: sai junto, sem esperar
 | Comando | O que faz |
 |---|---|
 | `/sworn:init` | A entrevista. Varre o repositório, mostra o que inferiu — marcado como inferência — e faz seis perguntas que varredura nenhuma responde. Grava sempre `.claude/sworn/projeto.json` e `.claude/sworn/regras.md`, e registra a conferência do catálogo de modelos da instalação em `.claude/sworn/catalogo.json`. O resto é opcional: `.claude/sworn/design.json` (só quando há design system) e, cada um só com aprovação explícita e sem sobrescrever arquivo que já exista, os agentes do projeto em `.claude/agents/`, a skill do projeto em `.claude/skills/<slug>/SKILL.md` e o `AGENTS.md` na raiz. |
-| `/sworn:review` | Revisão cega A/B de um arquivo mudado: rotula os dois lados sem autoria, despacha um inspetor por lente, **dez** de código, **oito** de tela, e **dezoito** quando a mudança é de código e de tela, e **oito** quando é só lógica (as de código sem `design` e `medidor`; na dúvida, as dez), e **nove** quando é só de tela (as oito de tela e a do pedido, `escopo`); antes disso, a mudança pequena vai a menos inspetores (até 3 linhas, um; lógica de até 40 linhas com teste vermelho e mutação, ou texto, dois; a faixa sai do `preparar-revisao.js`, e só sobe), com default reprovar, e apura por script com teto de 3 rondas; com `referencias` declarada, compara também com a peça de topo, nas duas ordens. |
+| `/sworn:review` | Revisão cega A/B de um arquivo mudado: rotula os dois lados sem autoria, despacha um inspetor com todas as lentes da mudança (dois quando há código e tela juntos). As lentes são **dez** de código, **oito** de tela, e **dezoito** quando a mudança é de código e de tela, e **oito** quando é só lógica (as de código sem `design` e `medidor`), e **nove** quando é só de tela (as oito de tela e a do pedido, `escopo`); a mudança pequena leva menos lentes (até 3 linhas, uma; lógica de até 40 linhas com teste vermelho e mutação, ou texto, duas; a faixa sai do `preparar-revisao.js`, e só sobe), com default reprovar, e apura por script com teto de 3 rondas; com `referencias` declarada, compara também com a peça de topo, nas duas ordens. |
 | `/sworn:learn` | Transforma uma correção sua em regra proposta no formato `gatilho -> ação`, mostra pronta, e **só grava depois de aprovação explícita**. |
 | `/sworn:handoff` | Gera o texto de continuação do trabalho, que a conversa relê depois de compactada (ou um chat novo lê): caminhos, `HEAD`, em que etapa o trabalho está, decisões já tomadas, pendências e erros de método que custaram tempo. Confere os fatos no disco, não na memória. |
 | `/sworn:audit` | Mede o peso de instrução do projeto contra um teto e aponta o que cortar: skills que se sobrepõem (entre si e com as do próprio sworn, como uma `padrao` do projeto repetindo o `/sworn:playbook`), regras que se contradizem e itens fora da rubrica. Não acrescenta — poda. |
@@ -1499,6 +1499,8 @@ Os portões que nomeiam uma chave de liga/desliga estão em "Os portões que nã
 | `skills/playbook/references/04-verificacao.md` | o que vale como evidência, a regra da mutação plantada e como não se enganar com o próprio instrumento |
 | `skills/playbook/references/05-governanca.md` | a ordem de leitura das fontes, o registro de decisão humana, o conjunto de mudanças e o handoff |
 | `skills/playbook/references/06-ambiente.md` | as armadilhas de ambiente que já custaram sessão inteira: script por arquivo, encoding, gramática de shell, índice do git e CRLF |
+| `skills/playbook/references/07-adaptador-e-modelos.md` | o adaptador do projeto por inteiro (o que cada campo guarda, as cinco perguntas) e a conferência do mapa de modelos |
+| `skills/playbook/references/08-conversa-e-decisao.md` | trabalho em paralelo em detalhe, e o rito da escolha visual e da ação manual do dono |
 
 ---
 
@@ -1549,9 +1551,12 @@ produziu o bug reproduz o bug.
   `B.txt`, sem dizer qual é qual, numa base por arquivo (`.claude/sworn/revisao/<arquivo>/<n>/`);
   o `apurar-ronda.js` apura a base de cada arquivo. O `mapa.json` que desfaz a cegueira só
   o script de apuração lê.
-- **Lentes distintas, não inspetores repetidos.** Dez cópias do mesmo revisor acham o mesmo
-  problema dez vezes; dez lentes acham dez classes de problema. Cada lente é um inspetor
-  somente leitura, com **default reprovar**, que devolve JSON citando `arquivo:linha` e dá a cada
+- **Um inspetor, lentes distintas.** Dez cópias do mesmo revisor acham o mesmo problema dez vezes; dez lentes
+  acham dez classes de problema, e cabem numa leitura só. Um inspetor por arquivo e por ronda, no Opus com esforço
+  baixo, responde a todas as lentes e custa quase o mesmo que cada um dos oito que substitui (cerca de US$ 0,18).
+  Medido em 14 arquivos de revisões já fechadas: ele achou 25 dos 38 achados graves conhecidos; dos que faltaram, três
+  eram defeito de código, e os outros, texto com a gravidade exagerada. Ele é
+  somente leitura, com **default reprovar**, e devolve JSON citando `arquivo:linha` e dá a cada
   achado uma severidade: **P0** quebra função ou vaza segredo, **P1** quebra contrato ou deixa um
   estado obrigatório de fora, **P2** é o que fica abaixo disso e diz o `tipo`: o de `erro` (muda um resultado,
   enfraquece a segurança, mostra ao usuário algo errado ou confuso, ou pode perder dado) segura a ronda; o de
@@ -1564,8 +1569,8 @@ produziu o bug reproduz o bug.
   `melhoria`) também invalida o veredito: a lente é chamada de novo, ou quem orquestra completa o campo com `erro`
   (nunca com `melhoria`). O rejeitado é o `refutados.json`.
 - **Proporcional ao tamanho da mudança.** O `preparar-revisao.js` mede o diff contra o HEAD e diz a
-  faixa: até 3 linhas, um inspetor; lógica de até 40 linhas com teste vermelho e mutação, dois; texto,
-  dois; arquivo novo, lógica maior ou estilo, a faixa completa, com as lentes da família escolhidas pelo
+  faixa, que decide quantas lentes o inspetor leva: até 3 linhas, uma; lógica de até 40 linhas com teste vermelho e
+  mutação, duas; texto, duas; arquivo novo, lógica maior ou estilo, a faixa completa, com as lentes da família escolhidas pelo
   risco (abaixo). Quem revisa pode subir de
   faixa, nunca descer. Na faixa completa, o próprio script escolhe as lentes pelo risco e diz a lista em `lentes`
   (que vai também no `mapa.json`, e o apurar confere que todas votaram): a de segurança só entra quando as linhas
@@ -1588,7 +1593,7 @@ produziu o bug reproduz o bug.
   arquivo (`tela`, `codigo` ou `texto`), o pacote leva também o `R.txt` — a referência de topo, nomeada, não cega —
   e uma 2ª passada com A e B trocados, em `invertida/`. Cada inspetor diz, para cada lado (A e B, o arquivo antes e
   depois da mudança, sem saber qual é qual), se ele `vence`, `empata` ou `perde` da referência, e lista as `lacunas` citando `arquivo:linha`. O `apurar-ronda.js` só aprova com toda
-  lente empatando ou vencendo nas duas ordens, sem lacuna P0/P1 do lado novo. **O custo em inspetores dobra.** A
+  lente empatando ou vencendo nas duas ordens, sem lacuna P0/P1 do lado novo. **O custo dobra: são dois inspetores.** A
   referência em texto vai inteira; imagem vai pelo caminho, para o inspetor abrir; URL fica escrita, e o inspetor
   não a abre.
 - **Quem decide é o script.** O `apurar-ronda.js` conta só os achados do lado novo; o que
@@ -1596,13 +1601,12 @@ produziu o bug reproduz o bug.
   em `refutados.json` **com a prova**, ou o script para com erro. Achado na mesma linha, lente e severidade da
   ronda anterior só é repetição se o texto da linha citada não mudou: o script lê a linha no `A.txt` e no `B.txt` de
   cada ronda, e a linha reescrita entre as rondas (espaços não contam) faz o achado contar como novo.
-- **Convergência com teto.** Duas rondas secas seguidas aprovam. A ronda 1 em que todas as lentes da faixa votaram
-  e nenhuma trouxe achado nenhum (nem pendente, nem melhoria) aprova sozinha, sem a ronda 2; com referência de topo,
-  só quando também nenhuma trouxe lacuna, em nenhuma das duas ordens, e a referência foi alcançada
+- **Convergência com teto.** Uma ronda seca aprova: a ronda 1 sem erro do lado novo, ou a que conferiu o conserto. Não
+  há ronda para "confirmar" a seca: em 1.185 revisões que a fizeram, a segunda achou um defeito grave em menos de 1 a
+  cada 100. Com referência de topo, só aprova também quando a referência foi alcançada
   (`referencia.pronta`). A ronda 1 descobre; as seguintes
-  só chamam as lentes que acharam P0, P1 ou P2 de erro, com a pergunta reformulada sobre o próprio achado, um
-  degrau abaixo do modelo da ronda 1 (com a sessão no Opus: Opus na ronda 1, Sonnet nas rondas 2 e 3; conferir um
-  defeito já nomeado não pede o modelo que descobre), e nelas só segura a ronda o
+  só levam as lentes que acharam P0, P1 ou P2 de erro, com o defeito e as linhas do conserto já escritos no pedido
+  que o script monta, e nelas só segura a ronda o
   achado numa linha que o conserto mudou ou que já foi citada antes (ou a até 2 linhas de uma delas). O P2 de
   melhoria, em qualquer ronda, e o achado em outro ponto do arquivo, nas rondas 2 e 3, não seguram: saem em
   `registros`, e vão para o registro do plano no fecho. No teto de 3 rondas com achado aberto, conserta o que é
@@ -1866,7 +1870,7 @@ consegue verificar.
 
 ### Os agentes `inspector`, `dedupe-judge` e `refuter`
 
-O `inspector` é quem o `review` despacha, um por lente. Só lê (`Read`, `Grep`, `Glob`: sem `Write`, `Edit`,
+O `inspector` é quem o `review` despacha, um por arquivo e por ronda. Só lê (`Read`, `Grep`, `Glob`: sem `Write`, `Edit`,
 comando ou skill), recebe só os dois artefatos e a régua, e devolve veredito em JSON. Desde a 0.6.2 o `inspector` e
 o `dedupe-judge` (e o `refuter`, desde a 0.87.0) abrem sem a lista de skills e sem as instruções do projeto (`omitClaudeMd`, que pede o Claude Code 2.1.271 ou mais
 novo): abertura menor, custo menor por inspetor. O `dedupe-judge` entra no Passo 3 do `review`,
@@ -2263,7 +2267,7 @@ desliga.
 `"revisaoTodoCodigo": true` no `projeto.json`, vale para todo arquivo de código, de qualquer marcha: o mesmo conjunto
 que o portão do commit cobra. A chave vem desligada porque, na bateria, com ela e o juiz um degrau acima ligados, o Opus
 custou 2,44 vezes mais por tarefa, sem ganho medido em tarefas entregues sem defeito. Ele barra o fim do turno cuja resposta alega entrega
-quando um arquivo de código mudado na sessão, da marcha que ele cobra, não tem revisão aprovada: a revisão cega que terminou em "aprovado" (duas rondas secas, ou a ronda 1 sem achado nenhum), a mesma que libera o commit. Texto
+quando um arquivo de código mudado na sessão, da marcha que ele cobra, não tem revisão aprovada: a revisão cega que terminou em "aprovado" (uma ronda sem erro novo), a mesma que libera o commit. Texto
 (`.md`, `.txt`) e arquivo apagado ficam fora, como no commit; arquivo editado de novo depois de aprovado volta a
 cobrar. A mensagem dá três saídas: rodar `/sworn:review <arquivo>` até "aprovado"; no teto de 3 rondas, consertar o que
 é erro, cada conserto com um teste que reprova quando o código é estragado de propósito, rodar a suíte inteira e
@@ -2340,7 +2344,7 @@ propósito, para não invalidar o `projeto.json` de quem já tem um.
 | `avisoDeLeitura` | o aviso de leitura grande: antes do Read de um arquivo de texto acima de 64 KB sem `offset` nem `limit`, o Claude recebe o tamanho e o lembrete de ler só o trecho (Grep, depois `offset` e `limit`); avisa uma vez por arquivo na sessão e nunca nega | ligado; `false` desliga |
 | `avisoDeAreaQuente` | o aviso da área quente (`scripts/lib/area-quente.js`, pelo portão do escopo): na 1ª edição, na sessão, de um arquivo de código que mudou em pelo menos 5% dos últimos 500 commits (e em 10 deles, no mínimo), o Claude recebe a contagem, o rótulo de proxy (mudar muito não é defeito achado) e o lembrete de ler o teste que cobre o trecho; texto, dado, configuração, lockfile e arquivo gerado não contam; o `git log` roda uma vez por sessão, e a falha dele só tira o aviso; nunca nega | ligado; `false` desliga |
 | `pedidos` | a lista dos seus pedidos: cada mensagem que chega ao Claude vira uma linha numerada, com data e hora, em `.claude/sworn/pedidos/<frente>.md`, e o `/sworn:handoff` a lê | ligado; `false` desliga |
-| `juizAcima` | o inspetor da ronda 1 da revisão cega roda um degrau acima do modelo da sessão (Haiku vira Sonnet, Sonnet vira Opus; Opus fica), e o das rondas 2 e 3, que só conferem, um degrau abaixo desse (sessão Opus: Sonnet); sem saber o modelo da sessão, fica o do agente | ligado; `false` desliga |
+| `juizAcima` | o inspetor da revisão cega roda no modelo declarado no agente dele (Opus, esforço baixo), em toda ronda e em qualquer sessão, mesmo que o pedido traga outro | ligado; `false` deixa o modelo que o pedido trouxer |
 | `guiaDoModelo` | o guia oficial do modelo (em `modelos/claude/`): a parte "How to ask" entra no fim do pedido de cada agente, do sworn ou de fora dele, a do modelo que vai rodá-lo, e a abertura traz a do modelo da sessão, exceto na abertura enxuta | ligado; `false` desliga |
 | `menosCodigo` | o bloco "menos código" que a abertura injeta: a escada de 7 degraus antes de escrever código e o formato do comentário de atalho | ligado; `false` desliga |
 | `aberturaEnxuta` | a abertura enxuta, para modelo de contexto curto: as regras do projeto inteiras e os blocos de paralelo, menos paradas, qualidade de resposta e menos código numa linha de resumo cada (perto de 2,3 mil caracteres a menos), e sem o guia do modelo da sessão | desligado; `true` liga |

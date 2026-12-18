@@ -310,7 +310,8 @@ test('D828.2: antes do teto, a ronda so com melhoria e seca, e a seguinte chama 
   const r = v.apurar([[veredito('correcao', [achadoMelhoria(1)])]]);
   assert.strictEqual(r.encerrar, false);
   assert.strictEqual(r.secas, 1);
-  assert.strictEqual(r.motivo, 'ronda 2 chama so as lentes que acharam P0, P1 ou P2 de erro');
+  // sem a faixa no mapa.json, a seca sozinha nao aprova, e o motivo diz a causa em vez de chamar "as que acharam"
+  assert.match(r.motivo, /^ronda seca, mas o mapa\.json da ronda 1 nao diz a faixa .*a ronda 2 repete as mesmas lentes/);
 });
 
 test('D823: o P2 sai pela refutacao "fora do pedido" com o motivo; com o motivo em branco, ou sendo P0 ou P1, nao', () => {
@@ -1931,12 +1932,13 @@ test('F2b: a ronda 1 com todas as lentes da faixa e sem achado nenhum aprova em 
 test('F2b: sem a faixa (base antiga), a ronda 1 sem achado nao aprova: ninguem conferiu as lentes', () => {
   const r = v.apurar([vazios(['correcao'])]);
   assert.deepStrictEqual([r.encerrar, r.secas], [false, 1]);
-  assert.match(r.motivo, /^ronda 2 chama/);
+  assert.match(r.motivo, /^ronda seca, mas o mapa\.json da ronda 1 nao diz a faixa.*: a ronda 2 repete as mesmas lentes/);
   // e a ronda 1 da faixa sem uma das lentes segue sendo voto que falta, nao aprovacao
   assert.throws(() => v.apurar([vazios(['correcao'])], { faixas: ['duas'] }), (e) => e.codigo === 'VOTO_QUE_FALTA');
 });
 
 // H1-custo (D868): a melhoria confirmada vai ao registro e nao pede a ronda 2; a fora do formato pede
+const SEM_ERRO = 'ronda 1 completa sem erro a consertar no trabalho: aprovado';
 test('H1-custo: a ronda 1 so com melhoria aprova sozinha, e a melhoria vai ao registro', () => {
   const M = { A: 'trabalho', B: 'HEAD' };
   const melhoria = Object.assign(achado('P2', 'A.txt', 3), { tipo: 'melhoria' });
@@ -1957,15 +1959,18 @@ test('H1-custo: a ronda 1 so com melhoria aprova sozinha, e a melhoria vai ao re
     const r3 = v.apurar([[veredito('correcao', [grave])]], { faixas: ['uma'], mapas: [M] });
     assert.deepStrictEqual([r3.encerrar, r3.aprovado], [false, false], sev + ' marcado melhoria');
   }
-  // a melhoria do lado velho, ou sem lado (sem mapa ou citando os dois), segura como qualquer achado de la
+  // D972: a melhoria do lado velho nao e erro do trabalho e nao pede outra ronda; o motivo nao a chama de melhoria
   const doVelho = Object.assign(achado('P2', 'B.txt', 3), { tipo: 'melhoria' });
   const r4 = v.apurar([[veredito('correcao', [doVelho])]], { faixas: ['uma'], mapas: [M] });
-  assert.deepStrictEqual([r4.encerrar, r4.aprovado, r4.secas], [false, false, 1], 'a melhoria do lado velho');
+  assert.deepStrictEqual([r4.encerrar, r4.aprovado, r4.motivo], [true, true, SEM_ERRO], 'a melhoria do lado velho');
+  // sem lado, a melhoria aprova do mesmo jeito; o erro sem lado segue segurando
   const dosDois = Object.assign(achado('P2', 'A.txt e B.txt', 3), { tipo: 'melhoria' });
   const r5 = v.apurar([[veredito('correcao', [dosDois])]], { faixas: ['uma'], mapas: [M] });
-  assert.deepStrictEqual([r5.encerrar, r5.aprovado], [false, false], 'a melhoria sem lado');
+  assert.deepStrictEqual([r5.aprovado, r5.motivo], [true, SEM_ERRO], 'a melhoria sem lado');
+  const erroDosDois = v.apurar([[veredito('correcao', [achado('P1', 'A.txt e B.txt', 3)])]], { faixas: ['uma'], mapas: [M] });
+  assert.strictEqual(erroDosDois.encerrar, false, 'o P1 sem lado');
   const r6 = v.apurar([[veredito('correcao', [melhoria])]], { faixas: ['uma'] });
-  assert.deepStrictEqual([r6.encerrar, r6.aprovado], [false, false], 'a melhoria sem mapa');
+  assert.deepStrictEqual([r6.aprovado, r6.motivo], [true, SEM_ERRO], 'a melhoria sem mapa');
   // a melhoria que o validarVeredito descarta (linha 0, linha sem numero) nao conta como melhoria: segura
   for (const [nome, campo] of [['linha 0', { linha: 0 }], ['linha sem numero', { linha: 'perto do fim' }]]) {
     const descartada = Object.assign(achado('P2', 'A.txt', 3), { tipo: 'melhoria' }, campo);
@@ -1974,59 +1979,74 @@ test('H1-custo: a ronda 1 so com melhoria aprova sozinha, e a melhoria vai ao re
   }
 });
 
-test('F2b: qualquer achado na ronda 1 que nao seja melhoria, mesmo o que nao segura a ronda, pede a ronda 2', () => {
+// D972 (medido em 2418 revisoes): so o erro novo do trabalho, ou o que o script nao conferiu, pede a ronda 2
+test('D972: o pendente, o lado antigo e o refutado nao pedem a ronda 2; o que o script nao conferiu pede', () => {
   const M = { A: 'trabalho', B: 'HEAD' };
+  for (const [nome, lista] of [['pendente', [pendente('A.txt', 3, 'o que a funcao devolve')]],
+    ['do lado antigo', [achado('P1', 'B.txt', 3)]]]) {
+    const r = v.apurar([[veredito('correcao', lista)]], { faixas: ['uma'], mapas: [M] });
+    assert.deepStrictEqual([r.encerrar, r.aprovado, r.motivo], [true, true, SEM_ERRO], nome);
+  }
   const casos = {
-    'pendente': [pendente('A.txt', 3, 'o que a funcao devolve')],
-    'do lado antigo': [achado('P1', 'B.txt', 3)],
     'fora do formato (descartado)': [achado('alta', 'A.txt', 3)],
     'sem arquivo:linha (descartado)': [achado('P1', '', 3)]
   };
   for (const nome of Object.keys(casos)) {
     const r = v.apurar([[veredito('correcao', casos[nome])]], { faixas: ['uma'], mapas: [M] });
     assert.deepStrictEqual([r.encerrar, r.secas], [false, 1], nome);
-    assert.match(r.motivo, /^ronda 2 chama/, nome);
+    assert.match(r.motivo, /^ronda 2 chama .*1 achado\(s\) ou lacuna\(s\) que o script nao conferiu/, nome);
   }
-  // o refutado e o de trecho que nao confere tambem: houve achado, e a ronda 2 confere
+  // o refutado ja foi conferido na fonte; o de trecho que nao confere nao foi conferido por ninguem
   const p1 = [veredito('correcao', [achado('P1', 'A.txt', 3)])];
   const refutado = v.apurar([p1], { faixas: ['uma'], mapas: [M], refutados: [{ ronda: 1, lente: 'correcao', arquivo: 'A.txt',
     linha: 3, severidade: 'P1', prova: 'scripts/x.js:1' }] });
-  assert.deepStrictEqual([refutado.encerrar, refutado.secas], [false, 1]);
+  assert.deepStrictEqual([refutado.encerrar, refutado.aprovado], [true, true]);
   const semTrecho = v.apurar([p1], { faixas: ['uma'], mapas: [M], trechoNoArquivo: () => false });
   assert.deepStrictEqual([semTrecho.encerrar, semTrecho.secas, semTrecho.trechoNaoConfere.length], [false, 1, 1]);
-  // um veredito so com achado, entre os da faixa, ja basta
-  const umSo = v.apurar([[veredito('correcao', []), veredito('borda', [pendente('A.txt', 3, 'o que a funcao devolve')])]],
+  // o trecho que nao confere, mas foi refutado na fonte, tambem nao pede
+  const osDois = v.apurar([p1], { faixas: ['uma'], mapas: [M], trechoNoArquivo: () => false, refutados: [{ ronda: 1,
+    lente: 'correcao', arquivo: 'A.txt', linha: 3, severidade: 'P1', prova: 'scripts/x.js:1' }] });
+  assert.deepStrictEqual([osDois.encerrar, osDois.aprovado], [true, true]);
+  // um veredito so fora do formato, entre os da faixa, ja basta
+  const umSo = v.apurar([[veredito('correcao', []), veredito('borda', [achado('alta', 'A.txt', 3)])]],
     { faixas: ['duas'], mapas: [M] });
   assert.strictEqual(umSo.encerrar, false);
 });
 
-test('F2b: so a ronda 1 aprova sozinha: a ronda 2 seca depois de uma ronda 1 com achado segue pedindo a 3', () => {
+test('D972: a ronda 2 que confere o conserto sem erro novo aprova, e sem a faixa segue pedindo a 3', () => {
   const M = { A: 'trabalho', B: 'HEAD' };
   const r = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 3)])], vazios(['correcao'])], { faixas: ['uma', 'uma'],
     mapas: [M, M], mudancas: [null, []] });
-  assert.deepStrictEqual([r.encerrar, r.secas], [false, 1]);
-  assert.match(r.motivo, /^ronda 3 chama/);
+  assert.deepStrictEqual([r.encerrar, r.aprovado, r.motivo], [true, true, 'ronda 2 conferiu o conserto sem erro novo: aprovado']);
+  const semFaixa = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 3)])], vazios(['correcao'])], { mapas: [M, M],
+    mudancas: [null, []] });
+  assert.deepStrictEqual([semFaixa.encerrar, semFaixa.secas], [false, 1]);
+  assert.match(semFaixa.motivo, /^ronda seca, mas .*: a ronda 3 repete as mesmas lentes/);
+  // o que a ronda 1 trouxe fora do formato nao segura a ronda 2: conta so a ultima
+  const velhoTorto = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 3), achado('alta', 'A.txt', 5)])],
+    vazios(['correcao'])], { faixas: ['uma', 'uma'], mapas: [M, M], mudancas: [null, []] });
+  assert.strictEqual(velhoTorto.aprovado, true);
 });
 
-test('F2b: com referencia, a ronda 1 sem achado so aprova com a referencia alcancada e sem lacuna nenhuma', () => {
+test('F2b, D972: com referencia, a ronda 1 sem erro so aprova com a referencia alcancada; a lacuna P2 nao barra', () => {
   const ok = () => comRef('correcao', 'empata', 'vence');
   const pronta = apurarRef([rondaRef([ok()], [ok()])], { faixas: ['uma'] });
   assert.deepStrictEqual([pronta.encerrar, pronta.motivo, pronta.referencia.pronta], [true, UMA_RONDA, true]);
   const atras = apurarRef([rondaRef([comRef('correcao', 'perde', 'vence')], [ok()])], { faixas: ['uma'] });
   assert.deepStrictEqual([atras.encerrar, atras.referencia.pronta], [false, false]);
   assert.match(atras.motivo, /^ronda 2 chama/);
-  // a lacuna P2 nao barra a referencia, mas e um achado contra ela: a ronda 2 confere
+  // D972: a lacuna P2 nao barra a referencia e sai na lista, sem pedir outra ronda
   const comLacuna = apurarRef([rondaRef([comRef('correcao', 'empata', 'empata', [], [lacuna('P2', 'A.txt', 4)])], [ok()])],
     { faixas: ['uma'] });
-  assert.deepStrictEqual([comLacuna.encerrar, comLacuna.referencia.pronta], [false, true]);
-  // o achado so na ordem trocada tambem conta
-  const naTrocada = apurarRef([rondaRef([ok()], [comRef('correcao', 'empata', 'empata', [pendente('B.txt', 3, 'x')])])],
+  assert.deepStrictEqual([comLacuna.aprovado, comLacuna.referencia.pronta, comLacuna.motivo], [true, true, SEM_ERRO]);
+  // o fora do formato so na ordem trocada tambem conta
+  const naTrocada = apurarRef([rondaRef([ok()], [comRef('correcao', 'empata', 'empata', [achado('alta', 'B.txt', 3)])])],
     { faixas: ['uma'] });
   assert.strictEqual(naTrocada.encerrar, false);
-  // e a lacuna so na ordem trocada tambem
-  const lacunaNaTrocada = apurarRef([rondaRef([ok()], [comRef('correcao', 'empata', 'empata', [], [lacuna('P2', 'B.txt', 4)])])],
+  // e a lacuna sem lado, que o script nao confere, tambem
+  const lacunaNaTrocada = apurarRef([rondaRef([ok()], [comRef('correcao', 'empata', 'empata', [], [lacuna('alta', 'B.txt', 4)])])],
     { faixas: ['uma'] });
-  assert.deepStrictEqual([lacunaNaTrocada.encerrar, lacunaNaTrocada.referencia.pronta], [false, true]);
+  assert.strictEqual(lacunaNaTrocada.encerrar, false);
 });
 
 test('F2b: a lente que nao voltou e a que achou P0, P1 ou P2 de erro, e a mensagem diz isso', () => {

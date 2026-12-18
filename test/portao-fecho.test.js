@@ -548,7 +548,9 @@ test('fecho: todo campo que um script grava no estado tem tempo de vida declarad
         assert.deepStrictEqual(depois[c], cheio[c], id + ': ' + c + ' e da sessao e morreu no fecho');
       }
       for (const c of doTurno) {
-        assert.strictEqual(depois[c], undefined, id + ': ' + c + ' e do turno e sobreviveu ao fecho');
+        // #33: a ordem de saude que este fecho deu abre a continuacao com a marca nova (true), nunca com a velha
+        const novo = saude && c === 'handoffDoGatilho' ? true : undefined;
+        assert.strictEqual(depois[c], novo, id + ': ' + c + ' e do turno e sobreviveu ao fecho');
       }
     }
   });
@@ -1848,6 +1850,41 @@ test('D655 T1: entrega alegada + arquivo AAA mudado sem revisao aprovada (sem re
     assert.strictEqual(r.json.reason, CENA_REVISAO);
     assert.strictEqual(sessaoDe(tmp, 'rev').contadores.fecho_sem_revisao, 1);
     assert.strictEqual(fecho(tmp, 'rev', dir, ENTREGA).json, null, 'uma vez por turno: a segunda passada libera');
+  });
+});
+
+test('B2: cada motivo da revisao degradada pede a sua linha; um motivo qualquer nao libera', () => {
+  comTmp((tmp) => {
+    const dir = projetoCom(tmp, 'dgm', SO_AAA);
+    const motivos = { 'a.js': 'sem navega\u00e7\u00e3o', 'b.js': 'sem\nisolamento', 'c.js': '', 'd.js': 'lote 1',
+      'e.js': 'lote 1, sem foto' };
+    for (const n of Object.keys(motivos)) {
+      mudar(tmp, 'dgm', dir, path.join('src', n));
+      aprovar(tmp, 'dgm', path.join(dir, 'src', n));
+    }
+    const arq = path.join(tmp, 'sworn', 'dgm.json');
+    const s = JSON.parse(fs.readFileSync(arq, 'utf8'));
+    s.revisoesDegradadas = {};
+    for (const n of Object.keys(motivos)) s.revisoesDegradadas[path.resolve(dir, 'src', n)] = motivos[n];
+    // o portao cobra uma vez por estado: cada caso parte do mesmo
+    const motivo = (msg) => {
+      fs.writeFileSync(arq, JSON.stringify(s), 'utf8');
+      const r = fecho(tmp, 'dgm', dir, msg + ENTREGA);
+      return r.json ? r.json.reason : null;
+    };
+    assert.match(motivo('DEGRADADO: outra coisa.\n'), /"DEGRADADO: sem navegacao"[^]*"DEGRADADO: sem isolamento"/);
+    const falta = motivo('DEGRADADO: sem navega\u00e7\u00e3o\n');
+    assert.match(falta, /"DEGRADADO: sem isolamento"/);
+    assert.doesNotMatch(falta, /"DEGRADADO: sem navegacao"/, 'o que ja foi dito nao se cobra');
+    assert.match(falta, /"DEGRADADO: motivo nao gravado"/, 'sem motivo gravado tambem pede a sua');
+    const resto = 'DEGRADADO: sem navegacao\nDEGRADADO: sem isolamento\nDEGRADADO: motivo nao gravado\n';
+    for (const maior of ['lote 10', 'lote 1 no celular', 'o lote 1']) {
+      assert.match(motivo(resto + 'DEGRADADO: ' + maior + '\n'), /"DEGRADADO: lote 1"/, 'dentro de outro nao conta: ' + maior);
+    }
+    // com acento ou sem, com ponto ou sem, numa linha ou em duas
+    assert.strictEqual(motivo('DEGRADADO: Sem navegacao.\nDEGRADADO: sem  isolamento!\n' +
+      'DEGRADADO: motivo nao gravado\nDEGRADADO: Lote 1\nDEGRADADO: lote 1, sem foto\n'), null);
+    assert.strictEqual(motivo('DEGRADADO: sem navega\u00e7\u00e3o; sem isolamento; motivo nao gravado; lote 1; lote 1, sem foto\n'), null);
   });
 });
 

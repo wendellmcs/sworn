@@ -80,6 +80,14 @@ function fotoDaAbertura(s, raiz) {
   throw new Error('git status falhou e a foto da abertura falta');
 }
 
+/**
+ * #31: o evento sem `cwd` nao diz em que pasta o shell esta. O nome relativo, resolvido contra a pasta do gancho,
+ * aprovava um arquivo do escopo enquanto o shell apagava outro: sem `cwd`, so o caminho absoluto se confere.
+ */
+function pastaConhecida(e, nomes) {
+  return !!e.cwd || nomes.every(function (nome) { return require('node:path').isAbsolute(nome); });
+}
+
 function apagaSoNoEscopo(e, comando, raiz, projeto) {
   try {
     if (!projeto) return false;
@@ -95,7 +103,8 @@ function apagaSoNoEscopo(e, comando, raiz, projeto) {
     if (!esc) return false;
     const deOutraFrente = projetoLib.travasDe(projeto).outraFrente !== false
       ? fotoDaAbertura(s, raiz).map(function (p) { return String(p).toLowerCase(); }) : [];
-    const base = e.cwd || process.cwd();
+    if (!pastaConhecida(e, nomes)) return false;
+    const base = e.cwd || raiz;
     const raizReal = fs.realpathSync.native(raiz);
     const pastaVazia = destrutivo.apagaPastaVazia(comando, e.tool_name); // #29: rmdir e rm -d
     const passa = function (bruto) {
@@ -173,12 +182,13 @@ function nomeadosNaAbertura(e, comando, raiz, ab) {
   if (!ab || !Array.isArray(ab.dentro)) return false;
   const nomes = destrutivo.arquivosNomeados(comando, e.tool_name);
   if (!nomes || !nomes.length) return false;
+  if (!pastaConhecida(e, nomes)) return false;
   const path = require('node:path');
   const escopoLib = require('./lib/escopo.js');
   const caminho = require('./lib/caminho.js');
   const esc = { dentro: ab.dentro, fora: Array.isArray(ab.fora) ? ab.fora : [] };
   return nomes.every(function (nome) {
-    const bruto = caminho.relativoAoProjeto(path.resolve(e.cwd || process.cwd(), nome), raiz);
+    const bruto = caminho.relativoAoProjeto(path.resolve(e.cwd || raiz, nome), raiz);
     const naWorktree = caminho.naWorktreeDoClaude(bruto);
     const rel = naWorktree ? naWorktree.rel : bruto;
     return !!rel && escopoLib.dentro(rel, esc) && !escopoLib.declaradoFora(rel, esc);

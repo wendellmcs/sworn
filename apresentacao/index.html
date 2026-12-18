@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.100.1</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.100.2</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -418,7 +418,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <section id="revisao-cega" class="dark">
   <p class="eyebrow">Revisão cega · 1 de 2</p>
   <p class="title">Quem escreveu não julga</p>
-  <p class="lead" style="width:1560px">Quem escreve tende a achar o próprio trabalho bom. Por isso o trabalho vai a juízes independentes em duas cópias, <b>A</b> e <b>B</b>, sem dizer qual é a nova. Cada juiz olha por uma lente só.</p>
+  <p class="lead" style="width:1560px">Quem escreve tende a achar o próprio trabalho bom. Por isso o trabalho vai a um juiz independente em duas cópias, <b>A</b> e <b>B</b>, sem dizer qual é a nova. Ele lê uma vez e responde por todas as lentes que o risco pede.</p>
   <div class="row" style="align-items:center; gap:24px; margin-top:8px">
     <div class="col rise" style="--i:0; gap:16px; width:200px">
       <div class="card" style="align-items:center; padding:20px; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">A</p></div>
@@ -435,15 +435,15 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card rise" style="--i:2; width:340px; background:#F59E0B; border:none"><h3 style="color:#0D1117">Um script conta</h3><p style="color:#0D1117">os votos. Nunca o modelo que fez o trabalho.</p></div>
   </div>
   <div style="flex:1"></div>
-  <p class="small" style="color:#B8C0CC">Todo achado cita o arquivo e a linha; voto sem evidência não conta. Mudança que mexe em código e tela chama as duas famílias: até 18 juízes.</p>
-  <aside>A revisão cega existe porque a IA, revisando o próprio trabalho, repete o raciocínio que produziu o erro. O sworn entrega duas versões, a antiga e a nova, com rótulos neutros. Cada juiz recebe uma única pergunta, como “isso trata a entrada estranha?” ou “o texto que o usuário lê está claro?”. Os juízes não podem abrir o projeto, para não descobrir qual é a versão nova. Quem soma os votos é um programa, não a IA.</aside>
+  <p class="small" style="color:#B8C0CC">Todo achado cita o arquivo e a linha; voto sem evidência não conta. Um juiz por arquivo e por rodada; dois quando a mudança mexe em código e em tela.</p>
+  <aside>A revisão cega existe porque a IA, revisando o próprio trabalho, repete o raciocínio que produziu o erro. O sworn entrega duas versões, a antiga e a nova, com rótulos neutros. O juiz responde a uma lista de perguntas, como “isso trata a entrada estranha?” e “o texto que o usuário lê está claro?”. Antes era um juiz por pergunta; medimos, e um só, lendo o arquivo uma vez, custa uma fração. Ele não pode abrir o projeto, para não descobrir qual é a versão nova. Quem soma os votos é um programa, não a IA.</aside>
 </section>
 <section id="revisao-rondas" style="gap:26px">
   <p class="eyebrow">Revisão cega · 2 de 2</p>
   <p class="title" style="font-size:56px">Rodadas com teto: no máximo três</p>
   <div class="grid3" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">1</div><h3>Descobre</h3></div><p>O tamanho da mudança decide quantos juízes: 1, 2 ou a banca completa.</p></div>
-    <div class="card tight rise" style="--i:1"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">2</div><h3>Confere</h3></div><p>Só volta quem achou erro, num modelo mais barato. Duas rodadas limpas aprovam.</p></div>
+    <div class="card tight rise" style="--i:0"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">1</div><h3>Descobre</h3></div><p>O risco da mudança decide quantas lentes o juiz usa. Sem erro novo, aprova já.</p></div>
+    <div class="card tight rise" style="--i:1"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">2</div><h3>Confere</h3></div><p>Só acontece se a primeira achou erro: confere o conserto e mais nada.</p></div>
     <div class="card tight rise" style="--i:2"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">3</div><h3>Teto</h3></div><p>Ainda há erro? Corrige com teste e grava marcado como “sem revisão”.</p></div>
   </div>
   <div class="grid4" style="gap:20px">
@@ -458,7 +458,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:9; background:#F1ECDF"><h3>Memória da rodada</h3><p>Melhoria descartada não volta depois.</p></div>
     <div class="card tight rise" style="--i:10; background:#F1ECDF"><h3>Placar por lente</h3><p>Mede o que cada lente acha, para cortar a inútil.</p></div>
   </div>
-  <aside>A revisão não roda para sempre: tem no máximo três rodadas. A primeira descobre problemas; as seguintes só conferem se o que foi achado foi corrigido. Cada achado recebe uma gravidade, de P0, o mais grave, a P2 de melhoria, que só vira anotação. A última linha mostra os ajudantes que mantêm a revisão justa: um que tenta provar que o achado é falso, outro que junta achados repetidos, e uma medição de quanto cada lente rende, que já fez o sworn tirar lentes que não achavam nada.</aside>
+  <aside>A revisão não roda para sempre: tem no máximo três rodadas. A primeira descobre problemas e, se vier limpa, aprova na hora; as seguintes só conferem se o que foi achado foi corrigido. Cada achado recebe uma gravidade, de P0, o mais grave, a P2 de melhoria, que só vira anotação. A última linha mostra os ajudantes que mantêm a revisão justa: um que tenta provar que o achado é falso, outro que junta achados repetidos, e uma medição de quanto cada lente rende, que já fez o sworn tirar lentes que não achavam nada.</aside>
 </section>
 <section id="comandos" style="gap:18px">
   <p class="eyebrow">As skills que você chama</p>
@@ -485,7 +485,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Quatro ajudantes e o painel à vista</p>
   <div class="grid2" style="gap:20px; flex:1">
     <div class="col" style="gap:14px">
-      <div class="card tight rise" style="--i:0"><h3>Inspetor</h3><p>O juiz cego de uma lente. Só lê.</p></div>
+      <div class="card tight rise" style="--i:0"><h3>Inspetor</h3><p>O juiz cego: lê uma vez, por todas as lentes.</p></div>
       <div class="card tight rise" style="--i:1"><h3>Juiz de repetidos</h3><p>Diz se dois achados são o mesmo defeito.</p></div>
       <div class="card tight rise" style="--i:2"><h3>Refutador</h3><p>Tenta derrubar um achado antes de aceitá-lo.</p></div>
       <div class="card tight rise" style="--i:3"><h3>Leitor leve</h3><p>Abre com 6.347 tokens, contra cerca de 56 mil.</p></div>
@@ -544,26 +544,26 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Quanto custa ter um porteiro</p>
   <div class="grid3" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0"><p class="k">As travas</p><p class="num mid">0</p><p class="cap">tokens de IA para barrar: as travas são programas comuns, que respondem em segundos</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">A revisão</p><p class="num mid">1 a 18</p><p class="cap">juízes por revisão, conforme o tamanho da mudança: um ajuste curto tem 1 só</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">A revisão</p><p class="num mid">1</p><p class="cap">juiz por arquivo e por rodada; dois só quando a mudança mexe em código e em tela</p></div>
     <div class="card tight rise" style="--i:2"><p class="k">Os ajudantes</p><p class="num mid">8</p><p class="cap">ajudantes ao mesmo tempo, no máximo; o modelo barato lê e o médio edita</p></div>
     <div class="card tight rise" style="--i:3"><p class="k">O preço do rigor</p><p class="num mid">+23%</p><p class="cap">de custo e +30% de tempo no experimento: é a IA voltando para mostrar a prova</p></div>
     <div class="card tight rise" style="--i:4"><p class="k">O experimento</p><p class="num mid">US$ 37</p><p class="cap">custo das 120 execuções, sem e com o sworn (US$ 16,66 e US$ 20,48)</p></div>
     <div class="card tight rise" style="--i:5; background:#FBEBD3; border:none"><p class="k">O custo à vista</p><p class="num mid">US$</p><p class="cap">do mês e da sessão sempre na linha de status; ao fechar, a sessão anota o quanto custou</p></div>
   </div>
-  <aside>Quanto custa o sworn. As travas não gastam IA: são programas que leem e respondem sim ou não. A revisão é proporcional: uma mudança pequena tem um juiz, uma grande pode ter dezoito. Os ajudantes têm teto e usam o modelo mais barato que resolve. No experimento, o rigor custou 23% a mais e 30% a mais de tempo, porque a IA volta para mostrar a prova. E o gasto fica sempre à vista.</aside>
+  <aside>Quanto custa o sworn. As travas não gastam IA: são programas que leem e respondem sim ou não. A revisão usa um juiz por arquivo e por rodada, e para na primeira rodada sem erro novo. Os ajudantes têm teto e usam o modelo mais barato que resolve. No experimento, o rigor custou 23% a mais e 30% a mais de tempo, porque a IA volta para mostrar a prova. E o gasto fica sempre à vista.</aside>
 </section>
 <section id="economia" style="gap:24px">
   <p class="eyebrow">Custo e desempenho · 2 de 2</p>
   <p class="title" style="font-size:56px">Onde ele economiza, com número medido</p>
   <div class="grid3" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Leitor leve</p><p class="num mid">9× menos</p><p class="cap">o ajudante de leitura abre com 6.347 tokens, contra cerca de 56 mil do padrão</p></div>
-    <div class="card tight rise" style="--i:1; border-top:6px solid #2F6F4E"><p class="k">No VS Code</p><p class="num mid">4× menos</p><p class="cap">três leituras custam 38.514 tokens, contra 169.098 antes do ajuste</p></div>
+    <div class="card tight rise" style="--i:1; border-top:6px solid #2F6F4E"><p class="k">Revisão cega</p><p class="num mid">8× menos</p><p class="cap">arquivo novo: US$ 0,18 por rodada, contra cerca de US$ 1,44 com um juiz por lente</p></div>
     <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E"><p class="k">Hora de trocar de chat</p><p class="num mid">175 mil</p><p class="cap">tokens: o ponto em que trocar compensa; cada troca custa US$ 1,56 (444 sessões)</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Conversa gigante</p><p class="num mid">4×</p><p class="cap">o preço de cada chamada acima de 500 mil tokens: por isso ele avisa antes</p></div>
     <div class="card tight rise" style="--i:4; border-top:6px solid #1F4E79"><p class="k">Voltar a um chat parado</p><p class="num mid">US$ 119</p><p class="cap">em 44 dias, contra cerca de US$ 23 num chat novo: agora ele grava um resumo para retomar</p></div>
     <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79"><p class="k">Plano por fatia</p><p class="num mid">65× menos</p><p class="cap">lê 5 KB do plano, só a tarefa de agora, em vez dos 327 KB inteiros</p></div>
   </div>
-  <aside>Onde o sworn faz economizar, cada número medido nas próprias sessões. O leitor leve custa nove vezes menos para abrir. No VS Code, um ajuste cortou o custo de leitura em quatro vezes. A troca de chat é sugerida no ponto em que passa a compensar, porque conversas gigantes custam até quatro vezes mais por chamada. E o plano longo é lido por fatias: só a parte da tarefa de agora, em vez do arquivo inteiro.</aside>
+  <aside>Onde o sworn faz economizar, cada número medido nas próprias sessões. O leitor leve custa nove vezes menos para abrir. A revisão cega de um arquivo novo custa oito vezes menos desde que um juiz só responde por todas as lentes; o número vem de 14 arquivos revisados dos dois jeitos. A troca de chat é sugerida no ponto em que passa a compensar, porque conversas gigantes custam até quatro vezes mais por chamada. E o plano longo é lido por fatias: só a parte da tarefa de agora, em vez do arquivo inteiro.</aside>
 </section>
 <section id="evidencia-medicao" style="gap:28px">
   <p class="eyebrow">Evidência · 1 de 4 · o experimento</p>
@@ -758,9 +758,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="eyebrow">De onde vêm as ideias · 8 de 8 · a jornada</p>
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
-    <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">309</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">960</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">159</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">966</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">160</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -770,7 +770,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 309 pedidos numerados, que viraram 960 decisões registradas, cada uma com o motivo, e 159 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 966 decisões registradas, cada uma com o motivo, e 160 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -789,16 +789,18 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os outros são de custo: o sworn lê menos, abre ajudantes mais leves e avisa a hora de trocar de conversa antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.100.1</p>
-  <p class="title" style="font-size:52px">O OpenCode 2.x e o unlink na trava 5</p>
+  <p class="eyebrow">O que há de novo · versão 0.100.2</p>
+  <p class="title" style="font-size:52px">A revisão cega gasta uma fração, e o handoff sai antes da compactação</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O sworn roda no OpenCode 2.x</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A trava 5 trata o unlink, o rmdir e o rm -d como o rm</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O motivo do rm -f fora do escopo diz &quot;fora do escopo&quot;</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A revisão cega da ponte do OpenCode 2.x achou e esta versão corrige</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Um inspetor por arquivo e por ronda</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Uma ronda sem erro novo aprova</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O pedido do inspetor sai pronto do script</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O aviso do handoff sai também no meio do turno</p></div>
+    <div class="card tight rise" style="--i:4"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A abertura manda juntar as ferramentas independentes na mesma resposta</p></div>
+    <div class="card tight rise" style="--i:5"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A trava 5 não libera o nome relativo quando o evento vem sem a pasta do shell</p></div>
   </div>
   <p class="small">A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.100.1, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <aside>As novidades da versão 0.100.2, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>
@@ -859,7 +861,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card rise" style="--i:2; gap:14px">
       <p class="k">Qualidade</p>
       <h3>Revisão de verdade, sempre</h3>
-      <p>Código, tela ou texto: revisores às cegas, cada um com uma lente, e um script que conta os votos.</p>
+      <p>Código, tela ou texto: um revisor às cegas, que lê por todas as lentes, e um script que conta os votos.</p>
       <p>Telas são conferidas por foto em três larguras: computador, tablet e celular.</p>
     </div>
   </div>

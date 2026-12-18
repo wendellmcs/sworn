@@ -203,19 +203,17 @@ test('commit: semAprovado tira o arquivo e as entradas que nao sao texto', () =>
   assert.deepStrictEqual(commit.semAprovado('nao e lista', '/x/b.js'), []);
 });
 
-test('commit: inspetores pela faixa (D485): uma 1, duas 2, completa 10 de codigo e 9 de estilo (D825)', () => {
-  assert.strictEqual(commit.inspetores('uma', false), 1);
-  assert.strictEqual(commit.inspetores('duas', false), 2);
-  assert.strictEqual(commit.inspetores('completa', false), 10);
-  // D825: o estilo leva as 8 de tela e a lente do pedido
-  assert.strictEqual(commit.inspetores('completa', true), 9);
+test('D972: um inspetor por arquivo e por ronda, em qualquer faixa, no codigo e no estilo', () => {
+  for (const faixa of ['uma', 'duas', 'texto', 'doc', 'completa']) {
+    assert.strictEqual(commit.inspetores(faixa, false), 1, faixa);
+  }
+  assert.strictEqual(commit.inspetores('completa', true), 1);
 });
 
-test('s380: arquivo de teste na faixa completa conta as lentes do teste (D868): 4 de logica, 6 de estilo', () => {
-  assert.strictEqual(commit.inspetores('completa', false, true), 4);
-  assert.strictEqual(commit.inspetores('completa', true, true), 6);
-  // a faixa pequena nao muda por ser teste
-  assert.strictEqual(commit.inspetores('duas', false, true), 2);
+test('D972: o teste de estilo vai a um inspetor, como o de logica', () => {
+  assert.strictEqual(commit.inspetores('completa', false, true), 1);
+  assert.strictEqual(commit.inspetores('completa', true, true), 1);
+  assert.strictEqual(commit.inspetores('duas', false, true), 1);
 });
 
 // ------------------------------- o gancho, num repositorio de verdade
@@ -415,9 +413,9 @@ test('091 #1: commit com codigo mudado sem revisao e negado com a lista, a faixa
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(negou(r), 'o commit passou: ' + JSON.stringify(r.json));
     assert.strictEqual(motivo(r), motivoDoMock([
-      '  - "src/grande.js"    faixa completa, 10 inspetores',
+      '  - "src/grande.js"    faixa completa, 1 inspetor',
       '  - "src/pequeno.js"   faixa uma, 1 inspetor',
-      '  - "src/novo.js"      faixa completa, 10 inspetores'
+      '  - "src/novo.js"      faixa completa, 1 inspetor'
     ]));
     const estado = JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'c1.json'), 'utf8'));
     assert.strictEqual(estado.contadores.commit_sem_revisao, 1, 'o balde nao contou');
@@ -433,8 +431,8 @@ test('D870: com a foto da abertura, o codigo mudado pelo shell depois dela barra
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(negou(r), 'o commit passou: ' + JSON.stringify(r.json));
     assert.strictEqual(motivo(r), motivoDoMock([
-      '  - "src/grande.js"   faixa completa, 10 inspetores',
-      '  - "src/novo.js"     faixa completa, 10 inspetores'
+      '  - "src/grande.js"   faixa completa, 1 inspetor',
+      '  - "src/novo.js"     faixa completa, 1 inspetor'
     ]));
     // o tocado pelo Write e o mesmo arquivo mudado pelo git sai uma vez so
     tocar(dir, tmp, 'src/grande.js');
@@ -514,7 +512,7 @@ test('091 #8: commit negado lista o atalho novo sem gatilho e manda escrever o g
       'Arquivos de codigo mudados nesta sessao sem revisao aprovada',
       '(faixa: o tamanho da revisao; inspetores: quantos revisores ela chama):',
       '  - "src/pequeno.js"   faixa uma, 1 inspetor',
-      '  - "src/novo.js"      faixa completa, 10 inspetores',
+      '  - "src/novo.js"      faixa completa, 1 inspetor',
       '  - "src/velho.js"     faixa uma, 1 inspetor',
       'Atalho novo (simplificacao marcada no codigo) sem o "trocar quando:":',
       '  - "src/pequeno.js:10"',
@@ -741,7 +739,7 @@ function quantos(vistos, nome) { return vistos.filter(function (v) { return v ==
 const ESTOURO = { status: null, signal: 'SIGTERM', stdout: '', stderr: '',
   error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
 const MEDIDA = function (p) { return [p.rel, p.faixa, p.inspetores]; };
-const ESPERADO = [['src/grande.js', 'completa', 10], ['src/pequeno.js', 'uma', 1], ['src/novo.js', 'completa', 10]];
+const ESPERADO = [['src/grande.js', 'completa', 1], ['src/pequeno.js', 'uma', 1], ['src/novo.js', 'completa', 1]];
 
 test('A2-12: pendentes mede os arquivos de um repositorio num lote (5 gits para 3 arquivos: a raiz, o lote e o so-comentario), e a lista sai a mesma', () => {
   comRepo(function (dir) {
@@ -754,13 +752,13 @@ test('A2-12: pendentes mede os arquivos de um repositorio num lote (5 gits para 
   });
 });
 
-test('s380: pendentes conta 4 inspetores para o arquivo de teste novo e 10 para o de codigo', () => {
+test('s380: pendentes conta 1 inspetor para o arquivo de teste novo e 1 para o de codigo', () => {
   comRepo(function (dir) {
     fs.mkdirSync(path.join(dir, 'test'));
     fs.writeFileSync(path.join(dir, 'test', 'novo.test.js'), 'x\n');
     const arquivos = ['test/novo.test.js', 'src/novo.js'].map(function (r) { return path.join(dir, r); });
     const lista = commit.pendentes(arquivos, [], dir, null, null, [], null);
-    assert.deepStrictEqual(lista.map(MEDIDA), [['test/novo.test.js', 'completa', 4], ['src/novo.js', 'completa', 10]]);
+    assert.deepStrictEqual(lista.map(MEDIDA), [['test/novo.test.js', 'completa', 1], ['src/novo.js', 'completa', 1]]);
   });
 });
 
@@ -843,9 +841,9 @@ test('A2-12: no lote, so o modo mudado (0 e 0) e igual ao HEAD, e o binario (- e
     };
     assert.deepStrictEqual(gitsDoPendentes(dir, [abs], falso('0\t0\tsrc/pequeno.js\0')).lista, []);
     assert.deepStrictEqual(gitsDoPendentes(dir, [abs], falso('-\t-\tsrc/pequeno.js\0')).lista.map(MEDIDA),
-      [['src/pequeno.js', 'completa', 10]]);
+      [['src/pequeno.js', 'completa', 1]]);
     assert.deepStrictEqual(gitsDoPendentes(dir, [abs], falso('3\t70\tsrc/pequeno.js\0')).lista.map(MEDIDA),
-      [['src/pequeno.js', 'completa', 10]], 'a faixa sai do maior dos dois lados');
+      [['src/pequeno.js', 'completa', 1]], 'a faixa sai do maior dos dois lados');
     assert.deepStrictEqual(gitsDoPendentes(dir, [abs], falso('')).lista, [], 'fora da saida do numstat: igual ao HEAD');
   });
 });
@@ -1217,7 +1215,7 @@ test('F2a (D828.3): pendente no teto ao lado de pendente sem revisao: a revisao 
       'Arquivos de codigo mudados nesta sessao sem revisao aprovada',
       '(faixa: o tamanho da revisao; inspetores: quantos revisores ela chama):',
       '  - "src/pequeno.js"   faixa uma, 1 inspetor',
-      '  - "src/novo.js"      faixa completa, 10 inspetores',
+      '  - "src/novo.js"      faixa completa, 1 inspetor',
       'Com a revisao fechada no teto de 3 rondas (nao se revisam de novo):',
       '  - "src/grande.js"',
       '',
@@ -1284,7 +1282,7 @@ test('F2a (D828.3): com mais de 5 arquivos no teto, o motivo cita 5 e diz "e mai
     marcarTeto(dir, tmp, rels.slice(1));
     const linhas = motivo(commitar(dir, tmp, 'git commit -m x')).split('\n');
     const ini = linhas.indexOf('Com a revisao fechada no teto de 3 rondas (nao se revisam de novo):');
-    assert.deepStrictEqual(linhas.slice(ini - 1, ini + 8), ['  - "src/n1.js"   faixa completa, 10 inspetores',
+    assert.deepStrictEqual(linhas.slice(ini - 1, ini + 8), ['  - "src/n1.js"   faixa completa, 1 inspetor',
       'Com a revisao fechada no teto de 3 rondas (nao se revisam de novo):', '  - "src/n2.js"', '  - "src/n3.js"',
       '  - "src/n4.js"', '  - "src/n5.js"', '  - "src/n6.js"', '  - e mais 1', '']);
   });

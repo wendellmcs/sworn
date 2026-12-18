@@ -2095,28 +2095,44 @@ test('H1-custo: pelo CLI, a ronda 1 so com melhoria aprova sozinha e manda a mel
   });
 });
 
-test('F2b: pelo CLI, sem a faixa no mapa, com uma melhoria do lado velho ou com um pendente a ronda 1 nao aprova sozinha', () => {
-  const naoFecha = function (montar, conferir) {
+test('D972: pelo CLI, sem a faixa no mapa ou com achado fora do formato a ronda 1 nao aprova; a melhoria do lado velho e o pendente aprovam', () => {
+  const naoFecha = function (montar, motivo) {
     comRepo((cwd, tmp) => {
       montar(cwd);
       const r = rodar(['--sessao', 'nao', '--arquivo', 'src/a.js'], cwd, tmp);
       assert.strictEqual(r.status, 0, r.stdout);
       assert.deepStrictEqual([r.json.encerrar, r.json.rondasSecas], [false, 1], r.stdout);
-      assert.match(r.json.motivo, /^ronda 2 chama/, r.stdout);
+      assert.match(r.json.motivo, motivo, r.stdout);
       assert.strictEqual(aprovadosDe(tmp, 'nao'), undefined);
       assert.strictEqual(contadorDe(tmp, 'nao'), 0);
-      if (conferir) conferir(r.json);
     });
   };
   // a base de antes, sem a faixa: ninguem conferiu quais lentes votaram
-  naoFecha((cwd) => gravarNaBase(cwd, 'src__a.js', 'src/a.js', 1, [SECO]));
+  naoFecha((cwd) => gravarNaBase(cwd, 'src__a.js', 'src/a.js', 1, [SECO]),
+    /^ronda seca, mas o mapa\.json da ronda 1 nao diz a faixa.*: a ronda 2 repete as mesmas lentes/);
   const melhoria = { lente: 'correcao', melhor: 'B', achados: [{ estado: 'confirmado', trecho: 'x', severidade: 'P2',
     tipo: 'melhoria', arquivo: 'B.txt', linha: 3, descricao: 'nome melhor' }] };
-  // B e o HEAD no mapa da faixa: a melhoria do lado velho segura a ronda 1, como qualquer achado de la
-  naoFecha((cwd) => gravarNaBaseComFaixa(cwd, 1, 'uma', [melhoria]));
+  const foraDoFormato = { lente: 'correcao', melhor: 'B', achados: [{ estado: 'confirmado', trecho: 'x', severidade: 'alta',
+    arquivo: 'A.txt', linha: 3, descricao: 'quebra' }] };
+  naoFecha((cwd) => gravarNaBaseComFaixa(cwd, 1, 'uma', [foraDoFormato]),
+    /^ronda 2 chama.*1 achado\(s\) ou lacuna\(s\) que o script nao conferiu/);
+  const fecha = function (vd, conferir) {
+    comRepo((cwd, tmp) => {
+      gravarNaBaseComFaixa(cwd, 1, 'uma', [vd]);
+      const r = rodar(['--sessao', 'sim', '--arquivo', 'src/a.js'], cwd, tmp);
+      assert.deepStrictEqual([r.json.encerrar, r.json.aprovado, r.json.rondasSecas], [true, true, 1], r.stdout);
+      conferir(r.json);
+    });
+  };
+  // B e o HEAD no mapa da faixa: o achado do lado velho nao e erro do trabalho
+  fecha(melhoria, (json) => assert.match(json.motivo, /^ronda 1 completa sem erro a consertar no trabalho: aprovado/));
   const pendente = { lente: 'correcao', melhor: 'B', achados: [{ estado: 'pendente', arquivo: 'A.txt', linha: 3,
     descricao: 'pode devolver null', falta: 'o que a funcao chamada devolve' }] };
-  naoFecha((cwd) => gravarNaBaseComFaixa(cwd, 1, 'uma', [pendente]), (json) => assert.strictEqual(json.pendentes.length, 1));
+  // o pendente aprova, mas o motivo manda conferir o fato que falta
+  fecha(pendente, (json) => {
+    assert.strictEqual(json.pendentes.length, 1);
+    assert.match(json.motivo, /; ha 1 achado\(s\) em "pendentes": confira na fonte/);
+  });
 });
 
 test('F2b: pelo CLI, o veredito com P2 sem tipo para a apuracao e diz como regravar', () => {

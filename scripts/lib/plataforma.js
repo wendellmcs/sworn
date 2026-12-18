@@ -167,7 +167,7 @@ const PONTOS = [
     chave: 'caminho_especifico',
     classe: SO_NO_SISTEMA,
     titulo: 'Caminho relativo remontado pelo separador do sistema',
-    arquivos: ['scripts/antes-do-compact.js', 'scripts/apurar-ronda.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/drift.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/cicatriz.js',
+    arquivos: ['scripts/antes-do-compact.js', 'scripts/apurar-ronda.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/drift.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/briefing.js', 'scripts/lib/cicatriz.js',
                'scripts/lib/busca.js', 'scripts/lib/caminho.js', 'scripts/lib/citacao.js', 'scripts/lib/commit.js', 'scripts/lib/contrato.js', 'scripts/lib/harness.js', 'scripts/lib/painel-sdk.js', 'scripts/lib/painel-sessoes.js', 'scripts/lib/replay.js', 'scripts/medir-qualidade.js',
                'scripts/medir-travas.js', 'scripts/painel.js', 'scripts/revisar-plano.js', 'scripts/vigentes.js'],
     comoSeProva: 'rodando a suite naquele sistema: o separador e o do proprio Node',
@@ -180,7 +180,7 @@ const PONTOS = [
     titulo: 'Caminho do Windows normalizado para barra normal',
     arquivos: [
       'scripts/abertura.js', 'scripts/antes-do-compact.js', 'scripts/apurar-ronda.js', 'scripts/capturar-tela.js', 'scripts/conferir-depois.js', 'scripts/handoff-curto.js',
-      'scripts/lib/acerto.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/ambiente.js', 'scripts/lib/area-quente.js', 'scripts/lib/cegar.js', 'scripts/lib/fatia.js',
+      'scripts/lib/acerto.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/ambiente.js', 'scripts/lib/area-quente.js', 'scripts/lib/briefing.js', 'scripts/lib/cegar.js', 'scripts/lib/fatia.js',
       'scripts/instalar.js', 'scripts/lib/busca.js', 'scripts/lib/handoff-curto.js', 'scripts/lib/harness.js', 'scripts/lib/citacao.js', 'scripts/lib/git.js', 'scripts/lib/glob.js',
       'scripts/lib/guias-modelo.js', 'scripts/lib/injetado.js', 'scripts/lib/instrucoes.js', 'scripts/lib/molde.js', 'scripts/lib/painel-sessoes.js', 'scripts/lib/painel-vivo.js', 'scripts/lib/pastas.js', 'scripts/lib/plano.js', 'scripts/lib/plataforma.js',
       'scripts/lib/projeto.js', 'scripts/lib/reabertura-curta.js', 'scripts/lib/retomar.js', 'scripts/lib/sanitacao.js', 'scripts/lib/saude.js', 'scripts/lib/shell.js',

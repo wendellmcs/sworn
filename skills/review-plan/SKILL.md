@@ -57,8 +57,9 @@ kept on purpose stays only with the reason written on its line.
 
 ## Step 2 — the blind review of the plan
 
-Run `/sworn:review <plano.md>`: the plan is text, and the band comes from the script, as for any file. Add this line
-to each inspector's briefing, with the numbers the Step 1 report prints (`citados`, `conferidos`, `achado(s)`):
+Run `/sworn:review <plano.md>`: the plan is text, and the band comes from the script, as for any file. Append these
+lines after the prompt that script gives for the inspector (the one addition allowed to it), with the numbers the
+Step 1 report prints (`citados`, `conferidos`, `achado(s)`):
 
 > A script already checked existence: <citados> cited, <conferidos> checked, no findings. It also checked the
 > requirement numbers (a reused number only when the plan is committed), the declared dependencies (none missing,
@@ -67,13 +68,14 @@ to each inspector's briefing, with the numbers the Step 1 report prints (`citado
 > any step leaves a decision to whoever codes it, and whether the steps that cite each requirement `R<n>` are enough
 > to meet it.
 
-With findings kept on purpose, write instead of "no findings": "<n> findings kept on purpose, each with its reason
-on its line".
+With findings kept on purpose, write instead of "no findings": "<n> findings kept on purpose, each with its reason on
+its line: <kind and line of each>", and take out the parenthesis of the check a kept finding belongs to ("none missing,
+no loop", "no shared path"): it would be false.
 
 ## Step 3 — another model (optional, only if the owner asks)
 
 A second opinion from another model goes through the bridges in `docs/harnesses.md`: the same plan file and the same
-Step 2 briefing. Its findings are claims, like any inspector's; the script's count stays the evidence.
+Step 2 lines. Its findings are claims, like any inspector's; the script's count stays the evidence.
 
 ## What this skill does not do
 

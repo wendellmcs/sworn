@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.100.2 — a revisão cega gasta uma fração, e o handoff sai antes da compactação
+
+**Novo**
+
+- **Um inspetor por arquivo e por ronda** (`agents/inspector.md`, `scripts/preparar-revisao.js`,
+  `scripts/lib/briefing.js`, `scripts/lib/dividir-veredito.js`). Antes saía um inspetor por lente: um arquivo novo
+  abria 8 no Opus, e o dobro com referência. Agora um só, no Opus em effort low, lê o arquivo uma vez e responde por
+  todas as lentes que o risco do arquivo pede; são dois quando o arquivo é de código e de tela. Na medição, a revisão
+  de um arquivo novo foi de cerca de US$ 1,44 para US$ 0,18 por ronda. O preço dessa economia: em 14 arquivos, ele não
+  repetiu 3 defeitos reais que a revisão de até 8 inspetores tinha achado.
+- **Uma ronda sem erro novo aprova** (`scripts/lib/veredito.js`, `scripts/apurar-ronda.js`). A segunda ronda depois de
+  uma limpa quase não achava nada: 10 defeitos graves em 1.482 inspetores. A ronda que confere um conserto continua, e
+  o teto de 3 também.
+- **O pedido do inspetor sai pronto do script**, num arquivo da ronda. A conversa só despacha, sem escrever um pedido
+  longo por lente.
+- **O aviso do handoff sai também no meio do turno** (`scripts/marcar-trabalho.js`, `scripts/lib/saude.js`). O Claude
+  Code compacta no meio do trabalho, e o aviso só saía no fim: mais da metade das compactações medidas no próprio
+  sworn acontecia sem handoff. O limiar do projeto também se ajusta sozinho, para ficar 25 mil tokens antes da
+  compactação.
+- **A abertura manda juntar as ferramentas independentes na mesma resposta** (`scripts/lib/paralelismo.js`). Cada
+  chamada relê a conversa inteira, e três em cada quatro traziam uma ferramenta só.
+
+**Mudou**
+
+- **O playbook e a skill da revisão cega ficaram menores** (`skills/playbook`, `skills/review`). O que só vale em certas
+  situações foi para as referências, lidas quando o caso aparece. As skills carregadas são o maior bloco que volta a
+  cada compactação.
+- **A chave `juizAcima` não sobe mais o inspetor para o degrau acima da sessão** (`scripts/portao-juiz.js`). O inspetor
+  roda sempre no modelo do `agents/inspector.md`; com `"juizAcima": false`, o pedido passa como veio.
+
+**Corrigido**
+
+- **A trava 5 não libera o nome relativo quando o evento vem sem a pasta do shell** (`scripts/portao-destrutivo.js`).
+  Ele era conferido contra a pasta do gancho, e o shell podia estar noutra. O caminho absoluto segue a regra do escopo.
+
 ## 0.100.1 — o OpenCode 2.x e o `unlink` na trava 5
 
 **Novo**

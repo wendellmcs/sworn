@@ -41,10 +41,10 @@ function montar(extraProjeto) {
   fs.writeFileSync(path.join(sworn, 'escopo.md'), '# Escopo\n**Objetivo:** A5e\n## Dentro\n- saida/*.js\n- src/**\n' +
     '- docs/**\n', 'utf8');
   const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
-  const rodar = (script, entrada) => {
+  const rodar = (script, entrada, pastaDoProcesso) => {
     // F1 (s372): em processo (comum.ganchoComoProcesso)
     const r = comum.ganchoComoProcesso(path.join('scripts', script), Object.assign({ session_id: 'sa5e', cwd: dir }, entrada),
-      { env: env });
+      Object.assign({ env: env }, pastaDoProcesso ? { cwd: pastaDoProcesso } : {}));
     // o gancho que quebra sai 0 e calado (io.blindar): sem esta conferencia, o crash passaria por "nada a avisar"
     assert.ok(!/portao falhou/.test(r.stderr || ''), script + ' quebrou: ' + r.stderr);
     return r.json;
@@ -214,6 +214,11 @@ test('A5f: ampliado o escopo, apagar o que ja estava no escopo da abertura passa
     assert.ok(barrou(o3) && AMPLIADO.test(o3.hookSpecificOutput.permissionDecisionReason), JSON.stringify(o3));
     // misturado (um da abertura e um da ampliacao): espera
     assert.ok(barrou(shell('rm saida/app.js saida/LICENCAS.txt')), 'misturado: app.js na abertura, LICENCAS pela ampliacao');
+    // #31: o nome relativo vale pela pasta do shell; sem ela no evento, nao se sabe qual arquivo e, e espera
+    const o4 = m.rodar('portao-destrutivo.js', { cwd: path.join(m.dir, 'saida'), tool_name: 'Bash', tool_input: { command: 'rm app.js' } });
+    assert.ok(!barrou(o4), 'na subpasta: ' + JSON.stringify(o4));
+    const o5 = m.rodar('portao-destrutivo.js', { cwd: undefined, tool_name: 'Bash', tool_input: { command: 'rm saida/app.js' } }, m.dir);
+    assert.ok(barrou(o5) && AMPLIADO.test(o5.hookSpecificOutput.permissionDecisionReason), 'sem cwd: ' + JSON.stringify(o5));
   } finally {
     m.limpar();
   }

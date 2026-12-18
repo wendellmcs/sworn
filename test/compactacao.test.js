@@ -397,15 +397,21 @@ test('R3g: a lista que nao grava fica como estava, sem arquivo pela metade nem o
   const velha = JSON.stringify({ raizes: ['/outro'] });
   escrever(feitos(env), velha);
   const original = fs.renameSync;
+  const escritos = [];
   fs.renameSync = function (de, para) {
-    if (String(para) === feitos(env)) throw Object.assign(new Error('disco cheio'), { code: 'ENOSPC' });
+    if (String(para) === feitos(env)) {
+      escritos.push(String(de));
+      throw Object.assign(new Error('disco cheio'), { code: 'ENOSPC' });
+    }
     return original.apply(this, arguments);
   };
   let linha;
   try { linha = compactacao.gravarNaAbertura(dir, null, env); } finally { fs.renameSync = original; }
   assert.match(linha, /a lista [^ ]+ nao grava \(.*disco cheio.*\)\. A proxima abertura de sessao tenta de novo\./);
   assert.strictEqual(ler(feitos(env)), velha, 'a lista dos outros projetos ficou inteira');
-  assert.ok(!fs.existsSync(feitos(env) + '.novo'), 'o arquivo do lado saiu');
+  assert.deepStrictEqual(escritos.length, 1, 'gravou ao lado uma vez');
+  assert.ok(escritos[0].includes('.' + process.pid + '.'), 'o nome e deste processo: duas sessoes nao dividem o arquivo');
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(feitos(env))).filter((n) => /\.novo$/.test(n)), [], 'o arquivo do lado saiu');
   assert.ok(!fs.existsSync(settings(dir)), 'sem a lista, nada se grava');
 });
 

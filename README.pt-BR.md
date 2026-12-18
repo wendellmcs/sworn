@@ -237,12 +237,12 @@ celular e às outras máquinas ([guia](GUIA.md#o-painel-na-rede-tailscale)) e, c
 
 ### A revisão cega, por dentro
 
-O `/sworn:review` rotula os dois lados como A e B, sem autoria, e manda um inspetor por lente (um ângulo
-de leitura só, como correção, borda ou texto): **dez** de código, **oito** de tela. Cada inspetor parte de
-reprovar. Uma ronda é uma passada de todos os inspetores; ronda seca é a que não acha defeito grave novo.
-Duas rondas secas seguidas aprovam, e o teto é de 3 rondas.
-Mudança pequena vai a menos inspetores: com até 3 linhas mudadas, um inspetor só. Um segundo agente julga
-se dois achados são o mesmo defeito, e a apuração é um script. Os inspetores da ronda 1 rodam um modelo acima do da sessão (Haiku vira Sonnet, Sonnet vira Opus; Opus fica), e os das rondas que só conferem, um degrau abaixo do da ronda 1: Haiku numa sessão Haiku, Sonnet numa sessão Sonnet ou Opus. Desliga com `juizAcima`. Em tela, as lentes conferem cada estado, o
+O `/sworn:review` rotula os dois lados como A e B, sem autoria, e manda **um inspetor por arquivo**, que
+lê uma vez e responde a todas as lentes que a mudança pede (lente é um ângulo de leitura, como correção, borda ou
+texto): até **dez** de código e **oito** de tela. Ele parte de reprovar. Uma ronda sem erro novo aprova; com erro, o
+conserto volta a um inspetor que só confere o que mudou, e o teto é de 3 rondas. Medido em 14 arquivos de
+revisões já fechadas, um inspetor com todas as lentes custa quase o mesmo que cada um dos oito que substitui. A apuração é um script. O inspetor roda no
+Opus com esforço baixo, em qualquer sessão; `juizAcima` em `false` deixa o modelo que o pedido trouxer. Em tela, as lentes conferem cada estado, o
 contraste mínimo de leitura (o nível AA da WCAG, a norma de acessibilidade da web), a área clicável de pelo
 menos 24 × 24 px em cada botão e o INP (o tempo do clique até a tela responder).
 
@@ -252,7 +252,7 @@ menos 24 × 24 px em cada botão e o INP (o tempo do clique até a tela responde
 | Comando | O que faz |
 |---|---|
 | `/sworn:init` | Varre o repositório, mostra o que inferiu, faz seis perguntas que varredura nenhuma responde e grava a configuração do projeto. |
-| `/sworn:review` | Revisão cega A/B de um arquivo mudado: um inspetor por lente, que parte de reprovar, apuração por script, no máximo 3 rondas. |
+| `/sworn:review` | Revisão cega A/B de um arquivo mudado: um inspetor com todas as lentes, que parte de reprovar, apuração por script, no máximo 3 rondas. |
 | `/sworn:learn` | Transforma uma correção sua em regra proposta `gatilho -> ação`; só grava depois do seu OK explícito. |
 | `/sworn:handoff` | Escreve a continuação do trabalho, relida depois que a conversa é compactada (sem chat novo): caminhos, `HEAD`, etapa atual, decisões tomadas, pendências. |
 | `/sworn:audit` | Pesa as instruções do projeto contra um teto, aponta o que cortar e mostra o modelo e o esforço com que os subagentes rodaram de fato. |

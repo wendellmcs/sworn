@@ -7,6 +7,8 @@ const regra = require('../scripts/lib/regra.js');
 
 const RAIZ = path.join(__dirname, '..');
 const SKILL = path.join(RAIZ, 'skills', 'playbook', 'SKILL.md');
+// D972: a skill fica com o ponteiro e a proibicao de delegar; o passo a passo mora na referencia
+const DETALHE = path.join(RAIZ, 'skills', 'playbook', 'references', '07-adaptador-e-modelos.md');
 
 function texto() { return fs.readFileSync(SKILL, 'utf8'); }
 
@@ -17,7 +19,12 @@ function secao() {
   const i = t.indexOf('## 2-ter.');
   assert.ok(i !== -1, 'a secao do gatilho 2 nao esta na skill');
   const j = t.indexOf('\n## ', i + 1);
-  return t.slice(i, j === -1 ? t.length : j);
+  const naSkill = t.slice(i, j === -1 ? t.length : j);
+  assert.ok(naSkill.includes('references/07-adaptador-e-modelos.md'), 'a secao da skill nao aponta o detalhe');
+  const d = fs.readFileSync(DETALHE, 'utf8');
+  const k = d.indexOf('## 2. Step 0-ter');
+  assert.ok(k !== -1, 'a referencia perdeu a secao do mapa de modelos');
+  return naSkill + d.slice(k);
 }
 
 test('gatilho 2: a secao existe na skill do padrao', () => {

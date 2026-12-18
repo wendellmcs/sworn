@@ -182,8 +182,8 @@ test('D244/defeito 9: sem secao de regua, nada de regua.md, e a saida diz', () =
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('D244/defeito 9: a skill revisar e o inspetor mandam ler a regua', () => {
-  const skill = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8');
+test('D244/defeito 9: os detalhes da skill explicam a regua e o inspetor manda ler', () => {
+  const skill = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'references', 'details.md'), 'utf8');
   const inspetor = fs.readFileSync(path.join(RAIZ, 'agents', 'inspector.md'), 'utf8');
   assert.match(skill, /regua\.md/);
   assert.match(inspetor, /regua\.md/);
@@ -1096,6 +1096,44 @@ test('--refazer: so o .json na pasta de votos conta como voto', () => {
     const s2 = saidaOk(rodarCli(dir, 'raiz.txt', undefined, ['--refazer']));
     assert.ok(s2.refeita, JSON.stringify(s2));
     assert.strictEqual(s2.ronda, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// D972: a conferencia so le os votos da 1a passada (apurar-ronda.js); a 2a custaria um inspetor que ninguem conta.
+test('--conferencia com referencia: um despacho so, sem a 2a passada', () => {
+  const dir = repoDeEnsaio();
+  try {
+    fs.mkdirSync(path.join(dir, 'ref'));
+    fs.writeFileSync(path.join(dir, 'ref', 'topo.md'), 'o topo\n', 'utf8');
+    comProjeto(dir, { referencias: { texto: ['ref/topo.md'] } });
+    const s1 = saidaOk(rodarCli(dir, 'raiz.txt'));
+    assert.deepStrictEqual(s1.despachos.map(function (d) { return d.passada; }), [undefined, 2], 'a ronda comum leva as duas');
+    fs.writeFileSync(path.join(s1.base, 'fechada.json'), JSON.stringify({ ronda: 3, sessao: 's', motivo: 'm',
+      degradado: null, aprovado: false, seguraram: [{ lente: 'correcao', ronda: 3, severidade: 'P1', linha: 1,
+        descricao: 'quebra' }] }), 'utf8');
+    votarNaUltima(s1.base);
+    const c = saidaOk(rodarCli(dir, 'raiz.txt', undefined, ['--conferencia']));
+    assert.deepStrictEqual(c.despachos.map(function (d) { return d.passada; }), [undefined]);
+    assert.match(s1.aviso, /ela ja e um dos `despachos`/);
+    assert.doesNotMatch(c.aviso, /2a passada/, 'o aviso nao promete o despacho que nao existe');
+    assert.strictEqual(c.invertida, undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// O erro ao gravar o briefing sai depois de a ronda sem voto ir para o lado: ele diz onde ela ficou.
+test('--refazer com o briefing que nao se grava: o ERRO diz onde ficou a ronda posta de lado', () => {
+  const dir = repoDeEnsaio();
+  try {
+    const s1 = saidaOk(rodarCli(dir, 'raiz.txt'));
+    const r = rodarComGancho(dir, 'raiz.txt', GANCHO_HORA_FIXA + '\n' +
+      GANCHO_ESCRITA_DO_B_FALHA.replace("'B.txt'", "'briefing.txt'"), ['--refazer']);
+    assert.strictEqual(r.status, 1, r.stdout);
+    assert.strictEqual(r.stderr, '', r.stderr);
+    assert.match(r.stdout, /^ERRO: nao consegui gravar o briefing em .*EACCES/, r.stdout);
+    const deLado = '.claude/sworn/revisao/raiz.txt/1-refeita-2026-09-29-173045';
+    assert.ok(fs.existsSync(path.join(dir, deLado)), 'a ronda 1 foi para o lado');
+    assert.ok(r.stdout.includes('ja foi posta de lado em ' + deLado), r.stdout);
+    assert.ok(fs.existsSync(s1.base));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -2455,7 +2493,7 @@ test('D503: sem referencia para o tipo do arquivo, o pacote e o de hoje (regress
       assert.strictEqual(r.status, 0, nome + ': ' + r.stdout + r.stderr);
       const s = JSON.parse(r.stdout);
       const pasta = path.dirname(s.a);
-      assert.deepStrictEqual(fs.readdirSync(pasta).sort(), ['A.txt', 'B.txt', 'mapa.json', 'vereditos'], nome);
+      assert.deepStrictEqual(fs.readdirSync(pasta).sort(), ['A.txt', 'B.txt', 'briefing.txt', 'mapa.json', 'vereditos'], nome);
       // L3 (s104, A3-03): o mapa.json leva a faixa desde o L3; o resto do pacote sem referencia segue o de antes.
       // Pendencia #8 (0.47.0): e a marca do arquivo no HEAD que a ronda julgou.
       // H6e1 (15.0): e o sha-256 dos bytes do arquivo que a ronda julgou, a conta do commit.hashDoArquivo.
@@ -2465,7 +2503,7 @@ test('D503: sem referencia para o tipo do arquivo, o pacote e o de hoje (regress
         .update(fs.readFileSync(path.join(dir, 'raiz.txt'))).digest('hex'), nome);
       // D824: o pacote diz o pedido da tarefa (null e semPedido sem escopo declarado)
       assert.deepStrictEqual(Object.keys(s), ['ronda', 'arquivo', 'base', 'a', 'b', 'regua', 'pedido', 'vereditos', 'faixa',
-        'lentes', 'linhasMudadas', 'aviso', 'trecho', 'semPedido', 'semRegua'], nome);
+        'lentes', 'linhasMudadas', 'aviso', 'trecho', 'semPedido', 'semRegua', 'despachos'], nome);
       // Plano 082, Tarefa 5 (p1-27): so de outro tipo, o pacote e o de hoje, mas o aviso diz que a referencia ficou de fora.
       if (nome === 'so de outro tipo') assert.match(s.aviso, /"codigo"/, nome);
       assert.doesNotMatch(s.aviso, nome === 'so de outro tipo' ? /R\.txt|invertida/ : /R\.txt|invertida|referencia/, nome);
@@ -2678,7 +2716,7 @@ test('082 T6 (p1-14): sem nenhuma referencia que se leia (falta ou URL), o pacot
       const s = JSON.parse(r.stdout);
       const pasta = path.dirname(s.a);
       assert.strictEqual('referencia' in s, false, JSON.stringify(entradas));
-      assert.deepStrictEqual(fs.readdirSync(pasta).sort(), ['A.txt', 'B.txt', 'mapa.json', 'vereditos'], JSON.stringify(entradas));
+      assert.deepStrictEqual(fs.readdirSync(pasta).sort(), ['A.txt', 'B.txt', 'briefing.txt', 'mapa.json', 'vereditos'], JSON.stringify(entradas));
       assert.strictEqual('referencia' in JSON.parse(fs.readFileSync(path.join(pasta, 'mapa.json'), 'utf8')), false);
       // Plano 083 (p4-21): a condicao real e ter entradas do tipo deste arquivo, com o numero e a concordancia.
       const esperado = entradas.length === 1
@@ -3162,7 +3200,12 @@ test('L3-s105-6: preparar-revisao --conferencia recusa fora do teto e, no teto, 
       correcao: [{ id: 1, severidade: 'P1', descricao: 'quebra' }],
       seguranca: [{ id: 2, severidade: 'P0', descricao: 'vaza' }]
     });
-    assert.match(s.aviso, /This is a re-check round/);
+    // D972: a ordem de conferir e os achados vao no briefing, um inspetor so
+    assert.strictEqual(s.despachos.length, 1);
+    const briefing = fs.readFileSync(path.join(path.dirname(s.a), 'briefing.txt'), 'utf8');
+    assert.match(briefing, /re-check round/);
+    assert.match(briefing, /quebra/);
+    assert.match(briefing, /vaza/);
     assert.ok(fs.existsSync(fechada), 'a conferencia nao arquiva a revisao fechada');
     assert.strictEqual(rondas().length, antes.length + 1, 'a conferencia e uma ronda nova na mesma base');
     const mapa = JSON.parse(fs.readFileSync(path.join(path.dirname(s.vereditos), 'mapa.json'), 'utf8'));

@@ -237,13 +237,12 @@ so far. The session panel reaches your phone and other machines ([guide](GUIA.md
 
 ### The blind review, inside
 
-`/sworn:review` labels both sides A and B with no authorship and sends one inspector per lens (a single
-angle of reading, such as correctness, edge cases or text): **ten** for code, **eight** for screens. Each
-inspector starts from reject. A round is one pass of all the inspectors; a dry round is one that finds no
-new serious defect. Two dry rounds in a row approve, a first round in which no inspector points out anything
-approves by itself, and the cap is 3 rounds. A small change goes to fewer
-inspectors: up to 3 changed lines get a single inspector. A second agent judges whether two findings are
-the same defect, and the tally is a script. The first-round inspectors run one model above the session's (Haiku to Sonnet, Sonnet to Opus; Opus stays), and the checking rounds one step below the first round's: Haiku in a Haiku session, Sonnet in a Sonnet or Opus session. Off with `juizAcima`. On screens, the lenses check every state, the minimum
+`/sworn:review` labels both sides A and B with no authorship and sends **one inspector per file**, which
+reads it once and answers every lens the change calls for (a lens is an angle of reading, such as correctness, edge
+cases or text): up to **ten** for code and **eight** for screens. It starts from reject. A round with no new error
+approves; with one, the fix goes back to an inspector that checks only what changed, and the cap is 3 rounds. Measured
+on 14 files of closed reviews, one inspector with every lens costs about the same as each of the eight it replaces. The tally is a script. The
+inspector runs on Opus at low effort in any session; `juizAcima` set to `false` keeps the model the call asks for. On screens, the lenses check every state, the minimum
 reading contrast (level AA of WCAG, the web accessibility standard), a clickable area of at least 24 × 24 px per
 button, and INP (the time from a click to the screen's response).
 
@@ -253,7 +252,7 @@ button, and INP (the time from a click to the screen's response).
 | Command | What it does |
 |---|---|
 | `/sworn:init` | Scans the repo, shows what it inferred, asks six questions no scan can answer, and writes the project config. |
-| `/sworn:review` | Blind A/B review of a changed file: one inspector per lens, default reject, tallied by script, at most 3 rounds. |
+| `/sworn:review` | Blind A/B review of a changed file: one inspector with every lens, default reject, tallied by script, at most 3 rounds. |
 | `/sworn:learn` | Turns your correction into a proposed `trigger -> action` rule; writes it only after your explicit OK. |
 | `/sworn:handoff` | Writes the continuation of the work, reread after the conversation is compacted (no new chat needed): paths, `HEAD`, current step, decisions made, open items. |
 | `/sworn:audit` | Weighs the project's instructions against a ceiling, points at what to cut, and shows the model and effort the subagents actually ran with. |

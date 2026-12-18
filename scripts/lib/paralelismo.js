@@ -8,7 +8,7 @@
  */
 const CHAVE = 'paralelismo';
 // A2-47: caracteres do BLOCO (o teste confere), nao o teto de agentes; o mesmo nome do qualidade.js, continuo.js e enxuto.js.
-const TETO = 700;
+const TETO = 880;
 
 const BLOCO = [
   '# sworn - trabalho em paralelo (toda sessao)',
@@ -18,6 +18,8 @@ const BLOCO = [
   '3. Freio de custo: o modelo mais barato que resolve; no maximo 8 agentes por disparo.',
   // Plano 091 #5 (D557): direto, sem perguntar, em qualquer projeto (sem condicao de init); o texto e o do mock (D559).
   '4. 3 ou mais tarefas independentes: rode o /sworn:parallel direto, sem perguntar; diga numa linha quantos agentes, qual modelo e o custo. Teto de 8 agentes e o modelo mais barato que resolve seguem valendo.',
+  // D974: a conta e por chamada (contexto lido de novo), nao por ferramenta.
+  '5. Cada chamada rele a conversa inteira: junte na mesma resposta as leituras e os comandos que nao dependem um do outro; saida longa vai para arquivo e se le so o trecho.',
   '',
   'Desligar neste projeto: "' + CHAVE + '": false em .claude/sworn/projeto.json.'
 ].join('\n') + '\n';

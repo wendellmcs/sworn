@@ -306,8 +306,7 @@ function tipoDaOrdem(s) {
  */
 function cruzouSemAviso(s, contexto, projeto) {
   if (s.avisouSaude === true || handoffDaOrdem(s)) return false;
-  const gatilho = saude.medir({ tokensDeContexto: contexto }, projeto && projeto.limiares,
-    require('./continuo.js').ativo(projeto)).find((g) => g.chave === 'tokensDeContexto');
+  const gatilho = saude.gatilhoDoTamanho(contexto, projeto);
   return Boolean(gatilho && gatilho.cruzou);
 }
 

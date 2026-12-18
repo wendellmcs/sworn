@@ -15,8 +15,8 @@ function arquivosDaSkill() {
   );
 }
 
-test('absorcao: a skill trouxe os sete arquivos publicados', () => {
-  assert.strictEqual(arquivosDaSkill().length, 7);
+test('absorcao: a skill traz o manual e as oito referencias', () => {
+  assert.strictEqual(arquivosDaSkill().length, 9);
 });
 
 test('absorcao: nenhum arquivo absorvido nomeia modelo, preco ou versao', () => {

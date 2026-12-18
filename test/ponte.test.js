@@ -8,6 +8,9 @@ const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
 const caminho = require('../scripts/lib/caminho.js');
 
+// a janela de compactacao da maquina de quem roda baixaria o limiar do handoff (lib/saude.js)
+delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+
 const RAIZ = path.join(__dirname, '..');
 const PONTE = path.join(RAIZ, 'scripts', 'ponte.js');
 const PASTA = path.join(__dirname, 'fixtures', 'harness');

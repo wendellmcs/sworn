@@ -251,7 +251,7 @@ const hashes = [];
 const lentesDoMapa = [];
 const semMapa = [];
 // B2: o motivo da revisao degradada (o da ultima ronda que o trouxe); null = revisao com isolamento. Uma ronda
-// degradada basta: as duas secas da aprovacao contam com ela, e ela aprovou sem isolamento.
+// degradada basta: a aprovacao conta com ela, e ela aprovou sem isolamento.
 let degradado = null;
 // E1 parte 2 (D827): a evidencia da foto de cada lado (endereco, hora, hash, contagens), da ultima ronda que teve foto.
 // O preparar-revisao.js a grava no mapa.json, que o inspetor nao abre; aqui ela volta para o fecho, com antes e depois.
@@ -741,6 +741,11 @@ if (gravidadeDoProjeto) {
 if (r.encerrar && r.registros.length) {
   r.motivo += '; ha ' + r.registros.length + ' achado(s) em "registros" (melhoria, linha nova, fora da mudanca ou ' +
     'descartado antes): copie-os para o registro do plano';
+}
+// D972: o pendente nao pede outra ronda; quem orquestra confere o fato que falta, que o inspetor nao tinha como ver.
+if (r.encerrar && r.aprovado && r.pendentes.length) {
+  r.motivo += '; ha ' + r.pendentes.length + ' achado(s) em "pendentes": confira na fonte o fato de "falta" de cada um ' +
+    'antes de dar o arquivo por pronto';
 }
 // B2: a revisao degradada diz isso antes de tudo; o fecho cobra a mesma linha na resposta (o "aprovou" ja foi lido
 // acima, antes de todo texto acrescentado).

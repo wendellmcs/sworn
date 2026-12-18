@@ -480,6 +480,27 @@ function soma(contadores, chaves) {
 }
 
 /**
+ * #33 (0.100.2): o limiar do tamanho nunca fica colado no ponto em que o Claude Code compacta sozinho. Com a janela do
+ * dono em CLAUDE_CODE_AUTO_COMPACT_WINDOW (D892: 200 mil), a compactacao vem ~33 mil abaixo dela, e um limiar de 160 mil
+ * deixava ~7 mil para gravar o handoff: 254 de 490 compactacoes medidas sairam sem ele. A folga guarda o handoff e o
+ * que sobra da chamada em curso. Sem a variavel, ou com valor que nao e numero, o limiar fica como veio.
+ */
+const FOLGA_ANTES_DO_COMPACT = 25000;
+function limiarAntesDoCompact(limiar, ambiente) {
+  const lib = require('./compactacao.js');
+  const janela = Number((ambiente || process.env)[lib.VARIAVEL]);
+  if (!Number.isFinite(janela) || janela <= 0) return limiar;
+  const real = Math.min(lib.JANELA.max, Math.max(lib.JANELA.min, janela));
+  return Math.min(limiar, real - lib.RESERVA - FOLGA_ANTES_DO_COMPACT);
+}
+
+/** #33: o gatilho do tamanho sozinho, com a regua do fecho (limiares do projeto e modo continuo). */
+function gatilhoDoTamanho(contexto, projeto) {
+  return medir({ tokensDeContexto: contexto }, projeto && projeto.limiares, require('./continuo.js').ativo(projeto))
+    .find((g) => g.chave === 'tokensDeContexto');
+}
+
+/**
  * Bloco M / M1 (D435): os gatilhos contaveis (7 desde a D445), cruzados ou nao, com valor e limiar - o que o
  * medidor da sessao mostra. Fonte unica da regra: `avaliar` monta os gatilhos daqui.
  * Diferente do `avaliar`, nao se cala com `avisouSaude`: o aviso ja dado nao zera o painel.
@@ -499,6 +520,7 @@ function medir(estado, limiares, continuo) {
 function medirTodos(estado, limiares) {
   const e = estado || {};
   const L = Object.assign({}, LIMIARES_PADRAO, limiares || {});
+  L.tokensDeContexto = limiarAntesDoCompact(L.tokensDeContexto);
   const c = e.contadores || {};
   const item = function (chave, nome, valor, cruzou, texto) {
     return { chave: chave, nome: nome, valor: valor, limiar: L[chave], cruzou: cruzou, texto: texto };
@@ -795,6 +817,19 @@ const ONDE_GRAVAR_O_HANDOFF = '(fora do Claude Code, grave o handoff direto em '
 
 // 0.91.0 (A2): o valor de `promptJaColado` quando foi o gancho (F3b, D828), nao a resposta, que mostrou o prompt.
 const PROMPT_PELO_GANCHO = 'gancho';
+
+/** #33: a ordem do handoff dada entre duas ferramentas (marcar-trabalho.js), antes de a conversa ser compactada. */
+function instrucaoNoMeioDoTurno(gatilho) {
+  return [
+    'sworn: a conversa passou do gatilho de tamanho no meio do turno. E hora do handoff, antes de ela ser compactada.',
+    listaDeGatilhos([gatilho]),
+    'Faca agora, antes da proxima etapa do trabalho:',
+    '1. Rode /sworn:handoff. Se esta conversa ja tem um handoff do mesmo tema, atualize aquele arquivo, so no que mudou.',
+    '   ' + ONDE_GRAVAR_O_HANDOFF,
+    '2. Siga o trabalho na mesma resposta, sem perguntar e sem chat novo: quando a conversa for compactada, o sworn manda',
+    '   reler o handoff. O bloco do prompt vai na resposta final.'
+  ].join('\n');
+}
 
 /**
  * T10-1 (D357): o texto que vai ao MODELO quando a saude dispara (additionalContext do Stop).
@@ -1219,5 +1254,6 @@ function saidasDoTranscript(caminho) {
 module.exports = { LIMIARES_PADRAO, BALDES_DE_BLOQUEIO, contextoDoTranscript, ultimaChamadaDoTranscript, testesDoTranscript, limiaresValidos, medir, acumular, avaliar, avisoDeSaude, instrucaoAoModelo, perguntaSobreSaude,
   INSTRUCAO_DA_PERGUNTA, ONDE_GRAVAR_O_HANDOFF, ehArquivoDeHandoff, handoffGravadoPeloShell,
   ehArquivoDeCodigo, temBlocoDeCodigo, MOTIVO_HANDOFF_SEM_PROMPT, MOTIVO_PARADA_NO_HANDOFF, PROMPT_PELO_GANCHO, motivoParadaSemDono,
+  FOLGA_ANTES_DO_COMPACT, limiarAntesDoCompact, gatilhoDoTamanho, instrucaoNoMeioDoTurno,
   SILENCIO_DO_AGENTE_MS, agentesRodando, linhasDosAgentes, linhaDeSituacao, instrucaoDaPergunta, provasEquivalentes,
   casaComAProva, foraDoProjeto, RODAR_SCRIPT_TEST, saidasDoTranscript };

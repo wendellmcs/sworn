@@ -35,7 +35,14 @@ test('paralelismo: o teto do bloco e o mesmo do workflow (um numero so)', () => 
 test('paralelismo: ASCII puro (texto de hook) e dentro do teto de tamanho', () => {
   assert.ok(/^[\x20-\x7E\n]+$/.test(p.BLOCO), 'caractere fora de ASCII no bloco');
   assert.ok(p.BLOCO.length <= p.TETO, 'bloco com ' + p.BLOCO.length + ' caracteres, teto ' + p.TETO);
-  assert.strictEqual(p.TETO, 700);
+  assert.strictEqual(p.TETO, 880);
+});
+
+// D974 (0.100.2): medido em 42.619 chamadas, 31.494 traziam uma ferramenta so, e cada chamada rele a conversa inteira.
+test('paralelismo: junta na mesma resposta o que nao depende entre si, no bloco inteiro e no enxuto', () => {
+  const linha = p.BLOCO.split('\n').filter((l) => /^5\. /.test(l))[0] || '';
+  for (const t of ['rele a conversa inteira', 'mesma resposta', 'nao dependem', 'saida longa']) assert.ok(linha.includes(t), t + ': ' + linha);
+  assert.ok(/mesma resposta/.test(require('../scripts/lib/abertura-enxuta.js').LINHAS.paralelo), 'o enxuto perdeu a regra');
 });
 
 test('paralelismo: ligado sem projeto, chave ausente, true ou tipo errado; so o booleano false desliga', () => {

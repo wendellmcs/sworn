@@ -37,6 +37,9 @@ test('rondaDoCaminho: o arquivo e a ronda, com barra invertida ou normal e com a
   assert.deepStrictEqual(rf.rondaDoCaminho('revisao/a\u001b[2Jb/1/vereditos'), { arquivo: null, ronda: null });
   // nem espaco: o id nunca tem
   assert.deepStrictEqual(rf.rondaDoCaminho('revisao/a b/1/vereditos'), { arquivo: null, ronda: null });
+  // D972: o pedido curto do inspetor leva a pasta dos vereditos, de onde a faixa tira o arquivo e a ronda
+  assert.deepStrictEqual(rf.rondaDoCaminho(require('../scripts/lib/briefing.js')
+    .pedidoDoInspetor('C:\\w\\.claude\\sworn\\revisao\\src__a.js\\2\\invertida\\briefing.txt')), { arquivo: 'src/a.js', ronda: 2 });
 });
 
 test('curto: o nome do modelo pelo id; fora dos conhecidos, o id; sem modelo, vazio', () => {

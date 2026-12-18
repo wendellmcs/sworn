@@ -79,25 +79,31 @@ nothing — and a well-evidenced finding is worth something even if the inspecto
 
 ## 2. Dispatch the lenses
 
-One lens per inspector, **distinct lenses**, never copies of the same reviewer. There are two
+**One inspector per file, with every lens that applies**, never copies of the same reviewer. There are two
 families: the eight screen lenses, with list and criteria in [02-rubrica-aaa.md](02-rubrica-aaa.md),
 and the ten code lenses of `/sworn:review`. Only the lenses that apply to the type of change — table
 at the end of that file.
 
-Each inspector receives: the A/B artifacts, its lens (just one), the named baseline, the prohibition
-and the exception from §1, and the instruction to **try to fail it**. The inspector's default is to
-find a problem, not to approve.
+The inspector receives: the A/B artifacts, its lenses, the named baseline, the prohibition
+and the exception from §1, and the instruction to **try to fail it**. It answers every lens, one by one, and
+its default is to find a problem, not to approve.
+
+One agent per lens is not more rigor: measured on 14 closed reviews, one inspector with all the lenses found the
+same real defects as eight, for an eighth of the cost. A second agent pays only when the work to read is really
+separate: another file, or the screen next to the code.
 
 ---
 
 ## 3. Verdict format
+
+One block per lens, all in the same answer:
 
 ```
 LENTE: <nome>
 VEREDITO: APROVADO | APROVADO COM RESSALVA | REPROVADO
 MELHOR: A | B | empate  (só quando há comparação lado a lado)
 ACHADOS:
-  - [P0|P1|P2] <descrição> — evidência: <arquivo:linha> ou <viewport + coordenada do print>
+  - [P0|P1|P2 erro|P2 melhoria] <descrição> — evidência: <arquivo:linha> ou <viewport + coordenada do print>
 ```
 
 **Anti-theater rule.** A verdict without a finding cited with evidence **does not count in the
@@ -109,8 +115,8 @@ and where it looked.
 ## 4. Convergence
 
 - **Dry round** = no new finding of severity **P0, P1 or P2 `erro`**.
-- **Two consecutive dry rounds** → approved. The loop ends. A complete round 1 with no finding at all (no error,
-  no doubt, no improvement) also approves, by itself.
+- **One dry round** → approved. The loop ends: round 1 with no error, or the round that checked the fix. A round run
+  only to confirm a dry one almost never finds anything (a P0/P1 in fewer than 1 in 100 of 1,185 reviews).
 - **Rounds 2 and 3 only verify**: a finding holds the round only on a line the fix touched or a line cited
   before (up to 2 lines away); anywhere else it becomes a record.
 - **Cap of 3 rounds.**
@@ -135,7 +141,7 @@ late.
 If it still doesn't close by the third round, the cap rule above applies, without asking: fix what is an
 error, with its test, and record the class of the defect and what the sweep found in `{{texto:ondeRegistrar}}`.
 
-### Narrow the following rounds — round 1 is the expensive one
+### Narrow the following rounds
 
 Round 1 runs **all** applicable lenses: it is the one that discovers. The following ones **verify**,
 and verifying is cheaper than discovering.
@@ -143,9 +149,8 @@ and verifying is cheaper than discovering.
 **Round 2+ calls only the lenses that had a P0, P1 or P2 `erro` finding against the work itself.** A lens that only
 reported a pre-existing defect, or that approved with no caveat, doesn't come back.
 
-Order of magnitude for a small change: 8 in round 1, 4 to 5 in round 2, 2 to 3 in round 3.
-Repeating 8 in every round is ~24 agents for a 40-line target — disproportionate, and the evidence
-doesn't improve.
+Order of magnitude: one agent per file per round, so 1 to 3 for a file. More than that means someone went back to one
+agent per lens, or is running a round per fix: fix everything the round found, then run one round.
 
 **Rewrite the brief of the lens that relapses.** If lens 4 found a stuck state attribute, its round 2
 doesn't ask "inspect accessibility" again: it asks to **trace the attribute's lifecycle in every
@@ -156,14 +161,14 @@ verifiable answer; a generic question returns the same opinion as the previous r
 
 ### A repeated finding does not reopen a round
 
-A lens that restates in round 2 the same finding from round 1 — same evidence, same `arquivo:linha` —
-does **not** make the round wet. A dry round is the absence of a **new** finding of P0, P1 or P2 `erro`.
+A lens that restates in round 2 an **out-of-scope** finding already recorded in round 1 — same evidence, same
+`arquivo:linha` — does **not** make the round wet. Without this rule the loop never converges: a finding correctly
+recorded and correctly not fixed would reappear in every round and consume the cap of 3 by itself.
 
-Without this rule the loop never converges: an out-of-scope finding, correctly recorded and correctly
-not fixed, would reappear in every round and consume the cap of 3 by itself.
+An error **of the work itself** that comes back the same is another matter: it is still open, and the review does not
+approve while there is one.
 
-A finding that **comes back with different evidence** is new. A finding that comes back identical is
-the same finding.
+A finding that **comes back with different evidence** is new.
 
 ---
 
@@ -183,106 +188,18 @@ This is not distrust of the model: it is the same rule that applies to any new t
 
 ## 6. What to report to the user
 
-- how many rounds ran and why it stopped (2 dry / cap reached);
+- how many rounds ran and why it stopped (dry round / cap reached);
 - **how many agents ran per round** — cost is information;
-- P0/P1 findings fixed, with the diff;
-- P2 findings recorded, with the path of the record;
+- P0, P1 and P2 `erro` findings fixed, with the diff;
+- P2 `melhoria` findings recorded, with the path of the record;
 - what was **not** inspected and why.
 
 ---
 
-## 7. Reference script
+## 7. No script available
 
-Template for a subagent orchestrator. Adjust the lenses to the type of change; **don't** run all
-eight when only four apply.
-
-```javascript
-export const meta = {
-  name: 'inspecao-cega-aaa',
-  description: 'AAA Standard blind inspection loop - distinct lenses, cap of 3 rounds',
-  phases: [{ title: 'Inspect' }, { title: 'Consolidate' }],
-}
-
-const LENTES = [
-  'design-system', 'estados', 'responsividade', 'acessibilidade',
-  'microcopy', 'anti-referencias', 'regressao', 'governanca',
-]
-
-const VEREDITO = {
-  type: 'object',
-  required: ['lente', 'veredito', 'achados'],
-  properties: {
-    lente: { type: 'string' },
-    veredito: { enum: ['APROVADO', 'APROVADO_COM_RESSALVA', 'REPROVADO'] },
-    melhor: { enum: ['A', 'B', 'empate', 'nao_aplica'] },
-    achados: {
-      type: 'array',
-      items: {
-        type: 'object',
-        required: ['severidade', 'descricao', 'evidencia'],
-        properties: {
-          severidade: { enum: ['P0', 'P1', 'P2'] },
-          descricao: { type: 'string' },
-          evidencia: { type: 'string' },
-        },
-      },
-    },
-  },
-}
-
-const vistos = new Set()
-const historico = []
-let secas = 0
-
-for (let ronda = 1; ronda <= 3 && secas < 2; ronda++) {
-  phase('Inspect')
-  const vereditos = (await parallel(LENTES.map((lente, i) => () =>
-    agent(
-      `Inspect artifacts A and B through the lens "${lente}".\n` +
-      `You do NOT know which one is the previous one. Shuffled order: ${i % 2 ? 'B first' : 'A first'}.\n` +
-      `Baseline: the ruler declared by the project + the approved reference artifact.\n` +
-      `Criteria: the section of your lens in the rubric of the eight screen lenses.\n` +
-      `FORBIDDEN to open the repository's code files, commit history, plan or handoff.\n` +
-      `ALLOWED and recommended: read the reference documents that define the ruler.\n` +
-      `Your default is to FAIL it. Every finding cites arquivo:linha or viewport+coordinate.\n` +
-      `A finding without cited evidence does not count.`,
-      { label: `round${ronda}:${lente}`, phase: 'Inspect', schema: VEREDITO }
-    )
-  ))).filter(Boolean)
-
-  const novos = vereditos
-    .flatMap(v => v.achados.map(a => ({ ...a, lente: v.lente })))
-    .filter(a => !vistos.has(`${a.lente}|${a.evidencia}`))
-
-  novos.forEach(a => vistos.add(`${a.lente}|${a.evidencia}`))
-  historico.push({ ronda, vereditos, novos, agentes: vereditos.length })
-
-  const bloqueantes = novos.filter(a => a.severidade !== 'P2')
-  secas = bloqueantes.length === 0 ? secas + 1 : 0
-  log(`Round ${ronda}: ${novos.length} new findings (${bloqueantes.length} blocking), ${secas} dry in a row`)
-}
-
-phase('Consolidate')
-const todos = historico.flatMap(h => h.novos)
-return {
-  rondas: historico.length,
-  agentes: historico.reduce((s, h) => s + h.agentes, 0),
-  aprovado: secas >= 2,
-  bloqueantes: todos.filter(a => a.severidade !== 'P2'),
-  registrar: todos.filter(a => a.severidade === 'P2'),
-}
-```
-
-The script **fixes nothing**. It produces the verdict. The P0/P1 fix happens between rounds, in the
-normal flow, respecting the guardrails.
-
----
-
-## 8. No orchestrator available
-
-The rite doesn't depend on the tool. Mandatory fallback: dispatch the lenses as individual subagents
-in parallel, in a single burst, apply the same blinding and convergence rules by hand, and **record
-that the loop ran in manual mode**.
+The rite doesn't depend on `/sworn:review`. Mandatory fallback: dispatch one subagent per file, with every lens that
+applies, use the same blinding and convergence rules by hand, and **record that the loop ran in manual mode**.
 
 If the harness forbids subagents without an explicit request, that is **not** the skill forbidding —
 it is the environment. In that case: ask for authorization, or declare the loop **not run**. Never

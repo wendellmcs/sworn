@@ -1,6 +1,6 @@
 # AAA rubric — the eight screen lenses
 
-One lens per inspector. Each inspector answers **the question of its lens**, cites **mandatory
+One inspector carries every lens that applies. It answers **the question of each lens**, cites **mandatory
 evidence**, and classifies each finding as P0 / P1 / P2.
 
 **Rule that holds for all eight:** a finding that does not cite `arquivo:linha` or `viewport + coordinate of the

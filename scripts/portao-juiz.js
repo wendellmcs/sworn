@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// C3 (D808, D769 (b)): o inspetor da revisao cega um degrau acima do executor. No despacho de `sworn:inspector` (ou
-// `sworn-inspector` fora do Claude Code), troca o `model` pelo degrau acima do modelo da sessao (lib/juiz.js), pelo
-// `updatedInput` do PreToolUse; nao decide permissao. Sem o modelo da sessao, com o despacho ja num degrau igual ou
-// acima, ou com "juizAcima": false no projeto.json, o modelo fica como veio. D829: o briefing das rondas 2 e 3 (pelo
-// caminho da pasta de vereditos) vai um degrau abaixo do juiz, com o pedido que vier.
+// D972: o inspetor da revisao cega (`sworn:inspector`, ou `sworn-inspector` fora do Claude Code) roda no modelo do
+// agents/inspector.md em toda ronda: o despacho que pede outro volta a ele (lib/juiz.js), pelo `updatedInput` do
+// PreToolUse; nao decide permissao. "juizAcima": false no projeto.json deixa o pedido como veio.
 // F4e: todo agente (`sworn:<nome>` ou `sworn-<nome>`, e o de fora do sworn) leva no fim do pedido o guia oficial do
 // modelo que vai roda-lo (lib/guias-modelo.js), uma vez so; "guiaDoModelo": false desliga. O modelo sai na ordem da
 // doc oficial dos subagentes (familiaDoDespacho): o `model` do despacho, o da definicao, a variavel
@@ -108,17 +106,11 @@ function guardarGuia(sessaoId, nome, familia) {
   } catch (err) { return false; /* fail-open: sem o guia guardado */ }
 }
 
-/**
- * A negacao do modo auto: o modelo certo, a regra da ronda (D829: a 1 no juiz, as 2 e 3 um degrau abaixo dele) e, so
- * quando o guia ficou guardado para a abertura, o aviso dele.
- */
-function motivoDoJuiz(model, comGuia, conferencia) {
-  const regra = conferencia
-    ? 'da ronda 2 em diante a revisao so confere e usa um modelo um degrau abaixo do juiz da ronda 1'
-    : 'a ronda 1 da revisao usa o juiz, um degrau acima do modelo desta conversa (o mesmo, no topo)';
-  return 'sworn - ' + regra + ': despache este agente de novo com model: "' + model +
-    '", o resto igual. No modo auto o sworn nao muda a chamada por conta propria (uma chamada mudada pelo gancho faz o ' +
-    'modo auto recusar esta e as outras da mesma resposta)' +
+/** A negacao do modo auto: o modelo certo e, so quando o guia ficou guardado para a abertura, o aviso dele. */
+function motivoDoJuiz(model, comGuia) {
+  return 'sworn - o inspetor da revisao roda no modelo da definicao dele: despache este agente de novo sem o campo ' +
+    'model (ou com model: "' + model + '"), o resto igual. No modo auto o sworn nao muda a chamada por conta propria ' +
+    '(uma chamada mudada pelo gancho faz o modo auto recusar esta e as outras da mesma resposta)' +
     (comGuia ? '; o guia do modelo chega ao agente quando ele abrir.' : '.');
 }
 
@@ -132,9 +124,8 @@ io.blindar(function () {
     const projeto = config.carregarProjeto(raiz);
     const sessao = juiz.modeloDaSessao(e.transcript_path);
     const novo = Object.assign({}, pedido);
-    // D829: a ronda sai do caminho de vereditos do briefing; as rondas 2 e 3 vao um degrau abaixo do juiz
     if (INSPETOR.test(nome) && !(projeto && projeto.juizAcima === false)) {
-      const alvo = juiz.alvoDoDespacho(sessao, pedido);
+      const alvo = juiz.modeloDoInspetor(pedido.model, modeloDoAgente('inspector'));
       if (alvo) novo.model = alvo;
     }
     let familia = '';
@@ -159,7 +150,7 @@ io.blindar(function () {
     const guardou = naAbertura && guardarGuia(e.session_id, nome, comGuia ? familia : null);
     if (auto) {
       if (novo.model !== pedido.model) {
-        return io.negarFerramenta(motivoDoJuiz(novo.model, comGuia && guardou, juiz.rondaDoPedido(pedido.prompt) >= 2));
+        return io.negarFerramenta(motivoDoJuiz(novo.model, comGuia && guardou));
       }
       return io.permitir();
     }

@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+// #33: a janela de compactacao de quem roda a suite mudaria o limiar do handoff
+delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 const saude = require('../scripts/lib/saude.js');
 // O sufixo T (de teste): fsT, osT e pathT montam os arquivos temporarios dos testes de baixo (transcripts,
 // package.json, pastas de subagentes); o spawnT, mais abaixo, segue o mesmo nome.

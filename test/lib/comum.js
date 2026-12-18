@@ -25,6 +25,10 @@ const PRAZO = 120000;
 const PRAZO_DO_GIT = 60000;
 if (!process.env.SWORN_GIT_PRAZO_MS) process.env.SWORN_GIT_PRAZO_MS = String(PRAZO_DO_GIT);
 
+// #33 (0.100.2): a janela de compactacao de quem roda a suite baixa o limiar do tamanho (saude.limiarAntesDoCompact); o
+// teste que precisa dela a poe no env do proprio caso.
+delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+
 const criadas = [];
 process.on('exit', function () { criadas.forEach(apagar); });
 

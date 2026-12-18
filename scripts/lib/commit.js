@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const git = require('./git.js');
 const veredito = require('./veredito.js');
+const briefing = require('./briefing.js');
 
 const MAX_CITADOS = 5;
 const MARCA = '# sworn: sem-revisao';
@@ -311,14 +312,12 @@ function commitNaTemporariaNova(comando, ferramenta) {
   });
 }
 
-/** Quantos inspetores a faixa pede: a das faixas pequenas, ou a familia inteira na completa (estilo = tela, com a
- *  lente do pedido, D825). O arquivo de teste (`teste`, veredito.ehArquivoDeTeste) na completa conta so as lentes do
- *  teste (D868), como o preparar-revisao as despacha. */
+/** Quantos inspetores a faixa pede por ronda: um com todas as lentes (D972), ou dois quando ha codigo e tela juntos,
+ *  a mesma divisao que o preparar-revisao despacha (briefing.grupos). */
 function inspetores(faixa, estilo, teste) {
-  const lentes = veredito.lentesDaFaixa(faixa);
-  if (lentes) return lentes.length;
-  if (teste === true) return veredito.lentesDaCompleta({ estilo: !!estilo, teste: true }).length;
-  return estilo ? veredito.lentesSoTela().length : veredito.LENTES.length;
+  const lentes = veredito.lentesDaFaixa(faixa) ||
+    (estilo && teste !== true ? veredito.lentesSoTela() : veredito.lentesDaCompleta({ estilo: !!estilo, teste: teste === true }));
+  return briefing.grupos(lentes).length;
 }
 
 /**

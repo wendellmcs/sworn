@@ -4,6 +4,8 @@
 // e os limiares do projeto, e devolve JSON { curta, longa, cruzou }. Nunca derruba: saida 0 sempre.
 const test = require('node:test');
 const assert = require('node:assert');
+// #33: a janela de compactacao de quem roda a suite mudaria o limiar do handoff
+delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

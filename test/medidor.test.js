@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+// #33: a janela de compactacao de quem roda a suite mudaria o limiar do handoff
+delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 const saude = require('../scripts/lib/saude.js');
 const medidor = require('../scripts/lib/medidor.js');
 

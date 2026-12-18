@@ -361,11 +361,13 @@ test('ponta a ponta: cada lado leva a foto pelo rotulo cego, sem endereco; o fec
     assert.strictEqual(resumo.sha256, ev.sha256);
     assert.match(resumo.hora, /^\d{4}-\d\d-\d\dT/);
   }
-  // O fecho: o apurar-ronda.js devolve o resumo do mapa.json, com antes e depois. O pendente deixa a revisao aberta
-  // para a ronda 2: a ronda 1 sem achado nenhum aprovaria sozinha (F2b), e preparar de novo abriria outra revisao.
+  // O fecho: o apurar-ronda.js devolve o resumo do mapa.json, com antes e depois. O erro deixa a revisao aberta
+  // para a ronda 2: a ronda 1 sem erro aprovaria sozinha (D972), e preparar de novo abriria outra revisao.
+  const doTrabalho = mapa.mapa.A === 'trabalho' ? 'A.txt' : 'B.txt';
+  const trecho = fs.readFileSync(path.join(ronda, doTrabalho), 'utf8').split(/\r?\n/)[0];
   fs.writeFileSync(path.join(ronda, 'vereditos', 'correcao.json'), JSON.stringify({ lente: 'correcao',
-    vereditos: path.join(ronda, 'vereditos'), melhor: 'empate', porQue: 'iguais', achados: [{ estado: 'pendente',
-      arquivo: 'A.txt', linha: 1, descricao: 'nao vi o resto da pagina', falta: 'o arquivo inteiro' }] }), 'utf8');
+    vereditos: path.join(ronda, 'vereditos'), melhor: 'empate', porQue: 'iguais', achados: [{ estado: 'confirmado',
+      severidade: 'P1', arquivo: doTrabalho, linha: 1, trecho: trecho, descricao: 'a pagina quebra ao abrir' }] }), 'utf8');
   const a = spawnSync(process.execPath, [APURAR, '--arquivo', 'pagina.html', '--sessao', 'teste-tela'],
     { cwd: p.dir, encoding: 'utf8', shell: false, timeout: 60000 });
   const apurado = saidaDoApurar(a);

@@ -772,16 +772,18 @@ test('fiacao: o hooks.json liga o gravar-veredito no SubagentStop (inspetor) e n
   }
 });
 
-test('fiacao: o inspetor devolve a pasta vereditos e o briefing da skill a passa (D287)', () => {
+test('fiacao: o inspetor devolve a pasta vereditos e o briefing do script a passa (D287, D972)', () => {
   const inspetor = fs.readFileSync(path.join(RAIZ, 'agents', 'inspector.md'), 'utf8');
   assert.ok(/"vereditos":/.test(inspetor), 'o formato do JSON do inspetor nao tem o campo vereditos');
   const skill = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8');
-  const briefing = skill.slice(skill.indexOf('Briefing of each one'), skill.indexOf('The ruler line only'));
-  assert.ok(/vereditos/.test(briefing), 'o briefing nao passa o caminho da pasta vereditos');
+  // D972: o briefing e do script, e a skill manda copiar o pedido dele sem mexer
+  assert.match(require('../scripts/lib/briefing.js').pedidoDoInspetor('r/1/briefing.txt'), /Verdicts folder: `r\/1\/vereditos`$/,
+    'o briefing nao passa o caminho da pasta vereditos');
   const passo2 = skill.slice(skill.indexOf('## Step 2'), skill.indexOf('## Step 3'));
   assert.ok(/hook/.test(passo2) && /gravar-veredito/.test(passo2), 'o Passo 2 nao diz que o hook grava');
   assert.ok(!/Write each (response|answer) (to|at) the path/.test(skill), 'a instrucao de gravar cada resposta a mao continua');
-  assert.ok(/one\s+file per dispatched lens/.test(passo2), 'o Passo 2 nao manda conferir um arquivo por lente');
+  assert.match(passo2, /Dispatch one `sworn:inspector` for each item of `despachos`, with its `prompt` \*\*copied untouched\*\*/);
+  assert.match(passo2, /it splits the answer into one file per lens/, 'o Passo 2 nao diz que a resposta vira um arquivo por lente');
 });
 
 test('D503: fiacao da referencia - o inspetor devolve vsReferencia e lacunas; a skill passa R.txt e a 2a passada e diz o custo', () => {
@@ -792,8 +794,10 @@ test('D503: fiacao da referencia - o inspetor devolve vsReferencia e lacunas; a 
   const skill = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'SKILL.md'), 'utf8');
   const passo2 = skill.slice(skill.indexOf('## Step 2'), skill.indexOf('## Step 3'));
   assert.match(passo2, /R\.txt/, 'o Passo 2 nao passa o R.txt');
-  assert.match(passo2, /`invertida\.vereditos`/, 'o briefing da 2a passada nao troca a pasta de vereditos');
-  assert.match(passo2, /`invertida\.a` and `invertida\.b`/, 'o briefing da 2a passada nao troca os dois arquivos');
+  assert.match(passo2, /2nd pass \(`"passada": 2`, A and B swapped/, 'o Passo 2 nao fala da 2a passada');
+  const detalhes = fs.readFileSync(path.join(RAIZ, 'skills', 'review', 'references', 'details.md'), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(detalhes, /`invertida\.a` and `invertida\.b`, whose verdicts go to `invertida\.vereditos`/,
+    'os detalhes nao dizem de onde sai a 2a passada');
   assert.match(passo2, /doubles/i, 'o Passo 2 nao diz que o custo dobra');
   const passo3 = skill.slice(skill.indexOf('## Step 3'), skill.indexOf('## Step 4'));
   assert.match(passo3, /`referencia`/, 'o Passo 3 nao fala do campo referencia da saida');
@@ -811,7 +815,7 @@ test('D503: fiacao da referencia - o inspetor devolve vsReferencia e lacunas; a 
     'o Passo 3 nao fala dos registros');
   const passo4 = skill.slice(skill.indexOf('## Step 4'), skill.indexOf('## Step 5'));
   assert.match(passo4, /a P2 `melhoria` never does/, 'o Passo 4 nao diz que a melhoria nao segura');
-  assert.match(passo4, /\*\*Rounds 2 and 3 only verify\.\*\*/, 'o Passo 4 nao diz que as rondas 2 e 3 so verificam');
+  assert.match(passo4, /\*\*Round 1 discovers; the following ones verify\.\*\*/, 'o Passo 4 nao diz que as rondas 2 e 3 so verificam');
 });
 
 // Plano 082, Tarefa 6 (p4-2, p4-3, p4-4): o inspetor sabe ler cada bloco do R.txt, o que devolver contra a referencia
@@ -984,7 +988,7 @@ test('F2b: o veredito com P2 sem tipo nao e gravado e o aviso diz o que falta; c
   }
 });
 
-test('F2b: o inspetor e a skill dizem que o P2 sem tipo invalida o veredito e que a ronda 1 sem achado aprova sozinha', () => {
+test('F2b e D972: o inspetor e a skill dizem que o P2 sem tipo invalida o veredito e que uma ronda seca aprova', () => {
   const inspetor = fs.readFileSync(path.join(RAIZ, 'agents', 'inspector.md'), 'utf8');
   assert.match(inspetor, /A `P2` without `tipo` invalidates the whole verdict/);
   assert.doesNotMatch(inspetor, /counts as `erro`/);
@@ -992,15 +996,13 @@ test('F2b: o inspetor e a skill dizem que o P2 sem tipo invalida o veredito e qu
   // sem o titulo, o indexOf da -1 e o recorte sai vazio ou errado: o doesNotMatch passaria sem conferir nada
   for (const n of [3, 4, 5, 6]) assert.ok(skill.includes('\n## Step ' + n + ' '), 'a skill perdeu o titulo do Passo ' + n);
   const passo3 = skill.slice(skill.indexOf('## Step 3'), skill.indexOf('## Step 4'));
-  assert.match(passo3, /\*\*Every confirmed P2 says its `tipo`\*\*[\s\S]*complete the field yourself with `"erro"`[\s\S]*Never write `"melhoria"` yourself/);
+  assert.match(passo3, /\*\*Every confirmed P2 says its `tipo`\.\*\*[\s\S]*complete the field yourself with\s+`"erro"`[\s\S]*Never write `"melhoria"` yourself/);
   const passo4 = skill.slice(skill.indexOf('## Step 4'), skill.indexOf('## Step 5'));
   assert.doesNotMatch(passo4, /counts as `erro`/);
   const passo5 = skill.slice(skill.indexOf('## Step 5'), skill.indexOf('## Step 6'));
-  assert.match(passo5, /\*\*Round 1 approves by itself\*\* when every lens of the band voted and no verdict brings a finding other than a\s+`melhoria`/);
-  assert.match(passo5, /P2 `melhoria` on the new side goes to the record and does not hold the round \(a P0 or P1 marked `melhoria`, or one on\s+the old side, still does\)/);
-  assert.ok(passo5.includes('`ronda 1 completa sem achado nenhum: aprovado`'), 'o Passo 5 nao cita o motivo que o script escreve');
-  assert.ok(passo5.includes('`ronda 1 completa so com melhoria (vai ao registro): aprovado`'), 'o Passo 5 nao cita o motivo da melhoria');
-  assert.match(passo5, /\| two dry rounds, or round 1 complete with no finding other than a P2 `melhoria` \(with a reference: and `referencia\.pronta`\) \| Approved\./);
+  assert.match(passo5, /\*\*One dry round approves\*\*: round 1 with no error on the new side, or the round that checked the fix/);
+  assert.match(passo5, /A base with no band in `mapa\.json` \(an old version\) still needs two dry rounds/);
+  assert.doesNotMatch(skill, /[Tt]wo dry rounds in a row|Round 1 approves by itself/, 'a skill guarda a regra de antes');
 });
 
 // F2d (a): o playbook e as referencias dele diziam a regra velha (seca = sem P1 ou acima; P2 nunca segura; o teto
@@ -1027,31 +1029,29 @@ test('F2d: o playbook e a skill dizem a regra nova das rondas, do P2 de erro e d
   for (const [nome, texto] of [['playbook 4.4', s44], ['03-inspecao-cega secao 4', s4]]) {
     assert.doesNotMatch(texto, velhas, nome + ': a regra velha');
     assert.match(texto, /P0, P1 or P2 `erro`/, nome);
-    assert.match(texto, /round 1 (in which no lens points out anything at all|with no finding at all)/, nome);
+    assert.match(texto, /\*\*One dry round\*\* → approved/, nome);
+    assert.doesNotMatch(texto, /[Tt]wo (consecutive )?dry rounds/, nome + ': a regra de antes da D972');
     assert.match(texto, /do not ask/, nome);
     assert.match(texto, /`# sworn: sem-revisao`/, nome);
     assert.match(texto, /becomes a record/, nome);
   }
   assert.doesNotMatch(marchas, /ten for code, eight for screen/);
-  assert.match(marchas, /stop at 2 dry rounds or at a complete round 1 with no finding\n? *at all/);
+  assert.match(marchas, /one inspector per file[\s\S]{0,160}stop at the first dry round/);
   const passo4 = skill.slice(skill.indexOf('## Step 4'), skill.indexOf('## Step 5'));
-  // D829: as rondas 2 e 3 um degrau abaixo da ronda 1, pelo portao do juiz (nao mais o Haiku fixo)
-  assert.match(passo4, /\*\*Rounds 2 and 3 run one step below round 1\*\*/);
-  assert.match(passo4, /`scripts\/portao-juiz\.js`/);
-  assert.doesNotMatch(passo4, /`model: "haiku"`/);
-  assert.match(passo4, /the briefing never asks the inspector to look at the rest/);
+  // D972 (revoga a D829): toda ronda no mesmo inspetor, com o briefing da volta montado pelo script
+  assert.doesNotMatch(passo4, /one step below|`model:/);
+  assert.match(passo4, /the new `despachos` already carries the previous\s+defects and the lines the fix changed/);
   assert.doesNotMatch(skill, /an improvement left at the cap becomes a record/);
   // F2d parte b: o juiz so recebe os pares fortes; e so o P2 de erro se conserta dentro do pedido
   const passo3 = skill.slice(skill.indexOf('## Step 3'), skill.indexOf('## Step 4'));
-  assert.match(passo3, /If `paresFortes` is not empty, dispatch \*\*one\*\*\n *`sworn:dedupe-judge` subagent with that list/);
+  assert.match(passo3, /If `paresFortes` \(pairs on the same line\) is not empty[^.]*one\n`sworn:dedupe-judge` takes the list/);
   assert.doesNotMatch(passo3, /If the output brings a non-empty `paresCandidatos`, dispatch/);
   assert.match(skill, /A P2 `erro` is fixed when it is part of what was requested/);
   // F2d parte c: na completa, a saida traz as lentes escolhidas pelo risco, e a skill manda despachar so elas
-  const passo2 = skill.slice(skill.indexOf('## Step 2'), skill.indexOf('## Step 3'));
-  assert.match(passo2, /\*\*In the `completa` band the output of Step 1 brings `lentes`, chosen by risk\*\*/);
-  assert.match(passo2, /Dispatch every lens in `lentes`/);
-  assert.match(passo2, /You can add a lens the script left out, never drop one/);
-  assert.match(passo2, /`estados` and `borda`\n? *stay apart/);
+  // D972: um inspetor por arquivo e por ronda, com as lentes que o script escolheu pelo risco; nunca mais um por lente
+  assert.match(skill, /\*\*The cost rule: one inspector per file per round, with every lens\.\*\*/);
+  assert.match(skill, /Never add inspectors "to be safe"/);
+  assert.match(skill, /\| `completa` \|[^\n]*\| chosen by risk, in `scripts\/lib\/veredito\.js` \|/);
 });
 
 // L3-s105-6: a resposta da conferencia ({ lente, conferencia }) so se grava na ronda de conferencia (mapa.json com
@@ -1201,4 +1201,185 @@ test('H6e2: a resposta de refutador vinda de um inspetor nao vai para refutacoes
     calado(rodar(p, stop(p, JSON.stringify(refutacao(p)), { agent_type: 'sworn:reader', agent_id: 'r3' })));
     assert.ok(!fs.existsSync(pastaRefutacoes(p)), 'outro agente gravou uma refutacao');
   } finally { limpar(p); }
+});
+
+// D972: um inspetor por arquivo, com todas as lentes da ronda; o gancho divide a resposta em um veredito por lente.
+function mapaDa(p, mapa) { fs.writeFileSync(path.join(p.ronda, 'mapa.json'), JSON.stringify(mapa), 'utf8'); }
+function achado(lente, extra) {
+  return Object.assign({ lente: lente, estado: 'confirmado', trecho: 'x', severidade: 'P1', arquivo: 'B.txt', linha: 3,
+    descricao: 'falha de ' + lente, comoFalha: 'null -> erro' }, extra || {});
+}
+const DA_COMPLETA = ['correcao', 'seguranca', 'microcopy'];
+
+test('D972: "todas" vira um veredito por lente da ronda, e a lente sem achado fica com a lista vazia', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: DA_COMPLETA });
+    calado(rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'Todas', achados: [achado('correcao')] })))));
+    assert.deepStrictEqual(arquivosEm(p).sort(), ['correcao.json', 'microcopy.json', 'seguranca.json']);
+    const c = lerVeredito(p, 'correcao');
+    assert.strictEqual(c.lente, 'correcao');
+    assert.strictEqual(c.achados.length, 1);
+    assert.strictEqual(c.achados[0].lente, undefined, 'a lente mora no topo do veredito');
+    assert.deepStrictEqual(lerVeredito(p, 'seguranca').achados, []);
+  } finally { limpar(p); }
+});
+
+test('D972: nenhum achado se perde - lente fora da lista ganha veredito, lente desconhecida vai para a correcao', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: DA_COMPLETA });
+    calado(rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas',
+      achados: [achado('enxuto'), achado('inventada'), achado(undefined)] })))));
+    assert.strictEqual(lerVeredito(p, 'enxuto').achados.length, 1);
+    assert.strictEqual(lerVeredito(p, 'correcao').achados.length, 2);
+  } finally { limpar(p); }
+});
+
+test('D972: a faixa pequena usa a lista da propria faixa, sem "lentes" no mapa', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'uma' });
+    calado(rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas', achados: [] })))));
+    const esperadas = require('../scripts/lib/veredito.js').lentesDaFaixa('uma');
+    assert.deepStrictEqual(arquivosEm(p).sort(), esperadas.map(function (l) { return l + '.json'; }).sort());
+  } finally { limpar(p); }
+});
+
+test('D972: sem mapa que diga as lentes, recusa e manda preparar a ronda de novo', function () {
+  const p = projeto();
+  try {
+    const r = rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas', achados: [] }))));
+    semBarrar(r);
+    assert.match(r.json.systemMessage, /prepare a ronda de novo/);
+    assert.deepStrictEqual(arquivosEm(p), []);
+  } finally { limpar(p); }
+});
+
+test('D972: a falha de escrita ou a excecao na resposta de um grupo nao manda gravar a resposta inteira numa lente', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: DA_COMPLETA });
+    const todas = stop(p, JSON.stringify(veredito(p, { lente: 'todas', achados: [] })));
+    const w = rodarComPre(p, todas,
+      "const fs = require('node:fs'); const orig = fs.writeFileSync;\n" +
+      "fs.writeFileSync = function (f) { if (String(f).endsWith('seguranca.json')) { " +
+      "throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); } return orig.apply(this, arguments); };\n");
+    semBarrar(w);
+    assert.match(w.json.systemMessage, /erro ao escrever .*seguranca\.json .*Grave so a parte desta lente a mao: em \S.*seguranca\.json.*"achados".*"lacunas"/);
+    assert.doesNotMatch(w.json.systemMessage, /salve o JSON do inspetor/);
+    fs.writeFileSync(path.join(p.vereditos, 'seguranca.json'), '{ quebrado', 'utf8');
+    const torto = rodar(p, todas);
+    assert.match(torto.json.systemMessage, /nao consegui le-lo .*nao sobrescrevi\. Grave so a parte desta lente a mao/);
+    const x = rodarComExcecao(p, todas);
+    semBarrar(x);
+    assert.match(x.json.systemMessage, /erro inesperado \(Error: falha de teste\)\. Chame o inspetor de novo/);
+    assert.doesNotMatch(x.json.systemMessage, /todas\.json|<lente>/);
+  } finally { limpar(p); }
+});
+
+test('D972: o achado invalido segura so a lente dele; as outras ficam gravadas', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: DA_COMPLETA });
+    const r = rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas',
+      achados: [achado('correcao'), achado('seguranca')] })))); // P0/P1 de seguranca sem a fronteira
+    semBarrar(r);
+    assert.match(r.json.systemMessage, /lente seguranca: veredito invalido \(1 achado\(s\) P0\/P1 de seguranca sem a fronteira/);
+    assert.match(r.json.systemMessage, /ja estao gravadas \(correcao, microcopy\)/);
+    assert.match(r.json.systemMessage, /Grave so a parte desta lente a mao: em \S.*seguranca\.json/, 'a resposta inteira nao cabe no arquivo de uma lente');
+    assert.deepStrictEqual(arquivosEm(p).sort(), ['correcao.json', 'microcopy.json']);
+  } finally { limpar(p); }
+});
+
+test('D972: com achados que nao e lista, nada se grava', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: DA_COMPLETA });
+    const r = rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas', achados: 'nada' }))));
+    semBarrar(r);
+    assert.match(r.json.systemMessage, /achados tem de ser lista[^.]*\. Chame o inspetor de novo/);
+    assert.doesNotMatch(r.json.systemMessage, /Grave/);
+    assert.deepStrictEqual(arquivosEm(p), []);
+  } finally { limpar(p); }
+});
+
+test('D972: a mesma resposta duas vezes fica calada; outra resposta nao sobrescreve', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: DA_COMPLETA });
+    const msg = JSON.stringify(veredito(p, { lente: 'todas', achados: [achado('correcao')] }));
+    calado(rodar(p, stop(p, msg)));
+    calado(rodar(p, stop(p, msg)));
+    const r = rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas', achados: [] }))));
+    assert.match(r.json.systemMessage, /correcao\.json com outro conteudo; nao sobrescrevi/);
+    assert.strictEqual(lerVeredito(p, 'correcao').achados.length, 1);
+  } finally { limpar(p); }
+});
+
+test('D972: "codigo" e "tela" gravam cada um so as suas lentes', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: ['correcao', 'ui-a11y'] });
+    calado(rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'tela', achados: [] })))));
+    assert.deepStrictEqual(arquivosEm(p), ['ui-a11y.json']);
+    calado(rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'codigo', achados: [] })))));
+    assert.deepStrictEqual(arquivosEm(p).sort(), ['correcao.json', 'ui-a11y.json']);
+  } finally { limpar(p); }
+});
+
+test('D972: na ronda 2 respondem as lentes que votaram na ronda 1', function () {
+  const p = projeto();
+  try {
+    fs.writeFileSync(path.join(p.vereditos, 'correcao.json'), '{}', 'utf8');
+    fs.writeFileSync(path.join(p.vereditos, 'enxuto.json'), '{}', 'utf8');
+    const r2 = path.join(path.dirname(p.ronda), '2');
+    fs.mkdirSync(path.join(r2, 'vereditos'), { recursive: true });
+    fs.writeFileSync(path.join(r2, 'A.txt'), 'a\n', 'utf8');
+    fs.writeFileSync(path.join(r2, 'B.txt'), 'b\n', 'utf8');
+    fs.writeFileSync(path.join(r2, 'mapa.json'), JSON.stringify({ faixa: 'uma' }), 'utf8');
+    calado(rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas', achados: [], vereditos: path.join(r2, 'vereditos') })))));
+    assert.deepStrictEqual(fs.readdirSync(path.join(r2, 'vereditos')).sort(), ['correcao.json', 'enxuto.json']);
+  } finally { limpar(p); }
+});
+
+test('D972: com referencia, cada lente leva o vsReferencia e as lacunas ficam com a lente delas', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { faixa: 'completa', lentes: DA_COMPLETA });
+    fs.writeFileSync(path.join(p.ronda, 'R.txt'), 'r\n', 'utf8');
+    calado(rodar(p, stop(p, JSON.stringify(veredito(p, { lente: 'todas', achados: [],
+      vsReferencia: { A: 'perde', B: 'empata' }, lacunas: [{ lente: 'microcopy', lado: 'B', descricao: 'd' }] })))));
+    assert.deepStrictEqual(lerVeredito(p, 'correcao').lacunas, []);
+    assert.deepStrictEqual(lerVeredito(p, 'correcao').vsReferencia, { A: 'perde', B: 'empata' });
+    assert.deepStrictEqual(lerVeredito(p, 'microcopy').lacunas, [{ lado: 'B', descricao: 'd' }]);
+  } finally { limpar(p); }
+});
+
+test('D972: a conferencia em uma resposta so se divide pelo dono de cada id, e nao se grava pela metade', function () {
+  const p = projeto();
+  try {
+    mapaDa(p, { conferencia: { abertos: [{ id: 1, lente: 'correcao' }, { id: 2, lente: 'microcopy' }] } });
+    const resposta = function (itens) {
+      return stop(p, JSON.stringify({ lente: 'todas', conferencia: itens, vereditos: p.vereditos }));
+    };
+    const falta = rodar(p, resposta([{ id: 1, corrigido: true }]));
+    assert.match(falta.json.systemMessage, /falta a resposta do\(s\) id\(s\) 2\. Chame o inspetor de novo/);
+    const alheio = rodar(p, resposta([{ id: 1, corrigido: true }, { id: 2, corrigido: true }, { id: 9, corrigido: true }]));
+    assert.match(alheio.json.systemMessage, /nao pediu o\(s\) id\(s\) 9/);
+    assert.deepStrictEqual(arquivosEm(p), []);
+    calado(rodar(p, resposta([{ id: 1, corrigido: true }, { id: 2, corrigido: true }])));
+    assert.deepStrictEqual(lerVeredito(p, 'correcao').conferencia, [{ id: 1, corrigido: true }]);
+    assert.deepStrictEqual(lerVeredito(p, 'microcopy').conferencia, [{ id: 2, corrigido: true }]);
+  } finally { limpar(p); }
+});
+
+test('D972: na conferencia, o id em texto vale, o repetido e recusado e a lente desconhecida nao some', function () {
+  const dividir = require('../scripts/lib/dividir-veredito.js').dividirConferencia;
+  const abertos = [{ id: 1, lente: 'correcao' }, { id: 2, lente: 'inventada' }];
+  const com = function (itens) { return dividir({ lente: 'todas', conferencia: itens }, abertos); };
+  assert.deepStrictEqual(com([{ id: '1', corrigido: true }, { id: 2, corrigido: true }]).partes.map(function (x) {
+    return [x.lente, x.vd.conferencia]; }), [['correcao', [{ id: 1, corrigido: true }]], ['inventada', [{ id: 2, corrigido: true }]]]);
+  assert.match(com([{ id: 1, corrigido: true }]).erro, /falta a resposta do\(s\) id\(s\) 2/);
+  assert.match(com([{ id: 1, corrigido: true }, { id: '1', corrigido: false }, { id: 2, corrigido: true }]).erro, /mais de uma resposta.*1$/);
 });

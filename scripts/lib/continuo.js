@@ -33,7 +33,7 @@ function mil(n) {
 function tamanho(projeto) {
   const saude = require('./saude.js');
   const L = saude.limiaresValidos(projeto && typeof projeto === 'object' ? projeto.limiares : undefined);
-  const aviso = 'tokensDeContexto' in L ? L.tokensDeContexto : TOKENS_CONTEXTO;
+  const aviso = saude.limiarAntesDoCompact('tokensDeContexto' in L ? L.tokensDeContexto : TOKENS_CONTEXTO);
   const alarme = Object.assign({}, saude.LIMIARES_PADRAO, L).tokensAlarme;
   return '(aviso a ' + mil(aviso) + ', alarme a ' + mil(alarme) + ')';
 }

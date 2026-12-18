@@ -228,6 +228,8 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   // F2a (D828.3): os arquivos com a revisao fechada no teto, { caminho: blob no HEAD daquela hora } (apurar-ronda.js); o
   // portao do commit manda commita-los com a marca, sem perguntar.
   'revisadosNoTeto',
+  // #33 (0.100.2): a ordem do handoff no meio do turno (marcar-trabalho.js) ja saiu; a compactacao a rearma (abertura.js).
+  'avisouMeioDoTurno',
   // Plano 091 T6: as ordens dadas e ainda nao cumpridas (lib/ordens.js); a skill que roda depois as cumpre.
   'ordensPendentes',
   // D569 (0.9.1): o aviso inteiro do cd corrigido ja saiu nesta sessao; os seguintes vao curtos.
@@ -277,10 +279,9 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
 const CAMPOS_DO_TURNO = ['trabalhoReal', 'bloqueouNesteTurno', 'buscouNesteTurno', 'contadores', 'gravouHandoff',
   // D785 (2.1): a edicao de codigo do turno e a volta do laco da prova (portao-fecho.js).
   'arquivoDoHandoff', 'editouCodigo', 'lacoDaProva',
-  // s369 (P1 do dono): o trabalho feito depois do handoff. O `handoffDoGatilho` nao entra: quem o grava e o proprio
-  // fecho, no estado da continuacao que a ordem do handoff abre (portao-fecho.js, ramo `entrega`), e o fecho seguinte
-  // o descarta como a todo campo do turno.
-  'trabalhoDepoisDoHandoff',
+  // s369 (P1 do dono): o trabalho feito depois do handoff, e a ordem do handoff que o turno recebeu: do fecho, no estado
+  // da continuacao que ela abre (portao-fecho.js, ramo `entrega`), ou no meio do turno (#33, marcar-trabalho.js).
+  'trabalhoDepoisDoHandoff', 'handoffDoGatilho',
   // s369 (A6): quantas vezes o fecho barrou a parada com trabalho por fazer neste turno (teto TETO_DA_PARADA).
   'paradaSemDono',
   // D960: os avisos dados neste turno que ainda esperam a acao pedida (lib/acerto.js); o fecho conta os que sobram.

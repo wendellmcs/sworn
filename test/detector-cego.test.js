@@ -149,7 +149,7 @@ test('E3 item 3: pelo CLI, o apurar cruza o detector da ultima ronda e o fecho d
 });
 
 test('E3 item 3: pelo CLI, o preparar grava o detector.json do arquivo de estilo, cego para o inspetor', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-detector-preparar-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-estilo-preparar-'));
   try {
     const g = (args) => {
       const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', shell: false, timeout: 30000 });

@@ -251,6 +251,7 @@ io.blindar(function () {
           if (s.avisouSaude === true) s.saudeRearmada = true;
           s.avisouSaude = false;
           s.avisouAlarme = false;
+          delete s.avisouMeioDoTurno;
           s.handoffDaSessao = null;
           return s;
         });

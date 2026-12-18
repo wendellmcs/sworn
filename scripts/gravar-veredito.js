@@ -11,6 +11,7 @@ const glob = require('./lib/glob.js');
 const texto = require('./lib/texto.js');
 const veredito = require('./lib/veredito.js');
 const refutador = require('./lib/refutador.js');
+const divisao = require('./lib/dividir-veredito.js');
 
 // 0.3.4, item 1 (D264, D287): o veredito do inspetor e gravado por hook, em vez de a mao.
 // Dois pontos de entrada, porque o Claude Code entrega o relatorio do subagente por dois caminhos:
@@ -92,12 +93,32 @@ function pastaDaRonda(campo, raiz) {
   }
   // L3-s105-6: a ronda de conferencia depois do teto (o mapa.json dela traz `conferencia`) recebe a resposta da
   // conferencia, nao o veredito de lentes. fail-closed: mapa ilegivel = ronda comum, e a resposta de conferencia e recusada
-  let conferencia = false;
-  try {
-    const m = JSON.parse(texto.semBom(fs.readFileSync(path.join(daRonda, 'mapa.json'), 'utf8')));
-    conferencia = !naInvertida && !!m && typeof m === 'object' && !!m.conferencia && typeof m.conferencia === 'object';
-  } catch (e) { conferencia = false; }
-  return { pasta: abs, comReferencia: comReferencia, conferencia: conferencia };
+  let mapa = null;
+  try { mapa = JSON.parse(texto.semBom(fs.readFileSync(path.join(daRonda, 'mapa.json'), 'utf8'))); } catch (e) { mapa = null; }
+  if (!mapa || typeof mapa !== 'object') mapa = {};
+  const conferencia = !naInvertida && !!mapa.conferencia && typeof mapa.conferencia === 'object';
+  return { pasta: abs, comReferencia: comReferencia, conferencia: conferencia, ronda: daRonda, mapa: mapa };
+}
+
+/**
+ * D972: as lentes por que a resposta unica responde. Na ronda 1, as da faixa (ou as da completa, no mapa.json). Da
+ * ronda 2 em diante, as que votaram na anterior: toda lente que achou erro confere o proprio conserto.
+ */
+function lentesDaRonda(onde) {
+  const n = Number(path.basename(onde.ronda));
+  if (n > 1) {
+    try {
+      const antes = fs.readdirSync(path.join(path.dirname(onde.ronda), String(n - 1), 'vereditos'))
+        .filter(function (a) { return /\.json$/i.test(a); })
+        .map(function (a) { return chaveDaLente(a.slice(0, -5)); }).filter(Boolean);
+      if (antes.length) return antes;
+    } catch (e) {
+      // sem a ronda anterior, vale a lista da propria faixa; a que existe e nao se le nao passa calada (vira o aviso)
+      if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) throw e;
+    }
+  }
+  return veredito.lentesDaFaixa(onde.mapa.faixa) ||
+    (Array.isArray(onde.mapa.lentes) ? onde.mapa.lentes.map(chaveDaLente).filter(Boolean) : []);
 }
 
 /** O que fazer quando o hook nao gravou: o arquivo (ou o molde dele), como manda a skill revisar, Passo 2. */
@@ -138,15 +159,20 @@ function avisoDaGravacao(mensagem, raiz, gravado) {
   const daConferencia = Array.isArray(vd.conferencia);
   // a lista vazia nao confere nada: recusa aqui, com o motivo, em vez de gravar e o apurar-ronda.js recusar depois
   // (fail-closed)
+  const grupo = divisao.grupoDe(vd.lente);
   if (daConferencia && !vd.conferencia.length) {
+    if (grupo) return avisoDoGrupo('a lista "conferencia" veio vazia');
     return aviso('a lista "conferencia" veio vazia: responda cada id da conferencia', typeof vd.lente === 'string' ? vd.lente : null);
   }
-  const erros = daConferencia ? [] : veredito.errosDoVeredito(vd);
+  // D972: na resposta de um grupo, aqui so o topo (melhor, achados em lista); cada achado se confere na lente dele
+  const aConferir = grupo && Array.isArray(vd.achados) ? Object.assign({}, vd, { achados: [] }) : vd;
+  const erros = daConferencia ? [] : veredito.errosDoVeredito(aConferir);
+  if (erros.length && grupo) return avisoDoGrupo('veredito invalido (' + erros.join('; ') + ')');
   if (erros.length) return aviso('veredito invalido (' + erros.join('; ') + ')', typeof vd.lente === 'string' ? vd.lente : null);
-  const lente = chaveDaLente(vd.lente);
+  const lente = grupo || chaveDaLente(vd.lente);
   if (!lente) return aviso('lente desconhecida: "' + String(vd.lente).slice(0, 60) + '"');
   const onde = pastaDaRonda(vd.vereditos, raiz);
-  if (onde.erro) return aviso(onde.erro, lente);
+  if (onde.erro) return grupo ? avisoDoGrupo(onde.erro) : aviso(onde.erro, lente);
   if (daConferencia !== onde.conferencia) {
     const ronda = String(vd.vereditos).slice(0, 120);
     // a resposta e do tipo errado para a ronda: gravar a mao a mesma resposta contornaria a recusa, entao o passo e
@@ -156,26 +182,71 @@ function avisoDaGravacao(mensagem, raiz, gravado) {
       : 'a ronda de "' + ronda + '" e de conferencia, e a resposta nao traz a lista "conferencia"') +
       '. Chame a lente de novo com o briefing desta ronda; nao grave esta resposta a mao.';
   }
-  if (onde.comReferencia && !daConferencia) {
-    const daReferencia = veredito.errosDoVeredito(vd, { comReferencia: true });
-    if (daReferencia.length) return aviso('veredito invalido (' + daReferencia.join('; ') + ')', lente, onde.pasta);
+  let partes = [{ lente: lente, vd: vd }];
+  if (grupo && daConferencia) {
+    const dividida = divisao.dividirConferencia(vd, onde.mapa.conferencia.abertos);
+    if (dividida.erro) return avisoDoGrupo(dividida.erro);
+    partes = dividida.partes;
+  } else if (grupo) {
+    const lentes = divisao.lentesDoGrupo(grupo, lentesDaRonda(onde));
+    if (!lentes.length) {
+      return avisoDoGrupo('o mapa.json da ronda nao diz por quais lentes "' + grupo + '" responde (ronda preparada por ' +
+        'uma versao antiga?); prepare a ronda de novo (Passo 1 do /sworn:review)');
+    }
+    partes = divisao.dividir(vd, lentes);
   }
+  // cada lente grava por si: a invalida avisa, e as outras ficam no disco
+  const avisar = grupo ? avisoDaParte : aviso;
+  const avisos = [];
+  const gravadas = [];
+  for (const parte of partes) {
+    const daParte = {};
+    const problemas = daConferencia ? [] : veredito.errosDoVeredito(parte.vd, { comReferencia: onde.comReferencia });
+    const recado = problemas.length
+      ? avisar('veredito invalido (' + problemas.join('; ') + ')', parte.lente, onde.pasta)
+      : gravarUma(parte.vd, parte.lente, onde, daParte, avisar);
+    if (recado) avisos.push(recado); else gravadas.push(daParte);
+  }
+  if (avisos.length) {
+    return avisos.join('\n') + (gravadas.length ? '\nsworn: as outras lentes desta resposta ja estao gravadas (' +
+      gravadas.map(function (g) { return g.lente; }).join(', ') + ').' : '');
+  }
+  if (gravado) { gravado.lente = lente; gravado.arquivo = grupo ? onde.pasta : gravadas[0].arquivo; }
+  return null;
+}
 
+/** D972: uma lente da resposta de um grupo que nao se gravou. O arquivo dela leva so a parte dela, e nao a resposta inteira. */
+function avisoDaParte(causa, lente, destino) {
+  return 'sworn: nao gravei o veredito da lente ' + lente + ': ' + causa + '. Grave so a parte desta lente a mao: em ' +
+    path.join(destino, lente + '.json') + ', o topo da resposta com "lente": "' + lente + '" e, em "achados", "lacunas" ou ' +
+    '"conferencia", so os itens dela, com o item recusado, se houver, corrigido (skill revisar, Passo 2).';
+}
+
+/** D972: a resposta de um grupo que nao se divide. Gravar a mao nao resolve: falta saber de qual lente e o que. */
+function avisoDoGrupo(causa) {
+  return 'sworn: nao gravei o veredito: ' + causa + '. Chame o inspetor de novo com o briefing da ronda.';
+}
+
+/** Grava o veredito de uma lente. O aviso, ou null quando gravou (ou ja estava igual), com `gravado` preenchido.
+ *  `avisar` = aviso, ou avisoDaParte quando a lente veio na resposta de um grupo. */
+function gravarUma(vd, lente, onde, gravado, avisar) {
   const arquivo = path.join(onde.pasta, lente + '.json');
   try {
     // wx: nunca por cima de arquivo que ja esta la, nem se dois inspetores chegarem juntos.
     fs.writeFileSync(arquivo, JSON.stringify(vd, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
-    if (gravado) { gravado.lente = lente; gravado.arquivo = arquivo; }
+    gravado.lente = lente;
+    gravado.arquivo = arquivo;
     return null;
   } catch (e) {
-    if (!e || e.code !== 'EEXIST') return aviso('erro ao escrever ' + arquivo + ' (' + texto.causaDoErro(e) + ')', lente);
+    if (!e || e.code !== 'EEXIST') return avisar('erro ao escrever ' + arquivo + ' (' + texto.causaDoErro(e) + ')', lente, onde.pasta);
   }
   let atual;
   try { atual = JSON.parse(texto.semBom(fs.readFileSync(arquivo, 'utf8'))); } catch (e) {
-    return aviso('ja existe ' + lente + '.json e nao consegui le-lo (' + texto.causaDoErro(e) + '); nao sobrescrevi', lente, onde.pasta);
+    return avisar('ja existe ' + lente + '.json e nao consegui le-lo (' + texto.causaDoErro(e) + '); nao sobrescrevi', lente, onde.pasta);
   }
   if (util.isDeepStrictEqual(semPasta(atual), semPasta(vd))) {
-    if (gravado) { gravado.lente = lente; gravado.arquivo = arquivo; }
+    gravado.lente = lente;
+    gravado.arquivo = arquivo;
     return null;
   }
   return avisoOutroConteudo(lente, arquivo);
@@ -323,7 +394,7 @@ io.blindar(function () {
         resultado = avisoDoRefutador('erro inesperado (' + texto.causaDoErro(erro) + ')');
       } else {
         const lente = lenteDaResposta(e);
-        resultado = 'sworn: nao consegui gravar o veredito ' +
+        resultado = divisao.grupoDe(lente) ? avisoDoGrupo('erro inesperado (' + texto.causaDoErro(erro) + ')') : 'sworn: nao consegui gravar o veredito ' +
           (lente ? 'da lente ' + lente : '(nao soube qual lente: a resposta do inspetor nao trazia um JSON legivel)') +
           ' - erro inesperado (' + (erro && erro.message) + '). ' + comoGravar(lente, null);
       }

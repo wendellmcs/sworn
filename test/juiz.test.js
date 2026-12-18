@@ -1,6 +1,6 @@
 'use strict';
-// C3 (D808, D769 (b)): o inspetor um degrau acima do executor. O modelo da sessao sai da transcricao; o gancho troca o
-// `model` do despacho do sworn:inspector pelo updatedInput, e so dele. F4e: o mesmo gancho da a todo agente, do sworn ou
+// D972: o inspetor da revisao cega roda sempre no modelo do agents/inspector.md; o gancho so corrige o `model` do despacho
+// que pede outro, pelo updatedInput, e so do sworn:inspector. F4e: o mesmo gancho da a todo agente, do sworn ou
 // de fora dele (G4e parte 5), o guia do modelo que vai roda-lo: D945/D946, no Claude Code com a sessao, guardado para a
 // abertura do subagente (abrir-subagente.js); pela ponte ou sem o estado da sessao, no fim do `prompt`.
 const test = require('node:test');
@@ -44,23 +44,15 @@ function gancho(dir, entrada, env) {
   return r.json;
 }
 
-test('C3 juiz: o degrau acima do executor; o desconhecido fica com o do agente', () => {
-  assert.strictEqual(lib.juizDe('haiku'), 'sonnet');
-  assert.strictEqual(lib.juizDe('sonnet'), 'opus');
-  assert.strictEqual(lib.juizDe('opus'), 'opus');
-  assert.strictEqual(lib.juizDe(''), null);
-  assert.strictEqual(lib.juizDe('constructor'), null, 'so os degraus, nunca o que o objeto herda');
-  assert.strictEqual(lib.jaBasta('opus', 'sonnet'), true);
-  assert.strictEqual(lib.jaBasta('sonnet', 'sonnet'), true);
-  assert.strictEqual(lib.jaBasta('haiku', 'sonnet'), false);
-  assert.strictEqual(lib.jaBasta(undefined, 'sonnet'), false);
-  // o pedido vale pelo apelido; o que nao se entende fica como veio (troca-lo podia rebaixar)
-  assert.strictEqual(lib.jaBasta('Opus', 'sonnet'), true);
-  assert.strictEqual(lib.jaBasta('claude-opus-4-1', 'sonnet'), true);
-  assert.strictEqual(lib.jaBasta('claude-haiku-5-5', 'sonnet'), false);
-  assert.strictEqual(lib.jaBasta('inherit', 'sonnet'), false, 'inherit e o modelo da sessao: o juiz sobe');
-  assert.strictEqual(lib.jaBasta('Inherit', 'sonnet'), false, 'a caixa nao muda o inherit');
-  assert.strictEqual(lib.jaBasta('modelo-qualquer', 'sonnet'), true, 'o id sem apelido fica como veio');
+test('D972 juiz: so o pedido de outro modelo conhecido volta ao do agente', () => {
+  for (const p of [undefined, '', 'opus', 'Opus', 'claude-opus-4-1']) {
+    assert.strictEqual(lib.modeloDoInspetor(p, 'opus'), null, 'ja vale o do agente: ' + p);
+  }
+  for (const p of ['haiku', 'sonnet', 'fable', 'claude-sonnet-5-5', 'inherit', 'Inherit']) {
+    assert.strictEqual(lib.modeloDoInspetor(p, 'opus'), 'opus', p);
+  }
+  assert.strictEqual(lib.modeloDoInspetor('gpt-5', 'opus'), null, 'o modelo de outro harness fica como veio');
+  assert.strictEqual(lib.modeloDoInspetor('haiku', null), null, 'sem o modelo do agente nao ha para onde voltar');
 });
 
 test('C3 juiz: o modelo da sessao e o da ultima resposta, sem a sintetica; sem arquivo, nao se sabe', () => {
@@ -74,160 +66,43 @@ test('C3 juiz: o modelo da sessao e o da ultima resposta, sem a sintetica; sem a
   });
 });
 
-test('C3 juiz: o gancho sobe o inspetor um degrau, so o inspetor, e respeita o pedido mais forte e a chave', () => {
+test('D972 juiz: o inspetor fica no modelo do agente em qualquer sessao e ronda, e a chave deixa o pedido como veio', () => {
   pasta(function (dir) {
-    const haiku = transcricao(dir, ['claude-haiku-5-5']);
-    const inspetor = { tool_name: 'Agent', transcript_path: haiku,
-      tool_input: { subagent_type: 'sworn:inspector', prompt: 'lente', description: 'x' } };
-    const r = gancho(dir, inspetor);
-    assert.strictEqual(r.hookSpecificOutput.updatedInput.model, 'sonnet');
-    // F4e: o pedido segue, com o guia do modelo que vai rodar no fim
-    assert.ok(r.hookSpecificOutput.updatedInput.prompt.startsWith('lente\n\nGuidance for claude-sonnet-5-5 '),
-      r.hookSpecificOutput.updatedInput.prompt);
-    assert.strictEqual(r.hookSpecificOutput.updatedInput.description, 'x', 'o resto do pedido segue igual');
-    assert.strictEqual(r.hookSpecificOutput.permissionDecision, undefined, 'o gancho nao decide permissao');
-    // fora do Claude Code o inspetor se chama sworn-inspector
-    const fora = gancho(dir, Object.assign({}, inspetor, { tool_input: { subagent_type: 'sworn-inspector' } }));
-    assert.strictEqual(fora.hookSpecificOutput.updatedInput.model, 'sonnet');
-    assert.match(fora.hookSpecificOutput.updatedInput.prompt, /^Guidance for claude-sonnet-5-5 /, 'sem prompt, so o guia, sem "undefined"');
-    assert.ok(!/undefined/.test(fora.hookSpecificOutput.updatedInput.prompt));
-    // outro agente nao sobe de modelo (so leva o guia do dele, G4e parte 5)
-    const outro = gancho(dir, Object.assign({}, inspetor, { tool_input: { subagent_type: 'general-purpose' } }));
-    assert.strictEqual(outro.hookSpecificOutput.updatedInput.model, undefined);
-    assert.match(outro.hookSpecificOutput.updatedInput.prompt, /^Guidance for claude-haiku-5-5 /);
-    // o pedido que ja e mais forte fica (e leva o guia dele, F4e)
-    const forte = gancho(dir, Object.assign({}, inspetor,
-      { tool_input: { subagent_type: 'sworn:inspector', model: 'opus', prompt: 'lente' } }));
-    assert.strictEqual(forte.hookSpecificOutput.updatedInput.model, 'opus');
-    assert.match(forte.hookSpecificOutput.updatedInput.prompt, /^lente\n\nGuidance for claude-opus-5-5 /);
-    // a sessao no Sonnet sobe o juiz para o Opus
-    const sonnet = gancho(dir, Object.assign({}, inspetor, { transcript_path: transcricao(dir, ['claude-sonnet-5-5']) }));
-    assert.strictEqual(sonnet.hookSpecificOutput.updatedInput.model, 'opus');
-    // sem saber o modelo da sessao, o modelo fica como veio (o Sonnet do agents/inspector.md, que leva o guia dele)
-    const semSessao = gancho(dir, Object.assign({}, inspetor, { transcript_path: path.join(dir, 'x.jsonl') }));
-    assert.strictEqual(semSessao.hookSpecificOutput.updatedInput.model, undefined);
-    assert.match(semSessao.hookSpecificOutput.updatedInput.prompt, /Guidance for claude-sonnet-5-5 /);
-    // a chave desliga o juiz; o guia do modelo que vai rodar segue
-    fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
-    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ juizAcima: false }));
-    const semJuiz = gancho(dir, Object.assign({}, inspetor, { transcript_path: haiku }));
-    assert.strictEqual(semJuiz.hookSpecificOutput.updatedInput.model, undefined);
-    assert.match(semJuiz.hookSpecificOutput.updatedInput.prompt, /Guidance for claude-sonnet-5-5 /);
-    // as duas chaves desligadas: passa como veio
-    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ juizAcima: false, guiaDoModelo: false }));
-    assert.strictEqual(gancho(dir, Object.assign({}, inspetor, { transcript_path: haiku })), null);
-  });
-});
-
-// D829: as rondas 2 e 3 da revisao cega so conferem e rodam um degrau abaixo do juiz da ronda 1
-test('D829 juiz: a ronda sai do caminho de vereditos do briefing, com barra de qualquer sistema', () => {
-  assert.strictEqual(lib.rondaDoBriefing('Verdicts folder: `C:/p/.claude/sworn/revisao/scripts__a.js/2/vereditos`.'), 2);
-  assert.strictEqual(lib.rondaDoBriefing('C:\\p\\.claude\\sworn\\revisao\\GUIA.md\\3\\vereditos'), 3);
-  assert.strictEqual(lib.rondaDoBriefing('/p/.claude/sworn/revisao/a.js/2/invertida/vereditos'), 2, 'a 2a passada');
-  assert.strictEqual(lib.rondaDoBriefing('/p/.claude/sworn/revisao/a.js/1/vereditos'), 1);
-  for (const t of ['', null, undefined, 'lente', '/p/revisao-fechada/a.js/2/vereditos', '/p/revisao/a.js/2/A.txt',
-    '/p/revisao/a.js/2/vereditosx', '/p/revisao/a.js/x/vereditos']) {
-    assert.strictEqual(lib.rondaDoBriefing(t), 0, JSON.stringify(t));
-  }
-});
-
-test('D829 juiz: o modelo do despacho - ronda 1 no juiz, rondas 2 e 3 um degrau abaixo dele', () => {
-  const r2 = { prompt: 'x /p/.claude/sworn/revisao/a.js/2/vereditos y' };
-  assert.deepStrictEqual(['haiku', 'sonnet', 'opus', 'fable'].map(lib.conferenteDe), ['haiku', 'haiku', 'sonnet', 'opus']);
-  assert.strictEqual(lib.conferenteDe('constructor'), null);
-  // sessao Opus: Opus na ronda 1, Sonnet nas rondas 2 e 3, com qualquer pedido
-  assert.strictEqual(lib.alvoDoDespacho('opus', { prompt: 'ronda 1' }), 'opus');
-  assert.strictEqual(lib.alvoDoDespacho('opus', r2), 'sonnet');
-  assert.strictEqual(lib.alvoDoDespacho('opus', Object.assign({ model: 'haiku' }, r2)), 'sonnet', 'o pedido mais fraco sobe');
-  assert.strictEqual(lib.alvoDoDespacho('opus', Object.assign({ model: 'opus' }, r2)), 'sonnet', 'o pedido mais forte desce');
-  assert.strictEqual(lib.alvoDoDespacho('opus', Object.assign({ model: 'claude-sonnet-5-5' }, r2)), null, 'ja no alvo, fica');
-  // sessao Sonnet: juiz Opus, rondas 2 e 3 no Sonnet; sessao Haiku: juiz Sonnet, rondas 2 e 3 no Haiku
-  assert.strictEqual(lib.alvoDoDespacho('sonnet', r2), 'sonnet');
-  assert.strictEqual(lib.alvoDoDespacho('haiku', r2), 'haiku');
-  // ronda 1 com pedido mais forte fica como veio (C3); sessao desconhecida, nada muda
-  assert.strictEqual(lib.alvoDoDespacho('haiku', { model: 'opus', prompt: 'ronda 1' }), null);
-  assert.strictEqual(lib.alvoDoDespacho('', r2), null);
-});
-
-// pendencia #2: o briefing por arquivo so traz o caminho do .txt no pedido; a ronda esta dentro do arquivo
-test('pendencia #2 juiz: a ronda sai tambem do arquivo de briefing que o pedido cita', () => {
-  pasta(function (dir) {
-    const vereditos = path.join(dir, '.claude', 'sworn', 'revisao', 'a.js', '3', 'vereditos');
-    const briefing = path.join(dir, 'b 35r3', '1.txt');
-    fs.mkdirSync(path.dirname(briefing), { recursive: true });
-    fs.writeFileSync(briefing, 'Lens: correcao\nVerdicts folder: `' + vereditos + '`\n');
-    const doisMd = path.join(dir, '2.md');
-    fs.writeFileSync(doisMd, 'Verdicts folder: ' + vereditos.replace(/\\/g, '/') + '\n');
-    // entre crases (a pasta temporaria pode ter espaco: o caminho solto so se testa abaixo, numa pasta sem espaco)
-    const c = (f) => '`' + f + '`';
-    assert.strictEqual(lib.rondaDoPedido('Your full briefing is in ' + c(doisMd) + '. Read it first.'), 3);
-    assert.strictEqual(lib.rondaDoPedido('briefing: ' + c(doisMd.replace(/\\/g, '/'))), 3, 'barra normal');
-    // o caminho do proprio pedido manda: o arquivo nem se abre
-    assert.strictEqual(lib.rondaDoPedido('x ' + c(path.join(dir, '.claude', 'sworn', 'revisao', 'a.js', '2', 'vereditos')) +
-      ' ' + c(doisMd)), 2);
-    // arquivo que nao existe, sem o caminho dentro, ou citado depois do teto de 3: ronda 1 (0)
-    const vazio = path.join(dir, 'vazio.txt');
-    fs.writeFileSync(vazio, 'Lens: correcao\n');
-    assert.strictEqual(lib.rondaDoPedido('briefing ' + c(path.join(dir, 'nao-existe.txt'))), 0);
-    assert.strictEqual(lib.rondaDoPedido('briefing ' + c(vazio)), 0);
-    assert.strictEqual(lib.rondaDoPedido([vazio, vazio, vazio, doisMd].map(c).join(' ')), 0, 'so os 3 primeiros citados');
-    assert.strictEqual(lib.rondaDoPedido([vazio, vazio, doisMd].map(c).join(' ')), 3, 'o terceiro ainda se le');
-    assert.strictEqual(lib.rondaDoPedido(undefined), 0);
-    // o despacho: sessao Opus, briefing da ronda 3 por arquivo -> Sonnet
-    assert.strictEqual(lib.alvoDoDespacho('opus', { prompt: 'Your full briefing is in ' + c(doisMd) + '.' }), 'sonnet');
-    // entre crases, o caminho com espaco vale inteiro
-    assert.strictEqual(lib.rondaDoPedido('Your full briefing is in ' + c(briefing) + '.'), 3);
-  });
-  // o caminho solto (absoluto, sem crase) vai ate o primeiro espaco, na ordem em que aparece no pedido; precisa de uma
-  // pasta sem espaco: a temporaria, ou a raiz do disco quando a temporaria tem espaco (sem escrita nela, pula)
-  let semEspaco = null;
-  for (const base of [os.tmpdir(), path.parse(os.tmpdir()).root]) {
-    if (/\s/.test(base)) continue;
-    try { semEspaco = fs.mkdtempSync(path.join(base, 'sworn-juiz-')); break; } catch (e) { /* sem escrita: a proxima */ }
-  }
-  if (!semEspaco) return;
-  try {
-    const vereditos = path.join(semEspaco, 'revisao', 'a.js', '2', 'vereditos');
-    const solto = path.join(semEspaco, '4.txt');
-    fs.writeFileSync(solto, 'Verdicts folder: ' + vereditos + '\n');
-    const vazio = path.join(semEspaco, 'vazio.md');
-    fs.writeFileSync(vazio, 'Lens: borda\n');
-    assert.strictEqual(lib.rondaDoPedido('briefing ' + solto), 2);
-    assert.strictEqual(lib.rondaDoPedido('briefing ' + solto.replace(/\\/g, '/') + '.'), 2, 'barra normal e ponto final');
-    // outro arquivo que so comeca igual nao e o 4.txt: nem 4.txt.bak, nem 4.txtx
-    assert.strictEqual(lib.rondaDoPedido('briefing ' + solto + '.bak'), 0);
-    assert.strictEqual(lib.rondaDoPedido('briefing ' + solto + 'x'), 0);
-    // a ordem e a do pedido: o solto citado antes de dois entre crases se le primeiro
-    assert.strictEqual(lib.rondaDoPedido('briefing em ' + solto + '; veja `' + vazio + '`, `' + vazio + '`, `' + vazio + '`'), 2);
-    // o caminho entre crases nao se le de novo como solto (cada citacao conta uma vez no teto; a repetida conta de
-    // novo, como acima com o mesmo vazio tres vezes)
-    assert.strictEqual(lib.rondaDoPedido('`' + vazio + '` `' + vazio + '` ' + solto), 2, 'crase contada uma vez');
-    const comEspaco = path.join(semEspaco, 'b 1', '5.txt');
-    fs.mkdirSync(path.dirname(comEspaco));
-    fs.writeFileSync(comEspaco, 'Verdicts folder: ' + vereditos + '\n');
-    assert.strictEqual(lib.rondaDoPedido('briefing ' + comEspaco), 0, 'solto, para no espaco e nao se abre');
-  } finally {
-    fs.rmSync(semEspaco, { recursive: true, force: true });
-  }
-});
-
-test('D829 juiz: o gancho poe o inspetor da ronda 2 um degrau abaixo do juiz', () => {
-  pasta(function (dir) {
-    const opus = transcricao(dir, ['claude-opus-5-5']);
-    const despacho = function (prompt, model) {
-      const entrada = { tool_name: 'Agent', transcript_path: opus,
-        tool_input: { subagent_type: 'sworn:inspector', prompt: prompt, description: 'x' } };
-      if (model) entrada.tool_input.model = model;
-      return gancho(dir, entrada);
+    const despacho = function (sessao, input) {
+      return gancho(dir, { tool_name: 'Agent', transcript_path: transcricao(dir, [sessao]),
+        tool_input: Object.assign({ subagent_type: 'sworn:inspector', prompt: 'lente', description: 'x' }, input) });
     };
-    assert.strictEqual(despacho('Verdicts folder: `' + dir + '/.claude/sworn/revisao/a.js/1/vereditos`').hookSpecificOutput
-      .updatedInput.model, 'opus');
-    const r2 = despacho('Verdicts folder: `' + dir + '/.claude/sworn/revisao/a.js/2/vereditos`', 'opus');
-    assert.strictEqual(r2.hookSpecificOutput.updatedInput.model, 'sonnet');
-    assert.strictEqual(r2.hookSpecificOutput.permissionDecision, undefined, 'o gancho nao decide permissao');
-    const noAlvo = despacho(dir + '/.claude/sworn/revisao/a.js/3/vereditos', 'sonnet');
-    assert.strictEqual(noAlvo.hookSpecificOutput.updatedInput.model, 'sonnet', 'ja no alvo, o modelo fica');
-    assert.match(noAlvo.hookSpecificOutput.updatedInput.prompt, /\n\nGuidance for claude-sonnet-5-5 /);
+    const ronda2 = 'Verdicts folder: `' + dir + '/.claude/sworn/revisao/a.js/2/vereditos`';
+    for (const sessao of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2']) {
+      for (const prompt of ['lente', ronda2]) {
+        // sem pedido: o model nem entra na chamada (a definicao vale), e o guia e o do Opus
+        const limpo = despacho(sessao, { prompt }).hookSpecificOutput;
+        assert.strictEqual(limpo.updatedInput.model, undefined, sessao);
+        assert.ok(limpo.updatedInput.prompt.startsWith(prompt + '\n\nGuidance for claude-opus-5-5 '), limpo.updatedInput.prompt);
+        assert.strictEqual(limpo.updatedInput.description, 'x', 'o resto do pedido segue igual');
+        assert.strictEqual(limpo.permissionDecision, undefined, 'o gancho nao decide permissao');
+        assert.strictEqual(despacho(sessao, { prompt, model: 'sonnet' }).hookSpecificOutput.updatedInput.model, 'opus');
+      }
+    }
+    // fora do Claude Code o inspetor se chama sworn-inspector; sem prompt, so o guia, sem "undefined"
+    const fora = despacho('claude-haiku-5-5', { subagent_type: 'sworn-inspector', prompt: undefined, model: 'haiku' })
+      .hookSpecificOutput.updatedInput;
+    assert.strictEqual(fora.model, 'opus');
+    assert.match(fora.prompt, /^Guidance for claude-opus-5-5 /);
+    assert.ok(!/undefined/.test(fora.prompt));
+    // outro agente nao muda de modelo (so leva o guia do dele, G4e parte 5)
+    const outro = despacho('claude-haiku-5-5', { subagent_type: 'general-purpose', model: 'haiku' }).hookSpecificOutput;
+    assert.strictEqual(outro.updatedInput.model, 'haiku');
+    // a chave deixa o pedido como veio; o guia do modelo que vai rodar segue
+    fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+    const chaves = (c) => fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify(c));
+    chaves({ juizAcima: false });
+    const solto = despacho('claude-opus-5-5', { model: 'sonnet' }).hookSpecificOutput.updatedInput;
+    assert.strictEqual(solto.model, 'sonnet');
+    assert.match(solto.prompt, /Guidance for claude-sonnet-5-5 /);
+    // as duas chaves desligadas: passa como veio
+    chaves({ juizAcima: false, guiaDoModelo: false });
+    assert.strictEqual(despacho('claude-opus-5-5', { model: 'sonnet' }), null);
   });
 });
 
@@ -242,9 +117,9 @@ test('F4e juiz: o gancho poe no pedido de cada agente, do sworn ou de fora, o gu
       return gancho(dir, entrada);
     };
     const saida = function (r) { return r.hookSpecificOutput.updatedInput; };
-    // o inspetor sobe ao juiz (Opus, numa sessao Opus) e leva o guia do Opus
+    // o inspetor sem pedido roda no modelo do agents/inspector.md e leva o guia dele
     const i = ag('sworn:inspector');
-    assert.strictEqual(saida(i).model, 'opus');
+    assert.strictEqual(saida(i).model, undefined);
     assert.ok(saida(i).prompt.startsWith('tarefa\n\nGuidance for claude-opus-5-5 '), saida(i).prompt);
     assert.strictEqual(i.hookSpecificOutput.permissionDecision, undefined, 'o gancho nao decide permissao');
     // o leitor pedido no Haiku leva o guia do Haiku, e o modelo fica
@@ -265,10 +140,10 @@ test('F4e juiz: o gancho poe no pedido de cada agente, do sworn ou de fora, o gu
     assert.strictEqual(ag('sworn:../../x', 'opus'), null);
     // o pedido reenviado como o gancho o reescreveu passa como veio: o guia nao entra duas vezes
     assert.strictEqual(gancho(dir, { tool_name: 'Agent', transcript_path: opus, tool_input: saida(i) }), null);
-    // "guiaDoModelo": false desliga o guia; o juiz segue
+    // "guiaDoModelo": false desliga o guia; a correcao do modelo do inspetor segue
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ guiaDoModelo: false }));
-    assert.deepStrictEqual(saida(ag('sworn:inspector')), { subagent_type: 'sworn:inspector', prompt: 'tarefa',
+    assert.deepStrictEqual(saida(ag('sworn:inspector', 'sonnet')), { subagent_type: 'sworn:inspector', prompt: 'tarefa',
       description: 'x', model: 'opus' });
     assert.strictEqual(ag('sworn:reader', 'haiku'), null);
   });
@@ -363,8 +238,8 @@ test('G4e juiz: o agente de fora do sworn leva o guia do modelo que a ordem ofic
     // os agentes do sworn tambem seguem a variavel, abaixo da definicao
     assert.strictEqual(ag('sworn:reader', undefined, variavel('haiku')), 'haiku');
     assert.strictEqual(ag('sworn:dedupe-judge', undefined, variavel('sonnet')), 'haiku');
-    const inspetor = despacho('sworn:inspector', undefined, variavel('sonnet', '1')).hookSpecificOutput.updatedInput;
-    assert.strictEqual(inspetor.model, 'opus', 'o juiz segue trocando o model');
+    const inspetor = despacho('sworn:inspector', 'haiku', variavel('sonnet', '1')).hookSpecificOutput.updatedInput;
+    assert.strictEqual(inspetor.model, 'opus', 'a correcao do model segue');
     assert.match(inspetor.prompt, /\n\nGuidance for claude-sonnet-5-5 /, 'mas a forcada e o modelo que roda');
   });
   // pasta de agentes que nao se le: nao se sabe a definicao, e so o pedido diz o modelo
@@ -412,7 +287,7 @@ const JANELA = 30 * 1000;
 // juiz sai numa negacao curta, so daquela chamada, e o guia do modelo fica no estado da sessao para o abrir-subagente.js
 // leva-lo na abertura do subagente. Pela ponte, a reescrita de antes, sem guia guardado para a abertura. D946: fora do
 // modo auto, no Claude Code, o guia tambem vai pela abertura (o teste D946, abaixo).
-test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda o guia para a abertura', () => {
+test('D945 juiz: no modo auto nao reescreve; nega o modelo errado do inspetor e guarda o guia para a abertura', () => {
   pasta(function (dir) {
     const tmp = path.join(dir, 'tmp');
     const env = { SWORN_TMP: tmp };
@@ -424,22 +299,16 @@ test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda 
       const f = path.join(tmp, 'sworn', 'auto1.json');
       return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).guiaDoSubagente || {}) : {};
     };
-    const nega = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' });
+    const nega = despacho({ subagent_type: 'sworn:inspector', model: 'haiku', prompt: 'lente' });
     assert.strictEqual(nega.hookSpecificOutput.permissionDecision, 'deny', JSON.stringify(nega));
-    assert.match(nega.hookSpecificOutput.permissionDecisionReason, /model: "sonnet"/);
+    assert.match(nega.hookSpecificOutput.permissionDecisionReason, /model: "opus"/);
     assert.match(nega.hookSpecificOutput.permissionDecisionReason, /modo auto/);
     assert.strictEqual(nega.hookSpecificOutput.updatedInput, undefined, 'no modo auto nada se reescreve');
-    // s380: a ronda 2 vai um degrau abaixo do juiz (D829), e a negacao diz isso, nao "um modelo acima"
-    // (noutra sessao: o guia que ela guarda nao toca o estado que este teste confere abaixo)
-    const r2 = despacho({ subagent_type: 'sworn:inspector', prompt: 'x /p/.claude/sworn/revisao/a.js/2/vereditos y' },
-      { session_id: 'auto2' });
-    assert.match(r2.hookSpecificOutput.permissionDecisionReason, /model: "haiku"/);
-    assert.match(r2.hookSpecificOutput.permissionDecisionReason, /abaixo/);
-    assert.doesNotMatch(r2.hookSpecificOutput.permissionDecisionReason, /acima/);
-    assert.doesNotMatch(nega.hookSpecificOutput.permissionDecisionReason, /abaixo/);
-    // reenviado com o modelo do juiz: passa como veio, e o guia do sonnet fica para o inspetor
-    assert.strictEqual(despacho({ subagent_type: 'sworn:inspector', model: 'sonnet', prompt: 'lente' }), null);
-    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet');
+    // D972: sem model (o despacho da skill) ou com o certo, passa como veio na primeira, sem negar, em toda ronda
+    for (const input of [{}, { model: 'opus' }, { prompt: 'x /p/.claude/sworn/revisao/a.js/2/vereditos y' }]) {
+      assert.strictEqual(despacho(Object.assign({ subagent_type: 'sworn:inspector', prompt: 'lente' }, input)), null);
+    }
+    assert.strictEqual(guardado()['sworn:inspector'], 'opus');
     // o agente que nao e o inspetor nunca nega: so guarda o guia do modelo que vai roda-lo
     assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: 'x' }), null);
     assert.strictEqual(guardado()['general-purpose'], 'haiku');
@@ -449,14 +318,14 @@ test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda 
       { SWORN_PONTE: '1' });
     assert.match(fora.hookSpecificOutput.updatedInput.prompt, /^x\n\nGuidance for claude-haiku-5-5 /);
     assert.strictEqual(guardado()['general-purpose'], MISTO);
-    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet', 'so o do tipo despachado muda');
+    assert.strictEqual(guardado()['sworn:inspector'], 'opus', 'so o do tipo despachado muda');
     // o despacho que ja traz o guia no texto (o reenviado como o gancho o reescreveu) nao guarda outro
     assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: fora.hookSpecificOutput.updatedInput.prompt }), null);
     assert.strictEqual(guardado()['general-purpose'], MISTO, 'o guia iria duas vezes');
-    // as chaves do projeto valem no modo auto: sem juiz nao nega; sem guia nada se guarda
+    // as chaves do projeto valem no modo auto: sem a correcao nao nega; sem guia nada se guarda
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ juizAcima: false, guiaDoModelo: false }));
-    assert.strictEqual(despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' }), null);
+    assert.strictEqual(despacho({ subagent_type: 'sworn:inspector', model: 'haiku', prompt: 'lente' }), null);
     assert.strictEqual(guardado()['sworn:inspector'], MISTO, 'sem o guia ligado, o tipo fica sem guia na abertura');
     // sem session_id no modo auto: nao reescreve nem guarda (o guia nao tem onde ficar)
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), '{}');
@@ -467,13 +336,13 @@ test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda 
     // revisao cega da D945: sem session_id o juiz ainda nega (so o guia precisa da sessao), e a negacao nao promete o
     // guia que nao vai chegar
     const semSessao = gancho(dir, Object.assign({}, base, { session_id: undefined,
-      tool_input: { subagent_type: 'sworn:inspector', prompt: 'lente' } }), env);
+      tool_input: { subagent_type: 'sworn:inspector', model: 'haiku', prompt: 'lente' } }), env);
     assert.strictEqual(semSessao.hookSpecificOutput.permissionDecision, 'deny', JSON.stringify(semSessao));
-    assert.match(semSessao.hookSpecificOutput.permissionDecisionReason, /model: "sonnet"/);
+    assert.match(semSessao.hookSpecificOutput.permissionDecisionReason, /model: "opus"/);
     assert.doesNotMatch(semSessao.hookSpecificOutput.permissionDecisionReason, /guia/);
     assert.match(nega.hookSpecificOutput.permissionDecisionReason, /guia/, 'com a sessao e o guia, a negacao o anuncia');
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ guiaDoModelo: false }));
-    const semGuia = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' });
+    const semGuia = despacho({ subagent_type: 'sworn:inspector', model: 'haiku', prompt: 'lente' });
     assert.strictEqual(semGuia.hookSpecificOutput.permissionDecision, 'deny');
     assert.doesNotMatch(semGuia.hookSpecificOutput.permissionDecisionReason, /guia/, 'guiaDoModelo false: nada a prometer');
     // ronda 2: o estado da sessao que nao grava (aqui SWORN_TMP e um arquivo) nega sem prometer o guia que nao ficou
@@ -481,7 +350,7 @@ test('D945 juiz: no modo auto nao reescreve; nega com o modelo do juiz e guarda 
     const arquivoNoLugar = path.join(dir, 'nao-e-pasta');
     fs.writeFileSync(arquivoNoLugar, '');
     const semGravar = gancho(dir, Object.assign({}, base, { session_id: 'falha1',
-      tool_input: { subagent_type: 'sworn:inspector', prompt: 'lente' } }), { SWORN_TMP: arquivoNoLugar });
+      tool_input: { subagent_type: 'sworn:inspector', model: 'haiku', prompt: 'lente' } }), { SWORN_TMP: arquivoNoLugar });
     assert.strictEqual(semGravar.hookSpecificOutput.permissionDecision, 'deny', JSON.stringify(semGravar));
     assert.doesNotMatch(semGravar.hookSpecificOutput.permissionDecisionReason, /guia/, 'o guia nao ficou guardado');
     // o nome de agente igual a um membro de Object.prototype nao e guia guardado: o despacho de sempre nao grava
@@ -506,12 +375,12 @@ test('D946 juiz: fora do modo auto o guia vai pela abertura; pela ponte ou sem g
       const f = path.join(tmp, 'sworn', (id || 'pad1') + '.json');
       return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).guiaDoSubagente || {}) : {};
     };
-    // o inspetor sobe ao juiz: so o model muda; o pedido fica como veio e o guia do sonnet fica para a abertura
-    const i = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente', description: 'x' });
+    // o inspetor pedido noutro modelo: so o model muda; o pedido fica como veio e o guia do opus fica para a abertura
+    const i = despacho({ subagent_type: 'sworn:inspector', model: 'sonnet', prompt: 'lente', description: 'x' });
     assert.deepStrictEqual(i.hookSpecificOutput.updatedInput,
-      { subagent_type: 'sworn:inspector', prompt: 'lente', description: 'x', model: 'sonnet' });
-    assert.strictEqual(i.hookSpecificOutput.permissionDecision, undefined, 'fora do modo auto o juiz nao nega');
-    assert.strictEqual(guardado()['sworn:inspector'], 'sonnet');
+      { subagent_type: 'sworn:inspector', prompt: 'lente', description: 'x', model: 'opus' });
+    assert.strictEqual(i.hookSpecificOutput.permissionDecision, undefined, 'fora do modo auto nada se nega');
+    assert.strictEqual(guardado()['sworn:inspector'], 'opus');
     // o agente que nao muda de modelo passa como veio, e o guia dele fica guardado
     assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: 'x' }), null);
     assert.strictEqual(guardado()['general-purpose'], 'haiku');
@@ -533,10 +402,10 @@ test('D946 juiz: fora do modo auto o guia vai pela abertura; pela ponte ou sem g
     // o estado da sessao que nao grava (SWORN_TMP e um arquivo): o guia volta ao fim do pedido, nunca se perde
     const arquivoNoLugar = path.join(dir, 'nao-e-pasta');
     fs.writeFileSync(arquivoNoLugar, '');
-    const semGravar = despacho({ subagent_type: 'sworn:inspector', prompt: 'lente' }, { session_id: 'falha2' },
+    const semGravar = despacho({ subagent_type: 'sworn:inspector', model: 'sonnet', prompt: 'lente' }, { session_id: 'falha2' },
       { SWORN_TMP: arquivoNoLugar });
-    assert.strictEqual(semGravar.hookSpecificOutput.updatedInput.model, 'sonnet');
-    assert.match(semGravar.hookSpecificOutput.updatedInput.prompt, /^lente\n\nGuidance for claude-sonnet-5-5 /);
+    assert.strictEqual(semGravar.hookSpecificOutput.updatedInput.model, 'opus');
+    assert.match(semGravar.hookSpecificOutput.updatedInput.prompt, /^lente\n\nGuidance for claude-opus-5-5 /);
     // o pedido que ja traz o guia no texto nao guarda outro (o guia iria duas vezes)
     assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: ponte.hookSpecificOutput.updatedInput.prompt }), null);
     assert.strictEqual(guardado()['general-purpose'], MISTO);

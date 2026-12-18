@@ -165,7 +165,7 @@ serves which role, and how much they are willing to pay. With the facts in hand,
    in `porLente`: `corrigidos` (findings that held a round and were fixed), `refutados` (refuted at the source),
    `descartados` (dropped because an earlier review of the same lines refuted them with a reason), `abertos` (still
    open at the cap) and `aproveitamento` = corrigidos / (corrigidos + descartados + refutados). A low value is
-   measured noise: that lens costs inspectors and mostly brings findings that do not become fixes. Never cut or
+   measured noise: that lens mostly brings findings that do not become fixes, and each one costs a check. Never cut or
    change a lens yourself: show the lowest ones and ask the owner, in 3 options, whether to keep, narrow or drop them.
    The lens lists live in the plugin, in `scripts/lib/veredito.js` (`LENTES`, `SAEM_SO_LOGICA`, `LENTES_DO_TESTE`):
    narrowing or dropping a lens is a change there and ships in a new sworn version, so outside the plugin's own

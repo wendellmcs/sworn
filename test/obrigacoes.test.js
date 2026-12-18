@@ -346,7 +346,7 @@ test('D244/defeito 8: todo id do experimento e unico, e o [NADA] fala da linha c
 test('obrigacoes: o manual do plugin rende o inventario que o experimento julga', () => {
   const inv = ob.inventario(MANUAL);
   assert.ok(inv.ok, 'sem skills/playbook nao ha inventario - e a T32 quem o cria');
-  assert.strictEqual(inv.arquivos.length, 7, 'o manual absorvido tem 7 arquivos');
+  assert.strictEqual(inv.arquivos.length, 9, 'o manual tem a skill e oito referencias');
 
   // D656 (T3): as familias saem dos cabecalhos, agora em ingles (Marcha -> Gear, Lente -> Lens); pisos iguais.
   const pisos = { gear: 3, lens: 8, 'gear-3-aaa': 9, '5-inviolable-guardrails': 8,

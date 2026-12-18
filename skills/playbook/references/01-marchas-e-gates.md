@@ -129,13 +129,13 @@ rise midway; it never goes down.
 **Trigger — any one of these:**
 
 - user-visible change (UI, layout, state text, icon);
-- release or version bump;
+- **release or version bump**;
 - contract change between systems (verb, auth, required field, response format);
 - permissions, profiles, roles, admin screens;
 - security, sensitive data, revocation, replay;
 - broad refactor or one that crosses modules;
 - **intermittent bug, or one that has already resisted an attempt**;
-- execution of a stage of a long plan;
+- **execution of a stage of a long plan**;
 - any path that `{{campo:marchas}}` marks as AAA.
 
 Note that **the three highlighted ones are not inferable from the file path** — "has already resisted an
@@ -152,9 +152,8 @@ readiness, hard-to-reverse decision.
    handoff.
 2. **Count before the brief**: grep the whole repository, not only the files you already intend to
    touch, and put the per-file count in the brief. A brief with a wrong number produces wrong scope.
-3. **Blind inspection loop** — the lenses of the change (one or two for a small change; for a large one, the
-   family of code or of screen), cap of 3 rounds, stop at 2 dry rounds or at a complete round 1 with no finding
-   at all. See [03-inspecao-cega.md](03-inspecao-cega.md).
+3. **Blind inspection loop** — one inspector per file with the lenses of the change (one or two for a small
+   change; for a large one, the ones its risk asks for), cap of 3 rounds, stop at the first dry round. See [03-inspecao-cega.md](03-inspecao-cega.md).
 4. **The complete done-proof** — `{{campo:provaDePronto}}`, without stopping at the first error, to see
    all the failures at once. **Separate a new failure from a pre-existing one with evidence** — run
    before editing, or show that the files read by the failing test are not in the diff. "It already
@@ -208,9 +207,7 @@ a cheap model in AAA gear — full gate. That is the correct design, not a contr
   the price difference between the two rungs. Search and reading, which do not edit, stay on the cheapest.
 - **A subagent that falls over with a usage limit (error 429) does not wait for the reset: relaunch the same brief on another
   model.** The limit is per model, and switching unblocks at once. Record that the round changed model and
-  **count the fallen agent** in the declared total — cost is information. A cheaper model fits a verification
-  round, with a specific question and facts already proven in the brief; not the first round, which
-  is the one that discovers.
+  **count the fallen agent** in the declared total — cost is information.
 - Independent tasks can go in parallel to different agents, in a single dispatch.
 - After delegating, **pass the relevant result on to the user** — the subagent's report does not appear
   to them. No mechanism guarantees this; it is a text rule and it vanishes if not remembered.

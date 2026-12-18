@@ -119,6 +119,8 @@ function encerrarTurno(e, s, avisoExtra) {
   const lido = saude.contextoDoTranscript(e.transcript_path);
   const tokensDeContexto = lido !== null ? lido : s.tokensDeContexto;
   // D468: com o modo continuo ligado (padrao; "modoContinuo": false desliga), os gatilhos de continuo.CALADOS nao pedem troca.
+  // #33: a ordem saiu no meio do turno (marcar-trabalho.js) e o handoff ja esta gravado: o fecho nao a repete.
+  if (s.avisouMeioDoTurno === true && s.handoffDaSessao) s.avisouSaude = true;
   const vs = saude.avaliar(Object.assign({}, s, { contadores: acumulados, tokensDeContexto: tokensDeContexto }), projeto && projeto.limiares,
     require('./lib/continuo.js').ativo(projeto));
 
@@ -440,8 +442,7 @@ function semRevisaoDeReferencia(e, s, projeto, cwd) {
   if (!arquivos.length) return null;
   // Plano 082, Tarefa 5 (mock S10; p7-18, p7-29, p7-30): o que falta em palavras do dono, um caminho por linha entre
   // aspas (com espaco ficava ambiguo na lista por virgula; fora de ASCII vira "?", R5), e a saida quando nao fecha.
-  // "aprovado" e o que o apurar-ronda.js escreve no fecho ("duas rondas secas seguidas: aprovado", ou, desde a F2b,
-  // "ronda 1 completa sem achado nenhum: aprovado").
+  // "aprovado" e o que o apurar-ronda.js escreve no fecho ("ronda 1 completa sem achado nenhum: aprovado", por exemplo).
   const ascii = require('./lib/escopo.js').ascii;
   const citados = arquivos.slice(0, MAX_CITADOS).map(function (a) { return '  - "' + ascii(a) + '"'; });
   if (arquivos.length > MAX_CITADOS) citados.push('  - e mais ' + (arquivos.length - MAX_CITADOS));
@@ -545,18 +546,14 @@ function semConsultaAoAdvisor(e, s, projeto, cwd) {
 }
 
 /** B2 (s369, R-impeccable): o pronto com arquivo aprovado por revisao degradada (sem isolamento, sem navegador) tem
- *  de dizer isso numa linha "DEGRADADO: <motivo>". So vale a marca do arquivo ainda aprovado e tocado na sessao (o
- *  editado de novo perde a aprovacao, e quem cobra e a revisao que falta). ASCII (R5). */
+ *  de dizer isso numa linha "DEGRADADO: <motivo>", uma por motivo gravado. So vale a marca do arquivo ainda aprovado
+ *  e tocado na sessao (o editado de novo perde a aprovacao, e quem cobra e a revisao que falta). ASCII (R5). */
 function semAvisoDeDegradada(e, s, projeto) {
   const marcadas = s.revisoesDegradadas;
   if (!marcadas || typeof marcadas !== 'object' || Array.isArray(marcadas)) return null;
   if (projeto && projeto.portaoRevisao === false) return null;
-  const motivoDe = function (abs) {
-    const m = marcadas[abs];
-    return typeof m === 'string' && m.trim() ? m.trim() : 'motivo nao gravado';
-  };
   const msg = e.last_assistant_message;
-  if (!evidencia.analisar(msg).alegaSucesso || /^\s*DEGRADADO: \S/m.test(String(msg || ''))) return null;
+  if (!evidencia.analisar(msg).alegaSucesso) return null;
   const commit = require('./lib/commit.js');
   const cwd = config.raizDoProjeto(e.cwd);
   const ascii = require('./lib/escopo.js').ascii;
@@ -564,16 +561,32 @@ function semAvisoDeDegradada(e, s, projeto) {
   const casos = Object.keys(marcadas).filter(function (abs) {
     return commit.aprovado(s.revisadosAprovados, abs) && commit.aprovado(s.arquivosTocados, abs);
   });
-  if (!casos.length) return null;
-  const linhas = casos.slice(0, MAX_CITADOS).map(function (abs) {
-    return '  - "' + ascii(relativo(abs, cwd) || abs) + '": ' + ascii(motivoDe(abs));
+  const SEM_MOTIVO = 'motivo nao gravado';
+  const motivoDe = function (abs) {
+    const m = marcadas[abs];
+    const t = typeof m === 'string' ? ascii(m).trim() : '';
+    return solto(t) ? t : SEM_MOTIVO;
+  };
+  // acento, maiuscula, pontuacao e espaco nao contam: o motivo e o mesmo
+  const solto = function (t) { return ascii(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+  // o motivo inteiro, sozinho na linha ou entre `;`: "sem navegador no celular" nao diz "sem navegador"
+  const ditas = new Set();
+  for (const l of String(msg || '').split(/\r?\n/)) {
+    const d = /^\s*DEGRADADO: (\S.*)$/.exec(l);
+    if (d) [d[1]].concat(d[1].split(';')).forEach(function (p) { ditas.add(solto(p)); });
+  }
+  const faltam = casos.filter(function (abs) { return !ditas.has(solto(motivoDe(abs))); });
+  if (!faltam.length) return null;
+  const linhas = faltam.slice(0, MAX_CITADOS).map(function (abs) {
+    return '  - "' + ascii(relativo(abs, cwd) || abs) + '": ' + motivoDe(abs);
   });
-  if (casos.length > MAX_CITADOS) linhas.push('  - e mais ' + (casos.length - MAX_CITADOS));
+  if (faltam.length > MAX_CITADOS) linhas.push('  - e mais ' + (faltam.length - MAX_CITADOS));
+  const motivos = Array.from(new Set(faltam.map(motivoDe)));
   return ['sworn - portao de fecho: revisao degradada sem o aviso.', '',
     'Voce afirmou que esta pronto, e a revisao que aprovou estes arquivos foi degradada:'].concat(linhas, ['',
-    'Abra a resposta com a linha "DEGRADADO: <motivo>", uma por motivo (aqui:',
-    '"DEGRADADO: ' + ascii(motivoDe(casos[0])) + '"), para o dono saber o que a revisao nao viu.',
-    'Ou rode /sworn:review "<arquivo>" de novo, com os inspetores isolados, preparando sem --degradado.']).join('\n');
+    'Abra a resposta com estas linhas, uma por motivo, para o dono saber o que a revisao nao viu:'],
+  motivos.map(function (m) { return '"DEGRADADO: ' + m + '"'; }), [
+    'Ou rode /sworn:review "<arquivo>" de novo, com o inspetor isolado, preparando sem --degradado.']).join('\n');
 }
 
 /** D634: o motivo quando a prova existe mas o resultado dela nao sustenta a alegacao - o bloco colado mostra falha

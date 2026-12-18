@@ -206,7 +206,7 @@ function gravarNaAbertura(cwd, projeto, env) {
 /** Grava num arquivo ao lado e troca pelo nome: uma gravacao que falha no meio (disco cheio) deixa o arquivo como
  *  estava, nunca vazio ou pela metade. O do lado sai no erro, que segue para quem chamou. */
 function gravarInteiro(arquivo, conteudo) {
-  const novo = arquivo + '.novo';
+  const novo = arquivo + '.' + process.pid + '.novo'; // duas sessoes ao mesmo tempo nao dividem o arquivo do lado
   try {
     fs.writeFileSync(novo, conteudo, 'utf8');
     fs.renameSync(novo, arquivo);
@@ -269,4 +269,4 @@ function naLista(arquivo, chave, cwd, projeto) {
     'grava de novo neste projeto.';
 }
 
-module.exports = { FOLGA, limiarEmVigor, gravarNoClaude, gravarNoCodex, gravarPontos, gravarNaAbertura, gravarInteiro };
+module.exports = { FOLGA, RESERVA, JANELA, VARIAVEL, limiarEmVigor, gravarNoClaude, gravarNoCodex, gravarPontos, gravarNaAbertura, gravarInteiro };
