@@ -324,9 +324,8 @@ test('D396 n. 3: (Join-Path ...) como argumento do PowerShell e o caminho, nao o
   // tempo de CPU deste processo, nao o relogio: a suite cheia em paralelo inflava o relogio (2896 ms) sem conta a mais
   const t0 = process.cpuUsage();
   assert.ok(Array.isArray(estiloShell.alvosDeEstiloNoShell('x (Join-Path '.repeat(20000), null, { ferramenta: 'PowerShell' })));
-  const gasto = process.cpuUsage(t0);
-  const ms = (gasto.user + gasto.system) / 1000;
-  assert.ok(ms < 2000, 'gastou ' + Math.round(ms) + ' ms de CPU');
+  const ms = comum.cpuDesde(t0);
+  assert.ok(ms < 2000, 'gastou ' + ms + ' ms de CPU');
 });
 
 test('D396 n. 4: -InputObject leva valor e nao e o alvo', () => {
@@ -645,10 +644,10 @@ test('estiloShell.alvosDeEstiloNoShell: texto absurdo nao estoura nem trava (asp
     'echo x > ', '>', '>>', '<<', '<<<', '2>', '&>', 'tee', 'sed -i', 'cp', 'node -e', 'bash -c', 'Set-Content', '@\'', "@'\n",
     'a'.repeat(200000) + ' > b.css', 'echo ' + 'x > a.css; '.repeat(5000)];
   for (const c of casos) {
-    const t0 = Date.now();
+    const t0 = process.cpuUsage();
     const r = estiloShell.alvosDeEstiloNoShell(c, null, { ferramenta: 'Bash' });
     assert.ok(Array.isArray(r), 'nao devolveu lista para ' + JSON.stringify(c.slice(0, 40)));
-    assert.ok(Date.now() - t0 < 2000, 'demorou ' + (Date.now() - t0) + ' ms para ' + JSON.stringify(c.slice(0, 40)));
+    assert.ok(comum.cpuDesde(t0) < 2000, 'demorou ' + comum.cpuDesde(t0) + ' ms para ' + JSON.stringify(c.slice(0, 40)));
   }
 });
 

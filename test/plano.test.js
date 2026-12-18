@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const plano = require('../scripts/lib/plano.js');
+const comum = require('./lib/comum.js');
 
 const PLANO = [
   '# Plano',
@@ -182,9 +183,9 @@ test('N1: alegaEtapaConcluida e linear - 50 mil espacos/caracteres em todas as f
     'nao repetido': 'not '.repeat(10000) + 'completed x'
   };
   Object.keys(formas).forEach((nome) => {
-    const ini = performance.now();
+    const ini = process.cpuUsage();
     plano.alegaEtapaConcluida(formas[nome]);
-    const ms = performance.now() - ini;
+    const ms = comum.cpuDesde(ini);
     assert.ok(ms < 200, 'backtracking em "' + nome + '": ' + ms.toFixed(0) + ' ms');
   });
 });
@@ -501,10 +502,10 @@ test('L5-s108-1 (b): a cerca recuada num item de lista (4 espacos ou tab) segue 
 
 test('L5-s107-3 (b): a cerca sem par nao custa releitura - 60 mil linhas que abrem e nao fecham leem em tempo linear', { timeout: 20000 }, () => {
   const texto = '### Tarefa 1: a\n' + '``` a\n'.repeat(60000) + '- [ ] real';
-  const inicio = Date.now();
+  const inicio = process.cpuUsage();
   const t = plano.parseTarefas(texto);
   assert.deepStrictEqual(t.map((x) => x.abertos), [1]);
-  assert.ok(Date.now() - inicio < 3000, 'levou ' + (Date.now() - inicio) + ' ms');
+  assert.ok(comum.cpuDesde(inicio) < 3000, 'levou ' + comum.cpuDesde(inicio) + ' ms');
 });
 
 test('L5-s107-3 (c): a cerca de 4 crases fecha na de 4 mais abaixo, mesmo com uma de 3 no meio', () => {
@@ -773,6 +774,24 @@ test('item 6: estagio - sem plano, plano com caixa aberta, plano fechado; sem ca
   } finally {
     for (const d of [vazio, aberto, fechado, semCaixa, falta]) fs.rmSync(d, { recursive: true, force: true });
   }
+});
+
+test('0.101.1: o estagio e a caixaAberta nao contam o plano ativo de outra sessao, nem o registro com arquivo so de espacos', () => {
+  const escopo = '**Objetivo:** a onda. Plano: `q.md`\n## Dentro\n- src/**\n';
+  const d = tmp({ 'p.md': '- [ ] da outra\n', 'q.md': '- [ ] a minha\n', '.claude/sworn/escopo.md': escopo, '.claude/sworn/escopos/omni.md': escopo });
+  const daFrente = { estagio: 'aberto', arquivo: 'q.md', caixa: 'a minha' };
+  try {
+    plano.abrir(d, 'p.md', 'outra');
+    assert.strictEqual(plano.estagio(d, null, 'esta'), null, 'plano de outra sessao, sem frente');
+    assert.strictEqual(plano.caixaAberta(d, null, 'esta'), null);
+    assert.deepStrictEqual(plano.estagio(d, 'omni', 'esta'), daFrente, 'a frente vinculada vale');
+    assert.deepStrictEqual(plano.caixaAberta(d, 'omni', 'esta'), { arquivo: 'q.md', caixa: 'a minha' });
+    assert.strictEqual(plano.estagio(d, null, 'outra').arquivo, 'p.md', 'a dona do plano');
+    assert.strictEqual(plano.estagio(d, null).arquivo, 'p.md', 'sem a sessao, como antes');
+    fs.writeFileSync(path.join(d, '.claude/sworn/plano-ativo.json'), JSON.stringify({ arquivo: '  ', sessionId: 'outra' }));
+    assert.deepStrictEqual(plano.caixaAberta(d, null, 'esta'), { arquivo: 'q.md', caixa: 'a minha' }, 'arquivo so de espacos: a busca segue');
+    assert.strictEqual(plano.estagio(d, null, 'esta'), null, 'no estagio, registro torto: nao se sabe');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
 test('item 6: estagio - o que nao se le, o plano de outra frente e o de fora do projeto dao null, nao "sem plano"', () => {

@@ -834,7 +834,9 @@ test('D388: o hooks.json liga o portao-decisao.js no PreToolUse com o matcher As
   const g = grupos.filter((x) => x.matcher === 'AskUserQuestion');
   assert.strictEqual(g.length, 1, 'tem de haver um grupo PreToolUse para o AskUserQuestion');
   assert.deepStrictEqual(g[0].hooks.map((h) => path.basename(h.args[0])), ['portao-decisao.js']);
-  assert.ok(grupos.indexOf(g[0]) > grupos.findIndex((x) => x.matcher === 'Task|Agent'), 'o portao vem depois do Task|Agent');
+  // #35: o grupo tem de existir: sem ele, o -1 do findIndex passava em qualquer ordem
+  const agente = grupos.findIndex((x) => x.matcher === 'Task|Agent');
+  assert.ok(agente !== -1 && grupos.indexOf(g[0]) > agente, 'o portao vem depois do Task|Agent, que tem de existir');
 });
 
 // D454: o Git para Windows clona com core.autocrlf=true e o workflow chegava com CR em cada linha; o VS Code

@@ -9,6 +9,7 @@ const saude = require('../scripts/lib/saude.js');
 const fsT = require('node:fs');
 const osT = require('node:os');
 const pathT = require('node:path');
+const comum = require('./lib/comum.js');
 
 test('saude: sessao nova nao dispara nada', () => {
   const r = saude.avaliar({});
@@ -1192,9 +1193,9 @@ test('s336 ronda 2: adverbio, conectivo no meio da oracao, colagem sem fechament
   const enormes = ['<pasted_content id="1">x '.repeat(20000) + 'o contexto esta bom?',
     '<pasted_content'.repeat(20000) + ' o contexto esta bom?', '“'.repeat(100000) + ' o contexto esta bom?'];
   for (const p of enormes) {
-    const inicio = Date.now();
+    const inicio = process.cpuUsage();
     saude.perguntaSobreSaude(p);
-    assert.ok(Date.now() - inicio < 1000, 'demorou ' + (Date.now() - inicio) + ' ms em ' + p.length + ' caracteres');
+    assert.ok(comum.cpuDesde(inicio) < 1000, 'demorou ' + comum.cpuDesde(inicio) + ' ms em ' + p.length + ' caracteres');
   }
 });
 

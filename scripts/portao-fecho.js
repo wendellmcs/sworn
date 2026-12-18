@@ -379,7 +379,7 @@ function paradaSemDono(e, s, projeto, cwd) {
   if (declarada.libera || (s.paradaSemDono || 0) >= TETO_DA_PARADA) return null;
   let caixa = null;
   // fail-open: o plano que nao se le nao prende o turno (o anuncio do proximo passo ainda barra)
-  try { caixa = require('./lib/plano.js').caixaAberta(cwd, s.frente); } catch (err) { caixa = null; }
+  try { caixa = require('./lib/plano.js').caixaAberta(cwd, s.frente, e.session_id); } catch (err) { caixa = null; }
   const anuncia = anunciaOProximoPasso(msg);
   if (!caixa && !anuncia && !declarada.pedeChat) return null;
   s.paradaSemDono = (s.paradaSemDono || 0) + 1;

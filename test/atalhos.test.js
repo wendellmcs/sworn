@@ -8,6 +8,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const atalhos = require('../scripts/lib/atalhos.js');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const PADRAO = ['atalho', 'ponytail', 'shortcut'];
@@ -160,11 +161,11 @@ test('varrer, uma linha: linha longa com muito prefixo e aspa sem fecho termina 
   const aspas = "'a' ".repeat(100000) + '// atalho: x';
   // a aspa sem fecho e as iguais depois dela, todas escapadas: cada uma relida ate o fim seria o quadrado de novo
   const escapadas = '"' + '\\"'.repeat(150000) + ' // atalho: x';
-  const inicio = Date.now();
+  const inicio = process.cpuUsage();
   assert.strictEqual(umaLinha(longa, PADRAO), null);
   assert.deepStrictEqual(umaLinha(aspas, PADRAO), { oque: 'x', limite: null, gatilho: null });
   assert.deepStrictEqual(umaLinha(escapadas, PADRAO), { oque: 'x', limite: null, gatilho: null });
-  assert.ok(Date.now() - inicio < 5000, 'levou ' + (Date.now() - inicio) + ' ms');
+  assert.ok(comum.cpuDesde(inicio) < 5000, 'levou ' + comum.cpuDesde(inicio) + ' ms');
 });
 
 test('varrer: linha comecando em 1, pula binario e arquivo que nao leu', () => {

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.101.1 — o portão de commit acha a pasta certa, e cada sessão só responde pelo seu plano
+
+**Corrigido**
+
+- **O portão de commit segue a pasta guardada numa variável** (`scripts/lib/commit.js`). Em
+  `W="/outra/pasta"; git -C "$W" commit`, ele não sabia onde o commit rodava e cobrava a revisão de arquivos de outro
+  repositório. Agora lê o valor escrito no começo do comando. Na dúvida, segue cobrando tudo.
+- **O portão de commit entende o `popd` e o `cd` de dentro de um `bash -c`** (`scripts/lib/commit.js`). Depois de
+  `pushd /outra && npm test; popd`, ele ainda achava que o commit saía da outra pasta.
+- **Uma pasta que o portão não consegue saber não vira mais a do projeto** (`scripts/lib/commit.js`). `cd ~/..` e
+  `git -C "$X/.."` eram lidos como a pasta atual; agora ele cobra todos os arquivos.
+- **A sessão não é mais cobrada pelo plano que outra sessão abriu** (`scripts/lib/plano.js`, `scripts/portao-fecho.js`).
+  Com duas sessões no mesmo projeto, o fim do turno de uma parava por uma caixa aberta no plano da outra. Se a sessão
+  está ligada a uma frente, vale o plano dessa frente.
+- **A oferta do radar não chama mais de seu o plano de outra sessão** (`scripts/abrir-turno.js`).
+
+**Testes**
+
+- **A suíte cai menos com o computador ocupado.** Os testes que medem a velocidade do próprio código contam tempo de
+  processador, e não de relógio.
+
 ## 0.101.0 — o painel de sessões sai do plugin
 
 **Mudado**

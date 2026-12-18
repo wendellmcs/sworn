@@ -35,7 +35,9 @@ const shell = require('./estilo-shell.js');
 // (--no-pager, -p), ou levam o valor colado (`--git-dir=X`).
 const GLOBAL_COM_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
 // Os programas que trocam a pasta do shell; o PowerShell tem os dele (Set-Location e o apelido sl).
-const TROCA_PASTA = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl']);
+const TROCA_PASTA = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
+// o que roda texto no proprio shell: o cd de dentro dele vale para o que vem depois (no `bash -c`, nao)
+const NO_MESMO_SHELL = new Set(['eval', 'iex', 'invoke-expression']);
 
 /** As leituras do comando: [true] (PowerShell), [false] (bash) ou, sem ferramenta, as duas, a do bash primeiro. */
 function idiomas(ferramenta) {
@@ -72,24 +74,36 @@ function lerGit(cmd) {
   return o.i < a.length ? { sub: a[o.i].t, args: a.slice(o.i + 1), pastas: o.pastas } : null;
 }
 
-// as variaveis que o proprio shell muda no cd: nunca se expandem pelo ambiente do gancho
-const DO_SHELL = new Set(['PWD', 'OLDPWD']);
-// o comando `source` ou `.` no inicio de um comando simples: o roteiro lido muda variaveis sem o nome delas na linha
-const LE_ROTEIRO = /(?:^|[;&|(\n])\s*(?:source|\.)\s/;
+// as variaveis que o proprio shell muda (no cd, no read sem nome, a cada comando): nunca se expandem
+const DO_SHELL = new Set(['PWD', 'OLDPWD', 'REPLY', 'OPTARG', 'MAPFILE', '_']);
 // o texto rodado como codigo (eval, iex) monta uma atribuicao que a linha nao mostra: em qualquer lugar, todas cruas
 const RODA_TEXTO = /(?<![\w-])(?:eval|iex|invoke-expression)(?![\w-])/i;
+
+// uma atribuicao literal do bash no comeco do texto, sozinha no comando dela (`W="/a";`, `W=/a &&`, `W=/a` e a linha)
+const ATRIBUICAO = /^\s*([A-Za-z_]\w*)=(?:"([^"$`\\]+)"|'([^']+)'|([\w./:@%+,-]+))[ \t]*(?:;|&&|\r?\n)/;
+
+/** Pendencia #32: o valor que a fila de atribuicoes literais do comeco do comando da a `nome`, ou null. */
+function atribuidaNoComeco(comando, nome) {
+  let resto = comando;
+  for (let m = ATRIBUICAO.exec(resto); m; m = ATRIBUICAO.exec(resto)) {
+    if (m[1] === nome) return m[2] || m[3] || m[4];
+    resto = resto.slice(m[0].length);
+  }
+  return null;
+}
 
 /**
  * Pendencia #24 (s380): a variavel de ambiente da pasta (`$env:X` no PowerShell; `$X` e `${X}` no bash) pelo valor do
  * ambiente do gancho, que o Claude Code herda como o shell. Fica crua a que nao esta no ambiente (ou esta vazia), a
- * que o shell muda sozinho no cd (DO_SHELL), a de um comando que le roteiro (LE_ROTEIRO) ou roda texto como codigo
- * (RODA_TEXTO) e a que o comando pode
+ * que o shell muda sozinho no cd (DO_SHELL), a de um comando que roda texto como codigo (RODA_TEXTO) e a que o comando pode
  * atribuir (o valor dela so o shell sabe): o nome aparece fora de uma leitura dele (`X=`, `for X in`, `read X`,
  * `Set-Item env:X`), ou o PowerShell faz `$env:X =`. Sem repositorio ali, o portao cobra todos, como antes.
+ * Pendencia #32: a atribuida uma vez so, por literal, no comeco do comando (`W="/a"; git -C "$W" commit`), vale o
+ * literal. So no bash e no primeiro nivel (`raiz`): o `bash -c` de dentro nao herda a variavel sem export.
  * limite: o `'$X'` entre aspas simples do bash e literal, e aqui se expande (pasta com `$` no nome nao se usa).
  */
-function comAmbiente(p, ps, comando) {
-  if (p.indexOf('$') === -1 || LE_ROTEIRO.test(comando) || RODA_TEXTO.test(comando)) return p;
+function comAmbiente(p, ps, comando, raiz) {
+  if (p.indexOf('$') === -1 || RODA_TEXTO.test(comando)) return p;
   const re = ps ? /\$\{?env:([A-Za-z_]\w*)\}?/gi : /\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g;
   // as aspas e o escape (\ no bash, ` no PowerShell) saem antes de contar: `X"Y"=` e `X\Y=` atribuem a XY
   const sem = comando.replace(ps ? /["'`]/g : /["'\\]/g, '');
@@ -99,7 +113,10 @@ function comAmbiente(p, ps, comando) {
     // toda aparicao do nome contra so as leituras dele ($X, ${X}, $env:X): a sobra e uma atribuicao possivel
     const aparicoes = (sem.match(new RegExp('(?<!\\w)' + nome + '(?!\\w)', f)) || []).length;
     const leituras = (sem.match(new RegExp(ps ? '\\$\\{?env:' + nome + '(?!\\w)' : '\\$\\{?' + nome + '(?!\\w)', f)) || []).length;
-    if (DO_SHELL.has(ps ? nome.toUpperCase() : nome) || aparicoes > leituras ||
+    if (DO_SHELL.has(ps ? nome.toUpperCase() : nome)) return todo;
+    const literal = !ps && raiz && aparicoes === leituras + 1 ? atribuidaNoComeco(comando, nome) : null;
+    if (literal !== null) return literal;
+    if (aparicoes > leituras ||
         (ps && new RegExp('\\$\\{?env:' + nome + '\\}?\\s*=', 'i').test(sem))) return todo;
     const v = process.env[nome];
     return typeof v === 'string' && v !== '' ? v : todo;
@@ -134,27 +151,63 @@ function alvoDoCd(args, ps) {
  * nao conta; L2-s103-10: `-C a -C b` e a/b; L2-s103-09: `-C ""` nao muda a pasta, como no git); sem nenhum, null.
  * `cd -` volta: no bash, a pasta do cd anterior (dois `cd -` voltam ao ponto); no PowerShell, um passo atras na
  * historia (dois `cd -` voltam dois passos). Sem cd anterior no comando, a pasta de antes e a do shell (null).
- * limite: o shell guarda a pasta de antes entre comandos; aqui ela comeca na do shell a cada comando.
+ * O `popd` volta para a pasta de antes do `pushd`, e o cd de dentro de um `bash -c` acaba com ele.
+ * limite: o shell guarda a pasta de antes entre comandos; aqui ela comeca na do shell a cada comando. O cd de dentro
+ * de `( )` e de `$( )` ainda vale para o que vem depois (o leitor do shell nao marca o subshell).
  */
 function chamadaNoIdioma(comando, ps, sub) {
-  let cd = null;
-  const historia = []; // as pastas de antes, a mais recente no fim; o bash so olha a ultima
-  for (const cmd of shell.comandosSimples(comando, ps)) {
+  // historia: as pastas de antes, a mais recente no fim (o bash so olha a ultima); pilha: a do pushd
+  let s = { cd: null, historia: [], pilha: [] };
+  const fora = []; // o estado de cada nivel de fora do comando de agora
+  let mesmoShell = false; // o comando de antes roda o texto dele no proprio shell (eval)?
+  const simples = shell.comandosSimples(comando, ps);
+  // o roteiro lido por `source` ou `.` muda variaveis sem o nome delas na linha: com ele, nenhuma se expande
+  const leRoteiro = simples.some(function (c) { const p = shell.programa(c); return !!p && (p.nome === 'source' || p.nome === '.'); });
+  for (const cmd of simples) {
+    while (fora.length > cmd.profundidade) s = fora.pop();
+    if (fora.length < cmd.profundidade) {
+      fora.push(s);
+      if (!mesmoShell) s = { cd: s.cd, historia: s.historia.slice(), pilha: [] };
+    }
     const prog = shell.programa(cmd);
+    mesmoShell = !!prog && NO_MESMO_SHELL.has(prog.nome);
     if (!prog) continue;
+    const noAmbiente = function (p) { return leRoteiro ? p : comAmbiente(p, cmd.ps, comando, !cmd.profundidade); };
+    const empilha = prog.nome === 'pushd' || prog.nome === 'push-location';
+    const desempilha = prog.nome === 'popd' || prog.nome === 'pop-location';
+    if ((empilha || desempilha) && !cmd.ps && prog.args.some(function (a) { return /^[+-]./.test(a.t); })) {
+      // `popd +1`, `pushd -n`: a pilha muda por numero, e ela nao se segue ('~' = nao se sabe, o portao cobra tudo)
+      s.historia.push('~');
+      s.cd = '~';
+      s.pilha = s.pilha.map(function () { return '~'; });
+      if (empilha) s.pilha.push('~'); // o `pushd -n /b` guarda mais uma
+      continue;
+    }
+    if (desempilha) {
+      if (s.pilha.length) { s.historia.push(s.cd); s.cd = s.pilha.pop(); }
+      continue;
+    }
     if (TROCA_PASTA.has(prog.nome)) {
       const alvo = alvoDoCd(prog.args, cmd.ps);
+      const antes = s.cd;
+      if (empilha && !prog.args.length) {
+        // sem pasta: o bash troca com o topo da pilha; o PowerShell so empilha a de agora
+        if (!cmd.ps && s.pilha.length) { s.historia.push(antes); s.cd = s.pilha.pop(); s.pilha.push(antes); }
+        if (cmd.ps) s.pilha.push(antes);
+        continue;
+      }
       if (alvo === '-') {
-        const volta = historia.length ? historia.pop() : null;
-        if (!cmd.ps) historia.push(cd); // no bash, a de agora vira a de antes (OLDPWD)
-        cd = volta;
-      } else if (alvo !== null) { historia.push(cd); cd = juntar(cd, comAmbiente(alvo, cmd.ps, comando)); }
+        const volta = s.historia.length ? s.historia.pop() : null;
+        if (!cmd.ps) s.historia.push(s.cd); // no bash, a de agora vira a de antes (OLDPWD)
+        s.cd = volta;
+      } else if (alvo !== null) { s.historia.push(s.cd); s.cd = juntar(s.cd, noAmbiente(alvo)); }
+      if (empilha) s.pilha.push(antes);
       continue;
     }
     const g = lerGit(cmd);
     if (!g || g.sub !== sub) continue;
-    let pasta = cd;
-    for (const p of g.pastas) if (p !== '') pasta = juntar(pasta, comAmbiente(p, cmd.ps, comando));
+    let pasta = s.cd;
+    for (const p of g.pastas) if (p !== '') pasta = juntar(pasta, noAmbiente(p));
     g.pasta = pasta;
     return g;
   }
@@ -269,9 +322,11 @@ function pastaDoComando(comando, ferramenta, sub) {
 /**
  * A `pasta` do comando (a do `pastaDoComando`) no disco, a partir do `cwd`; sem ela, o proprio `cwd`. H12d: o `/c/...`
  * do Git Bash e `C:/...` no projeto num disco do Windows; o path.resolve sozinho o leria como `C:\c\...`.
+ * A pasta que so o shell sabe (`~`, `$X`, crase) vira `<cwd>/~`, que nao existe: com `..` ela cairia no proprio `cwd`.
  */
 function pastaNoDisco(pasta, cwd) {
-  return pasta ? path.resolve(cwd, shell.caminhoDoShell(pasta, cwd)) : cwd;
+  if (!pasta) return cwd;
+  return path.resolve(cwd, /^~/.test(pasta) || INCERTA.test(pasta) ? '~' : shell.caminhoDoShell(pasta, cwd));
 }
 
 /**

@@ -180,7 +180,7 @@ io.blindar(function () {
       // cala: sai so a oferta.
       try {
         const planoLib = require('./lib/plano.js');
-        const linha = planoLib.linhaDoEstagio(planoLib.estagio(config.raizDoProjeto(e.cwd || process.cwd()), frenteDoTurno));
+        const linha = planoLib.linhaDoEstagio(planoLib.estagio(config.raizDoProjeto(e.cwd || process.cwd()), frenteDoTurno, e.session_id));
         if (linha) avisos.push(linha);
       } catch (err) { /* sem a linha do estagio */ }
     }

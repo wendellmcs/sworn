@@ -1906,6 +1906,9 @@ test('item 6 (D957): a oferta leva a linha do estagio, lida do disco: sem plano,
     const ab = abrirComPrompt(dir, 'oe2', 'quero adicionar uma função de exportar').hookSpecificOutput.additionalContext;
     assert.match(ab, /sworn \(estagio do pedido\): o plano desta sessao, p\.md, tem caixa aberta: "item 2, a busca"/);
     assert.ok(/^[\x20-\x7E\n]+$/.test(ab), 'additionalContext tem de ser ASCII: ' + JSON.stringify(ab));
+    // #28: o plano registrado por outra sessao nao e o plano desta
+    escrever(dir, '.claude/sworn/plano-ativo.json', JSON.stringify({ arquivo: 'p.md', sessionId: 'outra' }));
+    assert.doesNotMatch(abrirComPrompt(dir, 'oe5', 'quero adicionar uma função de exportar').hookSpecificOutput.additionalContext, /estagio do pedido/);
     // so com a oferta: o 2o pedido da sessao nao traz nada, e o relato de bug nao traz o estagio
     assert.strictEqual(abrirComPrompt(dir, 'oe2', 'quero adicionar uma funcionalidade de busca'), null);
     assert.deepStrictEqual(abrirComPrompt(dir, 'oe3', 'o botão parou de funcionar'), SO_A_ROTA_DE_DEFEITO);
@@ -2554,6 +2557,7 @@ test('D503 T6: controles - com a chave (ate vazia), sem projeto.json ou com proj
 // 2.1.323 (a primeira que le o campo), declarar `engines["claude-code"]` no plugin.json com essa versao.
 // H11e (D912): nenhum gancho leva `onFailure` - o R6 (portao que falha, libera) ja vira excecao em saida 0, e o
 // "block" so pegaria o script ausente e o tempo estourado, barrando toda ferramenta da sessao.
+const CAMPOS_DO_GANCHO = new Set(['type', 'command', 'args', 'timeout', 'async', 'statusMessage']);
 test('hooks.json: cada evento chama os scripts certos, com o matcher, a ordem e o timeout de hoje', () => {
   const hooks = JSON.parse(fs.readFileSync(path.join(RAIZ, 'hooks', 'hooks.json'), 'utf8')).hooks;
   const mapa = {};
@@ -2562,7 +2566,11 @@ test('hooks.json: cada evento chama os scripts certos, com o matcher, a ordem e 
       return [g.matcher || ''].concat(g.hooks.map(function (h) {
         assert.strictEqual(h.type + ' ' + h.command, 'command node', evento);
         assert.strictEqual(h.onFailure, undefined, evento + ' ' + h.args[0] + ': onFailure contra o R6 (D912)');
-        assert.ok(fs.existsSync(h.args[0].replace('${CLAUDE_PLUGIN_ROOT}', RAIZ)), h.args[0]);
+        // #34: um argumento a mais ou um campo novo (o `if` cala o gancho) mudam a fiacao sem mudar o mapa
+        assert.strictEqual(h.args.length, 1, evento + ': argumento a mais em ' + h.args.join(' '));
+        assert.deepStrictEqual(Object.keys(h).filter(function (k) { return !CAMPOS_DO_GANCHO.has(k); }), [], evento + ' ' + h.args[0]);
+        // a raiz entra por funcao: como texto, o `$$` e o `$&` de um caminho seriam comandos do replace
+        assert.ok(fs.existsSync(h.args[0].replace('${CLAUDE_PLUGIN_ROOT}', function () { return RAIZ; })), h.args[0]);
         return path.basename(h.args[0]) + ' ' + h.timeout + (h.async === true ? ' async' : '');
       }));
     });

@@ -11,6 +11,7 @@ const { spawnSync } = require('node:child_process');
 
 const RAIZ = path.join(__dirname, '..');
 const entrega = require('../scripts/lib/entrega-pedida.js');
+const comum = require('./lib/comum.js');
 
 // ---------------------------------------------------------------- o pedido no briefing
 
@@ -50,9 +51,9 @@ test('entrega: o que nao e pedido de arquivo fica de fora', () => {
 test('entrega: o briefing enorme se le em tempo linear (o gancho tem 10 s)', () => {
   for (const texto of ['Grave ' + ' '.repeat(200000) + 'x', 'Grave ' + 'a'.repeat(200000) + '`',
     ('. Grave `' + 'b'.repeat(50)).repeat(5000)]) {
-    const inicio = Date.now();
+    const inicio = process.cpuUsage();
     entrega.caminhosPedidos(texto);
-    const ms = Date.now() - inicio;
+    const ms = comum.cpuDesde(inicio);
     assert.ok(ms < 1000, 'levou ' + ms + ' ms em ' + texto.length + ' caracteres');
   }
 });

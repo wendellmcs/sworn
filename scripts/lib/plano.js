@@ -942,19 +942,22 @@ function notaViva(anterior, mtime, turnos) {
  * quando nao se sabe: o plano-ativo.json ou o arquivo do escopo existe e nao se le, o plano e de outra frente (uma ou
  * varias) ou fica fora do projeto, o plano nao se le, passa do teto ou nao tem caixa nenhuma.
  */
-function estagio(cwd, frente) {
-  return lerEstagio(cwd, frente, true);
+function estagio(cwd, frente, sessionId) {
+  return lerEstagio(cwd, frente, true, sessionId);
 }
 
 /** O corpo do `estagio` e da `caixaAberta`. Com `ativoTortoNaoSei`, o plano-ativo.json presente que nao se le da
  *  null (D442/10, como a linhaDoPlanoDaSessao); sem ele, a busca cai na frente e no escopo.md, como o portao do fecho
- *  sempre fez (s369). */
-function lerEstagio(cwd, frente, ativoTortoNaoSei) {
+ *  sempre fez (s369). Pendencia #28: com o plano ativo registrado por outra sessao que nao `sessionId`, so conta o
+ *  plano da frente vinculada a esta; sem frente, null (o escopo.md da raiz tambem pode ser da outra). */
+function lerEstagio(cwd, frente, ativoTortoNaoSei, sessionId) {
   let arquivo = null;
   const ativo = lerAtivo(cwd);
-  if (ativo && typeof ativo.arquivo === 'string' && ativo.arquivo) {
+  const deOutra = sessionId !== undefined && donoOutro(ativo, sessionId);
+  if (deOutra && !frente) return null;
+  if (!deOutra && ativo && typeof ativo.arquivo === 'string' && ativo.arquivo.trim()) {
     arquivo = ativo.arquivo;
-  } else if (ativoTortoNaoSei && fs.existsSync(path.join(cwd, ATIVO))) {
+  } else if (ativoTortoNaoSei && !deOutra && fs.existsSync(path.join(cwd, ATIVO))) {
     return null;
   } else {
     const achado = acharPlanoDaFrente(cwd, frente || null);
@@ -988,8 +991,8 @@ function lerEstagio(cwd, frente, ativoTortoNaoSei) {
 /** s369 (A6, P1 do dono): a 1a caixa aberta (`- [ ]`) do plano da sessao, `{ arquivo, caixa }`, ou null (sem plano,
  *  plano que nao se le, ou nenhuma caixa aberta: sem cobranca). A busca e a leitura sao as do `estagio`, menos uma:
  *  com o plano-ativo.json torto, a cobranca segue pelo plano da frente ou do escopo.md, como antes do item 6. */
-function caixaAberta(cwd, frente) {
-  const e = lerEstagio(cwd, frente, false);
+function caixaAberta(cwd, frente, sessionId) {
+  const e = lerEstagio(cwd, frente, false, sessionId);
   return e && e.estagio === 'aberto' ? { arquivo: e.arquivo, caixa: e.caixa } : null;
 }
 

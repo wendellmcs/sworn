@@ -891,11 +891,7 @@ test('D387/contagem: com e sem mesmos, secas, encerrar, motivo, novos, placar e 
 // 0.5.2 (D396): P2 n. 23, 24, 37, 38 e 41 do plano secao 2.1
 // ---------------------------------------------------------------------------------------------
 
-/** Tempo de CPU deste processo, em ms, desde `t0` (de process.cpuUsage()): o relogio inflava com a maquina ocupada. */
-function cpuDesde(t0) {
-  const g = process.cpuUsage(t0);
-  return Math.round((g.user + g.system) / 1000);
-}
+const { cpuDesde } = require('./lib/comum.js');
 
 test('D396 n. 23: muitos achados no mesmo arquivo nao viram conta quadratica, e os pares seguem os mesmos', () => {
   // 30.000 P1 a 20 linhas um do outro: nenhum par; antes, 9e8 comparacoes (medido: 20 s de CPU; hoje, 0,7 s)

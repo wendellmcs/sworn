@@ -63,7 +63,7 @@ test('#24: pastaDoComando expande $env:X (PowerShell) e $X/${X} (bash); a descon
     assert.strictEqual(commit.pastaDoComando('git -C ${SWORN_T24}/rep commit', 'Bash'), 'C:\\tmp24/rep');
     // a desconhecida fica crua (o portao nao acha repositorio e cobra todos); a atribuida no comando tambem
     assert.strictEqual(commit.pastaDoComando('cd $SWORN_NAO_HA_24/r && git commit', 'Bash'), '$SWORN_NAO_HA_24/r');
-    assert.strictEqual(commit.pastaDoComando('SWORN_T24=/x; cd $SWORN_T24 && git commit', 'Bash'), '$SWORN_T24');
+    assert.strictEqual(commit.pastaDoComando('true; SWORN_T24=/x; cd $SWORN_T24 && git commit', 'Bash'), '$SWORN_T24');
     assert.strictEqual(commit.pastaDoComando('$env:SWORN_T24 = "D:\\y"; Set-Location $env:SWORN_T24; git commit', 'PowerShell'),
       '$env:SWORN_T24');
     // s380 ronda 1: a atribuida por outro jeito (for, read, printf -v, Set-Item) tambem fica crua
@@ -93,6 +93,65 @@ test('#24: pastaDoComando expande $env:X (PowerShell) e $X/${X} (bash); a descon
   comVariavel('SWORN_T24', '', function () {
     assert.strictEqual(commit.pastaDoComando('cd "$SWORN_T24/rep" && git commit', 'Bash'), '$SWORN_T24/rep');
   });
+});
+
+// pendencia #32: os dois comandos barrados de 2026-12-16, em que a pasta vem de variavel atribuida no proprio comando
+test('#32: pastaDoComando resolve a variavel que o comando atribui uma vez, por literal, no comeco; o resto fica cru', () => {
+  const p = (c, f) => commit.pastaDoComando(c, f || 'Bash');
+  comVariavel('W', 'C:\\velha', function () {
+    for (const [c, pasta] of [
+      ['W="C:/p/sworn/.claude/worktrees/v1"; git -C "$W" add -A && git -C "$W" commit -F m.txt', 'C:/p/sworn/.claude/worktrees/v1'],
+      ['E=C:/Temp/exp; git -C $E commit -q -m x', 'C:/Temp/exp'],
+      ["W='C:\\a b' && cd \"$W/sub\" && git commit", 'C:\\a b/sub'],
+      ['A=/x\nW=/y\ngit -C "${W}" commit', '/y'],
+      ['W=../irmao; cd a && git -C "$W" commit', 'a/../irmao']
+    ]) assert.strictEqual(p(c), pasta, c);
+    // a duvida fica crua: dois valores, valor montado, so para um comando, em subshell, depois de outro comando, vazio
+    for (const c of ['W=/a; W=/b; git -C "$W" commit', 'W=/a; read W; git -C "$W" commit', 'W=/a; W+=b; git -C "$W" commit',
+      'W="$X/a"; git -C "$W" commit', 'W=$(pwd); git -C "$W" commit', 'W=`pwd`; git -C "$W" commit', 'W=~/a; git -C "$W" commit',
+      'W=C:\\a; git -C "$W" commit', 'W=/a git -C "$W" commit', 'W=/a & git -C "$W" commit', 'W=/a | git -C "$W" commit',
+      'false && W=/a; git -C "$W" commit', 'W=/a; . x.sh; git -C "$W" commit', 'W=/a; eval "$Z"; git -C "$W" commit',
+      'W=/a; if [ -f x ]; then source x; fi; git -C "$W" commit', 'W=/a; { . ./x; }; git -C "$W" commit',
+      'W=/a; case 1 in 1) source x;; esac; git -C "$W" commit', 'W=/a; X=1 source x; git -C "$W" commit',
+      'W=""; git -C "$W" commit', 'W=/a"b"; git -C "$W" commit'
+    ]) assert.strictEqual(p(c), '$W', c);
+    // o shell de dentro nao herda a variavel sem export; o read sem nome e o select gravam em REPLY
+    assert.strictEqual(p("W=/a; bash -c 'git -C \"$W\" commit'"), '$W');
+    assert.strictEqual(p('REPLY=/a; read -r; git -C "$REPLY" commit'), '$REPLY');
+    // no PowerShell `W="/a"` nao atribui: o $env:W segue cru
+    assert.strictEqual(p('W="/a"; git -C "$env:W" commit', 'PowerShell'), '$env:W');
+  });
+  assert.strictEqual(p('W="/a"; git -C "$W" commit', 'PowerShell'), '$W');
+});
+
+test('0.101.1: o popd volta o pushd, e o cd de dentro do bash -c nao sai dele (o do eval sai)', () => {
+  for (const [c, pasta, f] of [
+    ['pushd /o && npm test; popd; git commit', null], ['cd /a; pushd b; popd; git commit', '/a'],
+    ['pushd /a; pushd /b; popd; git commit', '/a'], ['popd; git commit', null], ['cd /a; popd; git commit', '/a'],
+    ['pushd /a; cd /b; popd; git commit', null], ['pushd /a; pushd /b; pushd; git commit', '/a'],
+    ['Push-Location C:/o; Pop-Location; git commit', null, 'PowerShell'], ['Push-Location C:/o; git commit', 'C:/o', 'PowerShell'],
+    ["bash -c 'cd /o && npm test'; git commit", null], ["cd /a; bash -c 'cd b && git commit'", '/a/b'],
+    ["bash -c 'cd /o; bash -c \"cd /p\"; git commit'", '/o'], ["bash -c 'cd /o'; bash -c 'git commit'", null],
+    ["eval 'cd /o'; git commit", '/o'], ['pushd /a; popd; cd -; git commit', '/a'],
+    ["cd /a; bash -c 'cd /b; cd /c'; cd -; git commit", null],
+    // a pilha girada ou mexida por numero (+1, -n) nao se segue: ~, onde o portao nao acha repositorio e cobra tudo
+    ['pushd /a; pushd /b; popd +1; git commit', '~'], ['pushd /a; pushd +1; git commit', '~'],
+    ['pushd /a; popd -n; popd; git commit', '~'], ['pushd /a; popd +1; cd -; git commit', '~'],
+    ['pushd -n /b; cd /a; popd; git commit', '~'], ['pushd /b; popd -n; popd; cd /c; popd; git commit', '/c'],
+    ['pushd /a; popd -n; cd /c; git commit', '/c'], ['Push-Location C:/o; Pop-Location -PassThru; git commit', null, 'PowerShell'],
+    ['cd C:/a; Push-Location; cd C:/b; Pop-Location; git commit', 'C:/a', 'PowerShell']
+  ]) assert.strictEqual(commit.pastaDoComando(c, f || 'Bash'), pasta, c);
+});
+
+test('0.101.1: a pasta que nao se sabe (~, $X, crase) nunca vira a do projeto, nem com ..', () => {
+  const base = path.resolve('projeto');
+  for (const c of ['cd ~/..; git commit', 'pushd /a; pushd /b; popd +1; cd ..; git commit', 'git -C "$NAO_EXISTE_W/.." commit',
+    'cd `x`; cd ..; git commit']) {
+    assert.strictEqual(commit.pastaNoDisco(commit.pastaDoComando(c, 'Bash'), base), path.join(base, '~'), c);
+  }
+  assert.strictEqual(commit.pastaNoDisco('a/..', base), base);
+  assert.strictEqual(commit.pastaNoDisco('a~b', base), path.join(base, 'a~b'));
+  assert.strictEqual(commit.pastaNoDisco(null, base), base);
 });
 
 test('#24 (s380 ronda 1): $PWD e $OLDPWD sao do shell, que o cd muda; ficam crus', () => {

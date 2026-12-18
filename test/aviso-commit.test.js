@@ -97,9 +97,9 @@ test('aviso do commit: a linha patologica nao trava o gancho (sem volta atras qu
     '/*'.repeat(50000), 'assert '.repeat(20000), 't '.repeat(50000), 'a'.repeat(100000), '# '.repeat(50000), 'skip: '.repeat(20000)];
   const d = diffDe('test/x.test.js', 1, longas, longas.map((l) => l + 'x'));
   // o teto e largo de proposito (a maquina carregada nao reprova): a volta atras quadratica nessas linhas leva minutos
-  const ini = Date.now();
+  const ini = process.cpuUsage();
   aviso.achar({ diffs: [d], novos: [{ arquivo: 'src/n.py', texto: longas.join('\n') }] });
-  const ms = Date.now() - ini;
+  const ms = comum.cpuDesde(ini);
   assert.ok(ms < 5000, 'levou ' + ms + ' ms');
 });
 

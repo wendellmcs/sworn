@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const idioma = require('../scripts/lib/idioma.js');
-const { pasta, rodar } = require('./lib/comum.js');
+const { pasta, rodar, cpuDesde } = require('./lib/comum.js');
 
 const PT = 'Preciso que você veja isso agora, porque ainda não está como eu pedi e tem que ficar pronto hoje.';
 const EN = 'I fixed the gate and the tests pass; this is what changed in the code, and it should work for you now.';
@@ -58,9 +58,9 @@ test('R3d: detectar diz pt ou en pelas palavras frequentes; curto, misturado ou 
   assert.strictEqual(idioma.detectar('Você viu que o log diz gracias e não está como eu pedi para hoje?'), 'pt');
   assert.strictEqual(idioma.detectar('Você pode ver isso? Não está como eu pedi, mas já tem quase tudo pronto para hoje.'), 'pt');
   // o texto colado enorme (sem espaco nem barra) nao trava: so o comeco conta
-  const inicio = Date.now();
+  const inicio = process.cpuUsage();
   assert.strictEqual(idioma.detectar(PT + ' ' + 'a'.repeat(300000)), 'pt');
-  assert.ok(Date.now() - inicio < 2000, 'demorou ' + (Date.now() - inicio) + ' ms');
+  assert.ok(cpuDesde(inicio) < 2000, 'demorou ' + cpuDesde(inicio) + ' ms');
 });
 
 test('R3d: ultimaResposta acha o ultimo texto do assistente, pulando o uso de ferramenta e o subagente', () => {
@@ -107,9 +107,9 @@ test('R3d: aviso sai so quando o idioma do dono e o da ultima resposta diferem',
   assert.strictEqual(idioma.aviso(marca + resumo, emPortugues), null, 'a marca colada na frase');
   assert.strictEqual(idioma.aviso('\n  ' + comMarca + resumo, emPortugues), null, 'a marca com espaco antes');
   // a marca seguida de muitas linhas sem a frase: a busca e linear (a quadratica levava segundos com 60 mil quebras)
-  const inicio = Date.now();
+  const inicio = process.cpuUsage();
   assert.strictEqual(idioma.aviso(marca + '\n'.repeat(60000), emPortugues), null);
-  assert.ok(Date.now() - inicio < 1000, 'a marca com 60 mil quebras levou ' + (Date.now() - inicio) + ' ms');
+  assert.ok(cpuDesde(inicio) < 1000, 'a marca com 60 mil quebras levou ' + cpuDesde(inicio) + ' ms');
   // a frase citada no meio da mensagem do dono nao e o resumo: o aviso segue
   assert.match(idioma.aviso(EN + ' This session is being continued from a previous conversation that ran out of context.',
     emPortugues), /o dono escreve em ingles/);

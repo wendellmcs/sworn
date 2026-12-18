@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const escopo = require('../scripts/lib/escopo.js');
+const comum = require('./lib/comum.js');
 
 function projetoTmp(arquivos) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-escopo-frente-'));
@@ -59,9 +60,9 @@ test('L2-s103-12: a crase fecha na mesma quantidade que abriu', () => {
   assert.deepStrictEqual(d('- ``a`'), ['a']);
   assert.deepStrictEqual(d('- ```a``'), ['a']);
   // uma linha longa de crases sem fecho nao trava o parser
-  const t0 = Date.now();
+  const t0 = process.cpuUsage();
   d('- ' + '`'.repeat(40000));
-  assert.ok(Date.now() - t0 < 1000, 'a linha de crases levou ' + (Date.now() - t0) + ' ms');
+  assert.ok(comum.cpuDesde(t0) < 1000, 'a linha de crases levou ' + comum.cpuDesde(t0) + ' ms');
 });
 
 // L2-s103-14: o `dentro` que nao e lista nao derruba o aviso.

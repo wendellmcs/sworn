@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const inv = require('../scripts/lib/inventario-tela.js');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 
@@ -151,13 +152,13 @@ test('E3 item 4: a dispensa so vale dentro de comentario, e o motivo vai ate o f
     ['id:b', longo], ['id:c', longo]], 'a chave no motivo nao o corta; o fim do comentario sim');
   assert.deepStrictEqual(d.invalidas, [{ item: 'id:d', motivo: 'curto', linha: 6 }], 'a linha conta dentro do comentario');
   // O comentario que nao fecha vai ate o fim do texto: muitos <!-- soltos se leem em tempo linear.
-  const t0 = Date.now();
+  const t0 = process.cpuUsage();
   // (Com o comentario sem fim que volta a cada `<!--`, os 100 mil levam ~10 s; lidos ate o fim, ~1 ms.)
   for (const solto of ['<!--', '/* ']) { // o espaco: '/*/*' ja traz um '*/' que fecha
     const r = inv.montar({ head: solto.repeat(100000), trabalho: solto.repeat(100000) });
     assert.strictEqual(r.total, 0);
   }
-  assert.ok(Date.now() - t0 < 3000, 'levou ' + (Date.now() - t0) + ' ms');
+  assert.ok(comum.cpuDesde(t0) < 3000, 'levou ' + comum.cpuDesde(t0) + ' ms');
   // O `//` logo depois de `:` e URL, nao comentario: o marcador no texto depois dela nao dispensa.
   assert.strictEqual(inv.dispensas('<p>veja http://x sworn-dispensa: id:a -- ' + longo + '</p>').validas.size, 0);
 });
@@ -184,10 +185,10 @@ test('E3 item 4: o fecho confere os mantidos, conta o que o teto cortou e diz a 
 
 test('E3 item 4: o arquivo com milhares de tags se le em tempo linear', () => {
   const grande = Array.from({ length: 40000 }, (_, i) => '<div id="i' + i + '"></div>').join('\n');
-  const t = Date.now();
+  const t = process.cpuUsage();
   const r = inv.montar({ head: grande, trabalho: grande });
   assert.strictEqual(r.mantidos, 40000);
-  const ms = Date.now() - t;
+  const ms = comum.cpuDesde(t);
   assert.ok(ms < 5000, 'levou ' + ms + ' ms');
 });
 

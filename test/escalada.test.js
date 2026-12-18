@@ -11,6 +11,7 @@ const { spawnSync } = require('node:child_process');
 
 const RAIZ = path.join(__dirname, '..');
 const escalada = require('../scripts/lib/escalada.js');
+const comum = require('./lib/comum.js');
 
 const ESCADA = ['busca-rapida', 'tarefas-simples', 'desenvolvedor', 'arquiteto'];
 const PROJETO = { agentes: { escada: ESCADA } };
@@ -50,9 +51,9 @@ test('escalada: o marcador le linha enorme em tempo linear (o gancho tem 10 s)',
     'ESCALAR: desenvolvedor - a' + '`'.repeat(60000) + 'x',
     'ESCALAR:' + '_'.repeat(60000) + 'x'
   ]) {
-    const inicio = Date.now();
+    const inicio = process.cpuUsage();
     escalada.marcador(linha);
-    const ms = Date.now() - inicio;
+    const ms = comum.cpuDesde(inicio);
     assert.ok(ms < 1000, 'o marcador levou ' + ms + ' ms numa linha de ' + linha.length + ' caracteres');
   }
   assert.strictEqual(escalada.marcador('ESCALAR: desenvolvedor - ' + 'x'.repeat(5000)).motivo.length, 300,

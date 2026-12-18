@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const harness = require('../scripts/lib/harness.js');
+const comum = require('./lib/comum.js');
 
 // Pedido 6 (D752): as entradas reais gravadas na sonda das sessoes 269-271 (Etapas 1 e 1b do plano proprio),
 // sanitizadas (C:\dev\proj, C:\dev\conta). Nome do arquivo: <harness>-<evento>[-<ferramenta>].json.
@@ -187,10 +188,10 @@ test('harness: o patch no shell guarda o apostrofo, desfaz o printf inteiro e co
   // Revisao cega da D770, ronda 1: com a quebra CRLF real, o \r no fim da linha nao segura a aspa no caminho.
   assert.deepStrictEqual(cmd('apply_patch "*** Begin Patch\r\n*** Delete File: segredos/chave.env"\r\necho ok'),
     ['segredos/chave.env']);
-  const inicio = Date.now();
+  const inicio = process.cpuUsage();
   const longo = cmd("@'\n*** Begin Patch\n*** Delete File: x" + ' '.repeat(40000) + "y\n*** End Patch\n" +
     "'@ | apply_patch");
-  assert.ok(Date.now() - inicio < 250, `corte levou ${Date.now() - inicio} ms`);
+  assert.ok(comum.cpuDesde(inicio) < 250, `corte levou ${comum.cpuDesde(inicio)} ms`);
   assert.strictEqual(longo.length, 1);
 });
 

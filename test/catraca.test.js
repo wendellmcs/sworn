@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const catraca = require('../scripts/lib/catraca.js');
+const comum = require('./lib/comum.js');
 
 /**
  * B7 - "quando o teste me atrapalha, eu tenho vontade de mexer no medidor".
@@ -308,10 +309,10 @@ test('D429/3 cat-5: o que ja conferia nao muda', () => {
 
 test('D429/3 cat-5: tempo linear - linha de 30000 caracteres com muitas virgulas e declaradores', () => {
   const linha = 'const a = 1' + ', max = 1'.repeat(3300);
-  const t0 = process.hrtime.bigint();
+  const t0 = process.cpuUsage();
   catraca.pares(linha);
   catraca.pares('const a = f(' + '1, '.repeat(10000) + 'max = 5)');
-  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  const ms = comum.cpuDesde(t0);
   assert.ok(linha.length > 29000);
   assert.ok(ms < 500, 'levou ' + ms + ' ms');
 });

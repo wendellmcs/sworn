@@ -832,9 +832,9 @@ test('D430: URL com users nao e pasta pessoal; caminho do Windows em qualquer ca
 test('L1-11: linha longa sem arroba nao leva segundos (e-mail sem ancora era O(n^2))', () => {
   const linhas = ['a.'.repeat(50000), 'a'.repeat(100000), 'a@'.repeat(30000)];
   linhas.forEach((linha) => {
-    const t0 = Date.now();
+    const t0 = process.cpuUsage();
     const achados = sanit.varrerTexto(linha, 'a.txt', sanit.CLASSES_GENERICAS);
-    const ms = Date.now() - t0;
+    const ms = comum.cpuDesde(t0);
     assert.ok(ms < 1000, 'varrerTexto levou ' + ms + ' ms numa linha de ' + linha.length + ' caracteres');
     assert.strictEqual(achados.length, 0);
   });

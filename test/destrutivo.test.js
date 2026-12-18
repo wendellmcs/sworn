@@ -3002,9 +3002,9 @@ test('S1/L1-2: push forcado barra por -f/--force; -F e argumento -fix passam; ag
   ]) {
     assert.strictEqual(destrutivo.classificar(cmd).destrutivo, false, 'devia passar: ' + cmd);
   }
-  const ini = Date.now();
+  const ini = process.cpuUsage();
   const r = destrutivo.classificar('git push -' + 'f'.repeat(30000) + '-');
-  const ms = Date.now() - ini;
+  const ms = comum.cpuDesde(ini);
   assert.strictEqual(r.destrutivo, false);
   assert.ok(ms < 500, 'aglomerado de 30000 letras devia ser linear, levou ' + ms + ' ms');
 });
@@ -3222,10 +3222,10 @@ test('D785/2.4: arquivosNomeados le so o rm/Remove-Item simples de arquivos nome
   }
   // revisao rev3 r1 (P2): o /k deixa o cmd aberto: so /c e /r; o stringsDoShell e linear em entrada enorme
   assert.strictEqual(n('cmd /k del /q a.txt', 'PowerShell'), null);
-  const t0 = Date.now();
+  const t0 = process.cpuUsage();
   assert.strictEqual(destrutivo.temApagar('bash -x '.repeat(10000) + 'ls'), false);
   // medido: 18 ms linear, 4180 ms quadratico (s369)
-  assert.ok(Date.now() - t0 < 1500, 'linear: ' + (Date.now() - t0) + ' ms');
+  assert.ok(comum.cpuDesde(t0) < 1500, 'linear: ' + comum.cpuDesde(t0) + ' ms');
   // revisao nova r1 (borda P1): no PowerShell o del e o Remove-Item e o /q e caminho; a chave so vale no cmd
   assert.strictEqual(n('del /q a.txt', 'PowerShell'), null);
   assert.deepStrictEqual(n('cmd //c del /q a.txt', 'Bash'), ['a.txt']);

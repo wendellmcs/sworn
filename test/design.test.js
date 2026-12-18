@@ -6,12 +6,13 @@ const path = require('node:path');
 const barra = (p) => String(p).split(String.fromCharCode(92)).join('/'); // A3-15: a saida usa barra normal
 const design = require('../scripts/lib/design.js');
 const estiloShell = require('../scripts/lib/estilo-shell.js');
+const comum = require('./lib/comum.js');
 // A leitura linear se prova por prazo: um por entrada, com o nome dela na mensagem. O teto tem folga para a carga
 // da suite; a versao quadratica de cada caso leva segundos ou minutos.
 function dentroDoPrazo(nome, fn) {
-  const t = Date.now();
+  const t = process.cpuUsage();
   const r = fn();
-  assert.ok(Date.now() - t < 3000, nome + ' levou ' + (Date.now() - t) + ' ms');
+  assert.ok(comum.cpuDesde(t) < 3000, nome + ' levou ' + comum.cpuDesde(t) + ' ms');
   return r;
 }
 

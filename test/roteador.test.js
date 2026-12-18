@@ -197,9 +197,9 @@ test('roteador G4h e G4i: doPedido le 20 mil linhas em branco, uma linha "at" lo
   for (const [nome, texto] of textos) {
     let menor = Infinity;
     for (let volta = 0; volta < 3; volta++) {
-      const inicio = process.hrtime.bigint();
+      const inicio = process.cpuUsage();
       assert.deepStrictEqual(roteador.doPedido(texto), [], nome);
-      menor = Math.min(menor, Number(process.hrtime.bigint() - inicio) / 1e6);
+      menor = Math.min(menor, comum.cpuDesde(inicio));
     }
     assert.ok(menor < 100, nome + ': ' + menor.toFixed(0) + ' ms');
   }

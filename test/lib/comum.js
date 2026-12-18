@@ -461,5 +461,12 @@ function trocarAmbiente(novo) {
   Object.keys(novo).forEach(function (k) { if (tem(k)) process.env[k] = String(novo[k]); });
 }
 
+/** Tempo de CPU deste processo, em ms, desde `t0` (de process.cpuUsage()): o relogio infla com a maquina ocupada. Nao conta
+ *  o processo filho, e no Windows anda de ~16 em 16 ms: serve para teto de leitura linear, nao para comparar razoes. */
+function cpuDesde(t0) {
+  const g = process.cpuUsage(t0);
+  return Math.round((g.user + g.system) / 1000);
+}
+
 module.exports = { RAIZ, PRAZO, PRAZO_DO_GIT, pasta, temporaria, apagar, ambiente, rodar, git, repo, doMolde, identidadeDeEnsaio, ganchoEmProcesso,
-  ganchoCapturado, ganchoComoProcesso, scriptComoProcesso, FALHOU_E_LIBEROU };
+  ganchoCapturado, ganchoComoProcesso, scriptComoProcesso, FALHOU_E_LIBEROU, cpuDesde };

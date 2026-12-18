@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const ev = require('../scripts/lib/evidencia.js');
+const comum = require('./lib/comum.js');
 
 // P17-93 (H1): a largura de linha que todo motivo cumpre: o citado() corta o comando em 120, e o recuo leva 2.
 const LARGURA_MAX = 122;
@@ -320,9 +321,9 @@ test('evidencia D656: o que nao alega segue sem alegar, em portugues e em ingles
 test('evidencia D659: os padroes com lookbehind rodam em tempo linear (o gancho le texto do modelo)', () => {
   for (const t of [' '.repeat(50000) + 'completed x', '.' + ' '.repeat(50000) + 'x', 'is ready' + ' '.repeat(50000) + 'x',
     'completed' + ' '.repeat(50000) + 'x', '\n'.repeat(50000) + 'implemented x']) {
-    const t0 = Date.now();
+    const t0 = process.cpuUsage();
     ev.analisar(t);
-    assert.ok(Date.now() - t0 < 200, 'lento: ' + JSON.stringify(t.slice(0, 12)));
+    assert.ok(comum.cpuDesde(t0) < 200, 'lento: ' + JSON.stringify(t.slice(0, 12)));
   }
 });
 

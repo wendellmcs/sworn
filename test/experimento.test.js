@@ -131,9 +131,9 @@ test('L3 A3-20: FORA sem citar a decisao INVALIDA; com D<numero> ou "decisao <nu
   // revisao L3 R3 (correcao, P1; D601): texto montado de proposito nao trava a checagem (retrocesso exponencial)
   const r = resultado();
   r.linhas[2] = { id: 'guarda-1', mecanismo: 'FORA', evidencia: 'decisao ' + 'n  '.repeat(40) + 'x' };
-  const t0 = Date.now();
+  const t0 = process.cpuUsage();
   assert.strictEqual(ob.conferirResultado(LINHAS, r).veredito, 'INVALIDO');
-  assert.ok(Date.now() - t0 < 500, 'demorou ' + (Date.now() - t0) + ' ms');
+  assert.ok(comum.cpuDesde(t0) < 500, 'demorou ' + comum.cpuDesde(t0) + ' ms');
 });
 
 test('experimento: obrigacao sem classificacao nenhuma da INCONCLUSIVO', () => {

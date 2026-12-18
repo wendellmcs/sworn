@@ -847,6 +847,28 @@ test('A6: parar com caixa aberta ou anunciando o proximo passo barra; "Preciso d
       '# Escopo\n**Objetivo:** testar. Plano: `plano.md`\n## Dentro\n- **\n', 'utf8');
     gravar(tmp, 'a6zc', dG, 'Write', path.join('src', 'a.js'));
     assert.ok(!barrou(fecho(tmp, 'a6zc', dG, 'Anotado.')), 'so a caixa do exemplo: sem cobranca');
+    // 3b. pendencia #28: o plano ativo e de outra sessao: a caixa dele nao se cobra; o anuncio segue barrando, e a
+    // frente vinculada a esta sessao segue cobrando o plano dela
+    const deOutra = (id, dono) => {
+      const d = comPlano(id);
+      fs.writeFileSync(path.join(d, '.claude', 'sworn', 'plano-ativo.json'),
+        JSON.stringify({ arquivo: 'plano.md', sessionId: dono, tarefa: null }), 'utf8');
+      gravar(tmp, id, d, 'Write', path.join('src', 'a.js'));
+      return d;
+    };
+    assert.ok(!barrou(fecho(tmp, 'a628a', deOutra('a628a', 'outra'), 'Anotado.')), 'caixa do plano de outra sessao');
+    assert.ok(barrou(fecho(tmp, 'a628b', deOutra('a628b', 'a628b'), 'Anotado.')), 'controle: o plano ativo e desta sessao');
+    const r28 = fecho(tmp, 'a628c', deOutra('a628c', 'outra'), 'Anotado. O proximo passo e rodar a suite.');
+    assert.ok(barrou(r28) && !/passo 2/.test(r28.json.reason), 'o anuncio barra, sem a caixa alheia: ' + r28.stdout);
+    const d28 = deOutra('a628d', 'outra');
+    fs.writeFileSync(path.join(d28, 'meu.md'), '# Plano\n- [ ] a minha caixa\n', 'utf8');
+    fs.mkdirSync(path.join(d28, '.claude', 'sworn', 'escopos'), { recursive: true });
+    fs.writeFileSync(path.join(d28, '.claude', 'sworn', 'escopos', 'minha.md'),
+      '# Escopo\n**Objetivo:** testar. Plano: `meu.md`\n## Dentro\n- src/**\n', 'utf8');
+    const arq28 = path.join(tmp, 'sworn', 'a628d.json');
+    fs.writeFileSync(arq28, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(arq28, 'utf8')), { frente: 'minha' })), 'utf8');
+    const r28d = fecho(tmp, 'a628d', d28, 'Anotado.');
+    assert.ok(barrou(r28d) && /a minha caixa/.test(r28d.json.reason), 'o plano da frente desta sessao: ' + r28d.stdout);
     // 4. "modoContinuo": false desliga
     const d7 = comPlano('a6g', { modoContinuo: false });
     gravar(tmp, 'a6g', d7, 'Write', path.join('src', 'a.js'));
@@ -1438,9 +1460,9 @@ test('L2-fec-7: RE_ALEGA_N nao degrada com uma sequencia longa de espacos (tempo
   for (const re of reAlegaN()) {
     for (const t of entradas) {
       const r = new RegExp(re.source, re.flags);
-      const ini = process.hrtime.bigint();
+      const ini = process.cpuUsage();
       r.exec(t);
-      const ms = Number(process.hrtime.bigint() - ini) / 1e6;
+      const ms = comum.cpuDesde(ini);
       assert.ok(ms < 500, 'backtracking: ' + ms.toFixed(0) + ' ms em ' + re.source.slice(0, 30));
     }
   }

@@ -144,9 +144,9 @@ test('medicao/votoDoJuiz: guillemets sao aspas; espaco de largura zero e hifen s
 
 test('medicao/votoDoJuiz: abridor curvo ou angular sem fechador nao custa tempo quadratico', () => {
   [0x2018, 0x201c, 0xab].forEach((codigo) => {
-    const t0 = Date.now();
+    const t0 = process.cpuUsage();
     assert.strictEqual(medicao.votoDoJuiz(vd('A', 'A.txt:1 ' + String.fromCharCode(codigo).repeat(100000))), 'A');
-    const ms = Date.now() - t0;
+    const ms = comum.cpuDesde(t0);
     assert.ok(ms < 1000, codigo.toString(16) + ': ' + ms + ' ms em 100000 abridores soltos');
   });
 });
@@ -1933,9 +1933,9 @@ test('T4/F7-06: aspa reta em numero impar na linha nao forma citacao e nao escon
 
 test('T4/F7: os abridores novos e a aspa sobrando nao custam tempo quadratico', () => {
   [0x201e, 0x201a, 0x2039, 0x2019, 0x201d, 0x22, 0x27].forEach((codigo) => {
-    const t0 = Date.now();
+    const t0 = process.cpuUsage();
     medicao.votoDoJuiz(vd('A', 'A.txt:1 ' + String.fromCharCode(codigo).repeat(100001)));
-    const ms = Date.now() - t0;
+    const ms = comum.cpuDesde(t0);
     assert.ok(ms < 1000, codigo.toString(16) + ': ' + ms + ' ms em 100001 aspas');
   });
 });

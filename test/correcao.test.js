@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const correcao = require('../scripts/lib/correcao.js');
+const comum = require('./lib/comum.js');
 
 const POSITIVOS = [
   // PT: "eu ja te disse/falei/pedi"
@@ -226,12 +227,12 @@ test('correcao (D429/4): descricao do sistema e plano do proprio usuario NAO dis
 });
 
 test('correcao (D429/4): linha gigante nao trava (regex linear)', () => {
-  const t0 = Date.now();
+  const t0 = process.cpuUsage();
   for (const lixo of ['da proxima vez ' + 'a '.repeat(15000), ', '.repeat(15000) + 'nunca mais', 'por favor, '.repeat(3000) + 'x',
     'next time ' + 'i '.repeat(15000), 'nunca mais '.repeat(3000)]) {
     correcao.pareceCorrecao(lixo.slice(0, 30000));
   }
-  assert.ok(Date.now() - t0 < 500, 'regex lenta: ' + (Date.now() - t0) + ' ms');
+  assert.ok(comum.cpuDesde(t0) < 500, 'regex lenta: ' + comum.cpuDesde(t0) + ' ms');
 });
 
 // Plano 091 T6: a sugestao do aprender e uma ordem: conta "dada" nos contadores do turno; a skill do aprender a cumpre.

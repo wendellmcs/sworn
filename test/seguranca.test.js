@@ -11,6 +11,7 @@ const { spawnSync } = require('node:child_process');
 
 const RAIZ = path.join(__dirname, '..');
 const seguranca = require('../scripts/lib/seguranca.js');
+const comum = require('./lib/comum.js');
 
 function comPasta(arquivos, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-seguranca-'));
@@ -104,9 +105,9 @@ test('item 17: a varredura cortada pelo teto diz o motivo do corte', () => {
 
 test('item 17: linha muito longa (minificado) sai com o trecho cortado e nao trava', () => {
   comPasta({ 'min.js': 'a'.repeat(200000) + ';eval(x);' + 'b'.repeat(200000) + '\n' }, (dir) => {
-    const ini = Date.now();
+    const ini = process.cpuUsage();
     const r = seguranca.varrer(dir);
-    assert.ok(Date.now() - ini < 2000, 'demorou demais');
+    assert.ok(comum.cpuDesde(ini) < 2000, 'demorou demais');
     assert.strictEqual(r.achados.length, 1);
     assert.ok(r.achados[0].trecho.length <= seguranca.TRECHO_MAXIMO, String(r.achados[0].trecho.length));
     assert.ok(r.achados[0].trecho.indexOf('eval(x)') !== -1, 'o trecho do minificado mostra o que casou: ' + r.achados[0].trecho);
