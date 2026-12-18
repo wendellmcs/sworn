@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Pendencia #25 (D964). No Windows, o processo filho chamado por nome solto ('git', 'tailscale', 'taskkill') e
+ * Pendencia #25 (D964). No Windows, o processo filho chamado por nome solto ('git', 'taskkill') e
  * procurado primeiro na pasta atual e so depois no PATH: um git.exe plantado na pasta do projeto rodaria no lugar do
  * git. A busca pula a pasta atual quando o processo PAI tem a variavel NoDefaultCurrentDirectoryInExePath (provado
  * com o node v24: a variavel no env do filho nao basta). Ligada aqui, ela vale para o spawn, para o shell:true (o

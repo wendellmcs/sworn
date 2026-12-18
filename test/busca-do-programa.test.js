@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 /**
- * Pendencia #25 (D964): no Windows, o processo filho chamado por nome solto ('git', 'tailscale', 'taskkill') e
+ * Pendencia #25 (D964): no Windows, o processo filho chamado por nome solto ('git', 'taskkill') e
  * procurado primeiro na pasta atual, depois no PATH. Um git.exe plantado na pasta do projeto rodaria no lugar do git.
  * A busca so pula a pasta atual quando o processo PAI tem a variavel NoDefaultCurrentDirectoryInExePath (provado com
  * o node v24 na s383: a do env do filho nao conta). O Claude Code ja a liga; Codex, Qwen, OpenCode e o terminal, nao.
@@ -73,7 +73,8 @@ test('#25: todo arquivo de scripts/ que usa o child_process chama o protegerBusc
       if (!CHAMADA.test(t)) faltam.push(path.relative(RAIZ, p).replace(/\\/g, '/'));
     }
   })(path.join(RAIZ, 'scripts'));
-  // 12 = os arquivos com child_process na 0.99.2 (D964). Se um deixar de usar o child_process de proposito, baixe o piso.
-  assert.ok(vistos >= 12, 'achou so ' + vistos + ' arquivos com child_process: a varredura quebrou, ou um deixou de usar (baixe o piso)');
+  // 11 = os arquivos com child_process na 0.101.0 (eram 12; o painel-tailscale.js saiu na D976). Se um deixar de usar o
+  // child_process de proposito, baixe o piso.
+  assert.ok(vistos >= 11, 'achou so ' + vistos + ' arquivos com child_process: a varredura quebrou, ou um deixou de usar (baixe o piso)');
   assert.deepStrictEqual(faltam, []);
 });

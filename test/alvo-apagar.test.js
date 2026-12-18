@@ -390,7 +390,32 @@ test('arquivosDoGitRm: le os nomes do git rm simples; o resto devolve null', () 
   }
 });
 
-test('quemCita: lista quem cita o nome do arquivo de codigo apagado, sem ele e sem o falso parecido', () => {
+/**
+ * Roda `fn` com a busca do quemCita sem o prazo de 3 s, que mede a maquina: com ela ocupada, o git passava dele e o
+ * teste do texto do aviso caia. O relogio para e o git ganha 60 s; o prazo pedido segue conferido. O que acontece
+ * quando o prazo acaba tem teste proprio, abaixo.
+ */
+function semPrazo(fn) {
+  const git = require('../scripts/lib/git.js');
+  const real = alvoApagar.quemCita;
+  const rodarReal = git.rodar;
+  const agoraReal = Date.now;
+  const prazos = [];
+  alvoApagar.quemCita = function (nomes, cwd, raiz) {
+    const agora = agoraReal();
+    Date.now = function () { return agora; };
+    git.rodar = function (dir, args, op) {
+      prazos.push(op.timeout);
+      return rodarReal(dir, args, Object.assign({}, op, { timeout: 60000 }));
+    };
+    try { return real(nomes, cwd, raiz); } finally { Date.now = agoraReal; git.rodar = rodarReal; }
+  };
+  try { fn(); } finally { alvoApagar.quemCita = real; }
+  assert.ok(prazos.length > 0, 'nenhuma busca passou por aqui');
+  assert.deepStrictEqual(prazos.filter(function (p) { return p !== 3000; }), [], 'o git tem de receber o prazo de 3 s');
+}
+
+test('quemCita: lista quem cita o nome do arquivo de codigo apagado, sem ele e sem o falso parecido', () => semPrazo(() => {
   const dir = repoQueCita();
   try {
     const t = alvoApagar.quemCita(['lib/util.js'], dir, dir);
@@ -437,7 +462,7 @@ test('quemCita: lista quem cita o nome do arquivo de codigo apagado, sem ele e s
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}));
 
 test('quemCita: o nome de rede, que o shell expande ou fora da raiz nem e buscado; o que falha diz que ficou sem busca', () => {
   const dir = repoQueCita();
@@ -498,7 +523,7 @@ test('quemCita: o nome de rede, que o shell expande ou fora da raiz nem e buscad
   }
 });
 
-test('quemCita: teto de nomes listados, e fora de repositorio git nada', () => {
+test('quemCita: teto de nomes listados, e fora de repositorio git nada', () => semPrazo(() => {
   const dir = repoQueCita();
   const fora = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i8-fora-'));
   try {
@@ -514,9 +539,9 @@ test('quemCita: teto de nomes listados, e fora de repositorio git nada', () => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(fora, { recursive: true, force: true });
   }
-});
+}));
 
-test('portao-destrutivo: o rm e o git rm que passam levam quem cita no additionalContext, sem decidir nada', () => {
+test('portao-destrutivo: o rm e o git rm que passam levam quem cita no additionalContext, sem decidir nada', () => semPrazo(() => {
   const dir = repoQueCita();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i8-tmp-'));
   try {
@@ -552,4 +577,4 @@ test('portao-destrutivo: o rm e o git rm que passam levam quem cita no additiona
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}));

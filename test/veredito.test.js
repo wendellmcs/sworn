@@ -891,13 +891,20 @@ test('D387/contagem: com e sem mesmos, secas, encerrar, motivo, novos, placar e 
 // 0.5.2 (D396): P2 n. 23, 24, 37, 38 e 41 do plano secao 2.1
 // ---------------------------------------------------------------------------------------------
 
+/** Tempo de CPU deste processo, em ms, desde `t0` (de process.cpuUsage()): o relogio inflava com a maquina ocupada. */
+function cpuDesde(t0) {
+  const g = process.cpuUsage(t0);
+  return Math.round((g.user + g.system) / 1000);
+}
+
 test('D396 n. 23: muitos achados no mesmo arquivo nao viram conta quadratica, e os pares seguem os mesmos', () => {
-  // 30.000 P1 a 20 linhas um do outro: nenhum par; antes, 9e8 comparacoes
+  // 30.000 P1 a 20 linhas um do outro: nenhum par; antes, 9e8 comparacoes (medido: 20 s de CPU; hoje, 0,7 s)
   const longe = [];
   for (let i = 0; i < 30000; i++) longe.push(achado('P1', 'A.txt', 1 + i * 20));
-  const t0 = Date.now();
+  const t0 = process.cpuUsage();
   const r = v.apurar([[veredito('correcao', longe)]], { mapas: [MAPA_AB] });
-  assert.ok(Date.now() - t0 < 2000, 'demorou ' + (Date.now() - t0) + ' ms');
+  const ms = cpuDesde(t0);
+  assert.ok(ms < 5000, 'gastou ' + ms + ' ms de CPU');
   assert.deepStrictEqual(r.paresCandidatos, []);
   // ordem e conteudo: a de antes (a ordem em que os achados apareceram), com vizinhos dos dois lados
   const perto = v.apurar([[veredito('correcao', [achado('P2', 'A.txt', 40), achado('P1', 'A.txt', 30), achado('P2', 'A.txt', 21),
@@ -2124,11 +2131,11 @@ test('L3-s104-12: a chave do achado e pelo lado com o mapa e pelo arquivo sem el
 test('L3-s105-4: muitas descricoes na mesma chave contam em tempo linear, com o mesmo ordinal de antes', () => {
   // do lado HEAD, para nao fazer par para o juiz: so a conta dos ordinais pesa
   const muitas = Array.from({ length: 40000 }, (_, i) => achado('P1', 'B.txt', 5, 'defeito ' + i));
-  const inicio = Date.now();
+  const t0 = process.cpuUsage();
   const r = v.apurar([[veredito('correcao', muitas)]], { mapas: [{ A: 'trabalho', B: 'HEAD' }] });
-  const ms = Date.now() - inicio;
+  const ms = cpuDesde(t0);
   assert.strictEqual(r.achadosDoLadoAntigo.length, 40000);
-  assert.ok(ms < 3000, 'a conta de 40000 descricoes levou ' + ms + ' ms');
+  assert.ok(ms < 3000, 'a conta de 40000 descricoes gastou ' + ms + ' ms de CPU');
   // o ordinal: a descricao ja vista fica com o dela, a nova ganha o seguinte
   const M = { A: 'trabalho', B: 'HEAD' };
   const ronda = (descricoes) => [veredito('correcao', descricoes.map((d) => achado('P1', 'A.txt', 5, d)))];

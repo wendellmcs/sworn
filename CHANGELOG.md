@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.101.0 — o painel de sessões sai do plugin
+
+**Mudado**
+
+- **O painel de sessões no navegador saiu** (era `node scripts/painel.js`, com a versão na rede pelo Tailscale). Ele
+  listava as sessões, respondia pedidos de permissão e abria conversas novas. O controle remoto do próprio Claude Code
+  já leva a sessão ao celular, e manter as duas coisas pesava no plugin.
+- **Menos ganchos rodando em cada sessão** (`hooks/hooks.json`). O gancho do painel saía em oito eventos, e num deles
+  a cada ferramenta usada, mesmo com o painel fechado. Cada saída abria um processo do Node.
+- **A 0.100.2 é a última versão com o painel de sessões.** Se você o usava, a pasta `painel`, em
+  `~/.claude/sworn`, não é mais usada e pode ser apagada.
+- **O painel do plano continua**: `/sworn-plan`, `/sworn-session`, `/sworn-review` e `/sworn-replay` não mudaram.
+
 ## 0.100.2 — a revisão cega gasta uma fração, e o handoff sai antes da compactação
 
 **Novo**

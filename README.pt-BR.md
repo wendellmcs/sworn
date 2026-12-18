@@ -212,8 +212,7 @@ copia cada arquivo antes e depois da edição para a pasta temporária do sistem
 lê; as cópias nunca saem desta máquina. A linha de status traz o mesmo medidor em uma linha, e uma faixa acima do
 prompt mostra: o plano; um botão por vez, o do comando do sworn que está na hora; nos últimos 10 minutos antes de o
 cache do chat esfriar, quanto a próxima mensagem custaria depois disso; e, enquanto uma ronda da revisão cega roda,
-quantos dos inspetores dela já terminaram, o modelo deles e o custo até agora. O painel de sessões também chega ao
-celular e às outras máquinas ([guia](GUIA.md#o-painel-na-rede-tailscale)) e, com o Claude Agent SDK instalado, abre sessões novas que você conduz por ele ([guia](GUIA.md#abrir-uma-sessão-pelo-painel)).
+quantos dos inspetores dela já terminaram, o modelo deles e o custo até agora.
 
 ### Aprender, podar e estudar
 
