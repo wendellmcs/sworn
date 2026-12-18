@@ -10,7 +10,6 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 
-const RAIZ = path.join(__dirname, '..');
 const LICENCAS = 'Licencas de terceiros.\nNao apagar.\n';
 
 function git(dir, args) {
@@ -26,6 +25,7 @@ function montar(extraProjeto) {
   git(dir, ['config', 'user.email', 'a5e@teste']);
   git(dir, ['config', 'user.name', 'a5e']);
   git(dir, ['config', 'core.autocrlf', 'false']);
+  git(dir, ['config', 'core.hooksPath', '.git/hooks']); // o gancho de git da maquina nao entra no ensaio
   const arquivos = { 'saida/app.js': 'x\n', 'saida/LICENCAS.txt': LICENCAS, 'src/a.js': 'a\n', 'outra/sujo.md': 's\n',
     'docs/intocavel.md': 'i\n' };
   for (const [f, c] of Object.entries(arquivos)) {
@@ -51,10 +51,298 @@ function montar(extraProjeto) {
   };
   const depois = (ferramenta) => rodar('conferir-depois.js', { hook_event_name: 'PostToolUse',
     tool_name: ferramenta || 'PowerShell', tool_input: { command: 'qualquer' }, tool_response: {} });
+  // #30: o antes vai pelo portao-shell.js, que e quem roda antes do comando: se ele deixar de chamar a foto, os casos caem
+  const antes = (id, extra) => assert.strictEqual(rodar('portao-shell.js', Object.assign({ hook_event_name: 'PreToolUse',
+    tool_name: 'Bash', tool_use_id: id, tool_input: { command: 'qualquer' } }, extra)), null, 'a foto nunca fala');
+  const fim = (id, extra, resposta) => rodar('conferir-depois.js', Object.assign({ hook_event_name: 'PostToolUse',
+    tool_name: 'Bash', tool_use_id: id, tool_input: { command: 'qualquer' }, tool_response: resposta || {} }, extra));
+  let n = 0;
+  const comando = (fazer, extra, resposta) => {
+    const id = 'tu' + (++n);
+    antes(id, extra);
+    fazer();
+    return fim(id, extra, resposta);
+  };
   const ler = (f) => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : null;
   const limpar = () => { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(tmp, { recursive: true, force: true }); };
-  return { dir, rodar, depois, ler, limpar };
+  return { dir, rodar, depois, antes, fim, comando, ler, limpar };
 }
+
+// #30 (D978): a edicao do Edit com o escopo ampliado no turno era desfeita pelo comando seguinte, ate um de leitura.
+const abrir = (m) => m.rodar('abrir-turno.js', { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+const escrever = (m, f, conteudo) => fs.writeFileSync(path.join(m.dir, f), conteudo);
+function editar(m, f, conteudo) {
+  escrever(m, f, conteudo);
+  m.rodar('marcar-trabalho.js', { hook_event_name: 'PostToolUse', tool_name: 'Edit',
+    tool_input: { file_path: path.join(m.dir, f) }, tool_response: {} });
+}
+
+test('#30: o que ja estava mudado antes do comando fica', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    escrever(m, 'outra/sujo.md', 'a mao, pelo dono\n');
+    fs.rmSync(path.join(m.dir, 'docs/intocavel.md'));
+    assert.strictEqual(m.comando(() => {}), null, 'comando so de leitura');
+    assert.strictEqual(m.comando(() => escrever(m, 'saida/app.js', 'no escopo\n')), null, 'mexeu so no escopo');
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
+    assert.strictEqual(m.ler('outra/sujo.md'), 'a mao, pelo dono\n');
+    assert.strictEqual(m.ler('docs/intocavel.md'), null, 'o que ja vinha apagado segue apagado');
+  } finally { m.limpar(); }
+});
+
+test('#30: o editado que o comando muda ou apaga volta ao conteudo de antes dele, byte a byte, e nao ao HEAD', () => {
+  const m = montar();
+  try {
+    // com o filtro de fim de linha ligado, o git gravaria \n no lugar do \r\n
+    fs.writeFileSync(path.join(m.dir, '.git/info/attributes'), 'outra/sujo.md text\n');
+    abrir(m);
+    const bytes = Buffer.from([0xff, 0x00, 0x0d, 0x0a, 0xe7, 0x0a]);
+    editar(m, 'saida/LICENCAS.txt', bytes);
+    editar(m, 'outra/sujo.md', 'pelo Edit\r\n');
+    const o = m.comando(() => {
+      escrever(m, 'saida/LICENCAS.txt', '');
+      fs.rmSync(path.join(m.dir, 'outra'), { recursive: true });
+    });
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.deepStrictEqual(fs.readFileSync(path.join(m.dir, 'saida/LICENCAS.txt')), bytes);
+    assert.strictEqual(m.ler('outra/sujo.md'), 'pelo Edit\r\n', 'apagado com a pasta');
+    for (const f of ['outra/sujo.md', 'saida/LICENCAS.txt']) {
+      assert.strictEqual(o.reason.split(f).length, 2, f + ' uma vez no aviso: ' + o.reason);
+    }
+    assert.match(o.reason, /o sworn o restaurou pelo git[\s\S]*Devolvidos ao que eram antes do comando/);
+    assert.doesNotMatch(o.reason, /nao restaur|do ultimo commit/);
+  } finally { m.limpar(); }
+});
+
+test('#30: o indice que o comando mudou volta junto, e o que ja vinha apagado volta a ficar apagado', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    editar(m, 'outra/sujo.md', 'pelo Edit\n');
+    fs.rmSync(path.join(m.dir, 'docs/intocavel.md'));
+    const o = m.comando(() => {
+      git(m.dir, ['rm', '-q', '-f', 'saida/LICENCAS.txt']);
+      escrever(m, 'outra/sujo.md', '');
+      escrever(m, 'docs/intocavel.md', 'recriado\n');
+      git(m.dir, ['add', 'outra/sujo.md', 'docs/intocavel.md']);
+    });
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(git(m.dir, ['diff', '--cached', '--name-only']), '', 'nada no indice');
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
+    assert.strictEqual(m.ler('outra/sujo.md'), 'pelo Edit\n');
+    assert.strictEqual(m.ler('docs/intocavel.md'), null);
+  } finally { m.limpar(); }
+});
+
+test('#30: o arquivo que o comando trocou por um link volta, e o alvo do link fica como estava', (t) => {
+  const m = montar();
+  try {
+    const alvo = path.join(m.dir, 'alvo.txt');
+    fs.writeFileSync(alvo, 'alvo\n');
+    try { fs.symlinkSync(alvo, path.join(m.dir, 'prova')); } catch (err) { t.skip('sem permissao para link: ' + err.code); return; }
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    const o = m.comando(() => {
+      fs.rmSync(path.join(m.dir, 'saida/LICENCAS.txt'));
+      fs.symlinkSync(alvo, path.join(m.dir, 'saida/LICENCAS.txt'));
+    });
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.ler('alvo.txt'), 'alvo\n');
+    assert.ok(fs.lstatSync(path.join(m.dir, 'saida/LICENCAS.txt')).isFile());
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
+  } finally { m.limpar(); }
+});
+
+test('#30: o comando que falhou estragou o ja editado: o seguinte devolve a edicao; o editado de novo depois dele fica', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    editar(m, 'outra/sujo.md', 'primeira\n');
+    m.antes('caiu');
+    escrever(m, 'saida/LICENCAS.txt', '');
+    editar(m, 'outra/sujo.md', 'segunda\n');
+    const o = m.comando(() => {});
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
+    assert.strictEqual(m.ler('outra/sujo.md'), 'segunda\n');
+    assert.strictEqual(m.fim('caiu'), null, 'a edicao entrou tambem na foto que seguia aberta');
+    // a edicao que desfaz tudo tira o arquivo da foto aberta: o que vale de novo e o ultimo commit
+    m.antes('caiu de novo');
+    editar(m, 'outra/sujo.md', 's\n');
+    assert.ok(m.comando(() => escrever(m, 'outra/sujo.md', '')));
+    assert.strictEqual(m.ler('outra/sujo.md'), 's\n');
+  } finally { m.limpar(); }
+});
+
+test('#30: o limpo que o comando muda volta ao HEAD, com outro ja mudado ao lado', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    editar(m, 'outra/sujo.md', 'pelo Edit\n');
+    const o = m.comando(() => escrever(m, 'saida/LICENCAS.txt', ''));
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), LICENCAS);
+    assert.strictEqual(m.ler('outra/sujo.md'), 'pelo Edit\n');
+    assert.doesNotMatch(o.reason, /outra\/sujo/);
+  } finally { m.limpar(); }
+});
+
+// O que muda fora da janela antes/depois de um comando nao pode passar por "ja estava mudado".
+for (const [nome, extra, resposta] of [
+  ['que falhou (sem PostToolUse)', null],
+  ['em segundo plano', { tool_input: { command: 'qualquer', run_in_background: true } }],
+  ['que o Claude Code passou para segundo plano', {}, { backgroundTaskId: 'b1' }],
+  ['com & no fim', { tool_input: { command: 'sleep 1 && npm test &' } }],
+  ['com Start-Process', { tool_name: 'PowerShell', tool_input: { command: 'Start-Process node' } }]]) {
+  test('#30: a obra do comando ' + nome + ' nao vira "ja estava mudado" no seguinte; o Edit segue valendo', () => {
+    const m = montar();
+    try {
+      abrir(m);
+      if (extra) assert.strictEqual(m.comando(() => {}, extra, resposta), null);
+      else m.antes('caiu');
+      escrever(m, 'saida/LICENCAS.txt', '');
+      editar(m, 'outra/sujo.md', 'pelo Edit\n');
+      const o = m.comando(() => {});
+      assert.ok(o && o.decision === 'block', JSON.stringify(o));
+      assert.strictEqual(m.ler('saida/LICENCAS.txt'), LICENCAS, 'volta');
+      assert.strictEqual(m.ler('outra/sujo.md'), 'pelo Edit\n', 'o Edit fica');
+    } finally { m.limpar(); }
+  });
+}
+
+test('#30: o handoff que o shell grava fora da pasta do sworn nao conta como edicao', () => {
+  const m = montar();
+  try {
+    const f = 'outra/2026-01-01-x-handoff.md';
+    escrever(m, f, 'do commit\n');
+    git(m.dir, ['add', f]);
+    git(m.dir, ['commit', '-q', '-m', 'handoff']);
+    abrir(m);
+    const shell = { tool_name: 'Bash', tool_input: { command: 'echo x > ' + f, run_in_background: true } };
+    assert.strictEqual(m.comando(() => {}, shell), null);
+    escrever(m, f, 'x\n');
+    m.rodar('marcar-trabalho.js', Object.assign({ hook_event_name: 'PostToolUse', tool_response: {} }, shell));
+    assert.ok(m.comando(() => {}));
+    assert.strictEqual(m.ler(f), 'do commit\n');
+  } finally { m.limpar(); }
+});
+
+test('#30: o comando que terminou fecha a foto: o que o dono muda a mao depois dele fica', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    assert.strictEqual(m.comando(() => {}, { tool_input: { command: 'npm test 2>&1 && ls' } }), null);
+    escrever(m, 'outra/sujo.md', 'a mao, pelo dono\n');
+    assert.strictEqual(m.comando(() => {}), null);
+    assert.strictEqual(m.ler('outra/sujo.md'), 'a mao, pelo dono\n');
+  } finally { m.limpar(); }
+});
+
+test('#30: com uma foto aberta, o que ja estava nela segue valendo no comando seguinte', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    escrever(m, 'outra/sujo.md', 'a mao, pelo dono\n');
+    m.antes('caiu');
+    assert.strictEqual(m.comando(() => {}), null);
+    assert.strictEqual(m.ler('outra/sujo.md'), 'a mao, pelo dono\n');
+  } finally { m.limpar(); }
+});
+
+test('#30: o grande demais para copiar so avisa quando o comando mexe nele, e fica no lugar', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    const grande = path.join(m.dir, 'outra/sujo.md');
+    fs.truncateSync(grande, 51 * 1024 * 1024);
+    assert.strictEqual(m.comando(() => {}), null, 'ja vinha assim');
+    const o = m.comando(() => fs.truncateSync(grande, 52 * 1024 * 1024));
+    assert.match(o.reason, /outra\/sujo\.md" \(grande demais para copiar/);
+    assert.strictEqual(fs.statSync(grande).size, 52 * 1024 * 1024);
+    // esvaziado pelo comando: sem o conteudo na foto, volta ao ultimo commit, e o aviso diz
+    const vazio = m.comando(() => fs.truncateSync(grande, 0));
+    assert.match(vazio.reason, /restaurou pelo git[\s\S]*Restaurados do ultimo commit, sem a mudanca que ja tinham .*\n {2}- "outra\/sujo\.md"/);
+    assert.doesNotMatch(vazio.reason, /Restaurados do ultimo commit:|Devolvidos/);
+    assert.strictEqual(m.ler('outra/sujo.md'), 's\n');
+  } finally { m.limpar(); }
+});
+
+test('#30: um arquivo que o git nao le nao tira da foto os outros, e nao avisa sem mudar', (t) => {
+  if (process.getuid && process.getuid() === 0) return t.skip('o root le tudo');
+  const m = montar();
+  const fechado = path.join(m.dir, 'outra/sujo.md');
+  const win = process.platform === 'win32';
+  const icacls = (...args) => assert.strictEqual(spawnSync('icacls', [fechado].concat(args)).status, 0);
+  try {
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    editar(m, 'outra/sujo.md', 'pelo Edit tambem\n');
+    if (win) icacls('/deny', '*S-1-1-0:(RD)'); else fs.chmodSync(fechado, 0);
+    assert.throws(() => fs.readFileSync(fechado), 'controle: ilegivel');
+    assert.strictEqual(m.comando(() => {}), null);
+    const o = m.comando(() => escrever(m, 'saida/LICENCAS.txt', ''));
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
+    assert.doesNotMatch(o.reason, /outra\/sujo/);
+    // ilegivel na foto e legivel depois, com o conteudo igual: o comando nao o mudou
+    assert.strictEqual(m.comando(() => {
+      if (win) icacls('/remove:d', '*S-1-1-0'); else fs.chmodSync(fechado, 0o644);
+    }), null);
+    assert.strictEqual(m.ler('outra/sujo.md'), 'pelo Edit tambem\n');
+  } finally { m.limpar(); }
+});
+
+test('#30: sem conseguir conferir depois de restaurar, o aviso diz que a mudanca de antes pode ter saido', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    const grande = path.join(m.dir, 'outra/sujo.md');
+    fs.truncateSync(grande, 51 * 1024 * 1024); // sem copia na foto: nao se devolve
+    const o = m.comando(() => {
+      fs.truncateSync(grande, 0);
+      // o checkout restaura e o gancho estraga o indice: o git status de depois falha
+      fs.mkdirSync(path.join(m.dir, '.git/hooks'), { recursive: true });
+      fs.writeFileSync(path.join(m.dir, '.git/hooks/post-checkout'), '#!/bin/sh\necho x > .git/index\n', { mode: 0o755 });
+    });
+    assert.strictEqual(m.ler('outra/sujo.md'), 's\n', 'controle: o checkout restaurou');
+    assert.match(o.reason, /nao deu para saber se restaurou .*mudanca de antes do comando pode ter saido.*\n {2}- "outra\/sujo\.md"/);
+  } finally { m.limpar(); }
+});
+
+test('#30: com o git recusando restaurar, o editado volta assim mesmo; o limpo fica, e o aviso separa os dois', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    const o = m.comando(() => {
+      escrever(m, 'saida/LICENCAS.txt', '');
+      escrever(m, 'outra/sujo.md', 'pelo shell\n');
+      escrever(m, '.git/index.lock', '');
+    });
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
+    assert.strictEqual(m.ler('outra/sujo.md'), 'pelo shell\n');
+    assert.match(o.reason, /Devolvidos ao que eram .*\n {2}- "saida\/LICENCAS\.txt"\n(?! {2}-)/);
+    assert.match(o.reason, /O git nao restaurou .*\n {2}- "outra\/sujo\.md"\n(?! {2}-)/);
+  } finally { m.limpar(); }
+});
+
+test('#30: dois comandos ao mesmo tempo: o que o primeiro mudou antes de o segundo comecar volta', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    m.antes('a');
+    escrever(m, 'saida/LICENCAS.txt', '');
+    m.antes('b');
+    const o = m.fim('b');
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), LICENCAS);
+    assert.strictEqual(m.fim('a'), null);
+  } finally { m.limpar(); }
+});
 
 test('A5e: o versionado mudado ou apagado fora do escopo da abertura volta pelo git, e o modelo e avisado', () => {
   const m = montar();
@@ -126,7 +414,7 @@ test('A5e: sem a copia do que o comando deixou, o arquivo nao e restaurado, e o 
 
 // A4 (s369, P2 do s460): caminho com espaco e acento, o comando rodado de uma subpasta, o arquivo grande demais para
 // copiar, o arquivo em conflito de merge e a releitura do git que falha.
-test('A4: espaco, acento e subpasta restauram; o grande demais e o em conflito ficam no lugar e o aviso diz', () => {
+test('A4: espaco, acento e subpasta restauram; o grande demais fica no lugar e o aviso diz', () => {
   const m = montar();
   try {
     const estranho = 'outra pasta/licença.txt';
@@ -143,7 +431,7 @@ test('A4: espaco, acento e subpasta restauram; o grande demais e o em conflito f
     assert.ok(o && o.decision === 'block', JSON.stringify(o));
     assert.strictEqual(m.ler(estranho), 'original\n', 'espaco e acento, rodado da subpasta: volta');
     // o aviso sai em ASCII (escopo.ascii): o "ç" do nome vira "c"
-    assert.match(o.reason, /Restaurados:\n {2}- "outra pasta\/licenca\.txt"/, o.reason);
+    assert.match(o.reason, /Restaurados do ultimo commit:\n {2}- "outra pasta\/licenca\.txt"/, o.reason);
     assert.strictEqual(fs.statSync(path.join(m.dir, 'outra/grande.bin')).size, 51 * 1024 * 1024, 'o grande fica');
     assert.match(o.reason, /outra\/grande\.bin" \(grande demais para copiar: 51 MB\)/, o.reason);
     assert.ok(/^[\x20-\x7E\n]+$/.test(o.reason), 'ASCII: ' + o.reason);
@@ -173,7 +461,7 @@ test('A4: o arquivo em conflito de merge fora do escopo nao e restaurado (resolv
     assert.strictEqual(m.ler('saida/LICENCAS.txt'), emConflito, 'o conflito fica como o merge deixou');
     assert.match(o.reason, /Em conflito de merge, nao restaurados[\s\S]*saida\/LICENCAS\.txt/, o.reason);
     assert.ok(!/src\/a\.js/.test(o.reason), 'o conflito dentro do escopo nao entra: ' + o.reason);
-    assert.ok(!/Restaurados:|restaurou/.test(o.reason), 'nada restaurado, nada de "restaurou": ' + o.reason);
+    assert.ok(!/Restaurados|Devolvidos|restaurou/.test(o.reason), 'nada restaurado, nada de "restaurou": ' + o.reason);
   } finally {
     m.limpar();
   }

@@ -151,24 +151,28 @@ function alvoDoCd(args, ps) {
  * nao conta; L2-s103-10: `-C a -C b` e a/b; L2-s103-09: `-C ""` nao muda a pasta, como no git); sem nenhum, null.
  * `cd -` volta: no bash, a pasta do cd anterior (dois `cd -` voltam ao ponto); no PowerShell, um passo atras na
  * historia (dois `cd -` voltam dois passos). Sem cd anterior no comando, a pasta de antes e a do shell (null).
- * O `popd` volta para a pasta de antes do `pushd`, e o cd de dentro de um `bash -c` acaba com ele.
- * limite: o shell guarda a pasta de antes entre comandos; aqui ela comeca na do shell a cada comando. O cd de dentro
- * de `( )` e de `$( )` ainda vale para o que vem depois (o leitor do shell nao marca o subshell).
+ * O `popd` volta para a pasta de antes do `pushd`, e o cd de dentro de um `bash -c`, de `( )` ou de `$( )` (#37) acaba
+ * com ele. limite: o shell guarda a pasta de antes entre comandos; aqui ela comeca na do shell a cada comando. O cd antes
+ * de `&` ou de `|`, que o bash tambem roda a parte, vale como o de fora.
  */
 function chamadaNoIdioma(comando, ps, sub) {
   // historia: as pastas de antes, a mais recente no fim (o bash so olha a ultima); pilha: a do pushd
   let s = { cd: null, historia: [], pilha: [] };
   const fora = []; // o estado de cada nivel de fora do comando de agora
+  let abertos = []; // os niveis (bash -c, parenteses) em volta do comando de antes
   let mesmoShell = false; // o comando de antes roda o texto dele no proprio shell (eval)?
   const simples = shell.comandosSimples(comando, ps);
   // o roteiro lido por `source` ou `.` muda variaveis sem o nome delas na linha: com ele, nenhuma se expande
   const leRoteiro = simples.some(function (c) { const p = shell.programa(c); return !!p && (p.nome === 'source' || p.nome === '.'); });
   for (const cmd of simples) {
-    while (fora.length > cmd.profundidade) s = fora.pop();
-    if (fora.length < cmd.profundidade) {
+    while (fora.length && cmd.niveis[fora.length - 1] !== abertos[fora.length - 1]) s = fora.pop();
+    for (const nivel of cmd.niveis.slice(fora.length)) {
       fora.push(s);
-      if (!mesmoShell) s = { cd: s.cd, historia: s.historia.slice(), pilha: [] };
+      // o ( ) herda a pilha do pushd; o bash -c comeca com ela vazia
+      const subshell = typeof nivel === 'number';
+      if (subshell || !mesmoShell) s = { cd: s.cd, historia: s.historia.slice(), pilha: subshell ? s.pilha.slice() : [] };
     }
+    abertos = cmd.niveis;
     const prog = shell.programa(cmd);
     mesmoShell = !!prog && NO_MESMO_SHELL.has(prog.nome);
     if (!prog) continue;

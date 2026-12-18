@@ -662,9 +662,9 @@ test('hooks.json: o portao-estilo e o SEGUNDO portao do shell (no portao-shell.j
   assert.deepStrictEqual(scripts, ['${CLAUDE_PLUGIN_ROOT}/scripts/portao-shell.js']);
   const fila = /const PORTOES = (\[[^\]]*\])/.exec(fs.readFileSync(path.join(RAIZ, 'scripts', 'portao-shell.js'), 'utf8'));
   // Plano 091 (#1): o portao do commit vem por ultimo entre os que negam (so ele roda git, e so no comando de
-  // commit). H6b: o de pacote, que so avisa, vem depois dele.
+  // commit). H6b: o de pacote, que so avisa, vem depois dele. #30: a foto fecha a fila.
   assert.deepStrictEqual(JSON.parse(fila[1].replace(/'/g, '"')),
-    ['portao-destrutivo.js', 'portao-estilo.js', 'portao-commit.js', 'portao-pacote.js']);
+    ['portao-destrutivo.js', 'portao-estilo.js', 'portao-commit.js', 'portao-pacote.js', 'conferir-depois.js']);
   for (const h of grupo[0].hooks) {
     assert.strictEqual(h.type, 'command');
     assert.strictEqual(h.command, 'node');

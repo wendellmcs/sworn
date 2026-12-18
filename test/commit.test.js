@@ -124,6 +124,27 @@ test('#32: pastaDoComando resolve a variavel que o comando atribui uma vez, por 
   assert.strictEqual(p('W="/a"; git -C "$W" commit', 'PowerShell'), '$W');
 });
 
+test('#37: o cd de dentro de ( ) e de $( ) acaba com ele; o commit de dentro segue nele', () => {
+  for (const [cmd, pasta, ferramenta] of [
+    ['(cd /o && npm test); git commit', null], ['(cd /o && git commit)', '/o'], ['(cd /o; (cd b); git commit)', '/o'],
+    ['X=$(cd /o && pwd); git commit', null], ['cd /a; (cd /o); git commit', '/a'], ['(cd /a); (cd /b; git commit)', '/b'],
+    ['(cd /a); (git commit)', null], ['pushd /a; pushd /b; (popd; git commit)', '/a'],
+    ['pushd /a; pushd /b; (popd); git commit', '/b'], ['cd /a; cd /b; (cd -); cd -; git commit', '/a'],
+    ["bash -c '(cd /o); git commit'", null], ["eval '(cd /o)'; git commit", null], ["(eval 'cd /o'; git commit)", '/o'],
+    ["(eval 'cd /o'); git commit", null], ["bash -c 'cd /a'; bash -c 'git commit'", null],
+    ['pushd /a; (popd); popd; git commit', null], ["pushd /a; bash -c 'popd; git commit'", '/a'],
+    // o `)` do padrao do case nao fecha o parentese
+    ['(case $x in a) cd /b;; b|c) cd /c;; esac); git commit', null], ['(case $x in (a) cd /b;; esac; cd /c); git commit', null],
+    ['(if y; then case $x in a) ls;; esac; fi; cd /b; git commit)', '/b'], ['(case x in a) ls;; esac; cd /b); (cd /c); git commit', null],
+    ['case $x in a) (cd /b); git commit;; esac', null],
+    ['(case $x in a) :;; case) cd /b;; esac); git commit', null], ['cd /a); git commit', '/a'], ['git commit -m "a (b" && (cd /o)', null],
+    // no PowerShell o parentese nao isola a pasta
+    ['(cd C:/o); git commit', 'C:/o', 'PowerShell']]) {
+    assert.strictEqual(commit.pastaDoComando(cmd, ferramenta), pasta, cmd);
+  }
+  assert.strictEqual(commit.pastaDoComando('(cd /o && npm test); git push', 'Bash', 'push'), null, 'o push le pelo mesmo leitor');
+});
+
 test('0.101.1: o popd volta o pushd, e o cd de dentro do bash -c nao sai dele (o do eval sai)', () => {
   for (const [c, pasta, f] of [
     ['pushd /o && npm test; popd; git commit', null], ['cd /a; pushd b; popd; git commit', '/a'],

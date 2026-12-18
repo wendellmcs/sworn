@@ -364,8 +364,7 @@ function linhaDeclarada(msg) {
  *  sucesso fora dos blocos. */
 function paradaSemAlegacao(msg) {
   const texto = String(msg || '');
-  // o semBlocos tira as cercas de crase; a de til (~~~) tambem e bloco de codigo no markdown
-  const prosa = evidencia.semBlocos(texto).replace(/^[ \t]*~~~[^\n]*\n[\s\S]*?^[ \t]*~~~[ \t]*$/gm, ' ');
+  const prosa = evidencia.semBlocos(texto);
   // a linha vazia ("Preciso do dono:" sem nada) nao e parada: tem de pedir ou esperar alguma coisa
   return PARADA_COM_PEDIDO.test(prosa) && linhaDeclarada(prosa).libera && !evidencia.analisar(texto).alegaSucesso;
 }
@@ -375,7 +374,7 @@ function paradaSemDono(e, s, projeto, cwd) {
   if (!s.trabalhoReal || e.agent_id) return null;
   if (!require('./lib/continuo.js').ativo(projeto)) return null;
   const msg = String(e.last_assistant_message || '');
-  const declarada = linhaDeclarada(msg);
+  const declarada = linhaDeclarada(evidencia.semBlocos(msg)); // #38: a linha de um log colado nao e a do agente
   if (declarada.libera || (s.paradaSemDono || 0) >= TETO_DA_PARADA) return null;
   let caixa = null;
   // fail-open: o plano que nao se le nao prende o turno (o anuncio do proximo passo ainda barra)

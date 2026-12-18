@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.101.2 — o comando de shell não desfaz mais a edição do Claude
+
+**Corrigido**
+
+- **O que o Claude editou antes de um comando fica** (`scripts/conferir-depois.js`, `scripts/portao-shell.js`). Com o
+  escopo ampliado no meio do turno, o comando seguinte, até um só de leitura, desfazia a edição. Agora o sworn guarda como
+  os arquivos estavam antes do comando e só devolve o que mudou durante ele. O arquivo volta ao que era antes do comando, e
+  não mais à versão do último commit. A proteção contra o comando que mexe fora do escopo é a mesma.
+- **O portão de commit entende o `cd` entre parênteses** (`scripts/lib/commit.js`, `scripts/lib/estilo-shell.js`). Em
+  `(cd /outra && npm test); git commit`, ele olhava a outra pasta em vez da do commit. Vale também para `$( )` e para o
+  `git push`.
+- **"Espero:" e "Preciso do dono:" dentro de um bloco de código não liberam mais o fim do turno**
+  (`scripts/portao-fecho.js`). A linha de um log colado contava como se o Claude a tivesse escrito.
+- **O bloco de código com texto depois da linguagem conta como bloco** (`scripts/lib/evidencia.js`), como em
+  `~~~text title=saida`. A saída de teste colada nele não servia de prova.
+
 ## 0.101.1 — o portão de commit acha a pasta certa, e cada sessão só responde pelo seu plano
 
 **Corrigido**

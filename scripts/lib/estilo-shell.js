@@ -48,6 +48,8 @@ const JANELA_JOIN_PATH = 2000;
  * `q` = a palavra tinha aspas; `qi` = onde, no texto `t`, a primeira aspa abriu (-1 sem aspa). Aspas, escape e
  * here-string seguem o idioma (`ps`): a aspa simples do bash nao tem escape e a do PowerShell escapa a si mesma
  * dobrada; a barra escapa no bash e a crase no PowerShell.
+ * #37: `niveis` e a lista dos parenteses abertos em volta do comando (cada um com o seu numero): o subshell do bash. No
+ * PowerShell fica vazia: o parentese dele nao isola a pasta.
  * A2-10 (H1): a lista leva tambem `comentarios`, o texto de cada comentario (`# ...`, sem o \r do fim), onde o
  * commit.js e o push.js leem as marcas; quem copiar a lista (filter, slice) perde esse campo.
  */
@@ -59,9 +61,15 @@ function lerShell(comando, ps) {
   const comandos = [];
   const pendentes = []; // heredocs abertos: o corpo vem depois da proxima quebra de linha
   const comentarios = [];
+  let parenteses = 0;
+  let niveis = [];
+  const casos = []; // em que nivel abriu cada `case` ainda sem `esac`: o `)` do padrao dele nao fecha parentese
   let atual = { palavras: [], redir: [], docs: [] };
   const fecharComando = function () {
-    if (atual.palavras.length || atual.redir.length) comandos.push(atual);
+    if (atual.palavras.length || atual.redir.length) comandos.push(Object.assign(atual, { niveis: niveis }));
+    const prog = ps ? null : programa(atual);
+    if (prog && prog.nome === 'case' && prog.args.length) casos.push(niveis.length); // sem palavra depois, e o padrao
+    if (prog && prog.nome === 'esac') casos.pop();
     atual = { palavras: [], redir: [], docs: [] };
   };
 
@@ -186,7 +194,13 @@ function lerShell(comando, ps) {
       const jp = joinPathEm(s, i);
       if (jp) { atual.palavras.push({ t: jp.t, q: false, qi: -1 }); i = jp.fim; continue; }
     }
-    if (c === ';' || c === '(' || c === ')' || c === '|') { fecharComando(); i++; continue; }
+    if (c === ';' || c === '(' || c === ')' || c === '|') {
+      fecharComando();
+      if (c === '(' && !ps) niveis = niveis.concat(++parenteses);
+      else if (c === ')' && casos[casos.length - 1] !== niveis.length) niveis = niveis.slice(0, -1);
+      i++;
+      continue;
+    }
     if (c === '&' && s[i + 1] !== '>') { fecharComando(); i++; continue; }
 
     if (c === '>' || c === '<' || c === '&') {
@@ -482,18 +496,20 @@ function internoDe(nome, args, cmd, ps) {
 
 /**
  * A2-10 (H1): os comandos simples do texto, na ordem, com os de dentro (bash -c, eval, cmd /c, powershell -Command)
- * logo depois de quem os roda, ate PROFUNDIDADE_MAXIMA niveis. Cada um: { palavras, redir, docs, ps, profundidade }.
+ * logo depois de quem os roda, ate PROFUNDIDADE_MAXIMA niveis. Cada um: { palavras, redir, docs, ps, profundidade,
+ * niveis }; em `niveis`, o comando de dentro leva os de quem o roda, a marca dele (texto) e os parenteses dele (numero).
  * A lista leva `comentarios`, os do primeiro nivel (os de dentro sao texto de outro comando, como a aspa).
  */
-function comandosSimples(texto, ps, profundidade) {
+function comandosSimples(texto, ps, profundidade, niveisDeFora) {
   const p = profundidade || 0;
   const lidos = lerShell(texto, ps);
   const saida = [];
   lidos.forEach(function (cmd) {
-    saida.push({ palavras: cmd.palavras, redir: cmd.redir, docs: cmd.docs, ps: ps, profundidade: p });
+    const niveis = (niveisDeFora || []).concat(cmd.niveis);
+    saida.push({ palavras: cmd.palavras, redir: cmd.redir, docs: cmd.docs, ps: ps, profundidade: p, niveis: niveis });
     const prog = p < PROFUNDIDADE_MAXIMA ? programa(cmd) : null;
     const de = prog && internoDe(prog.nome, prog.args, cmd, ps);
-    if (de) comandosSimples(de.texto, de.ps, p + 1).forEach(function (c) { saida.push(c); });
+    if (de) comandosSimples(de.texto, de.ps, p + 1, niveis.concat('dentro')).forEach(function (c) { saida.push(c); });
   });
   saida.comentarios = lidos.comentarios;
   return saida;

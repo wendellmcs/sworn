@@ -798,6 +798,14 @@ test('A6: parar com caixa aberta ou anunciando o proximo passo barra; "Preciso d
     const d3 = comPlano('a6c');
     gravar(tmp, 'a6c', d3, 'Write', path.join('src', 'a.js'));
     assert.ok(!barrou(fecho(tmp, 'a6c', d3, 'Anotado.\n**Espero:** a leva roda em segundo plano')), 'Espero');
+    // #38: a linha so dentro de um bloco (um log colado) nao libera; com ela tambem fora, libera
+    for (const [id, bloco] of [['a6c2', '```\nEspero: o lock\n```'], ['a6c3', '~~~ saida do log\nEspero: o lock\n~~~'],
+      ['a6c4', '```text title=log\nPreciso do dono: x\n```']]) {
+      const d = comPlano(id);
+      gravar(tmp, id, d, 'Write', path.join('src', 'a.js'));
+      assert.ok(barrou(fecho(tmp, id, d, 'O log:\n' + bloco)), bloco);
+      assert.ok(!barrou(fecho(tmp, id, d, 'O log:\n' + bloco + '\nEspero: a leva')), bloco + ' e a linha fora');
+    }
     const d4 = comPlano('a6d');
     gravar(tmp, 'a6d', d4, 'Write', path.join('src', 'a.js'));
     assert.ok(barrou(fecho(tmp, 'a6d', d4, 'Anotado. Publicar e credencial sao do dono.')), 'palavra solta nao libera');
@@ -2645,6 +2653,7 @@ test('F3b: a parada declarada sem alegacao nao paga a prova pendente; com alegac
     // a linha declarada so dentro de um bloco (um log colado) nao e a parada do agente
     barra('p7', 'O log do agente:\n```\nwaiting on: lock\nEspero: o lock\n```\nSegue.');
     barra('p7b', 'O log do agente:\n~~~\nEspero: o lock\n~~~\nSegue.');
+    barra('p7c', 'O log do agente:\n~~~ saida do log\nEspero: o lock\n~~~\nSegue.');
     // a linha declarada vazia nao e parada
     barra('p8', 'Segue o que mudou.\nPreciso do dono:');
   });

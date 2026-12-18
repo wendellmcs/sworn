@@ -8,7 +8,9 @@ const io = require('./lib/io.js');
 // vez e os portoes rodam aqui, em fila, cada um com a mesma entrada (como no paralelo do Claude Code). A 1a negacao vale.
 // Cada portao segue sendo um script que roda sozinho (os outros harnesses e os testes o chamam assim).
 // H6b (15.3): o 4o, portao-pacote.js, so avisa (pacote fora do manifesto e do lockfile); nunca nega.
-const PORTOES = ['portao-destrutivo.js', 'portao-estilo.js', 'portao-commit.js', 'portao-pacote.js'];
+// #30 (D978): o conferir-depois.js aqui so fotografa os versionados ja mudados, para a conferencia de depois; nunca nega.
+const PORTOES = ['portao-destrutivo.js', 'portao-estilo.js', 'portao-commit.js', 'portao-pacote.js',
+  'conferir-depois.js'];
 
 // P14 (A1-06): o Monitor do Claude Code roda o `command` no mesmo shell da ferramenta Bash; os portoes o leem como Bash
 // (o idioma, as armadilhas, o apagar). O Monitor de WebSocket (sem `command`) passa como o comando vazio.

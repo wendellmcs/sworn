@@ -65,12 +65,14 @@ const NAO_RODOU = [
 
 // Um bloco so vale como evidencia se parecer saida de comando (desenho §71):
 // cerca em linha propria, corpo nao vazio, e linguagem que nao seja de codigo-fonte.
-const LINGUAGEM_DE_CODIGO = /^(js|jsx|ts|tsx|mjs|cjs|py|rb|php|java|cs|c|cpp|h|go|rs|swift|kt|html|css|scss|xml|yaml|yml|toml|ini|sql|md|diff|patch)$/i;
+const LINGUAGEM_DE_CODIGO = /^(js|jsx|javascript|ts|tsx|typescript|mjs|cjs|py|python|rb|ruby|php|java|cs|csharp|c|cpp|c\+\+|h|go|golang|rs|rust|swift|kt|kotlin|html|css|scss|xml|yaml|yml|toml|ini|sql|md|markdown|diff|patch)$/i;
 
 // A3-19 (H1): a cerca e de 3 ou mais crases ou tils, como no Markdown; fecha so com o mesmo caractere, pelo menos do
 // mesmo tamanho, numa linha sozinha. Antes so a de 3 crases valia: a de 4 (para citar um bloco dentro) e a de ~~~
 // ficavam sem bloco, e a alegacao com a saida colada nelas era barrada.
-const ABRE_CERCA = /^[ \t]*(`{3,}|~{3,})([A-Za-z0-9_+-]*)[ \t]*$/;
+// #38: a lingua pode vir entre chaves (```{python}, ou a 1a classe: ```{#ex .js}) e levar texto depois (```js title=x); a
+// linha que abre com crase nao leva outra crase, como no Markdown.
+const ABRE_CERCA = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})[ \t]*(?:\{[ \t]*(?:[^ \t}=#]*[=#](?:"[^"]*"|'[^']*'|[^ \t}"']*)[ \t]+)*\.?)?([\w+-]*)/;
 const FECHA_CERCA = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
 
 /** As cercas fechadas do texto, na ordem: { lingua, corpo, ini, fim } (ini e fim: o trecho inteiro, cercas inclusas). */

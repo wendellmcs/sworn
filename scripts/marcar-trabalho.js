@@ -194,6 +194,10 @@ io.blindar(function () {
           if (!jaTocado(s.arquivosTocados, typeof e.cwd === 'string' && e.cwd ? e.cwd : process.cwd(), arquivo)) {
             s.arquivosTocados.push(arquivo);
           }
+          // #30 (D978): so a ferramenta de edicao, nao o shell (conferir-depois.js, `fotografar`)
+          if (s.aberturaDoTurno && arquivo !== doShell) {
+            s.aberturaDoTurno.editados = (s.aberturaDoTurno.editados || []).concat(arquivo);
+          }
           // Plano 091 (#1): editado depois de aprovado volta para a lista do portao do commit (lib/commit.js).
           if (Array.isArray(s.revisadosAprovados)) s.revisadosAprovados = require('./lib/commit.js').semAprovado(s.revisadosAprovados, arquivo);
           // D785 (2.1): marca do TURNO; o laco da prova do portao do fecho so cobra o turno que editou codigo.

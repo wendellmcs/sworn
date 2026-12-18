@@ -239,6 +239,19 @@ test('evidencia A3-19: a cerca de 4 crases e a de ~~~ sao blocos; a de 3 dentro 
   assert.strictEqual(ev.deveBloquearPorFalha('Pronto, passou.\n````\n```\n# fail 2\n```\n````'), true);
   assert.strictEqual(ev.analisar('Segue a saida.\n~~~\ntudo pronto\n~~~').alegaSucesso, false);
   assert.strictEqual(ev.semBlocos('a\n````\nx\n````\nb').indexOf('x'), -1);
+  // #38: a linha que abre pode levar texto depois da lingua; a de crase com outra crase na linha nao abre
+  for (const t of ['~~~ saida `x`', '~~~text title=a', '```text title=a', '``` text', '```{title="meu js"}']) {
+    const fecha = t.slice(0, 3);
+    assert.strictEqual(ev.deveBloquear('Pronto, passou.\n' + t + '\n' + saida + '\n' + fecha), false, t);
+    assert.strictEqual(ev.semBlocos(t + '\nzz\n' + fecha).trim(), '', t);
+  }
+  for (const t of ['``` js title=a', '```{.js}', '```{ .js }', '```{#ex .js .x}', '```{.js .x}', '```{js a=1.5}', '```{python}',
+    '```{ python }', '```{python .marimo}', '```{#ex a=1 .js}',
+    '```{title="meu exemplo" .js}', "```{title='a b' #ex .js}", '```javascript', '```typescript', '```rust', '```ruby',
+    '```kotlin', '```csharp', '```c++', '```golang', '```markdown']) {
+    assert.strictEqual(ev.deveBloquear('Pronto, passou.\n' + t + '\n' + saida + '\n```'), true, 'codigo-fonte nao e saida: ' + t);
+  }
+  assert.ok(ev.semBlocos('```npm``` x\nzz\n```\na\n```').includes('zz'), 'crase na linha de crase nao abre');
   // a linguagem de codigo-fonte segue fora, em qualquer cerca; e o CRLF fecha igual
   assert.strictEqual(ev.deveBloquear('Pronto, passou.\n~~~js\n' + saida + '\n~~~'), true);
   assert.strictEqual(ev.deveBloquear('Pronto, passou.\r\n````\r\n' + saida + '\r\n````\r\n'), false);
