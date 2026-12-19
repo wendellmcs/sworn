@@ -1,7 +1,7 @@
 # Claude Opus - usage guide
 model: claude-opus-5-5
-source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5.md | read 2026-11-13 | fingerprint 6171e5c0ada4178c
-source: https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5.md | read 2026-11-13 | fingerprint 0ec648d12a5abf1d
+source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5.md | read 2026-12-18 | fingerprint 739c58ded9c1e32e
+source: https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5.md | read 2026-12-18 | fingerprint b7e98ea5c0210a71
 
 ## What it is for
 - Pick it for long-running agentic coding and knowledge work. [1]

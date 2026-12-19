@@ -1,7 +1,7 @@
 # Claude Haiku - usage guide
 model: claude-haiku-5-5
-source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5.md | read 2026-11-13 | fingerprint f0e4031394a042f1
-source: https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5.md | read 2026-11-13 | fingerprint 191496380d56ee22
+source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5.md | read 2026-12-18 | fingerprint f7ca127663c69f6c
+source: https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5.md | read 2026-12-18 | fingerprint f4f2b6e354680df3
 
 ## What it is for
 - Pick it for high-volume, latency-sensitive work: classification, routing, extraction and subagent tasks. [1]
@@ -42,7 +42,7 @@ source: https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5
 [11] source 1: "A syntax-only check, or a check command that failed to start, does not count"
 [12] source 1: "say which one you did not run and why instead of reporting the change as done."
 [13] source 1: "search for those before you answer, even when you feel sure. Facts that can't change need no search."
-[14] source 1: "To get less thinking, lower the effort level."
+[14] source 1: "telling the model in the prompt to answer directly didn't stop it from thinking"
 [15] source 1: "that instruction made the model search on half of the prompts that needed no search"
 [16] source 1: "Never put user text inside a tool_result block."
 [17] source 2: "Omit temperature, top_p, and top_k."

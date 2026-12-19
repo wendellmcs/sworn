@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.101.3 — os guias dos modelos conferidos de novo
+
+**Mudado**
+
+- **Os guias do Haiku, do Sonnet, do Opus e do Fable foram conferidos com as páginas oficiais em 18/12/2026** (`modelos/claude/`).
+  A Anthropic mudou as 8 páginas. O que o modelo recebe continua igual; mudam a data da leitura, a marca de cada página e
+  uma citação do guia do Haiku, que tinha saído da página.
+
 ## 0.101.2 — o comando de shell não desfaz mais a edição do Claude
 
 **Corrigido**

@@ -1,7 +1,7 @@
 # Claude Sonnet - usage guide
 model: claude-sonnet-5-5
-source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5.md | read 2026-11-13 | fingerprint c3197181ae54c77e
-source: https://platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5.md | read 2026-11-13 | fingerprint b5438bded2c7f53f
+source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5.md | read 2026-12-18 | fingerprint 69fd1676c055356e
+source: https://platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5.md | read 2026-12-18 | fingerprint 2009a3258b4d6fac
 
 ## What it is for
 - Pick it when you want the best combination of speed and intelligence. [1]
