@@ -10,13 +10,17 @@
 //    LC_ALL=C.UTF-8 na frente (medido nesta maquina, grep 3.0). O `git grep -P` nao depende do locale e fica de fora.
 // H6h (D904), medidas em 2026-11-23 nesta maquina (Git Bash, GNU sed 4.9, Node 24):
 // 4. `sed -i` sem `-b` no Windows: o sed le em modo texto e regrava o arquivo inteiro sem o \r (`a\r\nb\r\n` com
-//    s/a/x/ virou `x\nb\n`, a linha que nao mudou tambem); com `-b`, `x\r\nb\r\n`.
+//    s/a/x/ virou `x\nb\n`, a linha que nao mudou tambem); com `-b`, `x\r\nb\r\n`. O arquivo que ja e LF sai igual: com a
+//    pasta da chamada, so barra o alvo que tem CRLF ou que nao se le antes de rodar (D986).
 // 5. crase dentro das aspas duplas do codigo de `node -e`/`-p`: o bash roda o que esta entre crases antes do
 //    node e a saida entra no codigo em silencio ("const x = `echo 41`" deu 41, saida 0). Em qualquer sistema.
 // 6. caminho do Git Bash (`/c/proj/...`) numa string do codigo do node no Windows: o Git Bash converte o argumento
 //    solto, nao o que esta dentro do codigo, e o node nao o entende (o require deu MODULE_NOT_FOUND).
 // 7. `/tmp` numa string do codigo do node no Windows: o node le \tmp na raiz do drive atual (C:\tmp aqui), e nao o
 //    /tmp do Git Bash (writeFileSync deu ENOENT; se a pasta existir, grava no lugar errado sem aviso).
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { ascii } = require('./escopo.js');
 
 // a mesma varredura de literais do bash do shell.js (o que abre primeiro manda: aspas, comentario, escapado)
@@ -33,6 +37,8 @@ const LOCALE_UTF8 = /^(?:LC_ALL|LC_CTYPE|LANG)=\S*utf-?8\S*$/i;
 const ATRIBUICAO = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // o que vem antes do comando e o deixa ser o mesmo comando (a saida e a dele)
 const PREFIXOS = new Set(['!', 'time', 'command', 'sudo']);
+// as palavras do bash que abrem a lista de comandos: o comando vem logo depois delas (`then sed ...`, `if ! cp ...`)
+const CONTROLE = /^(?:do|then|else|elif|if|while|until|\{|!|time)$/;
 // opcoes curtas do sed que levam valor (o resto do grupo, ou a palavra seguinte); o `i` leva o resto como sufixo
 const SED_COM_VALOR = new Set(['e', 'f', 'l']);
 // as opcoes do node cujo valor vem na palavra seguinte (as `--x=...` do `node --help` do Node 24, todas aceitam a
@@ -135,24 +141,33 @@ function opcoesDoGrep(palavras) {
   return o;
 }
 
-/** As opcoes do sed que importam aqui: { noLugar, binario }. */
+/**
+ * As opcoes do sed que importam aqui: { noLugar, binario, deArquivo, arquivos }; `deArquivo` diz que o script vem de um
+ * arquivo (-f) e `arquivos` sao os indices dos alvos.
+ */
 function opcoesDoSed(palavras) {
-  const o = { noLugar: false, binario: false };
+  const o = { noLugar: false, binario: false, deArquivo: false, arquivos: [] };
+  let comScript = false;
   for (let k = 0; k < palavras.length; k++) {
     const p = palavras[k];
-    if (p === '--') break;
+    if (/^--file(?:=|$)/.test(p)) o.deArquivo = true;
+    if (p === '--') { for (k++; k < palavras.length; k++) o.arquivos.push(k); break; }
     if (/^--in-place(?:=|$)/.test(p)) o.noLugar = true;
     else if (p === '--binary') o.binario = true;
-    else if (/^--(?:expression|file|line-length)$/.test(p)) k++;
+    else if (/^--(?:expression|file)=/.test(p)) comScript = true;
+    else if (/^--(?:expression|file|line-length)$/.test(p)) { k++; if (p !== '--line-length') comScript = true; }
     else if (/^-[A-Za-z]/.test(p)) {
       for (let j = 1; j < p.length; j++) {
         const c = p[j];
         if (c === 'i') { o.noLugar = true; break; }
         if (c === 'b') o.binario = true;
+        if (c === 'e' || c === 'f') comScript = true;
+        if (c === 'f') o.deArquivo = true;
         if (SED_COM_VALOR.has(c)) { if (j === p.length - 1) k++; break; }
       }
-    }
+    } else if (!/^--/.test(p)) o.arquivos.push(k);
   }
+  if (!comScript) o.arquivos.shift(); // sem -e nem -f, a primeira palavra solta e o script
   return o;
 }
 
@@ -237,12 +252,202 @@ function temCrase(partes) {
   return false;
 }
 
+const ALVOS_POSSIVEIS = 60;            // caminhos tentados por palavra; acima disto nao se sabe qual e
+const ALVO_MAIOR = 8 * 1024 * 1024;    // arquivo maior que isto nao se le aqui
+// antes do sed, so estes deixam o alvo como o disco o mostra agora; qualquer outro programa pode regrava-lo em CRLF
+const SO_LE = new Set(['sed', 'cd', 'pushd', 'popd', 'echo', 'printf', 'ls', 'cat', 'grep', 'egrep', 'fgrep', 'rg', 'head',
+  'tail', 'wc', 'sort', 'uniq', 'cut', 'tr', 'diff', 'cmp', 'file', 'stat', 'du', 'test', '[', '[[', 'true', 'false', ':',
+  'pwd', 'set', 'sleep', 'date', 'basename', 'dirname', 'which', 'type', 'mkdir', 'rm', 'touch', 'chmod', 'exit', 'for', 'in',
+  'fi', 'done', 'case', 'esac', '}']);
+const GIT_SO_LE = /^(?:status|log|diff|show|grep|add|commit|rev-parse|ls-files|branch|blame|tag|config)$/;
+const REDIRECIONA = /^(\d*)(>>?|<+)\|?([^]*)$/;
+const NIVEIS_DE_COMANDO = 5;           // `"$( "$( ... )" )"` mais fundo que isto nao se le: conta como quem grava
+const SCRIPT_QUE_POE_CR = /\\[rxodc]/; // o `\r` e os escapes do sed que dao qualquer caractere
+const DO_AMBIENTE = new Set(['TEMP', 'TMP', 'HOME', 'USERPROFILE']);
+
+/** `comandos` com os que rodam dentro das aspas duplas (`"$(...)"` e a crase), cada um antes do comando que o usa. */
+function comOsDeDentro(comandos, nivel) {
+  return comandos.flatMap(function (comando) {
+    const dentro = [];
+    for (const p of comando.flat()) {
+      if (p.aspa !== '"') continue;
+      for (const [abre, fecha] of [['$(', ')'], ['`', '`']]) {
+        const ini = p.texto.indexOf(abre);
+        if (ini < 0) continue;
+        const fim = p.texto.lastIndexOf(fecha);
+        const recorte = p.texto.slice(ini + abre.length, fim > ini ? fim : undefined);
+        // com outra substituicao no recorte, o ` #` ou o apostrofo do texto entre elas esconderia a segunda
+        if (nivel >= NIVEIS_DE_COMANDO || (recorte.includes(abre) && /['#]/.test(recorte))) dentro.push([[{ aspa: '', texto: abre }]]);
+        else dentro.push(...comOsDeDentro(comandosDoBash(recorte), nivel + 1));
+      }
+    }
+    return dentro.concat([comando]);
+  });
+}
+
+/** Um programa da lista SO_LE, ou o `cp -t`, chamado de um jeito que grava num arquivo que aqui nao se separa? */
+function gravaPorOpcao(t) {
+  const args = t.slice(1);
+  if (t[0] === 'sort') return args.some(function (p) { return /^-(?:[A-Za-z]*o|-o)/.test(p); });
+  if (t[0] === 'uniq') return args.filter(function (p) { return p === '-' || !/^-/.test(p); }).length > 1;
+  return t[0] === 'cp' && args.some(function (p) { return /^-(?:[A-Za-z]*t|-t)/.test(p); });
+}
+
+/** Os valores que a palavra pode ter, com as variaveis lidas no proprio comando, ou null quando nao se sabe. */
+function valoresDe(palavra, vars) {
+  let saidas = [''];
+  for (const p of palavra) {
+    // curinga, chave e o redirecionamento so valem fora das aspas; a crase e o $( ) rodam tambem nas duplas
+    if (p.aspa === '' && /[*?[\]{}<>]/.test(p.texto.replace(/\$\{\w+\}/g, ''))) return null;
+    const pedacos = p.aspa === "'" ? [p.texto] : p.texto.split(/(\$\{\w+\}|\$[A-Za-z_]\w*)/);
+    for (let i = 0; i < pedacos.length; i++) {
+      let opcoes = [pedacos[i]];
+      if (i % 2) {
+        const nome = pedacos[i].replace(/[${}]/g, '');
+        opcoes = vars.has(nome) ? vars.get(nome) : DO_AMBIENTE.has(nome) && process.env[nome] ? [process.env[nome]] : null;
+        if (!opcoes) return null;
+      } else if (p.aspa !== "'" && /[$`]|\\/.test(pedacos[i])) return null;
+      if (saidas.length * opcoes.length > ALVOS_POSSIVEIS) return null;
+      saidas = saidas.flatMap(function (a) { return opcoes.map(function (b) { return a + b; }); });
+    }
+  }
+  return saidas;
+}
+
+/** O caminho do Windows de um nome do Git Bash, contra `pasta`; null no de rede e no que o Git Bash resolve por conta dele. */
+function noWindows(nome, pasta) {
+  if (/^[\\/]{2}/.test(nome)) return null;
+  let n = nome.replace(/^~(?=\/|$)/, function () { return os.homedir(); });
+  if (/^\/tmp(?=\/|$)/.test(n)) n = os.tmpdir() + n.slice(4);
+  else if (/^\/[A-Za-z](?=\/|$)/.test(n)) n = n[1] + ':/' + n.slice(3);
+  else if (/^\//.test(n)) return null;
+  return path.win32.resolve(pasta, n);
+}
+
+/**
+ * Todo `sed -i` sem `-b` de `codigo` mexe so em arquivo que ja e LF? Ai a armadilha nao existe. Na duvida, false: o
+ * alvo que nao existe ainda, que vem de curinga ou de variavel de fora, que um comando antes pode ter regravado, ou que
+ * nao abre. O `cd` soma pastas em vez de trocar (o subshell volta), e o nome relativo e conferido em todas.
+ */
+function sedSoEmLF(codigo, cwd) {
+  if (typeof cwd !== 'string' || !path.win32.isAbsolute(cwd) || /^[\\/]{2}/.test(cwd)) return false;
+  let pastas = [cwd];
+  const vars = new Map();
+  const somar = function (nome, valores) {
+    const antes = vars.has(nome) ? vars.get(nome) : [];
+    const todos = antes && valores ? Array.from(new Set(antes.concat(valores))) : null;
+    vars.set(nome, todos && todos.length <= ALVOS_POSSIVEIS ? todos : null);
+  };
+  // as pastas em que o nome `v` pode estar, ou null quando um `cd` antes nao se leu
+  const ondeEsta = function (v) {
+    const solto = !path.win32.isAbsolute(v) && !/^~/.test(v);
+    return solto && !pastas ? null : (solto ? pastas : [cwd]).map(function (d) { return noWindows(v, d); });
+  };
+  let mudou = false;           // um comando antes pode ter regravado qualquer arquivo
+  const gravados = [];         // os que um comando antes gravou, com o nome lido
+  const gravou = function (palavra) {
+    const nomes = palavra && valoresDe(palavra, vars);
+    if (!nomes) { mudou = true; return; }
+    for (const v of nomes) {
+      if (v === '/dev/null') continue;
+      const onde = ondeEsta(v);
+      if (!onde || onde.includes(null)) { mudou = true; return; }
+      for (const a of onde) gravados.push(a.toLowerCase());
+    }
+  };
+  let comandos = comOsDeDentro(comandosDoBash(codigo), 0);
+  // no laco, o que vem depois do sed roda antes dele na volta seguinte: le duas vezes, do primeiro laco ao fim do ultimo
+  const abreLaco = comandos.findIndex(function (c) { return /^(?:for|while|until|do)$/.test(textoDe(c[0])); });
+  if (abreLaco >= 0) {
+    const fim = comandos.map(function (c) { return textoDe(c[0]); }).lastIndexOf('done') + 1 || comandos.length;
+    comandos = comandos.slice(0, fim).concat(comandos.slice(abreLaco));
+  }
+  for (const inteiro of comandos) {
+    const palavras = [];
+    for (let k = 0; k < inteiro.length; k++) {
+      const r = inteiro[k][0].aspa === '' && REDIRECIONA.exec(textoDe(inteiro[k]));
+      if (!r) { palavras.push(inteiro[k]); continue; }
+      let arquivo = inteiro[k + 1];
+      // colado ao sinal (`>"$S/x"`), o nome e o resto da propria palavra
+      if (r[3]) arquivo = [{ aspa: '', texto: inteiro[k][0].texto.replace(/^\d*[<>]+\|?/, '') }].concat(inteiro[k].slice(1));
+      else k++;
+      if (r[2][0] === '>' && arquivo) gravou(arquivo); // sem nome aqui, e o `2>&1`, que o `&` cortou
+    }
+    // o `>` colado no meio da palavra (`eco>arq`) e a crase solta nao se separam aqui: contam como quem grava
+    if (palavras.some(function (p) { return p.some(function (q) { return q.aspa === '' && /[>`]/.test(q.texto); }); })) mudou = true;
+    const t = palavras.map(textoDe);
+    let n = 0;
+    while (CONTROLE.test(t[n])) n++;
+    for (; n < t.length && ATRIBUICAO.test(t[n]); n++) {
+      const nome = t[n].slice(0, t[n].indexOf('='));
+      const resto = palavras[n].slice();
+      resto[0] = { aspa: resto[0].aspa, texto: resto[0].texto.slice(nome.length + 1) };
+      somar(nome, valoresDe(resto, vars));
+    }
+    while (PREFIXOS.has(t[n])) n++;
+    if (t[n] === 'for' && t[n + 2] === 'in') {
+      const todos = palavras.slice(n + 3).map(function (p) { return valoresDe(p, vars); });
+      somar(t[n + 1], todos.includes(null) ? null : todos.flat());
+      continue;
+    }
+    if (/^(?:read|export|declare|local|readonly|mapfile)$/.test(t[n])) {
+      for (const p of t.slice(n + 1)) somar(p.replace(/=.*$/s, ''), null);
+      continue;
+    }
+    if (/^(?:cd|pushd|popd)$/.test(t[n])) {
+      const para = t.length === n + 2 && t[n] !== 'popd' ? valoresDe(palavras[n + 1], vars) : null;
+      const novas = para && pastas && para.flatMap(function (v) { return pastas.map(function (d) { return noWindows(v, d); }); });
+      pastas = novas && !novas.includes(null) && novas.length < ALVOS_POSSIVEIS ? Array.from(new Set(pastas.concat(novas))) : null;
+      continue;
+    }
+    if (gravaPorOpcao(t.slice(n))) mudou = true;
+    // a copia de seguranca antes do sed; o numero, abaixo, e o resto do `2>&1`, que o `&` cortou
+    else if (t[n] === 'cp') gravou(palavras.filter(function (p) { return !/^-/.test(textoDe(p)); }).pop());
+    else if (n < t.length && !/^\d+$/.test(t[n]) && !SO_LE.has(t[n]) && !(t[n] === 'git' && GIT_SO_LE.test(t[n + 1])) &&
+      !(t[n] === 'node' && t[n + 1] === '--test')) mudou = true;
+    if (t[n] !== 'sed') continue;
+    const o = opcoesDoSed(t.slice(n + 1));
+    if (!o.noLugar) continue;
+    const alvosDoSed = o.arquivos.map(function (k) { return palavras[n + 1 + k]; });
+    // o script que pode por um \r, por ele ou pela variavel, deixa o proprio alvo em CRLF para o `sed -i` seguinte
+    const poeCr = o.deArquivo || palavras.some(function (p) {
+      if (alvosDoSed.includes(p)) return false;
+      const deFora = p.some(function (q) { return q.aspa !== "'" && /\$[\w({@*]|`/.test(q.texto); });
+      const valores = deFora ? valoresDe(p, vars) : [textoDe(p)];
+      return !valores || valores.some(function (v) { return /\r/.test(v) || SCRIPT_QUE_POE_CR.test(v); });
+    });
+    if (o.binario) { if (poeCr) alvosDoSed.forEach(gravou); continue; }
+    if (mudou || !o.arquivos.length) return false;
+    for (const alvo of alvosDoSed) {
+      const nomes = valoresDe(alvo, vars);
+      if (!nomes) return false;
+      if (nomes.every(function (v) { return v === '/dev/null'; })) continue;
+      const alvos = new Set();
+      for (const v of nomes) for (const a of ondeEsta(v) || [null]) alvos.add(a);
+      let lidos = 0;
+      for (const a of alvos) {
+        // o nome gravado pode ser o arquivo ou a pasta em que ele esta (`cp a.js lib`)
+        if (a === null || gravados.some(function (g) { return (a.toLowerCase() + '\\').startsWith(g + '\\'); })) return false;
+        try {
+          const st = fs.statSync(a);
+          if (!st.isFile() || st.size > ALVO_MAIOR || fs.readFileSync(a).includes('\r\n')) return false;
+          lidos++;
+        } catch (e) { if (e.code !== 'ENOENT') return false; } // um dos nomes possiveis pode nao existir
+      }
+      if (!lidos) return false;
+    }
+    if (poeCr) alvosDoSed.forEach(gravou);
+  }
+  return true;
+}
+
 /**
  * As armadilhas do comando, em ordem: [{ tipo: 'heredoc-barra'|'node-crase'|'node-caminho-bash'|'node-tmp'|'sed-crlf'|
  * 'grep-conta'|'grep-perl', trecho }]. So na ferramenta Bash; `so` e o sistema da plataforma declarada (sem ela, so a
- * crase, o heredoc e o grep -c se conferem). Comando que nao e texto: vazia.
+ * crase, o heredoc e o grep -c se conferem). `cwd` e a pasta da chamada: com ela, o `sed -i` so entra quando o alvo tem
+ * CRLF ou nao se le antes de rodar. Comando que nao e texto: vazia.
  */
-function achar(comando, ferramenta, so) {
+function achar(comando, ferramenta, so, cwd) {
   if (ferramenta !== 'Bash' || typeof comando !== 'string' || !comando) return [];
   const { codigo, heredocs } = separar(comando);
   const achados = [];
@@ -270,6 +475,7 @@ function achar(comando, ferramenta, so) {
     const palavras = pedacos[k].trim().split(/\s+/).filter(Boolean);
     let n = 0;
     const atribuicoes = [];
+    while (CONTROLE.test(palavras[n])) n++;
     while (n < palavras.length && ATRIBUICAO.test(palavras[n])) atribuicoes.push(palavras[n++]);
     while (PREFIXOS.has(palavras[n])) n++;
     // o `git` com opcao global antes do subcomando (`git -C dir grep`, `git --no-pager grep`)
@@ -293,7 +499,8 @@ function achar(comando, ferramenta, so) {
       achados.push({ tipo: 'grep-perl', trecho: trecho });
     }
   }
-  return achados;
+  if (!achados.some(function (a) { return a.tipo === 'sed-crlf'; }) || !sedSoEmLF(codigo, cwd)) return achados;
+  return achados.filter(function (a) { return a.tipo !== 'sed-crlf'; });
 }
 
 const TEXTOS = {
@@ -358,4 +565,4 @@ function motivo(comando, achados) {
   return linhas.map(ascii).join('\n');
 }
 
-module.exports = { achar, motivo, separar };
+module.exports = { achar, motivo, separar, noWindows };

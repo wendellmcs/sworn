@@ -105,7 +105,7 @@ function lerFoto(cwd) {
  */
 function gravarMarca(cwd, agora, ordens, nome) {
   try {
-    const alvo = config.caminhoEmSworn(cwd, nome || MARCA);
+    const alvo = config.paraGravarEmSworn(cwd, nome || MARCA);
     fs.mkdirSync(path.dirname(alvo), { recursive: true });
     const marca = { ultima: new Date(emMs(agora)).toISOString() };
     if (ehObjeto(ordens)) marca.ordens = ordens;

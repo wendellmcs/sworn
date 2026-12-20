@@ -101,10 +101,6 @@ of the 2nd pass adds `"passada": 2`. A P2 outside the request takes `foraDoPedid
 **A P0/P1 of the new side also needs one `sworn:refuter`**, and the finding stays unless it answers `refutado`. Its
 briefing is in [references/details.md](references/details.md). When fixing is cheaper than refuting, fix.
 
-**Same defect twice.** If `paresFortes` (pairs on the same line) is not empty and you are not going to fix both, one
-`sworn:dedupe-judge` takes the list and you write its answer to `mesmos.json` (details in the same file). It only warns:
-the count does not change.
-
 ## Step 4 — following rounds
 
 Fix what the round found, run the tests, and run Step 1 again: the new `despachos` already carries the previous

@@ -2,7 +2,7 @@
 // Plano 090 Tarefa 3, ultimo subitem (s81): o bloco "menos codigo" tambem chega aos subagentes que escrevem codigo,
 // pelo SubagentStart. O contexto da abertura e so da conversa principal e nao chega ao subagente. Formato da doc
 // (code.claude.com/docs/en/hooks): hookSpecificOutput.additionalContext; a entrada traz agent_type. Os agentes que so
-// leem (inspetor, juiz-mesmo, leitor do sworn; Explore e Plan do Claude Code) nao recebem.
+// leem (inspetor, refutador, leitor do sworn; Explore e Plan do Claude Code) nao recebem.
 // R1 (D939): a linha do texto de fora vai a todo subagente, os que so leem tambem, antes do bloco.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -46,7 +46,7 @@ test('abrir-subagente: agente que escreve codigo recebe a linha e o bloco no for
 
 test('abrir-subagente: os agentes que so leem recebem so a linha do texto de fora, sem o bloco', () => {
   const cwd = pasta();
-  for (const tipo of ['sworn:inspector', 'sworn:dedupe-judge', 'sworn:refuter', 'sworn:reader', 'Explore', 'Plan']) {
+  for (const tipo of ['sworn:inspector', 'sworn:refuter', 'sworn:reader', 'Explore', 'Plan']) {
     const r = rodar({ hook_event_name: 'SubagentStart', agent_type: tipo, cwd });
     assert.strictEqual(r.status, 0, tipo);
     assert.deepStrictEqual(JSON.parse(r.saida),

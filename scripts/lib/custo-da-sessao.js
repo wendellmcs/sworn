@@ -12,6 +12,7 @@ const { precoDaChamada } = require('./calibracao.js');
 const gasto = require('./gasto.js');
 const estado = require('./estado.js');
 const retomar = require('./retomar.js');
+const noProjeto = require('./caminho.js');
 
 const PASTA = path.join('.sworn', 'custo');
 const TETO = 200;
@@ -164,7 +165,7 @@ function gravar(raiz, sessao, transcript, agoraMs) {
   const fim = isFinite(quando.getTime()) ? quando : new Date();
   const registro = Object.assign({ sessao: sessao, fim: fim.toISOString() }, uso,
     { saidaCortada: cortado(estado.ler(sessao)) });
-  const pasta = path.join(raiz, PASTA);
+  const pasta = path.dirname(noProjeto.paraGravar(raiz, PASTA + '/' + sessao + '.json'));
   fs.mkdirSync(pasta, { recursive: true });
   retomar.protegerPasta(pasta);
   const destino = path.join(pasta, sessao + '.json');

@@ -381,6 +381,7 @@ test('A5e: o versionado mudado ou apagado fora do escopo da abertura volta pelo 
     // antes de restaurar, o que o comando deixou fica copiado (a mudanca pode ser do dono, a mao)
     const copia = (o.reason.match(/copiado em "([^"]+)"/) || [])[1];
     assert.ok(copia && /^\.sworn\/restaurados\//.test(copia), 'diz onde copiou: ' + o.reason);
+    assert.strictEqual(m.ler('.sworn/restaurados/.gitignore'), '*\n', 'a copia fica fora do git');
     assert.strictEqual(m.ler(copia + '/saida/LICENCAS.txt'), '', 'a copia guarda o que o comando deixou');
     // o comando seguinte, sem nada novo fora do escopo, passa calado
     assert.strictEqual(m.depois(), null, 'nada mais a restaurar');
@@ -391,6 +392,36 @@ test('A5e: o versionado mudado ou apagado fora do escopo da abertura volta pelo 
     assert.strictEqual(m.ler('saida/LICENCAS.txt'), '', 'e a mudanca fica');
   } finally {
     m.limpar();
+  }
+});
+
+test('P3.2 (seguranca): a copia nao sai do projeto por um link .sworn que veio no clone', (t) => {
+  for (const doClone of [false, true]) {
+    const m = montar();
+    const fora = comum.temporaria('sworn-link-fora-');
+    try {
+      try { fs.symlinkSync(fora, path.join(m.dir, '.sworn'), 'junction'); } catch (e) {
+        return t.skip('nao deu para criar link neste disco ou usuario (' + e.code + ')');
+      }
+      if (doClone) {
+        fs.writeFileSync(path.join(m.dir, 'alvo.txt'), '../fora', 'utf8');
+        const id = git(m.dir, ['hash-object', '-w', 'alvo.txt']).trim();
+        git(m.dir, ['update-index', '--add', '--cacheinfo', '120000,' + id + ',.sworn']);
+      }
+      m.rodar('abrir-turno.js', { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+      fs.writeFileSync(path.join(m.dir, 'saida/LICENCAS.txt'), 'escrito pelo comando\n', 'utf8');
+      const o = m.depois();
+      assert.ok(o && o.decision === 'block', JSON.stringify(o));
+      const copiou = fs.existsSync(path.join(fora, 'restaurados'));
+      assert.strictEqual(copiou, !doClone, (doClone ? 'gravou fora do projeto: ' : 'controle: o link do dono vale: ') + o.reason);
+      if (doClone) {
+        assert.match(o.reason, /Sem copia, nao restaurados[\s\S]*ELINKFORA/, o.reason);
+        assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'escrito pelo comando\n', 'sem copia, nao sobrescreve');
+      }
+    } finally {
+      try { fs.unlinkSync(path.join(m.dir, '.sworn')); } catch (e) { /* o link nao chegou a existir */ }
+      m.limpar();
+    }
   }
 });
 

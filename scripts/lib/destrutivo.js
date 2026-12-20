@@ -179,6 +179,10 @@ const CASCA = /[%,=!\\/]/;
 function lerComando(cmd, fundo, opts) {
   const nivel = fundo || 0;
   const op = opts || {};
+  // D987: aqui os shells discordam de onde a aspa abre ou fecha: a barra antes dela (`grep \" a; rm b` no bash, que
+  // aqui abriria uma string), o comentario colado (`#don't`, que aqui abriria outra ate a linha seguinte) e o cmd.exe,
+  // em que a simples nem e aspa. O argumento que parece so texto pode ser comando, e se rele.
+  const relerTudo = !!op.relerTudo || /\\["'\u2018-\u201f]|(?:^|[\s;&|(){}`,])#(?!\s)[^\n"'\u2018-\u201f]*["'\u2018-\u201f]/.test(cmd);
   const segmentos = [];
   let texto = '';
   let tokens = [];
@@ -219,6 +223,7 @@ function lerComando(cmd, fundo, opts) {
     if (texto.trim() !== '' || tokens.length) {
       segmentos.push(montar(texto, tokens, citados, nivel, semCmd0,
         doCano || blocos.some(function (b) { return b.marca; })));
+      segmentos[segmentos.length - 1].relerTudo = relerTudo;
       if (doCano && tokens.length > 0 && /^(?:%|foreach(?:-object)?)$/i.test(tokens[0])) noForEach = true;
     }
     texto = '';
@@ -434,7 +439,7 @@ function lerComando(cmd, fundo, opts) {
     const aninhados = [];
     for (const seg of segmentos) {
       for (let k = 0; k < seg.tokens.length; k++) {
-        if (seg.citados[k] && /\s/.test(seg.tokens[k])) {
+        if (seg.citados[k] && /\s/.test(seg.tokens[k]) && !soTexto(seg, k)) {
           // D68/FP: a leitura ALTERNATIVA (parenteses, crase, continuacao) so e
           // propagada para dentro do argumento citado quando ELE esta em posicao de
           // comando - isto e, depois de um introdutor (`-c`, `-Command`, `/c`, e as
@@ -454,8 +459,9 @@ function lerComando(cmd, fundo, opts) {
           // parentese nesta linha - regressao fechada aqui. So `parenSepara`
           // fica de fora: o `(` sozinho NAO executa em prosa, e propaga-lo
           // reabria o falso positivo que a D68 fechou.
-          const opFilho = seg.posCmd.has(k) ? op
-            : { dolarSepara: !!op.dolarSepara, craseSepara: !!op.craseSepara, semCano: !!op.semCano || padraoDeBusca(seg) };
+          const opFilho = Object.assign({}, seg.posCmd.has(k) ? op
+            : { dolarSepara: !!op.dolarSepara, craseSepara: !!op.craseSepara, semCano: !!op.semCano || padraoDeBusca(seg) },
+            { relerTudo: relerTudo || comandoE(seg, CMD_EXE) });
           for (const s of lerComando(seg.tokens[k], nivel + 1, opFilho)) aninhados.push(s);
           // D67/P0-3: se ESTE segmento e um `cmd`/`cmd.exe`, o argumento citado
           // pode ser lido pelo cmd.exe, onde o `#` NAO e comentario. Releia com o
@@ -479,14 +485,33 @@ function lerComando(cmd, fundo, opts) {
 
 // O padrao de uma busca (grep, rg, findstr, Select-String) e texto que nenhum shell roda: relido como comando, o `|`
 // dele nao abre cano (`grep -n "rm -f\|rm -rf" a.js` barrava como apagar no fim do cano). Fica de fora quem roda algo:
-// a substituicao de comando no segmento (`$(...)`, crase), que o shell de fora expande, e o `--pre` do rg, que roda o
-// seu valor. So o cano sai: as outras regras seguem lendo o padrao relido.
+// a substituicao de comando no segmento (`$(...)`, crase, `${ ...; }`), que o shell de fora expande, e o `--pre` do rg, que roda o
+// seu valor. O padrao que ainda se rele (soTexto, abaixo) perde so o cano: as outras regras leem o que ele traz.
 // atalho: so o token 0 diz se o segmento e busca. limite: com prefixo (`LC_ALL=C grep`, `sudo grep`, `env grep`) o
 // padrao segue relido e o `|` dele barra, para o lado seguro. trocar quando: uma busca com prefixo barrar uso real.
 const BUSCA =/^(?:grep|egrep|fgrep|zgrep|rg|findstr|select-string|sls)$/;
+const SUBSTITUI = /\$\(|`|\$\{[\s|]/;
 function padraoDeBusca(seg) {
-  return BUSCA.test(nomeBase(seg.tokens[0])) && !/\$\(|`/.test(seg.texto) &&
-    !seg.tokens.some(function (t) { return /^--pre(?:=|$)/.test(t); });
+  return BUSCA.test(nomeBase(seg.tokens[0])) && !SUBSTITUI.test(seg.texto) &&
+    !seg.tokens.some(function (t) { return /^--(?:pre|hostname-bin)(?:=|$)/.test(t); });
+}
+// D987: o argumento citado que e so texto nao se rele: o padrao da busca acima e o do filtro de testes do node
+// (`--test-name-pattern="del /f do cmd"`). Com uma aspa DENTRO dele os shells discordam de onde a string acaba
+// (`grep "a\" ; rm -rf x #"` e uma string no bash e um apagar no PowerShell): ai se rele, como sempre.
+const FILTRO_DE_TESTE = /^--test-(?:name|skip)-pattern=/;
+function soTexto(seg, k) {
+  if (seg.relerTudo || /["'\u2018-\u201f]/.test(seg.tokens[k])) return false;
+  if (padraoDeBusca(seg)) return true;
+  return nomeBase(seg.tokens[0]) === 'node' && FILTRO_DE_TESTE.test(seg.tokens[k]) && !SUBSTITUI.test(seg.texto);
+}
+
+// O segmento sem os argumentos que sao so texto, para as regras que leem a frase inteira; null quando nao ha nenhum.
+function semOTexto(seg) {
+  if (seg.semTexto === undefined) {
+    const fica = seg.tokens.filter(function (t, k) { return !(seg.citados[k] && /\s/.test(t) && soTexto(seg, k)); });
+    seg.semTexto = fica.length === seg.tokens.length ? null : fica.join(' ');
+  }
+  return seg.semTexto;
 }
 
 // D244/defeito 5: o corpo de um heredoc so e TEXTO quando quem o recebe e um escritor de
@@ -850,7 +875,7 @@ function corrobora(seg, teste, achado) {
 // `rd src -Recurse` e `-Pattern del -Recurse`.
 function apelidoPS(seg) {
   const a = achaCmd(seg, APELIDO);
-  return a !== null && corrobora(seg, PS_FLAG, a);
+  return a !== null && corrobora(seg, PS_FLAG, a) && !soTiraVariavel(seg.tokens);
 }
 
 // A1-01/A1-02 (revisao completa, L1): o GNU rm aceita a opcao em qualquer posicao (`rm dist -rf`, `rm --verbose -rf x`)
@@ -1114,7 +1139,7 @@ const REGRAS = [
   { re: /\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rf][a-zA-Z]*\s+(?!(?:-(?:[^\s-]|-\S)\S*(?:\s+|$))*(?:--(?:\s+|$))?(?:[0-9&]*[<>](?![<>]*\s*$)|$))\S/i, semAspas: true, motivo: 'rm recursivo ou forcado' },
   { re: /\brm\b/i, e: /--(recursive|force)(?![\w-])/i, semAspas: true, motivo: 'rm recursivo ou forcado' },
   { fn: rmForcado, motivo: 'rm recursivo ou forcado' },
-  { re: /\bRemove-Item\b/i, e: PS_FLAG_TXT, motivo: 'Remove-Item recursivo ou forcado' },
+  { re: /\bRemove-Item\b/i, e: PS_FLAG_TXT, libera: (t, seg) => soTiraVariavel(seg.tokens), motivo: 'Remove-Item recursivo ou forcado' },
   { fn: apelidoPS, motivo: 'apelido do PowerShell para Remove-Item, recursivo ou forcado' },
   { fn: formaCmd, motivo: 'forma do cmd: apaga a arvore inteira' },
   { fn: delForcado, motivo: 'del /f do cmd: forca o apagar, ate do arquivo somente leitura' },
@@ -1223,9 +1248,11 @@ const REGRAS = [
 ];
 
 // D721 (A1-06): padrao invalido no projeto.json nao pode derrubar o portao, e tambem nao some calado: vai para
-// `recusadas`, e o portao avisa uma vez por sessao que aquela regra nao barra nada (portao-destrutivo.js).
+// `recusadas`, e o portao avisa uma vez por sessao que aquela regra nao barra nada (portao-destrutivo.js). P3.2: o que
+// nao e lista, e o item vazio ou que nao e texto, ficam de fora (a abertura ja avisa do tipo errado, projeto.js).
 function extras(projeto) {
-  const lista = (projeto && projeto.comandosBloqueados) || [];
+  const escrita = projeto && projeto.comandosBloqueados;
+  const lista = Array.isArray(escrita) ? escrita.filter(function (p) { return typeof p === 'string' && p !== ''; }) : [];
   const compiladas = [];
   const recusadas = [];
   for (const padrao of lista) {
@@ -1251,8 +1278,10 @@ function avisoRecusadas(recusadas) {
 
 function casa(r, seg) {
   if (r.fn) return r.fn(seg);
+  const semTexto = semOTexto(seg);
   // S1/H-1: `libera` e a excecao da regra (forma inofensiva que o `re` ainda casa).
-  const bate = (t) => r.re.test(t) && (!r.e || r.e.test(t)) && !(r.libera && r.libera(t));
+  const bate = (t) => r.re.test(t) && (!r.e || r.e.test(t)) && !(r.libera && r.libera(t, seg));
+  if (semTexto !== null) return bate(semTexto);
   if (bate(seg.texto)) return true;
   if (r.semAspas && seg.semAspas !== seg.texto && bate(seg.semAspas)) return true;
   return false;
@@ -1529,8 +1558,25 @@ function temApagar(comando, prof) {
   return false;
 }
 
+// D987: `Remove-Item Env:X` tira uma variavel da sessao, nao um arquivo. So com todo alvo em `Env:`, sem curinga nem
+// expansao, e so flag que nao leva caminho.
+const ALVO_ENV = /^env:[\\/]?\w+(?:,env:[\\/]?\w+)*$/i;
+const FLAG_SEM_CAMINHO = /^-(?:erroraction|ea|force|verbose|confirm:\$false)$/i;
+const VALOR_DO_ERRO = /^(?:silentlycontinue|ignore|stop|continue|0)$/i;
+function soTiraVariavel(tk) {
+  if (!/^(?:remove-item|ri)$/i.test(tk[0] || '')) return false;
+  let alvos = 0;
+  for (let k = 1; k < tk.length; k++) {
+    if (ALVO_ENV.test(tk[k])) alvos++;
+    else if (VALOR_DO_ERRO.test(tk[k]) && /^-(?:erroraction|ea)$/i.test(tk[k - 1])) continue;
+    else if (!FLAG_SEM_CAMINHO.test(tk[k])) return false;
+  }
+  return alvos > 0;
+}
+
 function segmentoApaga(seg) {
   const tk = seg.tokens;
+  if (soTiraVariavel(tk)) return false;
   /* duas listas: `pos` e posicao de comando (o caminho se descasca: `/usr/bin/rm` e o rm); `args` e argumento de
      portador, que conta so pelo nome cru - `sudo chmod 755 /opt/rm` nao apaga (D80/R3, a mesma regra do achaCmd) */
   const pos = Array.from(seg.posCmd || []).concat(Array.from(seg.posCam || []));
@@ -1642,7 +1688,8 @@ function motivo(comando, r, alvo) {
     '',
     /* a 1a opcao depende da regra: so as de apagar arquivo tem a forma que passa */
     apagar ? 'Apagar arquivo pelo nome (sem -r e sem curinga), dentro do escopo, fora dos intocaveis e fora de ' +
-      '.claude/ e de .git, passa.' : null,
+      '.claude/ e de .git, passa. Na pasta temporaria do sistema passa ate a pasta inteira, num comando so dela, com o ' +
+      'caminho escrito por extenso.' : null,
     apagar ? '' : null,
     'Faca uma destas:',
     apagar

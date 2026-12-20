@@ -1,7 +1,8 @@
 'use strict';
 // Item 7 do radar (D956): a area quente pelo git (scripts/lib/area-quente.js). O arquivo de codigo que mudou em pelo
 // menos 5% dos ultimos 500 commits (e em 10, no minimo) avisa na 1a edicao da sessao; texto, dado, configuracao,
-// lockfile e gerado nao contam; o historico se le uma vez por sessao; qualquer falha tira o aviso, nunca lanca.
+// lockfile e gerado nao contam; o historico se le uma vez por sessao e por repositorio, com ate TENTATIVAS leituras quando
+// o git falha; qualquer falha tira o aviso, nunca lanca.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -63,12 +64,29 @@ function montarRepo(dir) {
   }
 }
 
-let REPO = null;
+// o git de quem roda (assinatura de commit, gancho, lista de ignorados, o repositorio que um gancho do git exporta) nao
+// entra: nem no que monta, nem no que o modulo le. Toda variavel GIT_* sai, e ficam so estas duas
+const DO_GIT = {}, ANTES = {};
+for (const k of Object.keys(process.env)) if (/^GIT_/i.test(k)) DO_GIT[k] = undefined;
+DO_GIT.GIT_CONFIG_NOSYSTEM = '1';
+const porNoAmbiente = function (valores) {
+  for (const k of Object.keys(valores)) if (valores[k] === undefined) delete process.env[k]; else process.env[k] = valores[k];
+};
+let REPO = null, VAZIO = null;
 test.before(function () {
+  VAZIO = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i7-git-'));
+  DO_GIT.GIT_CONFIG_GLOBAL = path.join(VAZIO, 'config');
+  // sem excludesFile escrito, o git ainda le o ~/.config/git/ignore de quem roda
+  fs.writeFileSync(DO_GIT.GIT_CONFIG_GLOBAL, '[core]\n\texcludesFile = "' + path.join(VAZIO, 'ignorados').replace(/\\/g, '/') + '"\n');
+  for (const k of Object.keys(DO_GIT)) ANTES[k] = process.env[k];
+  porNoAmbiente(DO_GIT);
   REPO = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i7-'));
-  try { montarRepo(REPO); } catch (err) { fs.rmSync(REPO, { recursive: true, force: true }); REPO = null; throw err; }
+  montarRepo(REPO);
 });
-test.after(function () { if (REPO) fs.rmSync(REPO, { recursive: true, force: true }); });
+test.after(function () {
+  porNoAmbiente(ANTES);
+  for (const d of [REPO, VAZIO]) if (d) fs.rmSync(d, { recursive: true, force: true });
+});
 
 /** Pasta de estado propria (SWORN_TMP), devolvida ao que era no fim. */
 function comEstado(fn) {
@@ -160,7 +178,7 @@ test('avisoDaEdicao: a 1a edicao do quente avisa com a contagem e o rotulo de pr
     assert.match(t, /nenhum defeito foi achado/);
     assert.match(t, /Leia o teste que cobre o trecho.*se nenhum teste cobre, escreva um\.$/);
     // D960: o aviso dado fica em aberto para a medida do acerto, e conta o dado
-    const s = require('../scripts/lib/estado.js').ler('i7-a');
+    const s = estado.ler('i7-a');
     assert.deepStrictEqual(s.avisosEmAberto, [{ regra: 'area_quente', alvo: 'lib/quente.js' }], JSON.stringify(s));
     assert.strictEqual(s.contadores.aviso_area_quente_dado, 1);
     assert.strictEqual(aq.avisoDaEdicao('i7-a', REPO, 'lib/quente.js', PROJETO, LENTO), null, 'uma vez por arquivo e sessao');
@@ -225,7 +243,7 @@ test('avisoDaEdicao: o historico se le uma vez por sessao e fica no estado (sem 
     try {
       fs.cpSync(REPO, copia, { recursive: true });
       assert.match(aq.avisoDaEdicao('i7-f', copia, 'lib/quente.js', PROJETO, LENTO) || '', /area quente/);
-      assert.deepStrictEqual(estado.ler('i7-f').areaQuente.quentes[0], ['lib/quente.js', 12]);
+      assert.deepStrictEqual(estado.ler('i7-f').areaQuente['.'].quentes[0], ['lib/quente.js', 12]);
       fs.rmSync(path.join(copia, '.git'), { recursive: true, force: true });
       assert.match(aq.avisoDaEdicao('i7-f', copia, 'lib/morno.js', PROJETO, LENTO) || '', /mudou em 10 dos 25/,
         'a 2a leitura veio do estado, nao do git');
@@ -233,16 +251,91 @@ test('avisoDaEdicao: o historico se le uma vez por sessao e fica no estado (sem 
   });
 });
 
-test('avisoDaEdicao: o git que falha fica no estado e a sessao nao tenta de novo; o estado torto se le outra vez', function () {
+test('avisoDaEdicao: o git que falha se tenta de novo na edicao seguinte, ate o teto; o estado torto se le outra vez', function () {
   comEstado(function () {
-    foraDoGit('sworn-i7-semgit-', function (fora) {
-      assert.strictEqual(aq.avisoDaEdicao('i7-g', fora, 'lib/quente.js', PROJETO, LENTO), null);
-      assert.deepStrictEqual(estado.ler('i7-g').areaQuente, { falhou: true });
-      assert.strictEqual(aq.avisoDaEdicao('i7-g', REPO, 'lib/quente.js', PROJETO, LENTO), null, 'a falha vale a sessao');
-    });
-    estado.alterar('i7-h', function (x) { x.areaQuente = 'torto'; return x; });
-    assert.match(aq.avisoDaEdicao('i7-h', REPO, 'lib/quente.js', PROJETO, LENTO) || '', /area quente/);
+    assert.strictEqual(aq.avisoDaEdicao('i7-g', REPO, 'lib/quente.js', PROJETO, { timeout: 1 }), null);
+    assert.deepStrictEqual(estado.ler('i7-g').areaQuente, { '.': { falhas: 1 } });
+    assert.match(aq.avisoDaEdicao('i7-g', REPO, 'lib/quente.js', PROJETO, LENTO) || '', /area quente/, 'uma falha nao cala a sessao');
+    for (let i = 0; i < aq.TENTATIVAS; i++) assert.strictEqual(aq.avisoDaEdicao('i7-j', REPO, 'lib/quente.js', PROJETO, { timeout: 1 }), null);
+    assert.deepStrictEqual(estado.ler('i7-j').areaQuente, { '.': { falhas: aq.TENTATIVAS } });
+    assert.strictEqual(aq.avisoDaEdicao('i7-j', REPO, 'lib/quente.js', PROJETO, LENTO), null, 'no teto a sessao desiste');
+    for (const torto of ['torto', { '.': 'torto' }, { '.': { total: 0, quentes: [] } }, { falhou: true }]) {
+      estado.alterar('i7-h', function (x) { x.areaQuente = torto; x.quentesAvisadas = []; return x; });
+      assert.match(aq.avisoDaEdicao('i7-h', REPO, 'lib/quente.js', PROJETO, LENTO) || '', /area quente/, JSON.stringify(torto));
+    }
   });
+});
+
+test('avisoDaEdicao: depois de uma leitura que falhou, a seguinte le menos commits', function () {
+  comEstado(function () {
+    for (const [falhas, total] of [[0, 25], [1, 20], [2, 12]]) {
+      estado.alterar('i7-m', function (x) { x.areaQuente = { '.': { falhas: falhas } }; x.quentesAvisadas = []; return x; });
+      aq.avisoDaEdicao('i7-m', REPO, 'lib/quente.js', PROJETO, Object.assign({ commits: [500, 20, 12] }, LENTO));
+      assert.strictEqual(estado.ler('i7-m').areaQuente['.'].total, total, falhas + ' falhas');
+    }
+  });
+});
+
+test('avisoDaEdicao: a falha lida de um estado velho nao apaga o historico bom, e duas falhas ao mesmo tempo contam duas', function () {
+  comEstado(function () {
+    // a outra edicao grava enquanto esta le o git: a opcao lida na hora faz o papel dela
+    const enquanto = function (gravado) {
+      return { get timeout() { estado.alterar('i7-n', function (x) { x.areaQuente = { '.': gravado }; return x; }); return 1; } };
+    };
+    const bom = { total: 25, quentes: [['lib/quente.js', 12]] };
+    assert.strictEqual(aq.avisoDaEdicao('i7-n', REPO, 'lib/quente.js', PROJETO, enquanto(bom)), null);
+    assert.deepStrictEqual(estado.ler('i7-n').areaQuente, { '.': bom });
+    estado.alterar('i7-n', function (x) { delete x.areaQuente; return x; });
+    aq.avisoDaEdicao('i7-n', REPO, 'lib/quente.js', PROJETO, enquanto({ falhas: 1 }));
+    assert.deepStrictEqual(estado.ler('i7-n').areaQuente, { '.': { falhas: 2 } });
+  });
+});
+
+test('avisoDaEdicao: o caminho que comeca por barra invertida cala tambem onde ela nao e separador (Linux, macOS)', function () {
+  // noutro processo e com prazo: o defeito e um laco sem fim
+  const codigo = 'const path = require("node:path"), Module = require("node:module"), carregar = Module._load;' +
+    'Module._load = function (nome, pai) { return nome === "node:path" && /area-quente/.test(pai.filename) ? Object.assign({}, path, { isAbsolute: path.posix.isAbsolute }) : carregar.apply(this, arguments); };' +
+    'const aq = require(' + JSON.stringify(require.resolve('../scripts/lib/area-quente.js')) + ');' +
+    'console.log(aq.avisoDaEdicao("i7-o", process.cwd(), "\\\\x.js", { versaoConfig: 1 }));';
+  comEstado(function (tmp) {
+    const r = spawnSync(process.execPath, ['-e', codigo], { cwd: tmp, encoding: 'utf8', timeout: 20000 });
+    assert.deepStrictEqual([r.status, r.stdout.trim()], [0, 'null'], String(r.error || r.stderr));
+  });
+});
+
+test('avisoDaEdicao: fora de um repositorio fica calado e conta a falha', function () {
+  comEstado(function () {
+    foraDoGit('sworn-i7-fora2-', function (fora) {
+      assert.strictEqual(aq.avisoDaEdicao('i7-p', fora, 'lib/quente.js', PROJETO, LENTO), null);
+      assert.deepStrictEqual(estado.ler('i7-p').areaQuente, { '.': { falhas: 1 } });
+    });
+  });
+});
+
+test('avisoDaEdicao: o arquivo de um repositorio dentro do projeto conta pelo historico dele, e cada um fica no estado', function () {
+  comEstado(function () {
+    foraDoGit('sworn-i7-dentro-', function (projeto) {
+      fs.cpSync(REPO, projeto, { recursive: true });
+      const dentro = path.join(projeto, 'App Um');
+      fs.cpSync(REPO, dentro, { recursive: true });
+      // um commit a mais: a contagem diz de qual dos dois repositorios ela veio
+      criar(dentro, 'lib/quente.js', '// mais um\n');
+      gitNoDir(dentro, ['commit', '-q', '-a', '-m', 'c25']);
+      const avisar = function (rel) { return aq.avisoDaEdicao('i7-k', projeto, rel, PROJETO, LENTO) || ''; };
+      assert.ok(avisar('App Um/lib/quente.js').includes('App Um/lib/quente.js mudou em 13 dos 26'));
+      assert.strictEqual(avisar('App Um/lib/pasta nova/novo.js'), '', 'a pasta que ainda nao existe nao quebra a busca');
+      assert.ok(avisar('lib/morno.js').includes('lib/morno.js mudou em 10 dos 25'));
+      assert.ok(avisar('sub/lib/s.js').includes('sub/lib/s.js mudou em 11 dos 25'), 'pasta comum nao e repositorio');
+      const s = estado.ler('i7-k');
+      assert.deepStrictEqual(Object.keys(s.areaQuente).sort(), ['.', aq.chave('App Um')]);
+      assert.deepStrictEqual(s.quentesAvisadas, [aq.chave('App Um/lib/quente.js'), 'lib/morno.js', 'sub/lib/s.js']);
+    });
+  });
+});
+
+test('conta: o arquivo de configuracao do git e o de ignorados nao contam como codigo', function () {
+  for (const f of ['.gitignore', 'sub/.gitattributes', '.npmignore', '.dockerignore', '.editorconfig']) assert.strictEqual(aq.conta(f), false, f);
+  for (const f of ['lib/gitignore.js', '.eslintrc.js']) assert.strictEqual(aq.conta(f), true, f);
 });
 
 test('avisoDaEdicao: a lista dos avisados guarda so os ultimos TETO_DE_AVISADOS', function () {

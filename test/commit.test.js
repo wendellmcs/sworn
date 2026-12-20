@@ -1226,6 +1226,47 @@ test('D875: a edicao fora do projeto depois da suite passa o commit enquanto o c
   });
 });
 
+// D988: a conversa compactada, ou longa, tira o lancamento da suite da cauda de 256 KB que o portao le. O aviso de fim
+// que ficou nela conta pelo id que o proprio portao guardou no lancamento.
+test('D988: a suite em segundo plano lancada antes da cauda do transcript vale pelo aviso de fim dela', () => {
+  comRepo(function (dir, tmp) {
+    const PROVA = 'node --test test/*.test.js';
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'),
+      JSON.stringify({ provaDePronto: PROVA, provaPorArquivoTocado: true }));
+    const saida = path.join(tmp, 'suite.output');
+    fs.writeFileSync(saida, '# pass 9\n# fail 0\n');
+    const usa = function (id, nome, input) {
+      return { type: 'assistant', message: { content: [{ type: 'tool_use', id: id, name: nome, input: input }] } };
+    };
+    const respondeu = function (id, texto) {
+      return { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: texto }] } };
+    };
+    const linhas = [usa('a', 'Bash', { command: PROVA, run_in_background: true }),
+      respondeu('a', 'Command running in background with ID: bxa. Output is being written to: ' + saida)];
+    for (let i = 0; i < 40; i++) linhas.push(usa('l' + i, 'Bash', { command: 'ls' }), respondeu('l' + i, 'x'.repeat(10000)));
+    linhas.push(usa('w', 'Write', { file_path: path.join(tmp, 'auxiliar.js') }), respondeu('w', 'ok'),
+      { type: 'user', message: { role: 'user', content: '<task-notification>\n<task-id>bxa</task-id>\n<tool-use-id>a</tool-use-id>\n' +
+        '<output-file>' + saida + '</output-file>\n<status>completed</status>\n' +
+        '<summary>Background command "suite" completed (exit code 0)</summary>\n</task-notification>' } });
+    const t = path.join(tmp, 't.jsonl');
+    fs.writeFileSync(t, linhas.map(function (l) { return JSON.stringify(l); }).join('\n') + '\n');
+    const tentar = function () { return commitar(dir, tmp, 'git commit -m "x"', t); };
+    const NAO_RODOU = /A suite inteira nao rodou depois da ultima edicao de codigo\./;
+    const antes = tentar();
+    assert.ok(negou(antes) && NAO_RODOU.test(motivo(antes)), 'sem o lancamento guardado: ' + JSON.stringify(antes.json));
+    assert.strictEqual(hook('portao-commit.js', dir, tmp, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 'a',
+      tool_input: { command: PROVA, run_in_background: true } }).status, 0);
+    const r = tentar();
+    assert.ok(!negou(r), 'com ele: o commit passa; motivo: ' + (r.json ? motivo(r) : ''));
+    fs.writeFileSync(saida, '# pass 8\n# fail 1\n');
+    assert.ok(negou(tentar()), 'a suite vermelha nega');
+    fs.writeFileSync(saida, '# pass 9\n# fail 0\n');
+    fs.writeFileSync(path.join(dir, 'src', 'pequeno.js'), 'mudou pelo shell\n');
+    const depois = tentar();
+    assert.ok(negou(depois) && NAO_RODOU.test(motivo(depois)), 'codigo mudado: ' + JSON.stringify(depois.json));
+  });
+});
+
 // ---------------------------------------------------------------- F2a (D828.3): o teto da revisao no portao do commit
 
 // O apurar-ronda.js grava em `revisadosNoTeto` o arquivo cuja revisao fechou no teto, com o blob dele no HEAD daquela

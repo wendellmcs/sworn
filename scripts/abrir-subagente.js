@@ -16,7 +16,7 @@ const path = require('node:path');
  * R1 (D939): a linha do texto de fora (lib/texto-de-fora.js) vai a todo subagente, os que so leem tambem: e o
  * subagente que le a pagina, o repositorio clonado e o arquivo de terceiro, onde o gancho do WebFetch nao chega.
  */
-const SO_LEEM = ['sworn:inspector', 'sworn:dedupe-judge', 'sworn:refuter', 'sworn:reader', 'Explore', 'Plan'];
+const SO_LEEM = ['sworn:inspector', 'sworn:refuter', 'sworn:reader', 'Explore', 'Plan'];
 const RAIZ_DO_PLUGIN = path.join(__dirname, '..');
 
 /**

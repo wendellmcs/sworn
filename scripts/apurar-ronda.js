@@ -411,24 +411,6 @@ if (fs.existsSync(arqRefutados)) {
   }
 }
 
-// D387 (#11c): a resposta do juiz-mesmo. Mesmo tratamento do refutados.json: ausente = nada muda;
-// ilegivel ou fora da forma = erro. Ela so alimenta provaveisMesmos: nao entra em nenhuma conta.
-let mesmos;
-const arqMesmos = path.join(base, 'mesmos.json');
-if (fs.existsSync(arqMesmos)) {
-  try { mesmos = JSON.parse(textoLib.semBom(fs.readFileSync(arqMesmos, 'utf8'))); } catch (err) {
-    process.stdout.write('ERRO: ' + baseRel + '/mesmos.json ilegivel (' + err.message + '). Corrija o JSON ' +
-      'ou apague o arquivo se o juiz nao respondeu, e rode este comando de novo.\n');
-    process.exit(1);
-  }
-  if (!Array.isArray(mesmos)) {
-    process.stdout.write('ERRO: ' + baseRel + '/mesmos.json nao e uma lista (veio ' +
-      (mesmos === null ? 'null' : typeof mesmos) + '). A forma e uma lista de { novo, outro, resposta }, e [] ' +
-      'quando o juiz nao achou par. Corrija o arquivo ou apague-o, e rode este comando de novo.\n');
-    process.exit(1);
-  }
-}
-
 // D475 (s99): o texto da linha citada, do A.txt/B.txt da propria ronda. Linha reescrita entre rondas com a mesma
 // chave e evidencia nova. Arquivo que falta ou linha fora dele = null, e a conta fica a de antes. Arquivo que existe e
 // nao se le (permissao, pasta no lugar) para com a causa, como o resto deste script (s104).
@@ -545,7 +527,7 @@ function herdado(indice, rotulo, linha, passada, lente) {
 
 let r;
 try {
-  r = veredito.apurar(rondas, { mapas: mapas, refutados: refutados, mesmos: mesmos, textoDaLinha: textoDaLinha,
+  r = veredito.apurar(rondas, { mapas: mapas, refutados: refutados, textoDaLinha: textoDaLinha,
     trechoNoArquivo: trechoNoArquivo, provaNoRepo: provaNoRepo, invertidas: invertidas, faixas: faixas,
     lentesDoMapa: lentesDoMapa, mudancas: mudancas, diffDoHead: diffDoHead, herdado: herdado });
 } catch (err) {
@@ -555,10 +537,8 @@ try {
   if (err.codigo === veredito.VOTO_QUE_FALTA || err.codigo === veredito.FAIXA_DESCONHECIDA) {
     falhar('ERRO: ' + err.message + '.\n');
   }
-  const doMesmos = err.message.indexOf('mesmos.json') !== -1;
-  process.stdout.write('ERRO: ' + err.message + '\n' + (doMesmos
-    ? 'Corrija ' + baseRel + '/mesmos.json (ou apague o arquivo) e rode este comando de novo.\n'
-    : 'Corrija a refutacao em ' + baseRel + '/refutados.json (ou o veredito que o erro cita) e rode este comando de novo.\n'));
+  process.stdout.write('ERRO: ' + err.message + '\nCorrija a refutacao em ' + baseRel + '/refutados.json (ou o ' +
+    'veredito que o erro cita) e rode este comando de novo.\n');
   process.exit(1);
 }
 const descartados = [];
@@ -714,28 +694,6 @@ if (inventario) {
   const frase = inventarioTela.fraseDoFecho(inventario);
   if (r.encerrar && frase) r.motivo += '; ' + frase;
 }
-// H9-14 (D851): com a chave gravidade ligada, cada ronda guarda nos registros so as primeiras melhorias, ate o teto;
-// as de cima saem contadas em `bagatelasCortadas`. A chave torta ou ausente vale como hoje (gravidade() da null).
-let gravidadeDoProjeto = null;
-// fail-open: o projeto.json que nao se le deixa a chave desligada, como sem ela
-try { gravidadeDoProjeto = require('./lib/projeto.js').gravidade(require('./lib/config.js').carregarProjeto(cwd)); } catch (e) { gravidadeDoProjeto = null; }
-if (gravidadeDoProjeto) {
-  const porRonda = {};
-  let cortadas = 0;
-  r.registros = r.registros.filter(function (a) {
-    if (a.registro !== 'melhoria') return true;
-    porRonda[a.ronda] = (porRonda[a.ronda] || 0) + 1;
-    if (porRonda[a.ronda] <= gravidadeDoProjeto.bagatelasPorRonda) return true;
-    cortadas++;
-    return false;
-  });
-  r.bagatelasCortadas = cortadas;
-  if (cortadas) {
-    r.motivo += '; ' + cortadas + ' melhoria(s) acima de ' + gravidadeDoProjeto.bagatelasPorRonda + ' por ronda ficaram ' +
-      'fora dos registros (contadas em bagatelasCortadas): para guarda-las, desligue "gravidade" no ' +
-      '.claude/sworn/projeto.json ou suba "gravidade.bagatelasPorRonda"';
-  }
-}
 // F2a (D828.2/.5): o que nao segurou a ronda (melhoria, achado em linha nova, A3-16 fora da mudanca ou H6e3 descartado
 // antes) nao some no fecho: vai para o plano.
 if (r.encerrar && r.registros.length) {
@@ -775,12 +733,21 @@ if (r.encerrar) {
         'Ele registra o fecho ja contado desta revisao. Apague-o e rode de novo: o fecho sera contado outra vez.\n');
     }
   }
-  if (previa && previa.ronda === r.ronda) {
+  // a refutacao que chega depois do fecho muda o resultado da mesma ronda: o estado e o registro se refazem, sem contar
+  // o fecho outra vez
+  const jaContada = Boolean(previa && previa.ronda === r.ronda);
+  // o que a conferencia do teto le: sem aprovar, tambem a lista que mudou se regrava
+  const seguraram = aprovou ? null : (conferencia ? r.conferencia.seguem : (r.seguraram || []));
+  if (jaContada && (typeof previa.aprovado !== 'boolean' || (previa.aprovado === aprovou &&
+    (aprovou || JSON.stringify(previa.seguraram) === JSON.stringify(seguraram))))) {
     contada = { jaContada: true, sessao: previa.sessao };
   } else {
     // 0.3.3, item 4: o valor do ambiente so se valida aqui, onde vai ser usado - antes de contar e de gravar.
     if (sessaoPedida.origem === 'CLAUDE_CODE_SESSION_ID') validarSessao(sessaoPedida.valor, sessaoPedida.origem);
-    const sessao = sessaoPedida.valor || 'sem-sessao';
+    // sem --sessao nem ambiente, o fecho refeito fica na sessao em que ele foi contado
+    const daPrevia = !sessaoPedida.valor && jaContada && previa.sessao;
+    if (daPrevia) validarSessao(daPrevia, 'fechada.json');
+    const sessao = sessaoPedida.valor || daPrevia || 'sem-sessao';
     // Conta antes de gravar: fechada.json existir quer dizer que o fecho foi contado.
     let n;
     try {
@@ -792,7 +759,7 @@ if (r.encerrar) {
       n = require('./lib/saude.js').acumular(estado.alterar(sessao, function (s) {
         s.contadores = s.contadores || {};
         // L3-s105-6: a conferencia e a mesma revisao, ja contada no fecho do teto; nao conta como outra revisao fechada
-        if (!conferencia) {
+        if (!conferencia && !jaContada) {
           s.contadores.revisao_fechada = (s.contadores.revisao_fechada || 0) + 1;
           if (r.referencia) s.contadores.revisao_referencia_fechada = (s.contadores.revisao_referencia_fechada || 0) + 1;
         }
@@ -802,7 +769,11 @@ if (r.encerrar) {
         // ordem de revisar pela do commit com a marca, sem perguntar; a aprovacao de uma revisao nova tira a marca.
         const commit = require('./lib/commit.js');
         if (arquivoRevisado && !aprovou) {
-          s.revisadosNoTeto = commit.comTeto(s.revisadosNoTeto, path.resolve(process.cwd(), arquivoRevisado));
+          const abs = path.resolve(process.cwd(), arquivoRevisado);
+          s.revisadosNoTeto = commit.comTeto(s.revisadosNoTeto, abs);
+          // a aprovacao que a mesma ronda ja tinha dado cai junto
+          if (s.revisadosAprovados) s.revisadosAprovados = commit.semAprovado(s.revisadosAprovados, abs);
+          if (s.revisadosHash) s.revisadosHash = commit.comHash(s.revisadosHash, abs, null);
         }
         if (arquivoRevisado && aprovou) {
           const abs = path.resolve(process.cwd(), arquivoRevisado);
@@ -831,7 +802,7 @@ if (r.encerrar) {
       // que o preparar-revisao.js --conferencia le; `conferencia` diz que ela ja rodou, e nao se repete
       const fecho = { ronda: r.ronda, sessao: sessao, motivo: r.motivo, degradado: degradado, aprovado: aprovou };
       if (conferencia) fecho.conferencia = true;
-      if (!aprovou) fecho.seguraram = conferencia ? r.conferencia.seguem : (r.seguraram || []);
+      if (!aprovou) fecho.seguraram = seguraram;
       // H6e4 (15.0, §5.6): o que cada lente achou e virou conserto, refutacao, descarte herdado ou aberto; o
       // /sworn:audit soma os fechos (scripts/lib/aproveitamento.js). A medida e secundaria: se ela falhar, o fecho e
       // gravado sem `porLente` (o somar o conta em `semMedida`), nunca perdido
@@ -841,17 +812,18 @@ if (r.encerrar) {
         process.stderr.write('aviso: o aproveitamento por lente nao foi medido neste fecho (' + errMedida.message +
           '); o fechada.json sai sem porLente e o /sworn:audit o conta em semMedida.\n');
       }
+      caminho.paraGravar(cwd, path.relative(cwd, arqFechada));
       fs.writeFileSync(arqFechada, JSON.stringify(fecho, null, 2), 'utf8');
     } catch (err) {
       falhar('ERRO: o fecho foi contado, mas ' + baseRel + '/fechada.json nao foi gravado (' + err.message + '). ' +
         'Corrija a gravacao nessa pasta antes de rodar de novo: ' + (conferencia ? 'a conferencia nao conta outro fecho.\n'
-          : 'rodar agora conta o fecho outra vez.\n'));
+          : jaContada ? 'rodar de novo nao conta outro fecho.\n' : 'rodar agora conta o fecho outra vez.\n'));
     }
-    contada = { sessao: sessao, revisao_fechada: n };
+    contada = Object.assign({ sessao: sessao, revisao_fechada: n }, jaContada ? { jaContada: true } : {});
     // 0.3.3, item 8: sem sessao o fecho cai em "sem-sessao", que nenhuma sessao le. O aviso nao manda rodar
     // de novo: o fechada.json ja registra o fecho e rodar de novo nao o recontaria.
     // Plano 082, Tarefa 5 (p2-2, p2-33): o efeito pratico, e a comparacao com a referencia quando houve.
-    if (!sessaoPedida.valor) {
+    if (sessao === 'sem-sessao' && !sessaoPedida.valor) {
       contada.aviso = 'esta revisao fechou, mas o fecho nao entrou no contador de nenhuma sessao: sem --sessao e sem ' +
         'CLAUDE_CODE_SESSION_ID, ele foi contado em "sem-sessao", que nenhuma sessao le. ' +
         (r.referencia ? 'A comparacao com a referencia tambem nao entrou: o portao de fecho desta sessao segue cobrando ' +
@@ -879,13 +851,8 @@ process.stdout.write(JSON.stringify({
   registros: r.registros,
   // L3-s105-6: so na ronda de conferencia depois do teto ({ aprovado, corrigidos, seguem })
   conferencia: r.conferencia,
-  // H9-14: so com a chave gravidade ligada (fica de fora sem ela)
-  bagatelasCortadas: r.bagatelasCortadas,
   achadosDoLadoAntigo: r.achadosDoLadoAntigo,
   refutados: r.refutados,
-  paresCandidatos: r.paresCandidatos,
-  paresFortes: r.paresFortes,
-  provaveisMesmos: r.provaveisMesmos,
   referencia: r.referencia,
   pendentes: r.pendentes,
   trechoNaoConfere: r.trechoNaoConfere,

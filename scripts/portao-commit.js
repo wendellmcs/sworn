@@ -19,9 +19,10 @@ function suiteAntesDoCommit(e, projeto, raiz) {
   if (!prova || !e.transcript_path) return null;
   const saude = require('./lib/saude.js');
   // D875: o .js gravado fora do projeto depois da suite so a pede de novo se o codigo do repositorio mudou desde ela
-  const mesmo = require('./lib/impressao-codigo.js').mesmoCodigoDesde(e.session_id, raiz);
+  const impressao = require('./lib/impressao-codigo.js');
   const t = saude.testesDoTranscript(e.transcript_path, saude.provasEquivalentes(prova, raiz), false,
-    { raiz: raiz, mesmoCodigoDaProva: mesmo });
+    { raiz: raiz, mesmoCodigoDaProva: impressao.mesmoCodigoDesde(e.session_id, raiz),
+      provaLancada: impressao.provaLancadaEm(e.session_id) });
   if (!t) return null;
   let estadoDaSuite = null;
   if (t.provaRodando) estadoDaSuite = 'A suite inteira ainda roda (foi lancada em segundo plano e nao terminou).';

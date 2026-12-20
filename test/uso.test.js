@@ -99,10 +99,10 @@ test('uso: lista os disparos em ordem decrescente', () => {
       'decidir qual manter ou desligar'), r.stdout);
     // A6-84 (D735): o rodape diz como desligar, conferido trava por trava (projeto.TRAVAS e as linhas
     // "Desligar neste projeto" dos avisos).
-    // A6-111: a "escopo" nao tem leitor (D104) e saiu do exemplo; o rodape diz que ela nao desliga nada.
+    // D990: o escopo nao tem chave, e o rodape diz o porque.
     assert.ok(r.stdout.includes('Para desligar fecho, destrutivo e outraFrente, ponha o nome em "travas" no ' +
       '.claude/sworn/projeto.json, como "travas": { "outraFrente": false }; o contador que cada uma desliga diz o ' +
-      'nome dela entre parenteses. A chave "escopo" existe, mas nao desliga nada: o mesmo portao guarda os arquivos ' +
+      'nome dela entre parenteses. A trava do escopo nao se desliga: ela tambem guarda os arquivos ' +
       'intocaveis. As outras travas que se desligam dizem como na ultima linha do aviso delas.\n'), r.stdout);
     // A6-111: cada contador que uma chave desliga diz qual; o que nenhuma desliga sai sem o parentese
     assert.deepStrictEqual(linhas.slice(0, 3).map((l) => l.split('|')[1].trim()),

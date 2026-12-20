@@ -74,8 +74,9 @@ function copiar(raiz, arquivos) {
         semCopia.push({ caminho: c, causa: 'grande demais para copiar: ' + Math.round(tamanho / (1024 * 1024)) + ' MB' });
         continue;
       }
-      const destino = path.join(raiz, pasta, c);
+      const destino = caminho.paraGravar(raiz, path.join(pasta, c));
       fs.mkdirSync(path.dirname(destino), { recursive: true });
+      require('./lib/retomar.js').protegerPasta(path.join(raiz, '.sworn', 'restaurados')); // fora do git (P3.2)
       fs.copyFileSync(origem, destino);
       copiou = true;
     } catch (err) { semCopia.push({ caminho: c, causa: (err && err.code) || 'erro ao copiar' }); }

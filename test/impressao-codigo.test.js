@@ -114,6 +114,9 @@ test('D875: o lancamento da prova grava a impressao, e o portao compara pelo id 
     assert.strictEqual(mesmo('a', PROVA), true);
     assert.strictEqual(mesmo('outro', PROVA), false, 'o id que nao foi gravado');
     assert.strictEqual(imp.mesmoCodigoDesde('s2', dir)('a', PROVA), false, 'outra sessao');
+    // D988: o comando do lancamento, so pelo id e so na sessao dele
+    assert.strictEqual(imp.provaLancadaEm('s1')('a'), PROVA);
+    for (const [s, id] of [['s1', 'outro'], ['s1', undefined], ['s2', 'a']]) assert.strictEqual(imp.provaLancadaEm(s)(id), null);
     // o gravado sem id (gancho sem tool_use_id) casa pelo comando
     assert.strictEqual(imp.gravarSeForAProva({ session_id: 's3', tool_input: { command: PROVA } }, PROVA, dir), true);
     assert.strictEqual(imp.mesmoCodigoDesde('s3', dir)('qualquer', PROVA), true);
@@ -122,6 +125,10 @@ test('D875: o lancamento da prova grava a impressao, e o portao compara pelo id 
     fs.renameSync(path.join(dir, '.git'), path.join(dir, 'git-fora'));
     assert.strictEqual(imp.impressao(dir), null);
     assert.strictEqual(mesmo('a', PROVA), false, 'sem impressao agora');
+    // D988: sem impressao o lancamento tambem fica guardado, para o aviso de fim; ele nunca diz que o codigo e o mesmo
+    assert.strictEqual(imp.gravarSeForAProva(entrada('semgit', PROVA, 's4'), PROVA, dir), true);
+    assert.strictEqual(imp.provaLancadaEm('s4')('semgit'), PROVA);
+    assert.strictEqual(imp.mesmoCodigoDesde('s4', dir)('semgit', PROVA), false);
     fs.renameSync(path.join(dir, 'git-fora'), path.join(dir, '.git'));
     assert.strictEqual(mesmo('a', PROVA), true, 'controle: com o git de volta, igual');
     // o codigo mudado responde false

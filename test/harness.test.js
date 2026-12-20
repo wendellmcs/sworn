@@ -541,8 +541,8 @@ test('harness: o agente do sworn fora do Claude Code se chama sworn-<papel> e vo
       .agent_type, outro);
   }
   const q = unica('qwen', { hook_event_name: 'PreToolUse', tool_name: 'agent',
-    tool_input: { subagent_type: 'sworn-dedupe-judge', prompt: 'p' } }, 'PreToolUse');
-  assert.deepStrictEqual([q.tool_name, q.tool_input.subagent_type], ['Agent', 'sworn:dedupe-judge']);
+    tool_input: { subagent_type: 'sworn-refuter', prompt: 'p' } }, 'PreToolUse');
+  assert.deepStrictEqual([q.tool_name, q.tool_input.subagent_type], ['Agent', 'sworn:refuter']);
   // Codex: o tipo e a mensagem viram os campos do Claude Code; o modelo dele nao entra na tabela da escada.
   const c = unica('codex', { hook_event_name: 'PreToolUse', tool_name: 'spawn_agent', tool_input: {
     agent_type: 'sworn-reader', message: 'leia', model: 'gpt-x', reasoning_effort: 'medium' } }, 'PreToolUse');

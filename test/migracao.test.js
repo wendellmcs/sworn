@@ -200,3 +200,88 @@ test('A4-37: trocarReferencias conta caminhos distintos e troca todas as ocorren
     assert.strictEqual(migracao.trocarReferencias(path.join(dir, 'projeto.json')), 0, 'nada mais a trocar');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('P3.2 (seguranca): a pasta antiga com um link do clone para fora nao e levada; com o link do dono, e', (t) => {
+  const { execFileSync } = require('node:child_process');
+  for (const doClone of [true, false]) {
+    const casa = temp('casa');
+    const cwd = temp('link');
+    const fora = temp('fora');
+    const git = function (args, entrada) {
+      return execFileSync('git', args, { cwd, windowsHide: true, encoding: 'utf8', input: entrada || '' }).trim();
+    };
+    git(['init', '-q']);
+    escrever(cwd, '.claude/esquadro/projeto.json', '{"objetivo":"x"}\n');
+    fs.mkdirSync(path.join(cwd, '.claude', 'esquadro', 'a'));
+    try { fs.symlinkSync(fora, path.join(cwd, '.claude', 'esquadro', 'a', 'pedidos'), 'junction'); } catch (e) {
+      t.skip('nao deu para criar link neste disco ou usuario (' + e.code + ')');
+      return;
+    }
+    if (doClone) {
+      git(['update-index', '--add', '--cacheinfo', '120000,' + git(['hash-object', '-w', '--stdin'], '../fora') +
+        ',.claude/esquadro/a/pedidos']);
+    }
+    const r = abrir(cwd, casa, 'link-' + doClone);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(existe(cwd, '.claude/sworn/projeto.json'), !doClone, r.stdout);
+    assert.strictEqual(/leve a mao o que for seu/.test(r.stdout), doClone, r.stdout);
+    assert.deepStrictEqual(fs.readdirSync(fora), []);
+  }
+});
+
+test('P3.2 (seguranca): com as duas pastas juntas, a marca do aviso nao sai pelo link do clone; pelo do dono, sai', (t) => {
+  const { execFileSync } = require('node:child_process');
+  for (const doClone of [true, false]) {
+    const casa = temp('casa');
+    const cwd = temp('duas');
+    const fora = temp('fora');
+    const git = function (args, entrada) {
+      return execFileSync('git', args, { cwd, windowsHide: true, encoding: 'utf8', input: entrada || '' }).trim();
+    };
+    git(['init', '-q']);
+    escrever(cwd, '.claude/esquadro/projeto.json', '{"objetivo":"x"}\n');
+    try { fs.symlinkSync(fora, path.join(cwd, '.claude', 'sworn'), 'junction'); } catch (e) {
+      t.skip('nao deu para criar link neste disco ou usuario (' + e.code + ')');
+      return;
+    }
+    if (doClone) {
+      git(['update-index', '--add', '--cacheinfo', '120000,' + git(['hash-object', '-w', '--stdin'], '../fora') + ',.claude/sworn']);
+    }
+    const r = abrir(cwd, casa, 'duas-' + doClone);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(/nao mexi em nenhuma/.test(r.stdout), r.stdout + r.stderr);
+    assert.strictEqual(fs.existsSync(path.join(fora, 'migracao-avisada.json')), !doClone);
+    assert.strictEqual(/Este aviso sai uma vez so/.test(r.stdout), !doClone, 'so promete quando a marca ficou');
+    assert.strictEqual(/Este aviso volta na proxima sessao/.test(r.stdout), doClone, r.stdout);
+  }
+});
+
+test('P3.2: a pasta antiga que nao se le diz a causa, e nao acusa um link', (t) => {
+  const base = temp('trancada');
+  escrever(base, '.claude/esquadro/projeto.json', '{"objetivo":"x"}\n');
+  t.mock.method(fs, 'readdirSync', function () { throw Object.assign(new Error('x'), { code: 'EACCES' }); });
+  const msg = migracao.migrarProjeto(base);
+  assert.match(msg, /nao consegui levar .*sem permissao/);
+  assert.doesNotMatch(msg, /link/);
+  assert.ok(existe(base, '.claude/esquadro/projeto.json'), 'a pasta ficou');
+});
+
+test('P3.2: na home, que nao veio de um clone, o link do dono nao segura a mudanca nem a marca do aviso', (t) => {
+  const fora = temp('casa-fora');
+  const ligar = function (casa, rel) {
+    fs.mkdirSync(path.dirname(path.join(casa, rel)), { recursive: true });
+    try { fs.symlinkSync(fora, path.join(casa, rel), 'junction'); return true; } catch (e) {
+      t.skip('nao deu para criar link neste disco ou usuario (' + e.code + ')');
+      return false;
+    }
+  };
+  const casa = temp('casa-link');
+  if (!ligar(casa, '.claude/esquadro/vigia')) return;
+  assert.match(migracao.migrarCasa(casa, {}, { vigia: true }, casa), /passou a ~\/\.claude\/sworn\//, 'o link dentro da pasta');
+  assert.ok(existe(casa, '.claude/sworn/vigia'));
+  const duas = temp('casa-duas');
+  escrever(duas, '.claude/esquadro/vigia/novidades.md', 'x\n');
+  ligar(duas, '.claude/sworn');
+  assert.match(migracao.migrarCasa(duas, {}, { vigia: true }, duas), /Este aviso sai uma vez so/);
+  assert.ok(existe(fora, 'migracao-avisada.json'), 'a marca ficou na pasta que o dono ligou');
+});

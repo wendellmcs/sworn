@@ -697,7 +697,7 @@ test('T11-5: a linha decisoes do Passo 7c remete ao 4b e nao pergunta de novo', 
   assert.ok(/without asking again/i.test(linha), 'a linha decisoes nao diz que nao se pergunta de novo');
 });
 
-test('D396 n. 12, 17, 20, 21, 26, 28: os textos de skill e README dizem o que o codigo faz', () => {
+test('D396 n. 12, 17, 20, 21, 28: os textos de skill e README dizem o que o codigo faz', () => {
   const p4b = plano(secaoDoInit('Step 4b'));
   assert.ok(/one question per place/.test(p4b), 'n. 17: o 4b nao diz que e uma pergunta por lugar (3 lugares != 3 opcoes)');
   const naoGravar = plano(secaoDoInit('Step 7c')).match(/\*\*Don't save\*\*[^*]*/);
@@ -711,8 +711,6 @@ test('D396 n. 12, 17, 20, 21, 26, 28: os textos de skill e README dizem o que o 
   // sessao 27: so a gerada deixava de fora a skill de execucao escrita a mao, que a secao 1 diz que vence
   assert.ok(/ask the owner which one applies; with none like that, the handwritten one/.test(padrao),
     'sessao 27: o Passo 0-bis exclui a skill de execucao escrita a mao');
-  const revisar = ler('skills/review/references/details.md');
-  assert.ok(!/~50 pairs/.test(revisar) && /with more than 50 pairs, batches of up to 50/.test(revisar), 'n. 26: lote do juiz ambiguo');
   const i = README.indexOf('\n## Como desligar uma trava');
   const f = README.indexOf('\n## ', i + 4);
   assert.ok(i !== -1 && /"portaoDecisao": false/.test(README.slice(i, f)), 'n. 28: o portaoDecisao fora de Como desligar');
@@ -774,24 +772,11 @@ test('publicacao: a lente de seguranca do README cita as tres conferencias antes
   assert.ok(/P2 com pergunta/.test(linha), 'a lente do README nao diz que o achado sem intencao confirmada nasce P2');
 });
 
-// D387/D388 (0.5.0): o juiz de "mesmo defeito" e o portao do AskUserQuestion estao ligados onde devem.
-test('D387: agents/dedupe-judge.md existe com model haiku e sem Write, e o corpo nao nomeia modelo', () => {
-  const t = ler('agents/dedupe-judge.md');
-  const cab = t.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  assert.ok(cab, 'o agente nao tem frontmatter');
-  assert.ok(/^name: dedupe-judge$/m.test(cab[1]), 'o name do agente e dedupe-judge');
-  assert.ok(/^model: haiku$/m.test(cab[1]), 'o juiz roda no apelido haiku');
-  const ferramentas = cab[1].match(/^tools: (.*)$/m);
-  assert.ok(ferramentas && !/\bWrite\b/.test(ferramentas[1]), 'o juiz nao pode ter Write');
-  const corpo = t.slice(cab[0].length);
-  assert.ok(!/haiku|sonnet|opus|fable|claude-|\bv?\d+\.\d+\.\d+\b|\$\s?\d/i.test(corpo), 'o corpo do juiz nao nomeia modelo, versao nem preco');
-});
-
-// D447 corte 1 (0.6.2): inspetor e juiz abrem sem a lista de skills, sem as ferramentas adiadas e sem o
+// D447 corte 1 (0.6.2): inspetor e refutador abrem sem a lista de skills, sem as ferramentas adiadas e sem o
 // CLAUDE.md. Lista fechada sem Skill tira as duas listas da abertura (medido: boot 28.5K contra 56.6K);
 // omitClaudeMd tira as instrucoes do projeto. Nenhum dos dois roda comando nem chama skill.
-test('D447: inspetor e juiz-mesmo tem tools fechada so de leitura e omitClaudeMd', () => {
-  for (const nome of ['inspector', 'dedupe-judge', 'refuter']) {
+test('D447: inspetor e refutador tem tools fechada so de leitura e omitClaudeMd', () => {
+  for (const nome of ['inspector', 'refuter']) {
     const cab = ler('agents/' + nome + '.md').match(/^---\r?\n([\s\S]*?)\r?\n---/);
     assert.ok(cab, nome + ': o agente nao tem frontmatter');
     assert.ok(/^tools: Read, Grep, Glob$/m.test(cab[1]), nome + ': tools tem de ser Read, Grep, Glob');
@@ -814,19 +799,6 @@ test('H6e2: agents/refuter.md existe sem model nem effort, e o corpo nao nomeia 
   }
   assert.match(corpo, /In doubt, `inconclusivo`/);
   assert.match(corpo, /You don't open `mapa\.json`, `detector\.json`, `inventario\.json` or any `vereditos` folder/);
-});
-
-test('D387: o Passo 3 do revisar manda despachar sworn:dedupe-judge e gravar o mesmos.json', () => {
-  const t = ler('skills/review/SKILL.md');
-  const i = t.indexOf('## Step 3');
-  const f = t.indexOf('## Step 4');
-  assert.ok(i !== -1 && f > i, 'sumiu o Passo 3 do revisar');
-  const passo3 = t.slice(i, f);
-  assert.ok(passo3.includes('sworn:dedupe-judge'), 'o Passo 3 nao cita o sworn:dedupe-judge');
-  assert.ok(passo3.includes('mesmos.json'), 'o Passo 3 nao cita o mesmos.json');
-  const detalhes = ler('skills/review/references/details.md');
-  assert.ok(detalhes.includes('paresCandidatos') && detalhes.includes('provaveisMesmos') && detalhes.includes('mesmos.json'),
-    'os detalhes nao citam mesmos.json, paresCandidatos e provaveisMesmos');
 });
 
 test('D388: o hooks.json liga o portao-decisao.js no PreToolUse com o matcher AskUserQuestion, depois do Task|Agent', () => {

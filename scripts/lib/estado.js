@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const texto = require('./texto.js');
+const caminho = require('./caminho.js');
 
 function raiz() {
   return path.join(process.env.SWORN_TMP || os.tmpdir(), 'sworn');
@@ -304,19 +305,35 @@ function incrementar(sessionId, chave) {
   return novo.contadores[chave];
 }
 
+/** O texto do arquivo: '' quando ele nao existe, null quando o disco nao deixa ler (tenta de novo por 100 ms). */
+function lerTexto(arquivo) {
+  for (let i = 0; ; i++) {
+    try { return fs.readFileSync(arquivo, 'utf8'); } catch (e) {
+      if (e.code === 'ENOENT') return '';
+      if (i === 20) return null;
+      dormir(5);
+    }
+  }
+}
+
 /**
  * Descarrega os contadores do turno no arquivo duravel do projeto.
  * So grava se .claude/sworn/ ja existir: projeto sem sworn nao e poluido.
- * Escrita atomica (D30): pelo gravarAtomico, como a da sessao. Preserva arquivo corrompido.
+ * Escrita atomica (D30): pelo gravarAtomico, como a da sessao. Preserva arquivo corrompido; o que o disco nao deixa
+ * ler nao esta corrompido: fica como esta, e a conta deste turno se perde (P3.2).
  */
 function descarregar(cwd, contadores) {
   if (!cwd || !contadores) return false;
   const pasta = path.join(cwd, '.claude', 'sworn');
   if (!fs.existsSync(pasta)) return false;
+  // P3.2: devolve false, e nao lanca: quem chama e o fecho, e o resto dele nao pode cair por isto
+  if (caminho.linkLevaParaFora(cwd, '.claude/sworn/contadores.json')) return false;
   const arquivo = path.join(pasta, 'contadores.json');
+  const bruto = lerTexto(arquivo);
+  if (bruto === null) return false;
   let dados = {};
   try {
-    const parsed = JSON.parse(texto.semBom(fs.readFileSync(arquivo, 'utf8')));
+    const parsed = JSON.parse(texto.semBom(bruto));
     // JSON valido mas nao-objeto (numero, string, booleano, array, null) nao serve de
     // acumulador de contadores: cai no mesmo caminho de recuperacao do JSON invalido.
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -329,7 +346,7 @@ function descarregar(cwd, contadores) {
     dados = {};
   }
   for (const chave of Object.keys(contadores)) {
-    dados[chave] = (dados[chave] || 0) + contadores[chave];
+    dados[chave] = (Number.isFinite(dados[chave]) ? dados[chave] : 0) + contadores[chave];
   }
   gravarAtomico(arquivo, JSON.stringify(dados, null, 2) + '\n');
   return true;

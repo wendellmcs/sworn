@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const retomar = require('./retomar.js');
+const noProjeto = require('./caminho.js');
 
 // Colheita 10-20, item 10 (D674): cada pedido do dono vira uma linha numerada na lista da frente, gravada pelo gancho de
 // entrada (abrir-turno.js), sem o Claude. O /sworn:handoff le a lista, e nada do que o dono pediu depende de o agente
@@ -101,7 +102,7 @@ function ehPromptDeHandoff(texto) { return handoffColado(texto) !== null; }
  *  escreve por cima: com a lista apagada a mao e a pasta ao lado mantida, a numeracao recomeca e o nome ja existe;
  *  entao vai para `<nome>-2.md`, `<nome>-3.md`... */
 function gravarAoLado(raiz, pasta, nome, conteudo) {
-  fs.mkdirSync(path.join(raiz, pasta), { recursive: true });
+  fs.mkdirSync(noProjeto.paraGravar(raiz, pasta), { recursive: true });
   for (let i = 1; ; i++) {
     const rel = pasta + '/' + nome + (i === 1 ? '' : '-' + i) + '.md';
     try { fs.writeFileSync(path.join(raiz, rel), conteudo, { flag: 'wx' }); return rel; } catch (e) {
@@ -127,7 +128,9 @@ function registrar(raiz, frente, prompt, agora) {
   // datas (8,64e15 ms) vale: o isFinite global aceitaria null e '' (viram 0, e a lista ganharia 1970), e um numero
   // finito maior ainda daria Invalid Date. Math.abs(NaN) e Infinity caem fora.
   const quando = typeof agora === 'number' && Math.abs(agora) <= 8.64e15 ? agora : Date.now();
+  noProjeto.paraGravar(raiz, rel);
   fs.mkdirSync(path.join(raiz, PASTA), { recursive: true });
+  retomar.protegerPasta(path.join(raiz, PASTA)); // P3.2: as mensagens do dono ficam fora do git do projeto
   const trava = path.join(raiz, rel) + '.trava';
   // sem a trava no prazo (ou sem poder cria-la), o gancho grava assim mesmo: o pedido do dono nao se perde.
   // atalho: gravar sem a trava. limite: um marcar que segure a trava por mais de 2 s troca a lista por cima deste
@@ -215,7 +218,7 @@ function marcar(raiz, frente, lista, estado, evidencia) {
   // mascara ANTES de tirar os colchetes: o "[segredo omitido]" da mascara nao pode fechar a marca no meio
   const prova = retomar.mascarar(String(evidencia == null ? '' : evidencia)).replace(/[\][]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!prova) throw new Error('falta a evidencia (o commit, a decisao D### ou o que foi respondido)');
-  const arquivo = path.join(raiz, caminho(frente));
+  const arquivo = noProjeto.paraGravar(raiz, caminho(frente));
   const marca = ' [' + estado + ': ' + prova + ']';
   const quer = new Set(ns);
   const achados = new Set();

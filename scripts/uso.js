@@ -49,14 +49,13 @@ if (!dados || Object.keys(dados).length === 0) {
 // A6-111: o contador tem o nome do que a trava barrou, e o "travas" do projeto.json tem o nome da trava. O par de cada
 // contador que uma chave desliga, conferido no portao que o incrementa: o portao-fecho.js (depois do `travas.fecho`),
 // o portao-destrutivo.js e o conferir-depois.js (`travas.destrutivo`) e o portao-escopo.js (`travas.outraFrente`).
-// A chave `escopo` nao tem leitor de proposito (D104: o mesmo portao guarda os intocaveis), e nao entra aqui.
+// O escopo nao tem chave (D104: o mesmo portao guarda os intocaveis).
 const TRAVA_DO_CONTADOR = {
   fecho_sem_evidencia: 'fecho', subitem_pendente: 'fecho', teste_sem_vermelho: 'fecho',
   comando_destrutivo: 'destrutivo', shell_idioma_errado: 'destrutivo', armadilha_shell: 'destrutivo',
   codigo_do_estudo: 'destrutivo', cd_solto: 'destrutivo', restaurou_fora_do_escopo: 'destrutivo',
   outra_frente: 'outraFrente'
 };
-const SEM_LEITOR = ['escopo'];
 
 // p4-30: so numero de verdade entra na ordem e na soma; o resto (texto, null) vai ao fim, dito como invalido.
 const ehNumero = function (v) { return typeof v === 'number' && isFinite(v); };
@@ -82,12 +81,11 @@ process.stdout.write('Trava e cada regra do sworn que barra ou avisa uma acao. U
   'manter ou desligar: a que nunca dispara talvez sobre; a que dispara muito mostra onde o Claude mais erra.\n');
 // A6-84 (D735): como desligar, conferido trava por trava: as do bloco travas (projeto.TRAVAS) e as que dizem a chave
 // na ultima linha do aviso ("Desligar neste projeto", test/forma-aviso.test.js).
-// A6-111: so as chaves que desligam algo; o exemplo era a `escopo`, que nao desliga nada.
-const desligam = projeto.TRAVAS.filter(function (t) { return SEM_LEITOR.indexOf(t) === -1; });
+const desligam = projeto.TRAVAS;
 const nomes = desligam.slice(0, -1).join(', ') + ' e ' + desligam[desligam.length - 1];
 process.stdout.write('Para desligar ' + nomes + ', ponha o nome em "travas" no .claude/sworn/projeto.json, como ' +
   '"travas": { "' + desligam[desligam.length - 1] + '": false }; o contador que cada uma desliga diz o nome dela ' +
-  'entre parenteses. A chave "escopo" existe, mas nao desliga nada: o mesmo portao guarda os arquivos intocaveis. ' +
+  'entre parenteses. A trava do escopo nao se desliga: ela tambem guarda os arquivos intocaveis. ' +
   'As outras travas que se desligam dizem como na ultima linha do aviso delas.\n');
 if (temOrdens) process.stdout.write('As ordens (dadas, cumpridas, recusadas), o uso das skills e o acerto dos avisos ' +
   'saem na auditoria automatica.\n');

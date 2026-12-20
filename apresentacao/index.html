@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.101.3</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.102.0</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -303,7 +303,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="grid3">
     <div class="card rise" style="--i:0"><p class="num">0</p><p class="cap">tokens de IA gastos pelas travas 3 a 8: só a entrevista inicial e a revisão cega usam IA</p></div>
     <div class="card rise" style="--i:1"><p class="num">29</p><p class="cap">programas vigiando os 11 momentos da sessão, todos com tempo-limite de segundos</p></div>
-    <div class="card rise" style="--i:2"><p class="num">27</p><p class="cap">chaves de liga e desliga: o projeto escolhe quais avisos e portões opcionais quer</p></div>
+    <div class="card rise" style="--i:2"><p class="num">29</p><p class="cap">chaves de liga e desliga: o projeto escolhe quais avisos e portões opcionais quer</p></div>
   </div>
   <aside>Ponto importante para quem se preocupa com custo: a maior parte do sworn não usa IA nenhuma. As travas 3 a 8 são programas comuns que leem o que a IA quer fazer e respondem sim ou não. Só duas peças gastam IA: a entrevista inicial do projeto, uma vez, e a revisão cega, só quando é pedida. Os avisos e portões opcionais têm chaves de liga e desliga; os de segurança, como a senha no handoff, não desligam.</aside>
 </section>
@@ -452,13 +452,12 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79"><p class="k" style="color:#1F4E79">P2 erro</p><p>Muda resultado ou confunde: segura a rodada.</p></div>
     <div class="card tight rise" style="--i:6; border-top:6px solid #2F6F4E"><p class="k" style="color:#2F6F4E">P2 melhoria</p><p>Vira anotação, não conserto obrigatório.</p></div>
   </div>
-  <div class="grid4" style="gap:20px">
+  <div class="grid3" style="gap:20px">
     <div class="card tight rise" style="--i:7; background:#F1ECDF"><h3>Refutador</h3><p>Tenta derrubar cada achado antes de aceitá-lo.</p></div>
-    <div class="card tight rise" style="--i:8; background:#F1ECDF"><h3>Juiz de repetidos</h3><p>Dois achados iguais não contam duas vezes.</p></div>
-    <div class="card tight rise" style="--i:9; background:#F1ECDF"><h3>Memória da rodada</h3><p>Melhoria descartada não volta depois.</p></div>
-    <div class="card tight rise" style="--i:10; background:#F1ECDF"><h3>Placar por lente</h3><p>Mede o que cada lente acha, para cortar a inútil.</p></div>
+    <div class="card tight rise" style="--i:8; background:#F1ECDF"><h3>Memória da rodada</h3><p>Melhoria descartada não volta depois.</p></div>
+    <div class="card tight rise" style="--i:9; background:#F1ECDF"><h3>Placar por lente</h3><p>Mede o que cada lente acha, para cortar a inútil.</p></div>
   </div>
-  <aside>A revisão não roda para sempre: tem no máximo três rodadas. A primeira descobre problemas e, se vier limpa, aprova na hora; as seguintes só conferem se o que foi achado foi corrigido. Cada achado recebe uma gravidade, de P0, o mais grave, a P2 de melhoria, que só vira anotação. A última linha mostra os ajudantes que mantêm a revisão justa: um que tenta provar que o achado é falso, outro que junta achados repetidos, e uma medição de quanto cada lente rende, que já fez o sworn tirar lentes que não achavam nada.</aside>
+  <aside>A revisão não roda para sempre: tem no máximo três rodadas. A primeira descobre problemas e, se vier limpa, aprova na hora; as seguintes só conferem se o que foi achado foi corrigido. Cada achado recebe uma gravidade, de P0, o mais grave, a P2 de melhoria, que só vira anotação. A última linha mostra o que mantém a revisão justa: um ajudante que tenta provar que o achado é falso, a memória do que já foi descartado, e uma medição de quanto cada lente rende, que já fez o sworn tirar lentes que não achavam nada.</aside>
 </section>
 <section id="comandos" style="gap:18px">
   <p class="eyebrow">As skills que você chama</p>
@@ -482,27 +481,26 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="paineis-agentes" class="alt" style="gap:20px">
   <p class="eyebrow">Ajudantes e o que aparece na tela</p>
-  <p class="title" style="font-size:56px">Quatro ajudantes e o painel à vista</p>
+  <p class="title" style="font-size:56px">Três ajudantes e o painel à vista</p>
   <div class="grid2" style="gap:20px; flex:1">
     <div class="col" style="gap:14px">
       <div class="card tight rise" style="--i:0"><h3>Inspetor</h3><p>O juiz cego: lê uma vez, por todas as lentes.</p></div>
-      <div class="card tight rise" style="--i:1"><h3>Juiz de repetidos</h3><p>Diz se dois achados são o mesmo defeito.</p></div>
-      <div class="card tight rise" style="--i:2"><h3>Refutador</h3><p>Tenta derrubar um achado antes de aceitá-lo.</p></div>
-      <div class="card tight rise" style="--i:3"><h3>Leitor leve</h3><p>Abre com 6.347 tokens, contra cerca de 56 mil.</p></div>
+      <div class="card tight rise" style="--i:1"><h3>Refutador</h3><p>Tenta derrubar um achado antes de aceitá-lo.</p></div>
+      <div class="card tight rise" style="--i:2"><h3>Leitor leve</h3><p>Abre com 6.347 tokens, contra cerca de 56 mil.</p></div>
     </div>
     <div class="col" style="gap:14px">
-      <div class="term rise" style="--i:4"><p class="note">linha de status, sempre visível</p><p>contexto 24% · 5h 4% até 13:50 · semana 18%</p><p class="gate">troca de chat em 180 mil tokens</p></div>
-      <div class="card tight rise" style="--i:5"><p class="k">4 painéis ao lado do chat</p><p><b>/sworn-session</b> contexto, gasto, previsão</p><p><b>/sworn-plan</b> andamento do plano</p><p><b>/sworn-review</b> rodadas da revisão</p><p><b>/sworn-replay</b> o que o turno mudou</p></div>
-      <div class="card tight rise" style="--i:6"><p class="k">Faixa com 7 botões</p><div class="row" style="flex-wrap:wrap; gap:10px"><p class="pill aut">handoff</p><p class="pill cmd">revisar</p><p class="pill avi">virar regra</p><p class="pill aut">configurar</p><p class="pill cmd">o que cortar</p><p class="pill avi">calibrar</p><p class="pill blq">manual</p></div></div>
+      <div class="term rise" style="--i:3"><p class="note">linha de status, sempre visível</p><p>contexto 24% · 5h 4% até 13:50 · semana 18%</p><p class="gate">troca de chat em 180 mil tokens</p></div>
+      <div class="card tight rise" style="--i:4"><p class="k">4 painéis ao lado do chat</p><p><b>/sworn-session</b> contexto, gasto, previsão</p><p><b>/sworn-plan</b> andamento do plano</p><p><b>/sworn-review</b> rodadas da revisão</p><p><b>/sworn-replay</b> o que o turno mudou</p></div>
+      <div class="card tight rise" style="--i:5"><p class="k">Faixa com 7 botões</p><div class="row" style="flex-wrap:wrap; gap:10px"><p class="pill aut">handoff</p><p class="pill cmd">revisar</p><p class="pill avi">virar regra</p><p class="pill aut">configurar</p><p class="pill cmd">o que cortar</p><p class="pill avi">calibrar</p><p class="pill blq">manual</p></div></div>
     </div>
   </div>
-  <aside>À esquerda, os quatro ajudantes que o sworn traz. Os três primeiros trabalham dentro da revisão cega. O leitor leve serve para tarefas de leitura em paralelo: ele abre sem carregar as instruções do projeto, por isso custa uma fração do ajudante padrão. À direita, o que você vê: uma linha de status com o tamanho da conversa e o uso do plano, quatro painéis que ficam abertos ao lado do chat e uma faixa com sete botões de atalho para os comandos mais usados.</aside>
+  <aside>À esquerda, os três ajudantes que o sworn traz. Os dois primeiros trabalham dentro da revisão cega. O leitor leve serve para tarefas de leitura em paralelo: ele abre sem carregar as instruções do projeto, por isso custa uma fração do ajudante padrão. À direita, o que você vê: uma linha de status com o tamanho da conversa e o uso do plano, quatro painéis que ficam abertos ao lado do chat e uma faixa com sete botões de atalho para os comandos mais usados.</aside>
 </section>
 <section id="chaves" style="gap:28px">
   <p class="eyebrow">Você decide o que liga</p>
-  <p class="title" style="font-size:56px">27 chaves de liga e desliga</p>
+  <p class="title" style="font-size:56px">29 chaves de liga e desliga</p>
   <div class="row" style="gap:28px; align-items:stretch">
-    <div class="card rise" style="--i:0; width:520px; justify-content:center"><p class="num">23</p><p class="cap">vêm ligadas: avisos, regras de resposta, portões de commit, de revisão e do advisor, lista de pedidos, teste vermelho primeiro e outros</p></div>
+    <div class="card rise" style="--i:0; width:520px; justify-content:center"><p class="num">25</p><p class="cap">vêm ligadas: avisos, regras de resposta, portões de commit, de revisão e do advisor, lista de pedidos, teste vermelho primeiro e outros</p></div>
     <div class="col grow" style="gap:18px">
       <p class="k">4 vêm desligadas, cada uma por um motivo</p>
       <div class="grid2" style="gap:18px">
@@ -514,7 +512,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     </div>
   </div>
   <div style="flex:1"></div>
-  <p class="small">Mais 4 chaves das travas (fecho, comando perigoso, outra frente, escopo). Só vale <b>true</b> ou <b>false</b>: o valor entre aspas não muda nada, para um erro de digitação não desligar uma proteção.</p>
+  <p class="small">Mais 3 chaves das travas (fecho, comando perigoso, outra frente). Só vale <b>true</b> ou <b>false</b>: o valor entre aspas não muda nada, para um erro de digitação não desligar uma proteção.</p>
   <aside>Tudo fica num arquivo de configuração do projeto. As quatro que vêm desligadas são para casos específicos, como quem quer revisão até no menor ajuste, e cada um liga só o que quiser. Algumas proteções de segurança, como a de senha no texto de continuação, não têm chave e não desligam.</aside>
 </section>
 <section id="casos-1" style="gap:24px">
@@ -759,8 +757,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">973</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">164</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">994</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">165</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -770,7 +768,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 973 decisões registradas, cada uma com o motivo, e 164 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 994 decisões registradas, cada uma com o motivo, e 165 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -789,13 +787,18 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os outros são de custo: o sworn lê menos, abre ajudantes mais leves e avisa a hora de trocar de conversa antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.101.3</p>
-  <p class="title" style="font-size:52px">Os guias dos modelos conferidos de novo</p>
+  <p class="eyebrow">O que há de novo · versão 0.102.0</p>
+  <p class="title" style="font-size:52px">As oito travas param de barrar o que não deviam</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Os guias do Haiku, do Sonnet, do Opus e do Fable foram conferidos com as páginas oficiais em 18/12/2026</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Apagar dentro da pasta temporária do sistema passa, mesmo pasta inteira</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O cd para fora do projeto passa, e a volta também</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Enquanto algo ainda roda, a prova que falta vira aviso</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Saíram três peças sem uso</p></div>
+    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A chave travas.escopo saiu</p></div>
+    <div class="card tight rise" style="--i:5"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O cd que volta para a pasta de onde saiu não é mais barrado</p></div>
   </div>
-  <p class="small">A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.101.3, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <p class="small">E mais 8 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
+  <aside>As novidades da versão 0.102.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>

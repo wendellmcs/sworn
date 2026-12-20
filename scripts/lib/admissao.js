@@ -36,7 +36,7 @@ function projetoJson() {
     marchas: { aaa: [], padrao: ['**'], rapida: [] },
     comandosBloqueados: [],
     comandosLiberados: [],
-    travas: { fecho: true, escopo: true, destrutivo: true, outraFrente: true }
+    travas: { fecho: true, destrutivo: true, outraFrente: true }
   };
 }
 

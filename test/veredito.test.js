@@ -282,10 +282,8 @@ test('D828.2: a melhoria repetida entra uma vez; a do lado antigo e a refutada n
   assert.strictEqual(refutada.secas, 1);
 });
 
-test('D828.2: a melhoria nao faz par para o juiz de mesmo defeito, e nao obriga a lente a voltar', () => {
+test('D828.2: a melhoria nao obriga a lente a voltar', () => {
   const r1 = [veredito('correcao', [achado('P1', 'A.txt', 10)]), veredito('borda', [achadoMelhoria(11)])];
-  const r = v.apurar([r1], { mapas: [{ A: 'trabalho', B: 'HEAD' }] });
-  assert.deepStrictEqual(r.paresCandidatos, []);
   // com a faixa, a ronda 2 sem a lente que achou P0/P1 para com erro; a que so deixou melhoria pode ficar de fora
   const r2 = v.apurar([r1, [veredito('correcao', [])]], { mapas: [{ A: 'trabalho', B: 'HEAD' }, { A: 'trabalho', B: 'HEAD' }],
     faixas: ['duas', 'duas'] });
@@ -703,223 +701,22 @@ test('H9 (D881): a correcao pergunta pelo teste afrouxado, a borda pelo valor de
   }
 });
 
-// ---------------------------------------------------------------------------------------------
-// D387 (#11c): paresCandidatos e provaveisMesmos. O juiz so avisa: nenhuma conta muda.
-// ---------------------------------------------------------------------------------------------
-
 const MAPA_AB = { A: 'trabalho', B: 'HEAD' };
 const MAPA_BA = { A: 'HEAD', B: 'trabalho' };
-const CHAVES = (pares) => pares.map((p) => [p.novo.chave, p.outro.chave]);
-
-test('D387/pares: distancia 10 entra e 11 fica fora', () => {
-  const r = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 50), achado('P2', 'A.txt', 60), achado('P2', 'A.txt', 39)])]],
-    { mapas: [MAPA_AB] });
-  assert.deepStrictEqual(CHAVES(r.paresCandidatos), [['P1|trabalho|50|correcao', 'P2|trabalho|60|correcao']]);
-  assert.strictEqual(r.paresCandidatos[0].distancia, 10);
-  assert.strictEqual(v.DISTANCIA_PAR, 10);
-});
-
-// F2d parte b: o juiz so ve o par na mesma linha (paresFortes); os outros candidatos seguem em paresCandidatos
-test('F2d: paresFortes sao os paresCandidatos na mesma linha, na mesma ordem', () => {
-  const r = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 50), achado('P2', 'A.txt', 52)]),
-    veredito('borda', [achado('P1', 'A.txt', 50), achado('P0', 'A.txt', 58)]),
-    veredito('estados', [achado('P2', 'A.txt', 50)])]], { mapas: [MAPA_AB] });
-  assert.ok(r.paresCandidatos.length > 3, 'ha vizinhos a mais de 0 linha');
-  assert.deepStrictEqual(r.paresFortes, r.paresCandidatos.filter((p) => p.distancia === 0));
-  assert.deepStrictEqual(CHAVES(r.paresFortes), [
-    ['P1|trabalho|50|correcao', 'P1|trabalho|50|borda'],
-    ['P1|trabalho|50|correcao', 'P2|trabalho|50|estados'],
-    ['P1|trabalho|50|borda', 'P2|trabalho|50|estados']
-  ]);
-  // sem par na mesma linha (a 1 linha ja nao e forte), a lista vem vazia (nunca ausente)
-  const longe = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 5), achado('P2', 'A.txt', 6)])]], { mapas: [MAPA_AB] });
-  assert.strictEqual(longe.paresCandidatos.length, 1);
-  assert.deepStrictEqual(longe.paresFortes, []);
-  // o lado antigo nao faz par, nem forte
-  const antigo = v.apurar([[veredito('correcao', [achado('P1', 'B.txt', 5)]), veredito('borda', [achado('P1', 'B.txt', 5)])]],
-    { mapas: [MAPA_AB] });
-  assert.deepStrictEqual(antigo.paresFortes, []);
-});
-
-test('D387/pares: o par leva o que o juiz le dos dois lados', () => {
-  const r = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 5, 'quebra um')]),
-    veredito('borda', [achado('P2', 'A.txt', 8, 'quebra dois')])]], { mapas: [MAPA_AB] });
-  assert.strictEqual(r.paresCandidatos.length, 1);
-  assert.deepStrictEqual(r.paresCandidatos[0], {
-    novo: { chave: 'P1|trabalho|5|correcao', ronda: 1, lente: 'correcao', severidade: 'P1', linha: 5, descricao: 'quebra um' },
-    outro: { chave: 'P2|trabalho|8|borda', ronda: 1, lente: 'borda', severidade: 'P2', linha: 8, descricao: 'quebra dois' },
-    distancia: 3
-  });
-});
-
-test('D387/pares: a mesma chave nunca faz par com ela mesma', () => {
-  // mesma lente, mesma severidade, mesmo lado, mesma linha, duas vezes: um achado so
-  const r = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 5), achado('P1', 'A.txt', 5)])]], { mapas: [MAPA_AB] });
-  assert.deepStrictEqual(r.paresCandidatos, []);
-});
-
-test('D387/pares: sem achado novo na ultima ronda nao ha par; dois P2 novos vizinhos fazem par', () => {
-  // D823: o P2 tambem e achado novo; a ronda 2 que so repete a 1 nao traz novo, e nao faz par
-  const igual = [veredito('correcao', [achado('P1', 'A.txt', 5), achado('P2', 'A.txt', 6)])];
-  const r1 = v.apurar([igual, igual], { mapas: [MAPA_AB, MAPA_AB] });
-  assert.deepStrictEqual(r1.paresCandidatos, [], 'o repetido da ronda 1 nao e A');
-  const r2 = v.apurar([[veredito('correcao', [achado('P2', 'A.txt', 5), achado('P2', 'A.txt', 6)])]], { mapas: [MAPA_AB] });
-  assert.strictEqual(r2.paresCandidatos.length, 1, 'D823: dois P2 novos vizinhos fazem par');
-});
-
-test('D387/pares: o novo da ultima ronda faz par com achado de ronda anterior, e a ronda do par e a 1a em que a chave apareceu', () => {
-  const r = v.apurar([[veredito('correcao', [achado('P2', 'A.txt', 20, 'antigo')])],
-    [veredito('correcao', [achado('P2', 'A.txt', 20, 'antigo')]), veredito('borda', [achado('P1', 'A.txt', 25, 'novo')])]],
-  { mapas: [MAPA_AB, MAPA_AB] });
-  assert.deepStrictEqual(CHAVES(r.paresCandidatos), [['P1|trabalho|25|borda', 'P2|trabalho|20|correcao']]);
-  assert.strictEqual(r.paresCandidatos[0].outro.ronda, 1);
-  assert.strictEqual(r.paresCandidatos[0].novo.ronda, 2);
-});
-
-test('D387/pares: achado refutado ainda serve de B (e a repeticao de algo ja tratado)', () => {
-  const r = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 20)])],
-    [veredito('correcao', [achado('P1', 'A.txt', 20)]), veredito('borda', [achado('P1', 'A.txt', 24)])]],
-  { mapas: [MAPA_AB, MAPA_AB], refutados: [{ ronda: 1, lente: 'correcao', arquivo: 'A.txt', linha: 20, severidade: 'P1', prova: 'x.js:1' }] });
-  assert.deepStrictEqual(CHAVES(r.paresCandidatos), [['P1|trabalho|24|borda', 'P1|trabalho|20|correcao']]);
-});
-
-test('D387/pares: achado do lado HEAD nao entra, nem como A nem como B', () => {
-  // lado novo = B nas duas rondas (MAPA_BA): A.txt e HEAD
-  const r = v.apurar([[veredito('correcao', [achado('P2', 'B.txt', 10), achado('P2', 'A.txt', 12)])],
-    [veredito('borda', [achado('P1', 'A.txt', 11), achado('P1', 'B.txt', 11)])]], { mapas: [MAPA_BA, MAPA_BA] });
-  // o P1 de B.txt:11 (ultima ronda) so faz par com o P2 de B.txt:10; os de A.txt (HEAD) ficam fora
-  assert.deepStrictEqual(CHAVES(r.paresCandidatos), [['P1|trabalho|11|borda', 'P2|trabalho|10|correcao']]);
-  const soHead = v.apurar([[veredito('correcao', [achado('P1', 'B.txt', 11), achado('P2', 'B.txt', 12)])]], { mapas: [MAPA_AB] });
-  assert.deepStrictEqual(soHead.paresCandidatos, []);
-});
-
-test('D387/pares: com mapa, o mesmo lado vale mesmo com os rotulos trocados entre as rondas', () => {
-  const r = v.apurar([[veredito('correcao', [achado('P2', 'A.txt', 30, 'velho')])],
-    [veredito('borda', [achado('P1', 'B.txt', 33, 'novo')])]], { mapas: [MAPA_AB, MAPA_BA] });
-  assert.deepStrictEqual(CHAVES(r.paresCandidatos), [['P1|trabalho|33|borda', 'P2|trabalho|30|correcao']]);
-});
-
-test('D387/pares: sem mapa, o mesmo rotulo; rotulos diferentes nao fazem par', () => {
-  const mesmo = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 5), achado('P2', 'A.txt', 9)])]]);
-  assert.strictEqual(mesmo.paresCandidatos.length, 1);
-  const outro = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 5), achado('P2', 'B.txt', 9)])]]);
-  assert.deepStrictEqual(outro.paresCandidatos, []);
-});
-
-test('D387/pares: dois novos da ultima ronda dao um par so', () => {
-  const r = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 5)]), veredito('borda', [achado('P0', 'A.txt', 8)])]],
-    { mapas: [MAPA_AB] });
-  assert.strictEqual(r.paresCandidatos.length, 1);
-  assert.deepStrictEqual(CHAVES(r.paresCandidatos), [['P1|trabalho|5|correcao', 'P0|trabalho|8|borda']]);
-});
-
-test('D387/conferirMesmos: forma errada lanca erro com a posicao e o que fazer', () => {
-  const existentes = new Set(['k1', 'k2']);
-  const erro = (lista, re) => assert.throws(() => v.conferirMesmos(lista, existentes), re);
-  erro({}, /mesmos\.json nao e uma lista/);
-  erro(null, /mesmos\.json nao e uma lista \(veio null\)/);
-  erro(['x'], /posicao 1.*objeto/);
-  erro([null], /posicao 1/);
-  erro([[]], /posicao 1/);
-  erro([{ novo: 'k1', outro: 'k2', resposta: 'sim' }, { novo: 5, outro: 'k2', resposta: 'sim' }], /posicao 2.*"novo"/);
-  erro([{ novo: 'k1', outro: 'nao-existe', resposta: 'sim' }], /"outro" \(nao-existe\) nao e a chave de nenhum achado/);
-  erro([{ novo: 'k1', outro: 'k2', resposta: 'talvez' }], /"resposta" tem de ser/);
-  erro([{ novo: 'k1', outro: 'k2' }], /"resposta" tem de ser/);
-  assert.deepStrictEqual(v.conferirMesmos([], existentes), []);
-  assert.strictEqual(v.conferirMesmos([{ novo: 'k1', outro: 'k2', resposta: 'nao-sei' }], existentes).length, 1);
-});
-
-test('D391/conferirMesmos: novo igual a outro lanca erro (um achado nao e par dele mesmo)', () => {
-  const existentes = new Set(['k1', 'k2']);
-  assert.throws(() => v.conferirMesmos([{ novo: 'k1', outro: 'k2', resposta: 'sim' }, { novo: 'k1', outro: 'k1', resposta: 'sim' }],
-    existentes), /posicao 2.*"novo" e "outro" sao a mesma chave \(k1\)/);
-  assert.throws(() => v.conferirMesmos([{ novo: 'k2', outro: 'k2', resposta: 'nao' }], existentes), /mesma chave/);
-});
-
-test('D387/apurar: mesmos com chave que nao existe entre os achados apurados lanca erro', () => {
-  assert.throws(() => v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 5)])]],
-    { mapas: [MAPA_AB], mesmos: [{ novo: 'P1|trabalho|5|correcao', outro: 'P1|trabalho|99|correcao', resposta: 'sim' }] }),
-  /mesmos\.json.*nao e a chave de nenhum achado/);
-});
-
-test('D387/provaveisMesmos: so a resposta sim vira aviso; nao, nao-sei e ausencia nao', () => {
-  const rondas = [[veredito('correcao', [achado('P2', 'A.txt', 20, 'a')])],
-    [veredito('correcao', [achado('P2', 'A.txt', 20, 'a')]), veredito('borda', [achado('P1', 'A.txt', 24, 'b')])]];
-  const op = { mapas: [MAPA_AB, MAPA_AB] };
-  const K_B = 'P1|trabalho|24|borda';
-  const K_A = 'P2|trabalho|20|correcao';
-  const sim = v.apurar(rondas, Object.assign({ mesmos: [{ novo: K_B, outro: K_A, resposta: 'sim' }] }, op));
-  assert.deepStrictEqual(sim.provaveisMesmos, [{ chave: K_B, mesmoQue: K_A, lente: 'correcao', ronda: 1,
-    texto: 'provavel mesmo defeito que ' + K_A + ' (lente correcao, ronda 1)' }]);
-  for (const resposta of ['nao', 'nao-sei']) {
-    assert.deepStrictEqual(v.apurar(rondas, Object.assign({ mesmos: [{ novo: K_B, outro: K_A, resposta }] }, op)).provaveisMesmos, []);
-  }
-  assert.deepStrictEqual(v.apurar(rondas, op).provaveisMesmos, [], 'sem mesmos: lista vazia');
-  // a chave pode vir em "outro": a resposta vale para quem e novo da ultima ronda
-  const invertido = v.apurar(rondas, Object.assign({ mesmos: [{ novo: K_A, outro: K_B, resposta: 'sim' }] }, op));
-  assert.deepStrictEqual(invertido.provaveisMesmos.map((p) => [p.chave, p.mesmoQue]), [[K_B, K_A]]);
-  // quem nao e novo da ultima ronda (K_A, so da ronda 1) nunca recebe o aviso
-  assert.ok(sim.provaveisMesmos.every((p) => p.chave !== K_A));
-});
-
-test('D387/contagem: com e sem mesmos, secas, encerrar, motivo, novos, placar e achados do lado antigo sao identicos', () => {
-  const casos = [
-    [[veredito('correcao', [achado('P2', 'A.txt', 20)])],
-      [veredito('correcao', [achado('P2', 'A.txt', 20)]), veredito('borda', [achado('P1', 'A.txt', 24)])]],
-    [[veredito('correcao', [achado('P1', 'A.txt', 20)])], [veredito('borda', [achado('P1', 'A.txt', 22)])],
-      [veredito('estados', [achado('P1', 'A.txt', 25)])]],
-    [[veredito('correcao', [])], [veredito('correcao', [])]]
-  ];
-  const mapas = [MAPA_AB, MAPA_AB, MAPA_AB];
-  const todosSim = (rondas) => v.apurar(rondas, { mapas: mapas }).paresCandidatos
-    .map((p) => ({ novo: p.novo.chave, outro: p.outro.chave, resposta: 'sim' }));
-  for (const rondas of casos) {
-    const sem = v.apurar(rondas, { mapas: mapas });
-    const com = v.apurar(rondas, { mapas: mapas, mesmos: todosSim(rondas) });
-    for (const campo of ['ronda', 'secas', 'encerrar', 'motivo', 'novos', 'placar', 'achadosDoLadoAntigo', 'refutados', 'paresCandidatos']) {
-      assert.deepStrictEqual(com[campo], sem[campo], campo + ' muda com mesmos');
-    }
-  }
-  // o caso 2 chega ao teto de 3 rondas com 3 P1 abertos, e o juiz dizendo "sim" nao o desfaz
-  const teto = v.apurar(casos[1], { mapas: mapas, mesmos: todosSim(casos[1]) });
-  assert.strictEqual(teto.encerrar, true);
-  assert.match(teto.motivo, /teto de 3 rondas com 3 achado/);
-  assert.ok(teto.provaveisMesmos.length > 0);
-});
-
 // ---------------------------------------------------------------------------------------------
-// 0.5.2 (D396): P2 n. 23, 24, 37, 38 e 41 do plano secao 2.1
+// 0.5.2 (D396): P2 n. 23, 37 e 38 do plano secao 2.1
 // ---------------------------------------------------------------------------------------------
 
 const { cpuDesde } = require('./lib/comum.js');
 
-test('D396 n. 23: muitos achados no mesmo arquivo nao viram conta quadratica, e os pares seguem os mesmos', () => {
-  // 30.000 P1 a 20 linhas um do outro: nenhum par; antes, 9e8 comparacoes (medido: 20 s de CPU; hoje, 0,7 s)
+test('D396 n. 23: muitos achados no mesmo arquivo nao viram conta quadratica', () => {
   const longe = [];
   for (let i = 0; i < 30000; i++) longe.push(achado('P1', 'A.txt', 1 + i * 20));
   const t0 = process.cpuUsage();
   const r = v.apurar([[veredito('correcao', longe)]], { mapas: [MAPA_AB] });
   const ms = cpuDesde(t0);
   assert.ok(ms < 5000, 'gastou ' + ms + ' ms de CPU');
-  assert.deepStrictEqual(r.paresCandidatos, []);
-  // ordem e conteudo: a de antes (a ordem em que os achados apareceram), com vizinhos dos dois lados
-  const perto = v.apurar([[veredito('correcao', [achado('P2', 'A.txt', 40), achado('P1', 'A.txt', 30), achado('P2', 'A.txt', 21),
-    achado('P1', 'A.txt', 35), achado('P2', 'A.txt', 19)])]], { mapas: [MAPA_AB] });
-  // D823: o P2 tambem e novo, entao ele tambem abre par com os vizinhos (cada par uma vez, na ordem em que apareceram)
-  assert.deepStrictEqual(CHAVES(perto.paresCandidatos), [
-    ['P2|trabalho|40|correcao', 'P1|trabalho|30|correcao'],
-    ['P2|trabalho|40|correcao', 'P1|trabalho|35|correcao'],
-    ['P1|trabalho|30|correcao', 'P2|trabalho|21|correcao'],
-    ['P1|trabalho|30|correcao', 'P1|trabalho|35|correcao'],
-    ['P2|trabalho|21|correcao', 'P2|trabalho|19|correcao']
-  ]);
-});
-
-test('D396 n. 24: mesmos null pela API e o mesmo que sem juiz (nao e erro)', () => {
-  const rondas = [[veredito('correcao', [achado('P1', 'A.txt', 5), achado('P2', 'A.txt', 8)])]];
-  const r = v.apurar(rondas, { mapas: [MAPA_AB], mesmos: null });
-  assert.deepStrictEqual(r.provaveisMesmos, []);
-  assert.strictEqual(r.paresCandidatos.length, 1);
+  assert.strictEqual(r.novos.length, 30000);
 });
 
 test('D396 n. 37/38: achado de linha 0 ou negativa e descartado (e nao molha a ronda que nao se podia refutar)', () => {
@@ -931,13 +728,6 @@ test('D396 n. 37/38: achado de linha 0 ou negativa e descartado (e nao molha a r
   // o n. 38: refutar exige linha >= 1; o achado de linha 0 molhava a ronda sem saida
   const ap = v.apurar([[veredito('correcao', [achado('P1', 'A.txt', 0)])], [veredito('correcao', [])]]);
   assert.strictEqual(ap.secas, 2, 'o P1 de linha 0 molhou a ronda');
-});
-
-test('D396 n. 41: par autorreferente com resposta invalida recebe a mensagem da resposta primeiro', () => {
-  const existentes = new Set(['k1', 'k2']);
-  assert.throws(() => v.conferirMesmos([{ novo: 'k1', outro: 'k1', resposta: 'talvez' }], existentes), /"resposta" tem de ser/);
-  // resposta valida: segue a mensagem da mesma chave
-  assert.throws(() => v.conferirMesmos([{ novo: 'k1', outro: 'k1', resposta: 'sim' }], existentes), /mesma chave/);
 });
 
 // Lote 2 da D422. RV-03: a linha em texto ("42") ou em intervalo ("40-45") era descartada calada.
@@ -983,7 +773,6 @@ test('RV-02: a lente em outra grafia (chave, titulo, caixa) e a mesma chave de r
     [veredito('Estados obrigatorios (tela)', [achado('P1', 'B.txt', 10)])]]);
   assert.strictEqual(dois.novos.length, 1, 'lentes de familias diferentes seguem sendo achados diferentes');
   // a chave da saida e a canonica
-  assert.strictEqual(ap2.paresCandidatos.length, 0);
   assert.strictEqual(v.chaveDaLente('Correcao e regressao'), 'correcao');
 });
 
@@ -1029,22 +818,15 @@ test('L2-ver-2: intervalo de linha vale pelo menor numero, escrito em qualquer o
   assert.strictEqual(ref.novos.length, 0);
 });
 
-// L2-ver-3: meta.lente (o que o juiz le) e o texto do aviso usam a chave canonica, nao o que o inspetor escreveu.
-test('L2-ver-3: meta.lente e provaveisMesmos levam a chave canonica da lente, nao a grafia do inspetor', () => {
+// L2-ver-3: meta.lente usa a chave canonica, nao o que o inspetor escreveu: o eixo do pedido se conta por ela.
+test('L2-ver-3: meta.lente leva a chave canonica da lente, nao a grafia do inspetor', () => {
   const mapa = { A: 'trabalho', B: 'HEAD' };
-  const r1 = [veredito('Correcao e regressao', [achado('P1', 'A.txt', 5, 'um')])];
-  const r2 = [veredito('Entrada e borda', [achado('P1', 'A.txt', 8, 'dois')])];
-  const ap = v.apurar([r1, r2], { mapas: [mapa, mapa] });
-  assert.deepStrictEqual(ap.paresCandidatos.map((p) => [p.novo.lente, p.outro.lente]), [['borda', 'correcao']]);
-  const K_NOVO = 'P1|trabalho|8|borda';
-  const K_VELHO = 'P1|trabalho|5|correcao';
-  const com = v.apurar([r1, r2], { mapas: [mapa, mapa], mesmos: [{ novo: K_NOVO, outro: K_VELHO, resposta: 'sim' }] });
-  assert.strictEqual(com.provaveisMesmos.length, 1);
-  assert.strictEqual(com.provaveisMesmos[0].lente, 'correcao');
-  assert.strictEqual(com.provaveisMesmos[0].texto, 'provavel mesmo defeito que ' + K_VELHO + ' (lente correcao, ronda 1)');
-  // lente desconhecida: o texto normalizado, como na chave
+  const ap = v.apurar([[veredito('  Fidelidade ao Pedido ', [achado('P1', 'A.txt', 5)])]], { mapas: [mapa] });
+  assert.deepStrictEqual(ap.eixos, { padrao: { novos: 0, pior: null }, pedido: { novos: 1, pior: 'P1' } });
+  // lente desconhecida: o texto normalizado, como na chave, e conta no eixo do padrao
   const desc = v.apurar([[veredito('  Lente Nova ', [achado('P1', 'A.txt', 5)])]], { mapas: [mapa] });
   assert.strictEqual(desc.novos.length, 1);
+  assert.deepStrictEqual(desc.eixos, { padrao: { novos: 1, pior: 'P1' }, pedido: { novos: 0, pior: null } });
 });
 
 // L2-ver-4: "Microcopy" e o TITULO da lente de tela (ui-microcopy) e a CHAVE da de codigo (microcopy).
@@ -1760,7 +1542,6 @@ test('D828.5: na ronda 2, o achado em linha nova vira registro e nao molha; a at
   assert.deepStrictEqual(r.novos, []);
   assert.deepStrictEqual(r.registros, [Object.assign({ ronda: 2, lente: 'borda' }, achado('P1', 'A.txt', 30, 'quebra na borda'),
     { registro: 'linha nova' })]);
-  assert.deepStrictEqual(r.paresCandidatos, [], 'o registro nao faz par para o juiz');
   assert.deepStrictEqual(linhasQueSeguram([7, 8, 9, 10, 11, 12, 13], trocouA10), [8, 9, 10, 11, 12]);
   // o bloco de varias linhas: todas as novas dele, e 2 de cada lado
   assert.deepStrictEqual(linhasQueSeguram([17, 18, 20, 24, 26, 27], [blocoDe(20, 1, 20, 5)]), [18, 20, 24, 26]);
@@ -1852,6 +1633,18 @@ test('D828.5: o achado que foi registro de linha nova e volta igual na ronda seg
   const melhoria = () => veredito('borda', [achadoMelhoria(30)]);
   const m = v.apurar([r1, [melhoria()], [melhoria()]], parado);
   assert.deepStrictEqual([m.novos.length, m.registros.map((a) => [a.ronda, a.registro])], [0, [[2, 'melhoria']]]);
+});
+
+// Revisao do lote P3.4: a melhoria registrada fica entre os vistos, e o mesmo achado que voltava como erro sumia calado.
+test('D828.2: o achado que foi melhoria e volta como erro segura a ronda; como melhoria de novo, nao', () => {
+  const erro = Object.assign(achadoMelhoria(7), { tipo: 'erro' });
+  const com = (a) => v.apurar([[veredito('correcao', [achadoMelhoria(7)])], [veredito('correcao', [a])]]);
+  const r = com(erro);
+  assert.deepStrictEqual([r.novos.length, r.aprovado, r.seguraram.length], [1, false, 1], r.motivo);
+  assert.strictEqual(com(achadoMelhoria(7)).novos.length, 0);
+  // depois de segurar, a terceira vez e repeticao de um aberto, nao achado novo
+  const tres = v.apurar([[veredito('correcao', [achadoMelhoria(7)])], [veredito('correcao', [erro])], [veredito('correcao', [erro])]]);
+  assert.deepStrictEqual([tres.novos.length, tres.achadosAindaAbertos.length, tres.aprovado], [0, 1, false], tres.motivo);
 });
 
 test('D828.5: na ronda 2, a melhoria segue melhoria; o refutado e o do lado antigo nao viram registro', () => {
@@ -2116,16 +1909,17 @@ test('L3-s104-4: o codigo do voto que falta e uma constante exportada, e o apura
   assert.ok(cli.indexOf("'VOTO_QUE_FALTA'") === -1, 'o apurar-ronda.js nao escreve o codigo por extenso');
 });
 
-test('L3-s104-12: a chave do achado e pelo lado com o mapa e pelo arquivo sem ele, nas duas contas', () => {
-  const rondas = [[veredito('correcao', [achado('P1', 'A.txt', 10), achado('P1', 'A.txt', 12, 'outro')])]];
-  const comMapa = v.apurar(rondas, { mapas: [{ A: 'trabalho', B: 'HEAD' }] });
-  assert.deepStrictEqual(CHAVES(comMapa.paresCandidatos), [['P1|trabalho|10|correcao', 'P1|trabalho|12|correcao']]);
+test('L3-s104-12: a chave do achado e pelo lado com o mapa e pelo arquivo sem ele', () => {
+  // a ronda 2 troca os rotulos: com o mapa, A.txt e depois B.txt sao o mesmo lado, e o achado se repete
+  const rondas = [[veredito('correcao', [achado('P1', 'A.txt', 10)])], [veredito('correcao', [achado('P1', 'B.txt', 10)])]];
+  const comMapa = v.apurar(rondas, { mapas: [MAPA_AB, MAPA_BA] });
+  assert.deepStrictEqual([comMapa.novos.length, comMapa.achadosAindaAbertos.length], [0, 1]);
   const semMapa = v.apurar(rondas);
-  assert.deepStrictEqual(CHAVES(semMapa.paresCandidatos), [['P1|A.txt|10|correcao', 'P1|A.txt|12|correcao']]);
+  assert.deepStrictEqual([semMapa.novos.length, semMapa.achadosAindaAbertos.length], [1, 0]);
 });
 
 test('L3-s105-4: muitas descricoes na mesma chave contam em tempo linear, com o mesmo ordinal de antes', () => {
-  // do lado HEAD, para nao fazer par para o juiz: so a conta dos ordinais pesa
+  // do lado HEAD: so a conta dos ordinais pesa
   const muitas = Array.from({ length: 40000 }, (_, i) => achado('P1', 'B.txt', 5, 'defeito ' + i));
   const t0 = process.cpuUsage();
   const r = v.apurar([[veredito('correcao', muitas)]], { mapas: [{ A: 'trabalho', B: 'HEAD' }] });
@@ -2251,7 +2045,7 @@ test('A3-16: na ronda 1, com o diff do HEAD, o achado do lado novo longe da muda
   const r = apura(30);
   assert.deepStrictEqual(r.registros, [Object.assign({ ronda: 1, lente: 'borda' }, achado('P1', 'A.txt', 30),
     { registro: 'fora da mudanca' })]);
-  assert.deepStrictEqual([r.secas, r.paresCandidatos], [1, []]);
+  assert.strictEqual(r.secas, 1);
   // o rotulo do lado HEAD segue no lado antigo; a lente do pedido (o que falta pode estar onde nada mudou) e a de
   // correcao (a regressao em quem chama o que mudou) seguram
   assert.strictEqual(comoFica(apura(30, {}, 'borda', 'B.txt')), 'antigo');

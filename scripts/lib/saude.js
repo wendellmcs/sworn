@@ -81,6 +81,84 @@ function soEmOutroScript(comando, pedaco) {
   return true;
 }
 
+// D991: o `git stash` que guarda o trabalho e o que o devolve, no comeco de um comando.
+const STASH = /(?:^|[;&|\n(])[ \t]*git stash\b(?:[ \t]+(\w+))?/g;
+const STASH_QUE_DEVOLVE = ['pop', 'apply'];
+const STASH_QUE_NAO_GUARDA = ['list', 'show', 'drop', 'clear', 'branch', 'create', 'store'];
+const NADA_GUARDADO = /^No local changes to save/m; // o `git stash` que nao tinha o que guardar: o teste viu o codigo de agora
+// o texto entre aspas apagado, no mesmo tamanho: o `git stash` e o teste citados nao sao comando
+function semCitacao(t) { return t.replace(/"[^"]*"|'[^']*'/g, function (m) { return '_'.repeat(m.length); }); }
+
+/** A regex que acha cada chamada de teste no comando: os pedacos da prova declarada e os comandos conhecidos. */
+function chamadaDeTeste(pedacos) {
+  const formas = pedacos.map(semCitacao).sort(function (a, b) { return b.length - a.length; }).concat(COMANDOS_DE_TESTE);
+  return new RegExp(formas.map(function (c) {
+    return c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  }).join('|'), 'g');
+}
+
+/**
+ * D991: o teste rodado depois do `git stash` e antes do `git stash pop` (ou do fim do comando, sem ele) ve o codigo de
+ * antes: o vermelho dele e a prova de que o teste pega o defeito, nao o estado do codigo. `pedacos` sao os da prova
+ * declarada. Devolve `{ fora, rodadas }`: o comando sem os trechos guardados e, de cada chamada de teste em ordem, se ela
+ * rodou guardada. Null sem stash ou sem teste no trecho: o comando vale inteiro. atalho: le por regex, com o texto entre
+ * aspas apagado. limite: `git -C x stash` e o stash escondido numa funcao ou variavel nao se leem, nem o teste de um
+ * comando seguinte, com o trabalho ainda guardado.
+ */
+function testesNoStash(comando, pedacos) {
+  const s = semOGuardado(comando);
+  if (!s) return null;
+  pedacos = pedacos.map(semIsolamento); // o comando lido tambem esta sem a opcao
+  const guardado = function (i) { return s.trechos.some(function (t) { return i >= t[0] && i < t[1]; }); };
+  const achadas = Array.from(s.visto.matchAll(chamadaDeTeste(pedacos))).map(function (m, i, todas) {
+    const ate = s.visto.slice(m.index + m[0].length, (todas[i + 1] || {}).index);
+    return { texto: m[0], guardada: guardado(m.index), ate: ate.replace(/\d*[<>]&[\d-]*|&>>?/g, ' ') };
+  });
+  if (!achadas.some(function (a) { return a.guardada; })) return null;
+  // o lint e o build da prova nao trazem resumo: nao contam na ordem deles. O de fora que pode ter falhado calado (sem
+  // so `&&` ate a chamada seguinte, ou ate o fim do comando) deixa a conta como esta, e na duvida a rodada e vermelha
+  const deTeste = chamadaDeTeste([]);
+  const outras = achadas.filter(function (a) { return a.texto.search(deTeste) === -1; });
+  const somem = outras.length < achadas.length &&
+    outras.every(function (a) { return a.guardada || /^(?:[^;&|\n]|&&)*$/.test(a.ate.trimEnd()); });
+  return { fora: s.fora, rodadas: achadas.filter(function (a) { return !somem || !outras.includes(a); })
+    .map(function (a) { return a.guardada; }) };
+}
+
+/** D991: os trechos do comando que rodam com o trabalho guardado, e o comando sem eles; null sem nenhum. */
+function semOGuardado(comando) {
+  const c = semIsolamento(String(comando));
+  if (!/git stash/.test(c)) return null;
+  const visto = semCitacao(c);
+  const trechos = [];
+  let desde = -1;
+  for (const m of visto.matchAll(STASH)) {
+    if (STASH_QUE_DEVOLVE.includes(m[1])) {
+      if (desde !== -1) trechos.push([desde, m.index]);
+      desde = -1;
+    } else if (desde === -1 && !STASH_QUE_NAO_GUARDA.includes(m[1])) desde = m.index;
+  }
+  if (desde !== -1) trechos.push([desde, c.length]);
+  if (!trechos.length) return null;
+  let fora = '';
+  let fim = 0;
+  trechos.forEach(function (t) { fora += c.slice(fim, t[0]); fim = t[1]; });
+  return { fora: fora + c.slice(fim), trechos: trechos, visto: visto };
+}
+
+/** D991: a saida diz que o `git stash` nao tinha o que guardar? Com mais de um no comando, nao se sabe qual. */
+function nadaGuardado(comando, saida) {
+  const guardam = Array.from(semCitacao(String(comando)).matchAll(STASH), function (m) { return m[1]; })
+    .filter(function (v) { return !STASH_QUE_DEVOLVE.includes(v) && !STASH_QUE_NAO_GUARDA.includes(v); });
+  return guardam.length < 2 && NADA_GUARDADO.test(saida || '');
+}
+
+/** D991: com rodadas dentro e fora do stash, se alguma de FORA falhou. Sem um resumo do node para cada rodada, true. */
+function falhouForaDoStash(rodadas, saida) {
+  const falhas = Array.from(String(saida || '').matchAll(/^(?:\u2139|#) fail (\d+)/gm), function (m) { return Number(m[1]); });
+  return falhas.length !== rodadas.length || falhas.some(function (n, i) { return !rodadas[i] && n > 0; });
+}
+
 /**
  * D785 (2.1b, bateria s327): a provaDePronto e as formas que rodam o mesmo, pelo script `test` do package.json da
  * `raiz`: prova igual ao script vale por `npm test` e afins, e a prova `npm test` vale pelo script direto. Sem prova,
@@ -223,7 +301,8 @@ function provaFocada(editados, corridas, desde, raiz) {
 
 /**
  * A funcao que diz se um comando roda a prova (`prova`: o comando ou a lista de formas de provasEquivalentes), ou null
- * sem prova. A regua do testesDoTranscript; o lancamento da prova (impressao-codigo.js) usa a mesma.
+ * sem prova. A regua do testesDoTranscript; o lancamento da prova (impressao-codigo.js) usa a mesma. A funcao aceita um
+ * segundo argumento, `inteiro`: true quando o `git stash` do comando nao guardou nada, e a prova dentro dele conta.
  */
 function casaComAProva(prova) {
   const rodouTeste = require('./medicao-travas.js').rodouTeste;
@@ -232,8 +311,10 @@ function casaComAProva(prova) {
   const listas = formas.map(function (f) { return pedacosDaProva(semIsolamento(f)); })
     .filter(function (ps) { return ps.length > 0; });
   if (!listas.length) return null;
-  return function (comando) {
-    const c = semIsolamento(String(comando));
+  return function (comando, inteiro) {
+    // D991: a prova rodada com o trabalho guardado nao prova o codigo
+    const guardados = inteiro ? null : semOGuardado(comando);
+    const c = semIsolamento(guardados ? guardados.fora : String(comando));
     return listas.some(function (ps) {
       return ps.every(function (p) { return rodouTeste([c], p) && !soEmOutroScript(c, p); });
     });
@@ -260,6 +341,10 @@ function foraDoProjeto(arquivo, raiz) {
  * resultado traz `coerenciaVerde`: a ultima rodada do grupo depois da ultima edicao de codigo passou.
  * D875: com `opcoes.raiz` e `opcoes.mesmoCodigoDaProva(id, comando)`, a edicao de codigo fora da raiz depois da ultima
  * prova so deixa a prova pendente quando a funcao nao responde true (lib/impressao-codigo.js).
+ * D988: a edicao negada ou que falhou nao mexeu em nada e nao conta. Com `opcoes.provaLancada(id)` (o comando da prova
+ * que a sessao lancou com esse id, ou null), o aviso de fim cujo lancamento ficou antes da cauda lida conta como prova.
+ * D991: o teste rodado com o trabalho guardado pelo `git stash` nao conta (testesNoStash), salvo quando a saida diz que
+ * nada havia a guardar.
  */
 function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   const t = transcricoes.ler(caminho);
@@ -268,19 +353,12 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   const rodouTeste = require('./medicao-travas.js').rodouTeste;
   const { textoMostraFalha, saidaBarradaPeloSandbox } = require('./evidencia.js');
   const casa = casaComAProva(prova);
-  const ehProva = function (comando) { return casa !== null && casa(comando); };
+  const ehProva = function (comando, inteiro) { return casa !== null && casa(comando, inteiro); };
+  const provasEmPedacos = [].concat(prova).filter(function (p) { return typeof p === 'string'; }).flatMap(pedacosDaProva);
   // F1c (D828): o grupo de coerencia do disco (`opcoes.coerencia`, o comando ou a lista de formas dele), casado como a
   // prova; sem grupo, null.
-  const listasDaCoerencia = [].concat((opcoes && opcoes.coerencia) || [])
-    .filter(function (p) { return typeof p === 'string' && p.trim(); })
-    .map(function (f) { return pedacosDaProva(semIsolamento(f)); })
-    .filter(function (ps) { return ps.length > 0; });
-  const ehCoerencia = listasDaCoerencia.length ? function (comando) {
-    const c = semIsolamento(comando);
-    return listasDaCoerencia.some(function (ps) {
-      return ps.every(function (p) { return rodouTeste([c], p) && !soEmOutroScript(c, p); });
-    });
-  } : null;
+  const ehCoerencia = casaComAProva(opcoes && opcoes.coerencia);
+  const posDe = Object.create(null); // a posicao da chamada de cada teste, por id
   const pendentes = Object.create(null);
   // A4 (s369): teste lancado em segundo plano, por id: { pos, daProva }. O resultado da chamada so diz que o comando
   // roda; quem conta e o aviso de fim (lib/transcricoes.js), e a prova vale pela posicao do lancamento.
@@ -294,6 +372,21 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   let ultimaEdicaoFora = -1;
   const editadosFora = Object.create(null);
   const raiz = opcoes && typeof opcoes.raiz === 'string' ? opcoes.raiz : null;
+  // D988: as chamadas que nao rodaram (negadas) ou falharam, e as que a cauda mostra
+  const falhas = new Set();
+  const vistas = new Set();
+  t.eventos.forEach(function (ev) {
+    if (!ev.id) return;
+    if (ev.tipo === 'chamada') vistas.add(ev.id);
+    else if (ev.tipo === 'resultado' && ev.falhou === true) falhas.add(ev.id);
+  });
+  const lancadaAntes = function (id) {
+    if (vistas.has(id) || !opcoes || typeof opcoes.provaLancada !== 'function') return null;
+    let comando = null;
+    try { comando = opcoes.provaLancada(id); } catch (e) { return null; } // fail-closed: sem resposta, a prova nao conta
+    return typeof comando === 'string' && ehProva(comando) ? comando : null;
+  };
+  let provaDeAntes = false;               // D988: a ultima prova foi lancada antes da cauda e terminou nela
   const editados = Object.create(null);   // F1d: caminho comparavel -> { pos da ultima edicao, caminho, nome }
   const corridas = [];                    // F1d: cada teste com resultado, na ordem
   let provaVermelha = false;              // F1d: a ultima prova declarada que terminou falhou
@@ -306,12 +399,20 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   let posDaUltimaConferencia = -1;
   // `lancado`: a posicao do lancamento do teste em segundo plano (o fim vem depois e nao data a rodada).
   const anotar = function (comando, falhou, saida, pos, lancado) {
-    ultimoTeste = { comando: comando, falhou: falhou || textoMostraFalha(saida) };
+    const nada = nadaGuardado(comando, saida);
+    const guardados = nada ? null : testesNoStash(comando, provasEmPedacos);
+    if (guardados && !guardados.rodadas.includes(false)) return;   // D991: nenhum teste viu o codigo de agora
+    ultimoTeste = { comando: comando, falhou: falhou ||
+      (textoMostraFalha(saida) && (!guardados || falhouForaDoStash(guardados.rodadas, saida))) };
     if (comPosicoes) ultimoTeste.pos = pos;
     if (saidaBarradaPeloSandbox(saida)) ultimoTeste.barradoPeloSandbox = true;
-    corridas.push({ pos: lancado === undefined ? pos : lancado, comando: comando, falhou: ultimoTeste.falhou });
-    if (ehProva(comando)) provaVermelha = ultimoTeste.falhou;
+    corridas.push({ pos: lancado === undefined ? pos : lancado, comando: guardados ? guardados.fora : comando, inteiro: nada,
+      falhou: ultimoTeste.falhou });
+    if (ehProva(comando, nada)) provaVermelha = ultimoTeste.falhou;
   };
+  // D991: a prova que o lancamento leu como guardada, e a saida diz que nada havia a guardar
+  const valeInteira = function (comando, saida) { return nadaGuardado(comando, saida) && ehProva(comando, true); };
+  const provou = function (id, pos) { ultimaProva = pos; idDaProva = id; comandoDaProva = pendentes[id]; };
   t.eventos.forEach(function (ev) {
     const entrada = ev.entrada || {};
     if (ev.id && ev.id in conferencias) {
@@ -336,11 +437,13 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
         conferencias[ev.id] = { comando: entrada.command, lido: lido, fundo: fundo, pos: ev.pos };
       }
       if (daProva && !fundo) { ultimaProva = ev.pos; idDaProva = ev.id || null; comandoDaProva = entrada.command; }
-      if (ev.id && (daProva || rodouTeste([entrada.command], COMANDOS_DE_TESTE))) {
+      if (ev.id && (daProva || rodouTeste([entrada.command], COMANDOS_DE_TESTE) ||
+        (/git stash/.test(entrada.command) && ehProva(entrada.command, true)))) {
         pendentes[ev.id] = entrada.command;
+        posDe[ev.id] = ev.pos;
         if (fundo) emFundo[ev.id] = { pos: ev.pos, daProva: daProva };
       }
-    } else if (ev.tipo === 'chamada' && FERRAMENTAS_DE_EDICAO.indexOf(ev.nome) !== -1) {
+    } else if (ev.tipo === 'chamada' && FERRAMENTAS_DE_EDICAO.indexOf(ev.nome) !== -1 && !falhas.has(ev.id)) {
       const arquivo = entrada.file_path || entrada.notebook_path;
       if (ehArquivoDeCodigo(arquivo)) {
         const c = raiz ? caminhoComparavel(arquivo, raiz) : null;
@@ -356,20 +459,29 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
       // O lancamento que nao chegou a rodar (negado, erro na hora) nao tera aviso de fim: vale como o de primeiro plano.
       delete emFundo[ev.id];
       anotar(pendentes[ev.id], ev.falhou === true, ev.saida, ev.pos);
-    } else if (ev.tipo === 'fim_em_segundo_plano' && ev.id in emFundo) {
-      const f = emFundo[ev.id];
+      if (posDe[ev.id] > ultimaProva && valeInteira(pendentes[ev.id], ev.saida)) provou(ev.id, posDe[ev.id]);
+    } else if (ev.tipo === 'fim_em_segundo_plano') {
+      // D988: a lancada antes da cauda fica na posicao -1: toda edicao que a cauda mostra veio depois dela
+      const deAntes = ev.id in emFundo ? null : lancadaAntes(ev.id);
+      if (!(ev.id in emFundo) && !deAntes) return;
+      const f = deAntes ? { pos: -1, daProva: true } : emFundo[ev.id];
+      if (deAntes) pendentes[ev.id] = deAntes;
       delete emFundo[ev.id];
       // Sem saida legivel, so o status e o codigo decidem; parado (killed) ou falho nao passou.
-      anotar(pendentes[ev.id], ev.status !== 'completed' || (ev.codigo !== null && ev.codigo !== 0),
-        typeof ev.arquivo === 'string' && ev.arquivo ? transcricoes.caudaDoTranscript(ev.arquivo) : null, ev.pos, f.pos);
-      if (f.daProva && f.pos > ultimaProva) { ultimaProva = f.pos; idDaProva = ev.id; comandoDaProva = pendentes[ev.id]; }
+      const saida = typeof ev.arquivo === 'string' && ev.arquivo ? transcricoes.caudaDoTranscript(ev.arquivo) : null;
+      anotar(pendentes[ev.id], ev.status !== 'completed' || (ev.codigo !== null && ev.codigo !== 0), saida, ev.pos, f.pos);
+      if ((f.daProva || valeInteira(pendentes[ev.id], saida)) && (f.pos > ultimaProva || (deAntes && ultimaProva === -1))) {
+        provou(ev.id, f.pos);
+        provaDeAntes = Boolean(deAntes);
+      }
     }
   });
   // D875: a edicao de codigo fora do projeto, depois da ultima prova, so a deixa pendente se o codigo do repositorio
   // mudou desde o lancamento dela: `opcoes.mesmoCodigoDaProva(id, comando)` (impressao-codigo.js) diz true so com a
   // impressao gravada nele igual a de agora. Sem a funcao, sem prova ou com erro, a edicao conta como antes.
   let perdoada = false;
-  if (ultimaEdicaoFora > ultimaProva && ultimaProva >= 0 && opcoes && typeof opcoes.mesmoCodigoDaProva === 'function') {
+  if (ultimaEdicaoFora > ultimaProva && (ultimaProva >= 0 || provaDeAntes) && opcoes &&
+    typeof opcoes.mesmoCodigoDaProva === 'function') {
     try { perdoada = opcoes.mesmoCodigoDaProva(idDaProva, comandoDaProva) === true; } catch (e) { perdoada = false; } // fail-closed: sem resposta, a edicao conta
   }
   if (!perdoada) {
@@ -399,7 +511,7 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
     // F1c: a ultima rodada do grupo de coerencia depois da ultima edicao de codigo passou (sem rodada, false).
     if (ehCoerencia) {
       let ultima = null;
-      corridas.forEach(function (c) { if (c.pos > ultimaEdicao && ehCoerencia(c.comando)) ultima = c; });
+      corridas.forEach(function (c) { if (c.pos > ultimaEdicao && ehCoerencia(c.comando, c.inteiro)) ultima = c; });
       r.coerenciaVerde = ultima !== null && !ultima.falhou;
     }
   }

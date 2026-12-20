@@ -201,6 +201,7 @@ io.blindar(function () {
     if (!comando) return io.permitir();
 
     const raiz = config.raizDoProjeto(e.cwd || process.cwd());
+    const raizes = config.raizesDaSessao(e.cwd || process.cwd());
     const projeto = config.carregarProjeto(raiz);
 
     // D786 passo 5 (s348, rodada ccds2: o DeepSeek recebeu "releia" e seguiu por Add-Content no PowerShell): o "releia"
@@ -269,7 +270,7 @@ io.blindar(function () {
     // sistema e o declarado no projeto.json, como o do idioma: sem plataforma declarada, o grep -P nao se confere.
     const armadilhas = require('./lib/armadilhas-shell.js');
     const plataforma = projeto && projeto.plataforma;
-    const achadas = armadilhas.achar(comando, e.tool_name, plataforma && plataforma.so);
+    const achadas = armadilhas.achar(comando, e.tool_name, plataforma && plataforma.so, e.cwd);
     if (achadas.length) {
       try { estado.incrementar(e.session_id, 'armadilha_shell'); } catch (err) { /* o balde vale menos que a negacao */ }
       return io.negarFerramenta(armadilhas.motivo(comando, achadas));
@@ -286,6 +287,9 @@ io.blindar(function () {
     }
 
     const r = destrutivo.classificar(comando, projeto);
+    // D997 (decisao do dono): apagar so dentro da temporaria do sistema passa, mesmo pasta inteira
+    if ((r.destrutivo || destrutivo.alvosDoApagar(comando, e.tool_name)) &&
+      require('./lib/apagar-no-temp.js').apagaSoNoTemp(comando, e.tool_name, e.cwd, raizes, projeto)) return io.permitir();
     // A5b (s369): o escopo ampliado neste turno nao vale para apagar (o da abertura do turno vale); o turno seguinte,
     // aberto pela mensagem do dono, libera.
     let ampliadoNoTurno = false;
@@ -334,12 +338,7 @@ io.blindar(function () {
     // 0.3.4/item 2 (D286): por ULTIMO, depois do escape e dos dois portoes acima - o que ja era
     // negado segue negado pelo mesmo motivo e no mesmo balde. O `cd` solto deixa a pasta errada
     // para o comando seguinte; a mensagem mostra a forma certa.
-    let solto = shell.cdSolto(comando, e.tool_name, projeto && projeto.plataforma);
-    // D945: o cd do comeco para a propria pasta da chamada nao muda nada; vale o que o resto do comando faz
-    if (solto && solto.forma === 'bash') {
-      const resto = shell.restoDoCdNaPastaAtual(comando, e.cwd);
-      if (resto !== null && !shell.cdSolto(resto, e.tool_name, projeto && projeto.plataforma)) solto = null;
-    }
+    const solto = shell.cdSolto(comando, e.tool_name, projeto && projeto.plataforma, e.cwd, undefined, raizes);
     // D945 (estudo A): no modo auto do Claude Code o comando reescrito perde o veredito do modo auto, e as outras
     // chamadas da mesma resposta tambem; ali o cd solto nega, com a forma certa, e so esta chamada volta.
     const modoAuto = e.permission_mode === 'auto';

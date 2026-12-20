@@ -19,13 +19,14 @@ const CHAVES = [
 // C7 (D816): `admissao`, o resultado do teste de admissao do modelo (scripts/admissao.js --gravar).
 // F1c (D828): `provaDeCoerencia`, o comando do grupo de coerencia do disco que a prova por arquivo tocado tambem cobra.
 // H3 (D877): `perfil`, o perfil de instalacao (PERFIS abaixo).
-// H9-14 (D851, D881): `gravidade`, o teto de bagatelas da revisao cega, desligado por padrao (gravidade abaixo).
 // D958 P1: `dispensas`, a dispensa de portao com validade (dispensasDe abaixo).
 const CHAVES_OPCIONAIS = ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao', 'provaDeCoerencia', 'perfil',
-  'gravidade', 'dispensas'];
+  'dispensas'];
 const TIPOS_REFERENCIA = ['tela', 'codigo', 'texto'];
 
-const TRAVAS = ['fecho', 'escopo', 'destrutivo', 'outraFrente'];
+// D990: a chave `escopo`, que nunca teve leitor (D104), saiu; no arquivo antigo que a traz, e ignorada. D999: o mesmo
+// com a `gravidade`, o teto de melhorias por ronda: a melhoria nao segura mais a ronda (D972)
+const TRAVAS = ['fecho', 'destrutivo', 'outraFrente'];
 
 // Os objetos que o re-init funde por chave em vez de substituir (F1-C01; D503: referencias, por tipo). A4-11:
 // `agentes` tambem, como o skills/init/references/reinit.md promete: o init grava escada e degraus juntos e a
@@ -211,8 +212,7 @@ function travasDe(projeto) {
  * H3 (D877, R-ECC: perfis minimal, standard, strict). O perfil de instalacao da o padrao das chaves que o
  * projeto.json nao escreve; a chave escrita no arquivo vence, tambem dentro de `travas`. `leve` deixa o apagar
  * (trava 5) e a revisao que se pede a mao: desliga os portoes que barram a entrega ou o commit e as ofertas por conta
- * propria; o escopo (que so barra com escopo declarado: `travas.escopo` nao tem leitor, D104), a pergunta ao dono, o
- * handoff e o guia do modelo seguem. `padrao` e o de hoje. `estrito` cobra a revisao de todo arquivo de codigo, de
+ * propria; a pergunta ao dono, o handoff e o guia do modelo seguem. `padrao` e o de hoje. `estrito` cobra a revisao de todo arquivo de codigo, de
  * qualquer marcha.
  */
 const PERFIS = {
@@ -236,34 +236,6 @@ function ehPerfil(nome) {
   return typeof nome === 'string' && Object.prototype.hasOwnProperty.call(PERFIS, nome);
 }
 
-/**
- * H9-14 (D851, D881): a chave `gravidade` = { ligada, bagatelasPorRonda }. Ligada, o inspetor devolve no maximo
- * `bagatelasPorRonda` achados de tipo melhoria (a bagatela, que ja nao segura a ronda pela D823) e a apuracao guarda so
- * esses nos registros de cada ronda. Fica desligada ate a leva de medicao da D851 (achados plantados).
- */
-const BAGATELAS_POR_RONDA = 3;
-const CHAVES_DA_GRAVIDADE = ['ligada', 'bagatelasPorRonda'];
-function errosDaGravidade(g) {
-  if (!ehObjeto(g)) return ['gravidade tem de ser objeto: { "ligada": false, "bagatelasPorRonda": ' + BAGATELAS_POR_RONDA + ' }'];
-  const erros = [];
-  if (typeof g.ligada !== 'boolean') erros.push('gravidade.ligada tem de ser true ou false');
-  if ('bagatelasPorRonda' in g && !(Number.isInteger(g.bagatelasPorRonda) && g.bagatelasPorRonda >= 1)) {
-    erros.push('gravidade.bagatelasPorRonda tem de ser inteiro de 1 para cima');
-  }
-  // o aviso vai ao texto do gancho (avisosDeTipo): conta as chaves desconhecidas, sem copiar o nome delas, que vem do
-  // arquivo e pode trazer acento ou caractere de controle (D64/R5)
-  const desconhecidas = Object.keys(g).filter(function (k) { return CHAVES_DA_GRAVIDADE.indexOf(k) === -1; }).length;
-  if (desconhecidas) {
-    erros.push('gravidade tem ' + desconhecidas + ' chave(s) que nao conhece: as que valem sao ' + CHAVES_DA_GRAVIDADE.join(', '));
-  }
-  return erros;
-}
-
-/** { bagatelasPorRonda } com a chave ligada e na forma; null desligada, ausente ou torta (torta vale como hoje). */
-function gravidade(projeto) {
-  if (!ehObjeto(projeto) || errosDaGravidade(projeto.gravidade).length || projeto.gravidade.ligada !== true) return null;
-  return { bagatelasPorRonda: projeto.gravidade.bagatelasPorRonda || BAGATELAS_POR_RONDA };
-}
 
 /** O projeto com o perfil aplicado, num objeto novo; sem perfil conhecido (ou no `padrao`), o mesmo objeto. */
 function comPerfil(projeto) {
@@ -337,7 +309,6 @@ function avisosDeTipo(projeto) {
     avisos.push('provaDeCoerencia tem de ser texto nao vazio (o comando do grupo de coerencia)');
   }
   if ('perfil' in projeto && !ehPerfil(projeto.perfil)) avisos.push(MOTIVO_PERFIL);
-  if ('gravidade' in projeto) avisos.push.apply(avisos, errosDaGravidade(projeto.gravidade));
   const deQualidade = require('./qualidade.js').avisoDeTipo(projeto);
   if (deQualidade) avisos.push(deQualidade);
   return avisos;
@@ -434,7 +405,7 @@ function validar(obj) {
   if ('perfil' in obj && !comPerfilValido) erros.push(MOTIVO_PERFIL);
   if (!ehObjeto(obj.travas)) {
     erros.push(comPerfilValido ? 'travas tem de ser objeto: {} ou so as travas que mudam o perfil'
-      : 'travas tem de ser objeto com as quatro chaves');
+      : 'travas tem de ser objeto com as chaves ' + TRAVAS.join(', '));
   } else {
     for (const t of TRAVAS) {
       if (comPerfilValido && !(t in obj.travas)) continue;
@@ -472,8 +443,6 @@ function validar(obj) {
   if ('provaDeCoerencia' in obj && !ehTexto(obj.provaDeCoerencia)) {
     erros.push('provaDeCoerencia tem de ser texto nao vazio (o comando do grupo de coerencia)');
   }
-
-  if ('gravidade' in obj) erros.push.apply(erros, errosDaGravidade(obj.gravidade));
 
   // C7 (D816): o resultado do teste de admissao, com a forma que o scripts/admissao.js grava.
   if ('admissao' in obj) erros.push.apply(erros, require('./admissao.js').errosDaAdmissao(obj.admissao));
@@ -712,7 +681,6 @@ function motivoInerte(inertes) {
 
 module.exports = {
   AMEACAS, CHAVES, TRAVAS, CHAVES_LIGA_DESLIGA, CHAVES_OPCIONAIS, TIPOS_REFERENCIA, PERFIS, travasDe, comPerfil, avisosDeTipo,
-  BAGATELAS_POR_RONDA, gravidade,
   intocaveisInertes, motivoInerte, validar, montar, atualizar, fundir,
   PORTOES_DISPENSAVEIS, padroesEmVigor, dispensasVencidas, avisoDeVencidas
 };

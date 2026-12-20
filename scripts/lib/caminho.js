@@ -68,6 +68,73 @@ function dentroPeloCaminhoReal(arquivo, cwd) {
 }
 
 /**
+ * P3.2 (seguranca): um repositorio clonado pode trazer um link simbolico no lugar de `.sworn/`, de `.claude/sworn/` ou
+ * de um arquivo deles, e os ganchos, que gravam sozinhos, escreveriam no alvo, fora do projeto. Percorre cada pedaco de
+ * `rel` sob a `raiz` e devolve true quando a gravacao sairia do projeto (ou entraria no `.git` dele) por um link que
+ * veio no repositorio. O link que o git nao conhece e do dono (a pasta de configuracao que ele liga de proposito) e
+ * passa; sem resposta do git (pasta de um .zip, git ausente) nao da para saber de quem ele e, e nao grava. O .zip aberto
+ * dentro de um repositorio do dono, ou com um `git init` sem `git add`, responde como o link do dono, e passa. Sem link
+ * no caminho, que e o caso comum, nenhum processo roda.
+ * atalho: confere antes da escrita, nao no instante dela. limite: guarda contra o link que veio no clone, nao contra
+ * quem troca o arquivo entre as duas chamadas. trocar quando: o Node tiver O_NOFOLLOW no Windows.
+ */
+function linkLevaParaFora(raiz, rel) {
+  let p = raiz;
+  for (const parte of glob.normalizar(rel).split('/')) {
+    p = path.join(p, parte);
+    let st;
+    try { st = fs.lstatSync(p); } catch (e) { return false; } // nao existe (nada a seguir) ou a propria escrita falha
+    if (st.isSymbolicLink() && saiPeloAlvo(raiz, p) && !ligadoPeloDono(p)) return true;
+  }
+  return false;
+}
+
+function saiPeloAlvo(raiz, link) {
+  try {
+    const rel = path.relative(fs.realpathSync.native(raiz), alvoReal(link, 64));
+    return saiDoProjeto(rel) || path.isAbsolute(rel) || /^\.git(?:[\\/]|$)/i.test(rel);
+  } catch (e) {
+    return true; // links em roda, `..` depois de um nome ou pasta que nao se le: nao da para ver onde a escrita cairia
+  }
+}
+
+/**
+ * O caminho real de `p`, tambem quando o fim dele ainda nao existe: e ali que a escrita o criaria. O `.native` devolve o
+ * nome inteiro (`GIT~1` e o `.git` pelo nome curto do Windows) e segue o link como o sistema segue.
+ */
+function alvoReal(p, passos) {
+  try { return fs.realpathSync.native(p); } catch (e) {
+    const pai = path.dirname(p);
+    if (pai === p || passos === 0) throw e;
+    const aqui = path.join(alvoReal(pai, passos - 1), path.basename(p));
+    let destino;
+    try { destino = fs.readlinkSync(aqui); } catch (semLink) {
+      if (semLink.code === 'ENOENT') return aqui;
+      throw semLink;
+    }
+    // `d/../x` com `d` sendo link: cada sistema sobe de um lugar (da pasta do link ou da do alvo)
+    const partes = destino.split(/[\\/]+/).filter(function (x) { return x !== '' && x !== '.'; });
+    const nome = partes.findIndex(function (x) { return x !== '..'; });
+    if (nome !== -1 && partes.includes('..', nome)) throw new Error('.. depois de um nome em ' + destino);
+    return alvoReal(path.resolve(path.dirname(aqui), destino), passos - 1);
+  }
+}
+
+/** O git responde que nao conhece o link. `icase`: no Windows e no macOS o `.SWORN` versionado atende por `.sworn`. */
+function ligadoPeloDono(link) {
+  return require('./git.js').correr(path.dirname(link), ['ls-files', '--', ':(icase,literal)' + path.basename(link)]) === '';
+}
+
+/** O caminho absoluto de `rel` para gravar; lanca (code ELINKFORA, traduzido no texto.js) quando o link leva para fora. */
+function paraGravar(raiz, rel) {
+  if (linkLevaParaFora(raiz, rel)) {
+    throw Object.assign(new Error(rel + ' passa por um link que leva para fora do projeto e pode ter vindo no repositorio'),
+      { code: 'ELINKFORA' });
+  }
+  return path.join(raiz, rel);
+}
+
+/**
  * Pendencia #10 (s372, 0.40.0): apaga a pasta `dir` inteira. No Windows (Node 24) o `fs.rmSync` recursivo volta SEM
  * erro e deixa a pasta quando o caminho tem acento ("sworn cicatriz ação-" ficava a cada rodada da suite). O
  * `rmSync` roda como antes, com `recursive` e `force` e o que vier em `opcoes` (maxRetries, retryDelay), e o erro
@@ -97,4 +164,5 @@ function apagarItemPorItem(alvo) {
   }
 }
 
-module.exports = { relativoAoProjeto, naWorktreeDoClaude, dentroPeloCaminhoReal, saiDoProjeto, apagarPasta };
+module.exports = { relativoAoProjeto, naWorktreeDoClaude, dentroPeloCaminhoReal, saiDoProjeto, linkLevaParaFora, alvoReal, paraGravar,
+  apagarPasta };

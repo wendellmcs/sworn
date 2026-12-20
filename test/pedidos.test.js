@@ -41,6 +41,19 @@ test('item 10: registrar numera os pedidos por frente, com data e hora', () => {
   } finally { t.fim(); }
 });
 
+// P3.2 (seguranca): a lista traz cada mensagem do dono; num projeto que versiona a .claude/, o `git add -A` a levaria.
+test('P3.2 (seguranca): a pasta dos pedidos fica fora do git, e o .gitignore que o dono pos fica', () => {
+  const t = pasta(true);
+  try {
+    const ignora = path.join(t.dir, '.claude', 'sworn', 'pedidos', '.gitignore');
+    pedidos.registrar(t.dir, 'f', 'primeiro', AGORA);
+    assert.strictEqual(fs.readFileSync(ignora, 'utf8'), '*\n');
+    fs.writeFileSync(ignora, '!*.md\n');
+    pedidos.registrar(t.dir, 'f', 'segundo', AGORA);
+    assert.strictEqual(fs.readFileSync(ignora, 'utf8'), '!*.md\n');
+  } finally { t.fim(); }
+});
+
 // Revisao cega do lote 2 (s157): lista que existe e nao se le nao e lista nova.
 test('item 10: lista que existe e nao se le lanca, sem recomecar do 1 nem repetir o cabecalho', () => {
   const t = pasta(true);

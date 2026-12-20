@@ -291,6 +291,29 @@ test('H6a2 (3): o gancho PreCompact refaz o handoff marcado nesta sessao, e o da
   assert.match(fs.readFileSync(c.abs, 'utf8'), /\?\? c\.js/);
 });
 
+test('P3.2 (seguranca): o handoff atras de um link que veio no clone nao e refeito; atras do link do dono, e', (t) => {
+  for (const doClone of [false, true]) {
+    const c = cenario();
+    andar(c);
+    const pasta = path.join(c.dir, '.sworn', 'handoff');
+    const fora = path.join(comum.pasta('pc-fora'), 'handoff');
+    fs.renameSync(pasta, fora);
+    try { fs.symlinkSync(fora, pasta, 'junction'); } catch (e) {
+      return t.skip('nao deu para criar link neste disco ou usuario (' + e.code + ')');
+    }
+    if (doClone) {
+      const id = comum.git(c.dir, ['hash-object', '-w', 'a.js']);
+      comum.git(c.dir, ['update-index', '--add', '--cacheinfo', '120000,' + id + ',.sworn/handoff']);
+    }
+    const id = doClone ? 'p21' : 'p20';
+    const r = gancho(c, id, estadoCom(id, { handoffDaSessao: c.abs, frente: 'frente-x' }));
+    assert.strictEqual(r.status, 0, r.stderr);
+    const t2 = fs.readFileSync(path.join(fora, path.basename(c.abs)), 'utf8');
+    if (doClone) assert.strictEqual(t2, c.texto, 'gravou fora do projeto');
+    else assert.notStrictEqual(t2, c.texto, 'controle: o link do dono deixou de valer: ' + r.stderr);
+  }
+});
+
 test('P6 item 2 (s378): o PreCompact de um subagente (agent_id) nao refaz o handoff da conversa', () => {
   // Ao vivo (s378): o handoff saiu "Refeito pelo gancho PreCompact" as 21:08, quatro minutos antes da compactacao da
   // conversa: era a de um agente do radar, com o mesmo session_id.

@@ -636,9 +636,6 @@ function resultadoDasDuasOrdens(o1, o2) {
   return o1 === 'vence' && o2 === 'vence' ? 'vence' : 'empata';
 }
 
-// D387 (#11c): dois achados do mesmo arquivo a ate 10 linhas um do outro viram "par candidato" para o
-// juiz de mesmo defeito. Distancia 10 entra; 11 fica fora.
-const DISTANCIA_PAR = 10;
 // F2a (D828.5): nas rondas 2 e 3, o achado segura a ronda a ate estas linhas de uma linha tocada ou ja citada. A3-16:
 // na ronda 1, a ate estas linhas de uma linha que mudou contra o HEAD.
 const VIZINHAS_DA_VERIFICADA = 2;
@@ -651,48 +648,6 @@ function pertoDe(linhas, linha) {
   }
   return false;
 }
-const RESPOSTAS_MESMO = ['sim', 'nao', 'nao-sei'];
-
-/**
- * D387 (#11c): o mesmos.json e a resposta do juiz-mesmo: [{ novo, outro, resposta }], com as chaves de
- * achado que o apurar usa. Molde do conferirRefutados: o que nao tem a forma certa para, com a posicao.
- * `chavesExistentes` e o conjunto de chaves dos achados apurados (Set ou lista).
- */
-function conferirMesmos(lista, chavesExistentes) {
-  if (!Array.isArray(lista)) {
-    throw new Error('mesmos.json nao e uma lista (veio ' + (lista === null ? 'null' : typeof lista) + '): a forma e ' +
-      'uma lista de { novo, outro, resposta }, e [] quando o juiz nao achou par');
-  }
-  const existentes = chavesExistentes instanceof Set ? chavesExistentes : new Set(chavesExistentes || []);
-  for (let i = 0; i < lista.length; i++) {
-    const m = lista[i];
-    const onde = 'entrada invalida no mesmos.json (posicao ' + (i + 1) + '): ';
-    if (!m || typeof m !== 'object' || Array.isArray(m)) {
-      throw new Error(onde + 'cada item e um objeto { "novo": "<chave>", "outro": "<chave>", "resposta": "sim" | "nao" | "nao-sei" }');
-    }
-    for (const campo of ['novo', 'outro']) {
-      if (typeof m[campo] !== 'string' || m[campo].trim() === '') {
-        throw new Error(onde + '"' + campo + '" tem de ser o texto da chave do achado, copiada de paresCandidatos');
-      }
-      if (!existentes.has(m[campo])) {
-        throw new Error(onde + '"' + campo + '" (' + m[campo] + ') nao e a chave de nenhum achado apurado; copie a chave ' +
-          'exatamente como veio em paresCandidatos');
-      }
-    }
-    // D396 n. 41: a forma (a resposta) antes do sentido (a mesma chave), como os campos acima.
-    if (RESPOSTAS_MESMO.indexOf(m.resposta) === -1) {
-      throw new Error(onde + '"resposta" tem de ser "sim", "nao" ou "nao-sei" (veio ' + JSON.stringify(m.resposta) + ')');
-    }
-    // D391: um achado nao e par dele mesmo (paresCandidatos nunca o lista); sem isto saia o aviso
-    // "provavel mesmo defeito que" a propria chave.
-    if (m.novo === m.outro) {
-      throw new Error(onde + '"novo" e "outro" sao a mesma chave (' + m.novo + '); copie o par exatamente como veio em ' +
-        'paresCandidatos');
-    }
-  }
-  return lista;
-}
-
 /**
  * D475 (s99): a chave de repeticao de um achado, olhando o texto da linha citada.
  * variantesDaChave: Map kBase -> [{ texto, chave }], um item por texto ja visto naquela chave (o primeiro leva
@@ -863,63 +818,6 @@ function referenciaDaUltima(refLentes) {
 }
 
 /**
- * D387 (#11c) / D396 n. 23: pares para o juiz, nada aqui entra na contagem. Achado novo da ultima ronda x outro do
- * lado novo, no mesmo grupo (lado ou rotulo), a ate DISTANCIA_PAR linhas, chave diferente. Cada grupo em ordem de
- * linha, e so os vizinhos se comparam (antes, todos com todos, sem teto); a saida segue a ordem de doLadoNovo.
- */
-function paresDoLadoNovo(doLadoNovo, ehNovoDaUltima) {
-  const porGrupo = new Map();
-  doLadoNovo.forEach(function (x, i) {
-    if (!porGrupo.has(x.grupo)) porGrupo.set(x.grupo, []);
-    porGrupo.get(x.grupo).push({ y: x, j: i });
-  });
-  porGrupo.forEach(function (lista) {
-    lista.sort(function (p, q) { return p.y.meta.linha - q.y.meta.linha || p.j - q.j; });
-  });
-  const pares = [];
-  doLadoNovo.forEach(function (x, i) {
-    if (!ehNovoDaUltima.has(x.meta.chave)) return;
-    const lista = porGrupo.get(x.grupo);
-    let ini = 0;
-    let fim = lista.length;
-    while (ini < fim) {
-      const meio = (ini + fim) >> 1;
-      if (lista[meio].y.meta.linha < x.meta.linha - DISTANCIA_PAR) ini = meio + 1; else fim = meio;
-    }
-    const perto = [];
-    for (let k = ini; k < lista.length && lista[k].y.meta.linha <= x.meta.linha + DISTANCIA_PAR; k++) perto.push(lista[k]);
-    perto.sort(function (p, q) { return p.j - q.j; });
-    perto.forEach(function (p) {
-      const y = p.y;
-      if (x.meta.chave === y.meta.chave) return;
-      // Os dois novos da ultima ronda: o par sai uma vez so, na ordem em que apareceram.
-      if (ehNovoDaUltima.has(y.meta.chave) && p.j < i) return;
-      pares.push({ novo: x.meta, outro: y.meta, distancia: Math.abs(x.meta.linha - y.meta.linha) });
-    });
-  });
-  return pares;
-}
-
-/** D387: o "sim" do juiz vira aviso de provavel mesmo defeito, so para os novos da ultima ronda; nao muda a conta. */
-function provaveisMesmosDe(mesmosBrutos, vistos, ehNovoDaUltima, metas) {
-  const saida = [];
-  // D396 n. 24: null pela API e o mesmo que ausente (sem juiz); a CLI ja barra o mesmos.json com null.
-  if (mesmosBrutos === undefined || mesmosBrutos === null) return saida;
-  const vistosPares = new Set();
-  for (const m of conferirMesmos(mesmosBrutos, vistos)) {
-    if (m.resposta !== 'sim') continue;
-    for (const [chave, outra] of [[m.novo, m.outro], [m.outro, m.novo]]) {
-      if (!ehNovoDaUltima.has(chave) || vistosPares.has(chave + '\u0000' + outra)) continue;
-      vistosPares.add(chave + '\u0000' + outra);
-      const o = metas.get(outra);
-      saida.push({ chave: chave, mesmoQue: outra, lente: o.lente, ronda: o.ronda,
-        texto: 'provavel mesmo defeito que ' + outra + ' (lente ' + o.lente + ', ronda ' + o.ronda + ')' });
-    }
-  }
-  return saida;
-}
-
-/**
  * D824 (D3, mattpocock/skills code-review/SKILL.md:76-80): os novos da ultima ronda em dois eixos, padrao e pedido
  * (a lente escopo), cada um com a conta e o pior; sem placar unico, para um eixo limpo nao esconder o outro.
  */
@@ -1002,7 +900,7 @@ function fimDaApuracao(c) {
  * F2a (D828.2/.5): o que nao segura sai em `registros` (lista, sempre; de todas as rondas, com ronda, lente e
  * `registro`): 'melhoria' e o P2 de melhoria; 'linha nova' e o achado da ronda 2 ou 3 longe (mais de
  * VIZINHAS_DA_VERIFICADA linhas) de toda linha que o conserto tocou ou que uma ronda anterior citou. O registro nao
- * entra em novos, nos abertos do teto, nos pares do juiz nem obriga a lente a voltar.
+ * entra em novos, nos abertos do teto nem obriga a lente a voltar.
  * D244/defeito 3 - opcoes (opcional; sem ela a conta e a de antes):
  *   mapas[i]   = { A: 'trabalho'|'HEAD', B: ... } da ronda i (o mapa.json). Com ele, so P0/P1 do
  *                lado 'trabalho' molha; os do lado 'HEAD' saem em achadosDoLadoAntigo. A chave
@@ -1010,8 +908,6 @@ function fimDaApuracao(c) {
  *   refutados  = [{ ronda, lente, arquivo, linha, severidade, prova, passada? }]: achado refutado na fonte
  *                primaria nao molha. Sem `prova` ou sem `severidade`, lanca erro. `passada` e 2 para o achado
  *                da ordem trocada (invertida/); sem ela, vale a 1a.
- *   mesmos     = [{ novo, outro, resposta }] (D387, #11c): so ALIMENTA provaveisMesmos; nao entra em
- *                secas, encerrar, motivo, novos, abertos nem no teto. A palavra do juiz e aviso, nao prova.
  *   textoDaLinha(indiceDaRonda, rotulo, linha, passada) -> texto ou null (D475): com ele, a mesma chave sobre um
  *                texto diferente do ja visto vira achado novo (chave + "|r<ronda>"); texto igual segue repeticao.
  *   invertidas[i] = { mapa, vereditos } (D503, E6-E8): a 2a passada (A/B trocados) da ronda i com referencia. Os
@@ -1038,9 +934,6 @@ function fimDaApuracao(c) {
  * pendentes e trechoNaoConfere saem sempre (listas, vazias quando nao ha), de todas as rondas, com ronda e lente.
  * achadosAindaAbertos (A3-06) sai sempre: o achado que segurou uma ronda antes e voltou igual (a mesma chave) na
  * ultima, sem refutacao nela; nao e novo e nao molha, mas o motivo diz quantos sao.
- * paresCandidatos sai sempre: achado P0/P1 novo da ultima ronda x outro achado do lado novo, mesmo
- * arquivo (o lado, com mapa; o rotulo, sem), a ate DISTANCIA_PAR linhas, chave diferente.
- * paresFortes (F2d parte b) sai sempre: os paresCandidatos na mesma linha (distancia 0), os unicos que vao ao juiz.
  */
 function apurar(rondas, opcoes) {
   // F2-14: sem nenhuma ronda nao ha o que apurar (antes saia "ronda 1 chama so as lentes..." sem ronda nenhuma).
@@ -1049,6 +942,7 @@ function apurar(rondas, opcoes) {
   const mapas = Array.isArray(op.mapas) ? op.mapas : [];
   const refutados = conferirRefutados(op.refutados, op.provaNoRepo);
   const vistos = new Set();
+  const soMelhoria = new Set(); // as chaves vistas so como registro de melhoria
   const variantesDaChave = new Map();
   // D602: chave sem ordinal -> Map das descricoes ja vistas nela para a posicao do ordinal (a 0 e a base)
   const historicoDaChave = new Map();
@@ -1059,9 +953,8 @@ function apurar(rondas, opcoes) {
   let novosDaUltima = [];
   let novosChavesDaUltima = [];
   let antigosDaUltima = [];
-  // D387: todo achado valido visto (chave -> o que o juiz le) e, a parte, os do lado novo em ordem.
+  // chave -> a ronda, a lente e a descricao de todo achado valido visto (eixosDosNovos e `seguraram` leem)
   const metas = new Map();
-  const doLadoNovo = [];
   const placar = { A: 0, B: 0, empate: 0 };
   // D503 (E6/E8): invertidas[i] = { mapa, vereditos } da 2a passada (ordem A/B trocada) da ronda com referencia.
   const invertidas = Array.isArray(op.invertidas) ? op.invertidas : [];
@@ -1196,7 +1089,8 @@ function apurar(rondas, opcoes) {
           // D475 (s99): a mesma chave sobre uma linha REESCRITA entre rondas e evidencia nova, nao repeticao.
           const bruto = typeof op.textoDaLinha === 'function' && rotulo ? op.textoDaLinha(indice, rotulo, a.linha, passada) : null;
           const k = chavePeloTexto(kBase, bruto, variantesDaChave, indice + 1);
-          if (vistos.has(k)) {
+          // a melhoria registrada que volta como erro e achado novo: so a repeticao da propria melhoria se cala
+          if (vistos.has(k) && !(soMelhoria.has(k) && !ehMelhoria(a))) {
             // A3-06: o que segurou uma ronda antes e voltou igual nao e novo (D475: nao molha), mas nao sumiu. A lente
             // volta na ronda seguinte, para conferir o conserto; na ultima ronda a saida o lista, e a apuracao nao aprova
             // com ele (fimDaApuracao).
@@ -1208,13 +1102,10 @@ function apurar(rondas, opcoes) {
             continue;
           }
           vistos.add(k);
-          // L2-ver-3 (S7, D426): o que o juiz le leva a lente canonica, a mesma da chave, e nao a grafia do inspetor.
-          const meta = { chave: k, ronda: indice + 1, lente: lenteChave, severidade: a.severidade, linha: a.linha,
-            descricao: a.descricao };
-          metas.set(k, meta);
-          // Achado do lado HEAD tem linha do arquivo antigo: nao faz par. Sem lado e sem rotulo, nao ha como
-          // dizer que dois achados sao do mesmo arquivo: tambem nao faz par.
-          const grupo = lado || rotulo;
+          soMelhoria.delete(k);
+          // L2-ver-3 (S7, D426): a lente canonica, a mesma da chave, e nao a grafia do inspetor.
+          metas.set(k, { ronda: indice + 1, lente: lenteChave, severidade: a.severidade, linha: a.linha,
+            descricao: a.descricao });
           // D503 (E7): o achado da 2a passada sai marcado; o A.txt dela e outro arquivo que o da 1a.
           const marcado = passada === 2 ? Object.assign({}, a, { passada: 2 }) : a;
           if (lado === 'HEAD') { antigos.push(marcado); continue; }
@@ -1236,11 +1127,11 @@ function apurar(rondas, opcoes) {
             // voltar na ronda seguinte e verificacao e segura. A melhoria e o descartado antes ficam: repetidos, sao um
             // registro so.
             if (registro === 'linha nova') vistos.delete(k);
+            if (registro === 'melhoria') soMelhoria.add(k);
             registros.push(marca(Object.assign({}, a, { registro: registro },
               herdado ? { descartadoAntes: { prova: herdado.prova, origem: herdado.origem } } : {})));
             continue;
           }
-          if (grupo) doLadoNovo.push({ meta: meta, grupo: grupo });
           if (foiRefutado) continue;
           abertos.add(k);
           novos.push(marcado);
@@ -1269,18 +1160,11 @@ function apurar(rondas, opcoes) {
   // D503 (E6): pronto contra a referencia = toda lente empata ou vence nas duas ordens, sem lacuna P0/P1 do trabalho.
   // Vale quando a ultima ronda tem referencia; sem ela, null e a regra de hoje.
   const referencia = ultimaComReferencia ? referenciaDaUltima(refLentes) : null;
-  const ehNovoDaUltima = new Set(novosChavesDaUltima);
-  const paresCandidatos = paresDoLadoNovo(doLadoNovo, ehNovoDaUltima);
-  // F2d parte b (D828): o juiz so ve o par na mesma linha. Medido nas 79 revisoes fechadas com mesmos.json (365 pares
-  // com resposta): a mesma linha guarda 49 dos 58 "sim" e corta 271 dos 307 "nao" (85 pares em vez de 365); mesma
-  // severidade com palavra em comum, a proposta do diagnostico, guardava so 6 dos 58.
-  const paresFortes = paresCandidatos.filter(function (p) { return p.distancia === 0; });
-  const provaveisMesmos = provaveisMesmosDe(op.mesmos, vistos, ehNovoDaUltima, metas);
   const eixos = eixosDosNovos(novosDaUltima, novosChavesDaUltima, metas);
   const ronda = rondas.length;
   const fim = fimDaApuracao({ ronda: ronda, secas: secas, quantosAbertos: abertos.size, referencia: referencia, faixa1: faixa1,
     naoConferidos: naoConferidos, oQueTrouxe: oQueTrouxe, quantosAindaAbertos: aindaAbertos.size,
-    quantosDaUltima: ehNovoDaUltima.size });
+    quantosDaUltima: novosChavesDaUltima.length });
   const achadosAindaAbertos = Array.from(aindaAbertos.values());
   // A3-06: o motivo diz quantos voltaram iguais; com eles a apuracao nao aprova (fimDaApuracao). No teto o proximo
   // passo e o do teto (conserto com teste, o resto no plano), para as duas frases nao mandarem coisas diferentes.
@@ -1289,8 +1173,7 @@ function apurar(rondas, opcoes) {
     (ronda >= TETO ? ': entram no conserto acima como os outros abertos' :
       ': conserte cada um antes da ronda seguinte, ou refute-o em refutados.json') : '');
   return { ronda: ronda, secas: secas, encerrar: fim.encerrar, aprovado: fim.aprovado, motivo: motivo, novos: novosDaUltima, placar: placar,
-    achadosDoLadoAntigo: antigosDaUltima, refutados: refutados, paresCandidatos: paresCandidatos, paresFortes: paresFortes,
-    provaveisMesmos: provaveisMesmos, referencia: referencia, pendentes: pendentes, trechoNaoConfere: trechoNaoConfere,
+    achadosDoLadoAntigo: antigosDaUltima, refutados: refutados, referencia: referencia, pendentes: pendentes, trechoNaoConfere: trechoNaoConfere,
     eixos: eixos, registros: registros, achadosAindaAbertos: achadosAindaAbertos,
     // L3-s105-6 (D872, D881): cada achado que segurou uma ronda (nao refutado), com a lente e a descricao: a lista que
     // o modo conferencia depois do teto leva aos inspetores para conferir so o conserto
@@ -1369,6 +1252,6 @@ function apurarConferencia(abertos, vereditos, trechoNoTrabalho) {
 module.exports = {
   LENTES, LENTES_UI, FAMILIAS, LENTE_DO_PEDIDO, lentesSoTela, SAEM_SO_LOGICA, familiasPara, FAIXA_UMA_ATE,
   FAIXA_DUAS_ATE, faixaDaMudanca, lentesDaFaixa, textoQueInstrui, temRisco, lentesDaCompleta, LENTES_DO_TESTE, ehArquivoDeTeste, TETO, chaveDaLente, errosDoVeredito,
-  validarVeredito, apurar, conferirMesmos, DISTANCIA_PAR, mapaDoTrabalho, VOTO_QUE_FALTA, FAIXA_DESCONHECIDA,
+  validarVeredito, apurar, mapaDoTrabalho, VOTO_QUE_FALTA, FAIXA_DESCONHECIDA,
   apurarConferencia, CONFERENCIA_INCOMPLETA, rotuloDoArquivo, provaConfere, refutado, ehMelhoria
 };

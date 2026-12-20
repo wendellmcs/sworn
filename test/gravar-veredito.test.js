@@ -1042,10 +1042,6 @@ test('F2d: o playbook e a skill dizem a regra nova das rondas, do P2 de erro e d
   assert.doesNotMatch(passo4, /one step below|`model:/);
   assert.match(passo4, /the new `despachos` already carries the previous\s+defects and the lines the fix changed/);
   assert.doesNotMatch(skill, /an improvement left at the cap becomes a record/);
-  // F2d parte b: o juiz so recebe os pares fortes; e so o P2 de erro se conserta dentro do pedido
-  const passo3 = skill.slice(skill.indexOf('## Step 3'), skill.indexOf('## Step 4'));
-  assert.match(passo3, /If `paresFortes` \(pairs on the same line\) is not empty[^.]*one\n`sworn:dedupe-judge` takes the list/);
-  assert.doesNotMatch(passo3, /If the output brings a non-empty `paresCandidatos`, dispatch/);
   assert.match(skill, /A P2 `erro` is fixed when it is part of what was requested/);
   // F2d parte c: na completa, a saida traz as lentes escolhidas pelo risco, e a skill manda despachar so elas
   // D972: um inspetor por arquivo e por ronda, com as lentes que o script escolheu pelo risco; nunca mais um por lente

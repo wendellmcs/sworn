@@ -137,8 +137,8 @@ test('A8-10: cada chave de CHAVES e citada nas perguntas, no mapa de marchas ou 
 });
 
 test('A8-23: o Passo 7 conta as chaves de travas, que sao as de TRAVAS, e nao as oito travas do guia', () => {
-  assert.strictEqual(projetoLib.TRAVAS.length, 4, 'TRAVAS mudou: acerte "its four keys" no Passo 7 do init');
-  assert.ok(/- `travas`: its four keys \(`TRAVAS`\)/.test(passo('Step 7 ')), 'o Passo 7 nao diz que sao as quatro chaves');
+  assert.strictEqual(projetoLib.TRAVAS.length, 3, 'TRAVAS mudou: acerte "its three keys" no Passo 7 do init');
+  assert.ok(/- `travas`: its three keys \(`TRAVAS`\)/.test(passo('Step 7 ')), 'o Passo 7 nao diz que sao as tres chaves');
   assert.ok(!/four (protections|locks on)|`travas`: all four/.test(skillInit()), 'sobrou a conta de quatro travas sem dizer que sao chaves');
 });
 

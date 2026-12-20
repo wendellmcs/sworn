@@ -14,7 +14,7 @@ const saude = require('./lib/saude.js');
 const calibracao = require('./lib/calibracao.js');
 const config = require('./lib/config.js');
 const reinjecao = require('./lib/reinjecao.js');
-const { apagarPasta } = require('./lib/caminho.js'); // pendencia #10: o rmSync deixava a pasta com acento
+const { apagarPasta, linkLevaParaFora } = require('./lib/caminho.js'); // pendencia #10: o rmSync deixava a pasta com acento
 
 /**
  * Pedido 6 (D752): `node ponte.js <harness> <script>` e o gancho que o instalador grava no Codex, no Qwen Code, no
@@ -113,15 +113,27 @@ function pastaExiste(p) {
   try { return fs.statSync(p).isDirectory(); } catch (e) { return false; }
 }
 
+const raizDoLigado = (cwd) => (typeof cwd === 'string' ? cwd : process.cwd());
+
 function pastaDoLigado(harness, cwd) {
-  return path.join(typeof cwd === 'string' ? cwd : process.cwd(), '.claude', 'sworn', 'ligado', harness);
+  return path.join(raizDoLigado(cwd), '.claude', 'sworn', 'ligado', harness);
+}
+
+/** P3.2: o link recusado e dito no stderr, com `oQue` deixou de ser feito; o gancho segue. */
+function recusouPorLink(cwd, destino, oQue) {
+  if (!linkLevaParaFora(raizDoLigado(cwd), path.relative(raizDoLigado(cwd), destino))) return false;
+  process.stderr.write('sworn: ' + oQue + ': ' + texto.causaDoErro({ code: 'ELINKFORA' }) + '. Tire o link ' + destino +
+    ' ou a pasta ligada acima dele.\n');
+  return true;
 }
 
 function marcar(harness, evento, script, cwd) {
   const pasta = pastaDoLigado(harness, cwd);
   if (!pastaExiste(pasta)) return;
+  const destino = path.join(pasta, evento + '--' + script);
   try {
-    fs.writeFileSync(path.join(pasta, evento + '--' + script), new Date().toISOString());
+    if (recusouPorLink(cwd, destino, 'a marca de ligado nao gravou')) return;
+    fs.writeFileSync(destino, new Date().toISOString());
   } catch (e) { /* a marca nao barra o gancho */ }
 }
 
@@ -131,7 +143,8 @@ function marcar(harness, evento, script, cwd) {
 function estadoNoProjeto(harness, cwd) {
   if (harness !== 'dsh' || process.env.SWORN_TMP) return;
   const pasta = pastaDoLigado(harness, cwd);
-  if (pastaExiste(pasta)) process.env.SWORN_TMP = path.join(pasta, 'tmp');
+  const tmp = path.join(pasta, 'tmp');
+  if (pastaExiste(pasta) && !recusouPorLink(cwd, tmp, 'o estado do dsh ficou no temp')) process.env.SWORN_TMP = tmp;
 }
 
 /**

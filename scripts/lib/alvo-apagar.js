@@ -142,6 +142,8 @@ const FOLGA_MINIMA_MS = 100; // com menos que isto de prazo o git nem sobe: o pr
 const SEM_CAIXA = process.platform === 'win32' || process.platform === 'darwin';
 const CABECALHO = 'sworn: o apagar segue. Estes arquivos citam o nome do arquivo apagado e podem quebrar sem ele ' +
   '(busca de texto no git, so aviso: confira cada citacao antes de seguir):';
+// D989: so linhas "sem busca": nada foi achado, e o aviso nao pode dizer que ha quem cite
+const CABECALHO_SEM_BUSCA = 'sworn: o apagar segue. Nao deu para ver quem cita o nome do arquivo apagado (so aviso):';
 // por que um nome de codigo ficou sem busca, na ordem das linhas do aviso
 const MOTIVOS = [
   ['leitura', 'o arquivo nao abriu para leitura'],
@@ -152,12 +154,18 @@ const MOTIVOS = [
 
 function escaparEre(s) { return s.replace(/[.[\]()*+?{}|^$\\]/g, '\\$&'); }
 
+// o git do Windows le a classe do padrao byte a byte, e o fim destes sinais cai na faixa das letras: vao por extenso, do
+// BOM a pontuacao larga. limite: outro sinal nao ASCII colado ao nome, ou texto em ideogramas, esconde a citacao
+const SINAIS_ANTES = Array.from('\ufeff\u00a0\u201c\u201d\u201e\u2018\u2019\u201a\u00ab\u00bb\u2039\u203a\u2013\u2014\u2026\u2022\u00b7\u2192' +
+  '\uff08\uff1a\uff0c\u3001\u3002\u300c\u300e\u300a\u3010').join('|');
+
 /** O ERE do `git grep` que acha a citacao de `base` (o nome com a extensao). */
 function padraoDaCitacao(base) {
   const tronco = base.replace(/\.[^.]+$/, '');
+  // antes do nome tambem nao conta a letra com acento (`ação.js` nao cita `o.js`)
   // depois do nome: o que nao e letra, digito, `_`, `.` ou `-`; ou o ponto que nao segue em nome (`util.js.` sim,
   // `util.js.map` nao); ou o fim da linha
-  let re = '(^|[^A-Za-z0-9_.-])' + escaparEre(base) + '([^A-Za-z0-9_.-]|\\.([^A-Za-z0-9_]|$)|$)';
+  let re = '(^|[^A-Za-z0-9_.À-ÿ-]|' + SINAIS_ANTES + ')' + escaparEre(base) + '([^A-Za-z0-9_.-]|\\.([^A-Za-z0-9_]|$)|$)';
   if (tronco && tronco !== base) re += '|/' + escaparEre(tronco) + '[\'"`]';
   return re;
 }
@@ -171,16 +179,19 @@ function listaDeNomes(nomes) {
 
 /**
  * Uma busca: a lista de quem cita `abs` (caminhos relativos a `raiz`, vazia quando ninguem cita), 'prazo' ou 'git'
- * quando a busca nao chegou ao fim, ou null quando `raiz` nao esta num repositorio git (o 128: nada a buscar).
+ * quando a busca nao chegou ao fim, ou null quando `raiz` nao esta num repositorio git (nada a buscar). O 128 e todo
+ * erro fatal do git (D989: o repositorio de outro dono, o indice quebrado): so o texto dele, em ingles pelo LC_ALL,
+ * separa o "fora de repositorio" do que ficou sem busca (o `.git` que aponta para pasta que falta diz so "not a git
+ * repository: <pasta>").
  */
 function buscarQuemCita(git, raiz, abs, resta) {
   const args = ['grep', '-l', '-z', '-I', '-E'].concat(SEM_CAIXA ? ['-i'] : [],
     ['--untracked', '-e', padraoDaCitacao(path.basename(abs)), '--', '.']);
-  const r = git.rodar(raiz, args, { timeout: resta, maxBuffer: 1024 * 1024 });
+  const r = git.rodar(raiz, args, { timeout: resta, maxBuffer: 1024 * 1024, env: { LC_ALL: 'C' } });
   if (r.error && r.error.code === 'ETIMEDOUT') return 'prazo';
   if (git.ok(r)) return r.stdout.split('\0').filter(Boolean);
   if (!r.error && r.status === 1) return []; // o git grep sai 1 quando ninguem cita
-  if (!r.error && r.status === 128) return null;
+  if (!r.error && r.status === 128 && /not a git repository \(or any/i.test(String(r.stderr))) return null;
   return 'git';
 }
 
@@ -201,15 +212,17 @@ function quemCita(nomes, cwd, raiz) {
     return SEM_CAIXA ? rel.toLowerCase() : rel;
   };
   const apagados = [];
+  const excluidos = new Set(); // a chave de cada apagado: o mesmo arquivo escrito de dois jeitos conta uma vez
   for (const n of nomes) {
     const escrito = String(n);
     // o nome cru: o que o shell expande nao e o caminho que sai, e o lstat no UNC ja abre a conexao SMB
     if (!escrito || EXPANDE.test(escrito) || REDE.test(escrito)) continue;
     const abs = path.resolve(cwd, escrito);
     // fora do projeto a busca nao chega: o arquivo de mesmo nome dentro dele nao e o apagado
-    if (!foraDaRaiz(raiz, abs)) apagados.push(abs);
+    if (foraDaRaiz(raiz, abs) || excluidos.has(chave(abs))) continue;
+    excluidos.add(chave(abs));
+    apagados.push(abs);
   }
-  const excluidos = new Set(apagados.map(chave));
   const semBusca = { leitura: [], teto: [], prazo: [], git: [] };
   const deCodigo = apagados.filter(function (abs) {
     if (!ehArquivoDeCodigo(abs)) return false;
@@ -231,12 +244,13 @@ function quemCita(nomes, cwd, raiz) {
     const quem = achados.filter(function (f) { return !excluidos.has(chave(path.resolve(raiz, f))); });
     if (quem.length) linhas.push('  "' + nomeDe(raiz, abs) + '" e citado em: ' + listaDeNomes(quem));
   }
+  const cabecalho = linhas.length ? CABECALHO : CABECALHO_SEM_BUSCA;
   for (const [motivo, texto] of MOTIVOS) {
     if (!semBusca[motivo].length) continue;
     linhas.push('  sem busca, porque ' + texto + ' (confira com `git grep`): ' +
       listaDeNomes(semBusca[motivo].map(function (abs) { return nomeDe(raiz, abs); })));
   }
-  return linhas.length ? CABECALHO + '\n' + linhas.join('\n') : null;
+  return linhas.length ? cabecalho + '\n' + linhas.join('\n') : null;
 }
 
-module.exports = { descrever, quemCita, TETO_DE_ITENS, ARQUIVOS_LISTADOS, CITANTES_LISTADOS, NOMES_BUSCADOS };
+module.exports = { descrever, quemCita, foraDaRaiz, TETO_DE_ITENS, ARQUIVOS_LISTADOS, CITANTES_LISTADOS, NOMES_BUSCADOS };

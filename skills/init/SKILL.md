@@ -548,8 +548,8 @@ code is what counts. Seven values required there **come from no question at all*
   — forgetting it makes `validar.js` fail with `falta a chave plataforma`;
 - `comandosBloqueados` and `comandosLiberados`: empty lists — no question in this script
   fills them. **In a re-init, keep the values of the current `projeto.json`** (Step 0b);
-- `travas`: its four keys (`TRAVAS`), `true` by default. In a re-init, also keep those of the current `projeto.json`.
-  Four keys, not "the eight locks" the guide counts: the guide also counts gates that have no key here.
+- `travas`: its three keys (`TRAVAS`), `true` by default. In a re-init, also keep those of the current `projeto.json`.
+  Three keys, not "the eight locks" the guide counts: the guide also counts gates that have no key here.
   **Exception, the install profile** (it wins over the re-init rule above): when the owner, on their own, asks for a
   light or a strict install (for example "só revisar", "leve", "estrito"), write the optional `perfil` (`leve`,
   `padrao` or `estrito`, from `CHAVES_OPCIONAIS`) and, in `travas`, only the locks the owner named in that request
@@ -935,12 +935,10 @@ the expensive half of the ladder, rounded down (the cheaper half, rounded up, pa
 last two; on one of four, also the last two; on one of three, the last one. Say at which position the cut starts **on the ladder they just
 answered**, otherwise they find out at the first denied dispatch.
 
-**Say it out loud, don't leave it only in the table:** the key `travas.escopo` exists in `projeto.json` and the
-validator requires it to be there, but **no gate reads it** — putting `false` in it turns nothing
-off. That is on purpose, and the reason is this: the `intocaveis` check lives inside the same gate and
-runs before the gear, so a key that turned that gate off would turn off the protection of the
-secrets along with it. A switch that connects to nothing is exactly the lie this plugin exists to stop —
-so it is declared here, and not hidden.
+**Say it out loud, don't leave it only in the table:** the scope gate has **no switch**, on purpose: the
+`intocaveis` check lives inside the same gate and runs before the gear, so a key that turned that gate off would
+turn off the protection of the secrets along with it. An old `projeto.json` may still carry `travas.escopo`: it is
+ignored, and can be deleted.
 
 Also say that **turning a lock off never becomes a free pass**: with `outraFrente` off, the file
 still goes through the scope gate — what goes away is that specific denial, not the gate.

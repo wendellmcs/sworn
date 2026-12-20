@@ -76,7 +76,7 @@ test('A6-15/A7-06: nenhum dos CLIs consertados usa o process.cwd() cru como past
   // cwd cru e nao passa
   const aceitos = [/raizDoProjeto\(process\.cwd\(\)\)/g, /path\.relative\(process\.cwd\(\),/g,
     /path\.resolve\(process\.cwd\(\),/g, /path\.resolve\(process\.cwd\(\)\) !== path\.resolve\(cwd\)/g];
-  for (const nome of ['uso.js', 'cobertura.js', 'auditar.js', 'catalogo.js', 'plano.js', 'sessao.js', 'experimento.js']) {
+  for (const nome of ['uso.js', 'cobertura.js', 'auditar.js', 'catalogo.js', 'plano.js', 'sessao.js']) {
     const linhas = fs.readFileSync(path.join(SCRIPTS, nome), 'utf8').split(/\r?\n/);
     const cruas = linhas.filter((l) => !/^\s*(?:\/\/|\*)/.test(l) &&
       /process\.cwd\s*\(\)/.test(aceitos.reduce((resto, re) => resto.replace(re, ''), l)));

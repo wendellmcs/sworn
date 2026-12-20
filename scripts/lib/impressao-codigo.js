@@ -51,8 +51,7 @@ function gravarSeForAProva(e, prova, raiz) {
   if (!e || !e.session_id || typeof comando !== 'string') return false;
   const casa = require('./saude.js').casaComAProva(prova);
   if (!casa || !casa(comando)) return false;
-  const agora = impressao(raiz);
-  if (agora === null) return false;
+  const agora = impressao(raiz); // null (fora do git) tambem se grava: o aviso de fim acha a prova pelo id (provaLancadaEm)
   const id = typeof e.tool_use_id === 'string' ? e.tool_use_id : null;
   estado.alterar(e.session_id, function (s) {
     const velhos = Array.isArray(s.impressoesDaProva) ? s.impressoesDaProva : [];
@@ -84,4 +83,16 @@ function mesmoCodigoDesde(sessionId, raiz) {
   };
 }
 
-module.exports = { impressao, gravarSeForAProva, mesmoCodigoDesde, ARQUIVOS_LIDOS_ATE, LANCAMENTOS_GUARDADOS };
+/**
+ * D988: a funcao que o saude.testesDoTranscript recebe como `provaLancada(id)`: o comando da prova que esta sessao lancou
+ * com esse id, ou null. Serve ao aviso de fim cujo lancamento ja saiu da cauda do transcript que o portao le.
+ */
+function provaLancadaEm(sessionId) {
+  return function (id) {
+    const s = id ? estado.ler(sessionId) : null;
+    const x = (s && Array.isArray(s.impressoesDaProva) ? s.impressoesDaProva : []).find(function (y) { return y && y.id === id; });
+    return x && typeof x.comando === 'string' ? x.comando : null;
+  };
+}
+
+module.exports = { impressao, gravarSeForAProva, mesmoCodigoDesde, provaLancadaEm, ARQUIVOS_LIDOS_ATE, LANCAMENTOS_GUARDADOS };

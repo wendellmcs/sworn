@@ -271,7 +271,7 @@ const doSub = (base, tipo) => Object.assign(fixture(base), { session_id: 'codex-
 test('ponte: D758 - o papel so de leitura do sworn nao edita nem roda shell fora do tools: dele', () => {
   const f = falso();
   const o = { executar: f.executar, plataforma: 'win32' };
-  for (const tipo of ['sworn-inspector', 'sworn-dedupe-judge']) {
+  for (const tipo of ['sworn-inspector', 'sworn-refuter']) {
     for (const [script, base, nome] of [['portao-escopo', 'codex-PreToolUse-apply_patch', 'Write'],
       ['portao-shell', 'codex-PreToolUse-Bash', 'PowerShell']]) {
       const s = JSON.parse(ponte.rodar('codex', script, doSub(base, tipo), o)).hookSpecificOutput;

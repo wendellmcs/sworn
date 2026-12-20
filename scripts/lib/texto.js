@@ -15,6 +15,7 @@ const TRADUCOES = {
   EBUSY: 'em uso',
   EEXIST: 'ja existe',
   ENOSPC: 'disco cheio',
+  ELINKFORA: 'passa por um link que leva para fora do projeto e pode ter vindo no repositorio',
 };
 
 /** Causa de um erro em uma linha (max. 200), com o codigo do Node traduzido: "nao existe (ENOENT)". Origem: F3-22 (D297 secao 4); o shell.js passa a usar esta na T1. */

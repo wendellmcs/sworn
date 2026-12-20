@@ -2,10 +2,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const jsonio = require('./jsonio.js');
+const caminho = require('./caminho.js');
 
 /** 0.3.3, item 27: o caminho de um arquivo de <projeto>/.claude/sworn/. Uma montagem so, para quem le e para quem diagnostica. */
 function caminhoEmSworn(cwd, nome) {
   return path.join(cwd, '.claude', 'sworn', nome);
+}
+
+/** P3.2: o mesmo caminho, para quem grava: lanca quando um link que veio no repositorio leva para fora (caminho.js). */
+function paraGravarEmSworn(cwd, nome) {
+  return caminho.paraGravar(cwd, '.claude/sworn/' + nome);
 }
 
 /**
@@ -51,6 +57,18 @@ function raizDoProjeto(cwd) {
   }
 }
 
+/**
+ * D996 e D997: as pastas que sao projeto nesta sessao: a que o harness diz e a que tem projeto.json acima da `cwd`. Com
+ * a do harness, a `cwd` sem projeto.json acima nao e projeto nenhum; sem nenhuma das duas, ela conta como se fosse.
+ */
+function raizesDaSessao(cwd) {
+  const doHarness = process.env.CLAUDE_PROJECT_DIR;
+  const acima = raizDoProjeto(cwd);
+  if (!acima || typeof acima !== 'string') return doHarness ? [doHarness] : [];
+  if (!doHarness) return [acima];
+  return fs.existsSync(path.join(acima, '.claude', 'sworn', 'projeto.json')) ? [doHarness, acima] : [doHarness];
+}
+
 // A2-03 (D721): o passo primeiro, com o caminho real do validar.js (ele diz a linha e a coluna do erro).
 // A2-77: o init preserva so o que le do arquivo atual (skills/init/references/reinit.md:9-19), dai o "pode perder".
 // A2-19: uma fonte so para o portao do escopo e para a abertura, que tinham dois textos. O caminho vai pelo
@@ -60,4 +78,4 @@ const AVISO_PROJETO_ILEGIVEL = 'sworn: .claude/sworn/projeto.json existe mas nao
   'Para achar o erro: node ' + require('./texto.js').caminhoParaShell(path.join(__dirname, '..', 'validar.js')) + '. ' +
   'Rodar /sworn:init de novo tambem resolve, mas pode perder o que voce ajustou a mao nesse arquivo.';
 
-module.exports = { carregarProjeto, carregarDesign, raizDoProjeto, caminhoEmSworn, AVISO_PROJETO_ILEGIVEL };
+module.exports = { carregarProjeto, carregarDesign, raizDoProjeto, raizesDaSessao, caminhoEmSworn, paraGravarEmSworn, AVISO_PROJETO_ILEGIVEL };

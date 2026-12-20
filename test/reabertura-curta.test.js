@@ -201,3 +201,24 @@ test('H6a2 (1): io.antesDeSair roda quando o gancho falha no modo embutido, e um
   assert.strictEqual(global.__chamadas, 2, 'o antesDeSair roda no io.permitir, e o da falha nao repete');
   delete global.__chamadas;
 });
+
+test('P3.2: a poda leva so a reabertura de sessao, e a nota do dono na pasta fica', () => {
+  const c = cenario(150);
+  const pasta = path.join(c.dir, '.sworn', 'reabertura');
+  fs.mkdirSync(pasta, { recursive: true });
+  const velha = new Date('2020-01-01T00:00:00Z');
+  const por = function (nome) {
+    fs.writeFileSync(path.join(pasta, nome), 'x', 'utf8');
+    fs.utimesSync(path.join(pasta, nome), velha, velha);
+  };
+  const notas = ['minhas-notas.md', 'README.md', 'session-notes-2026-12-19-reuniao-com-a-equipe.md'];
+  const sessoes = ['sem-sessao.md', 'ses_4f2aB9c1dffe7QkLmN.md', 'session-0cfa604e-25cc-41ed-a8d4-5ed31a4d59df.md'];
+  for (let i = 10; i < 22; i++) sessoes.push('be793d5e-3f60-40b7-8e54-0de26718fb' + i + '.md');
+  notas.concat(sessoes).forEach(por);
+  const r = abrir(c, 'compact');
+  assert.strictEqual(r.status, 0, r.stderr);
+  const ficaram = fs.readdirSync(pasta);
+  for (const n of notas) assert.ok(ficaram.includes(n), 'apagou ' + n);
+  assert.ok(ficaram.includes('r1.md'), 'a desta sessao');
+  assert.strictEqual(ficaram.filter(function (n) { return sessoes.includes(n); }).length, 10, 'as 10 mais novas');
+});

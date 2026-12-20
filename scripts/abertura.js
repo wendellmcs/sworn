@@ -63,7 +63,7 @@ function avisoDaReferencia(cwd, projeto) {
   if (!projeto || 'referencias' in projeto) return null;
   const marca = config.caminhoEmSworn(cwd, MARCA_REFERENCIA);
   if (fs.existsSync(marca)) return null;
-  try { fs.writeFileSync(marca, JSON.stringify({ avisadoEm: new Date().toISOString() }) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ }
+  try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_REFERENCIA), JSON.stringify({ avisadoEm: new Date().toISOString() }) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ }
   return 'sworn: este projeto nao declara a referencia de topo (chave referencias do .claude/sworn/projeto.json): ' +
     'a melhor peca que existe para cada tipo de entrega (tela, codigo, texto), que o /sworn:review poe ao lado do ' +
     'trabalho e contra a qual o fecho da entrega AAA cobra a revisao. Para declarar, rode /sworn:reference (estuda 2-3 ' +
@@ -140,7 +140,7 @@ function avisoDasFichas(cwd, projeto, agora) {
   // marca; se ele voltar, a ficha e avisada de novo.
   let mudou = partes.length > 0;
   for (const k of Object.keys(vistos)) if (!atuais.has(k)) { delete vistos[k]; mudou = true; }
-  if (mudou) { try { fs.writeFileSync(marca, JSON.stringify(vistos) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ } }
+  if (mudou) { try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_FICHAS), JSON.stringify(vistos) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ } }
   if (!partes.length) return null;
   return 'sworn: fichas de referencia sem uso, velhas ou com data errada: ' + partes.join('; ') + '. Para usar a ' +
     'guardada, ponha o caminho em "referencias" (ou rode /sworn:reference, que grava com o seu sim); para a velha, ' +

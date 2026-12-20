@@ -236,14 +236,14 @@ test('F3a: depois-do-shell.js da o mesmo que o marcar-trabalho e o conferir-depo
 
 // D945 (pedido 286, estudo A): no modo auto, o comando que o gancho reescreve tira o veredito do modo auto dele e de
 // todas as chamadas da mesma resposta. No modo auto o cd solto nega com a forma certa (so aquela chamada volta), e o cd
-// para a propria pasta da chamada (o cwd), logo no comeco, nao e solto: a pasta que ficaria valendo e a mesma.
+// para a propria pasta da chamada (o cwd), em qualquer ponto do comando (D984), nao e solto: a pasta que fica e a mesma.
 test('D945: no modo auto o cd solto nega sem reescrever; o cd para a pasta atual passa nos dois modos', () => {
   const dir = pasta('portao-shell-auto');
   const tmp = pasta('portao-shell-auto-tmp');
   fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ plataforma: { so: 'linux', shell: 'bash' } }));
   const shell = (comando, modo) => {
-    const r = rodar('scripts/portao-shell.js', [], { cwd: dir, env: { SWORN_TMP: tmp }, entrada: { session_id: 'd945',
+    const r = rodar('scripts/portao-shell.js', [], { cwd: dir, env: { SWORN_TMP: tmp, CLAUDE_PROJECT_DIR: '' }, entrada: { session_id: 'd945',
       cwd: dir, permission_mode: modo, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando } } });
     assert.strictEqual(r.status, 0, r.stderr);
     return r.stdout.trim() ? JSON.parse(r.stdout) : null;
@@ -269,13 +269,79 @@ test('D945: no modo auto o cd solto nega sem reescrever; o cd para a pasta atual
   }
   // o que nao e a pasta atual, ou nao se le como texto puro, segue solto
   for (const c of ['cd "' + barra + '" && cd outra && ls', 'cd "' + barra + '/sub" && ls', 'cd "$HOME" && ls',
-    'cd ~ && ls', 'cd "' + barra + '"; ls', 'ls && cd "' + barra + '" && ls', 'cd .. && ls']) {
+    'cd ~ && ls', 'cd - && ls', 'cd outra; ls; true && cd "' + barra + '"']) {
     assert.ok(motivoDe(shell(c, 'auto')), c);
   }
+  // D984: em qualquer ponto do comando, e a volta garantida para ela desfaz o cd de antes
+  for (const c of ['cd "' + barra + '"; ls', 'ls && cd "' + barra + '" && ls', 'cd outra; ls; cd "' + barra + '" && ls']) {
+    assert.strictEqual(shell(c, 'auto'), null, c);
+  }
   // revisao cega da D945: fora do Windows a caixa conta e o `/a/` nao e unidade
-  const sh = require('../scripts/lib/shell.js');
-  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd /a/repo && x', '/a/Repo', false), null);
-  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd /a/Repo/ && x', '/a/Repo', false), ' x');
-  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd /c/obra/X && y', 'C:\\obra\\x', true), ' y');
-  assert.strictEqual(sh.restoDoCdNaPastaAtual('cd C:/a && y', 'C:\\a', false), null, 'barra invertida e nome no Linux');
+  const solto = (c, cwd, windows) => !!require('../scripts/lib/shell.js').cdSolto(c, 'Bash', null, cwd, windows);
+  assert.strictEqual(solto('cd /a/repo && x', '/a/Repo', false), true);
+  assert.strictEqual(solto('cd /a/Repo/ && x', '/a/Repo', false), false);
+  assert.strictEqual(solto('cd /c/obra/X && y', 'C:\\obra\\x', true), false);
+  assert.strictEqual(solto('cd C:/a && y', 'C:\\a', false), true, 'barra invertida e nome no Linux');
+});
+
+// D996 (decisao do dono, 2026-12-19): o `cd` para fora do projeto passa; dentro dele a trava continua.
+test('D996: o cd para fora do projeto passa; o de dentro, o que nao se le e o atalho seguem soltos', (t) => {
+  const base = fs.realpathSync.native(pasta('portao-shell-fora'));
+  const dir = path.join(base, 'proj');
+  const fora = path.join(base, 'fora');
+  const tmp = pasta('portao-shell-fora-tmp');
+  [path.join(dir, '.claude', 'sworn'), path.join(dir, 'sub'), path.join(fora, 'sub'), path.join(base, 'proj-2')].forEach((p) => {
+    fs.mkdirSync(p, { recursive: true });
+  });
+  fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ plataforma: { so: 'linux', shell: 'bash' } }));
+  const shell = (comando, cwd, harness) => {
+    const env = { SWORN_TMP: tmp, CLAUDE_PROJECT_DIR: harness || '' };
+    const r = rodar('scripts/portao-shell.js', [], { cwd: dir, env, entrada: { session_id: 'd996', cwd: cwd || dir,
+      permission_mode: 'auto', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: comando } } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    // so a saida vazia e passar: o comando reescrito ou um aviso volta como veio
+    return r.stdout.trim() ? motivoDe(JSON.parse(r.stdout)) || r.stdout : 'passa';
+  };
+  const b = (p) => p.replace(/\\/g, '/');
+  const F = b(fora);
+  const D = b(dir);
+  const passam = ['cd "' + F + '" && ls', "cd '" + F + "/sub'; ls", 'cd .. && ls', 'cd ../fora && ls', 'cd sub/../.. && ls',
+    'cd "' + b(base) + '/proj-2" && ls', 'ls; cd "' + F + '"', 'cd "' + F + '"; ls; cd "' + D + '" && ls'];
+  if (process.platform === 'win32') passam.push('cd "' + F.replace(/^([A-Za-z]):/, (m, d) => '/' + d.toLowerCase()) + '" && ls');
+  for (const c of passam) assert.strictEqual(shell(c), 'passa', c);
+  const soltos = ['cd sub && ls', 'cd "' + D + '/sub" && ls', 'cd "' + F + '/../proj/sub" && ls', 'cd "' + F + '" && cd sub && ls',
+    'cd "' + F + '" && cd ../proj/sub && ls', 'cd sub && cd "' + F + '" && ls', 'cd "$X" && ls', 'cd ../fo* && ls', 'cd && ls',
+    'cd //srv/x && ls', 'pushd "' + F + '" && ls'];
+  for (const c of soltos) assert.match(shell(c), /cd solto/, c);
+  // a pasta que o harness diz e projeto mesmo sem projeto.json, e de fora so a volta para a propria raiz passa
+  assert.match(shell('cd "' + F + '/sub" && ls', dir, fora), /cd solto/);
+  assert.match(shell('cd "' + D + '/sub" && ls', fora, dir), /cd solto/);
+  assert.strictEqual(shell('cd "' + D + '" && ls', fora, dir), 'passa', 'de fora, a volta para a raiz');
+  assert.match(shell('cd "' + D + '" && ls', path.join(dir, 'sub'), dir), /cd solto/, 'de dentro, a raiz ainda e outra pasta');
+  assert.strictEqual(shell('cd sub && ls', fora, dir), 'passa', 'de fora para fora');
+  assert.match(shell('cd sub && ls', fora), /cd solto/, 'sem projeto dito por ninguem, a pasta do comando conta como ele');
+  const solto = (c, cwd, windows, raizes) => !!require('../scripts/lib/shell.js').cdSolto(c, 'Bash', null, cwd, windows, raizes);
+  assert.strictEqual(solto('cd /a/Repo && x', '/a/repo', false, ['/a/repo']), false, 'fora do Windows a caixa conta');
+  assert.strictEqual(solto('cd ../repo/x && x', '/a/repo', false, ['/a/repo']), true);
+  assert.strictEqual(solto('cd D:x && x', 'C:\\a', true, ['C:\\a']), true, 'o disco sem barra depende da pasta atual dele');
+  assert.strictEqual(solto('cd ../fora && x', null, false, ['/a/repo']), true, 'relativo sem cwd');
+  assert.strictEqual(solto('cd ..x && x', '/a/repo', false, ['/a/repo']), true, 'a pasta ..x fica dentro do projeto');
+  assert.strictEqual(solto('cd D:/x && x', 'C:\\a', true, ['C:\\a']), false, 'outro disco e fora');
+  assert.strictEqual(solto('cd /a/b/c && cd ../../repo/x && y', '/a/repo', false, ['/a/repo']), true,
+    'depois de um cd, o relativo nao parte mais da pasta da chamada');
+  // o atalho conta dos dois lados
+  try { fs.symlinkSync(path.join(dir, 'sub'), path.join(fora, 'entra'), 'junction'); } catch (e) {
+    t.skip('nao deu para criar atalho neste disco ou usuario (' + e.code + ')');
+    return;
+  }
+  fs.symlinkSync(path.join(fora, 'sub'), path.join(dir, 'sai'), 'junction');
+  assert.match(shell('cd "' + F + '/entra" && ls'), /cd solto/);
+  assert.match(shell('cd sai && ls'), /cd solto/);
+  // a pasta que o proprio comando cria atras do atalho: o nome fica fora, e ela nasce dentro do projeto
+  assert.match(shell('mkdir -p "' + F + '/entra/nova/x"; cd "' + F + '/entra/nova/x" && ls'), /cd solto/);
+  assert.strictEqual(shell('cd "' + F + '/nova/x" && ls'), 'passa', 'a que ainda nao existe, fora de verdade');
+  // o atalho em roda nao diz onde cai: segue solto
+  fs.symlinkSync(path.join(fora, 'roda-b'), path.join(fora, 'roda-a'), 'junction');
+  fs.symlinkSync(path.join(fora, 'roda-a'), path.join(fora, 'roda-b'), 'junction');
+  assert.match(shell('cd "' + F + '/roda-a" && ls'), /cd solto/);
 });

@@ -126,10 +126,7 @@ test('F4e juiz: o gancho poe no pedido de cada agente, do sworn ou de fora, o gu
     const leitorHaiku = saida(ag('sworn:reader', 'haiku'));
     assert.strictEqual(leitorHaiku.model, 'haiku');
     assert.match(leitorHaiku.prompt, /Guidance for claude-haiku-5-5 /);
-    // sem pedido: o modelo do agents/<nome>.md (dedupe-judge: haiku); o reader nao declara, herda a sessao
-    const juizDeMesmos = saida(ag('sworn:dedupe-judge'));
-    assert.match(juizDeMesmos.prompt, /Guidance for claude-haiku-5-5 /);
-    assert.strictEqual(juizDeMesmos.model, undefined, 'o gancho nao poe model onde o pedido nao tinha: o do agents/<nome>.md vale');
+    // sem pedido, o reader nao declara modelo: herda a sessao
     assert.match(saida(ag('sworn:reader')).prompt, /Guidance for claude-opus-5-5 /);
     assert.match(saida(ag('sworn:reader', 'inherit')).prompt, /Guidance for claude-opus-5-5 /);
     // fora do Claude Code o agente se chama sworn-<nome>
@@ -237,7 +234,7 @@ test('G4e juiz: o agente de fora do sworn leva o guia do modelo que a ordem ofic
     assert.strictEqual(ag('-x', 'opus'), null);
     // os agentes do sworn tambem seguem a variavel, abaixo da definicao
     assert.strictEqual(ag('sworn:reader', undefined, variavel('haiku')), 'haiku');
-    assert.strictEqual(ag('sworn:dedupe-judge', undefined, variavel('sonnet')), 'haiku');
+    assert.strictEqual(ag('sworn:inspector', undefined, variavel('sonnet')), 'opus');
     const inspetor = despacho('sworn:inspector', 'haiku', variavel('sonnet', '1')).hookSpecificOutput.updatedInput;
     assert.strictEqual(inspetor.model, 'opus', 'a correcao do model segue');
     assert.match(inspetor.prompt, /\n\nGuidance for claude-sonnet-5-5 /, 'mas a forcada e o modelo que roda');

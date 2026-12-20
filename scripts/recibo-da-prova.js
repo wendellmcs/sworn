@@ -15,6 +15,7 @@ const estado = require('./lib/estado.js');
 const saude = require('./lib/saude.js');
 const enxuta = require('./lib/saida-enxuta.js');
 const retomar = require('./lib/retomar.js');
+const noProjeto = require('./lib/caminho.js');
 const { semSegredo } = require('./lib/captura.js');
 
 const PASTA = path.join('.sworn', 'provas');
@@ -61,7 +62,7 @@ function podar(pasta) {
  *  corta. O erro de programa (sem `code`) sobe ao io.blindar, que o escreve no stderr: nao some como falha de disco. */
 function gravarLog(raiz, comando, r, hora) {
   try {
-    const pasta = path.join(raiz, PASTA);
+    const pasta = noProjeto.paraGravar(raiz, PASTA);
     fs.mkdirSync(pasta, { recursive: true });
     retomar.protegerPasta(pasta);
     const arquivo = path.join(pasta, hora.replace(/[:.]/g, '-') + '-' + process.pid + '.log');

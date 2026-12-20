@@ -6,10 +6,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const armadilhas = require('../scripts/lib/armadilhas-shell.js');
 const saude = require('../scripts/lib/saude.js');
-const { pasta, rodar } = require('./lib/comum.js');
+const comum = require('./lib/comum.js');
+const { pasta, rodar } = comum;
 
 const tipos = (c, so) => armadilhas.achar(c, 'Bash', so || 'win32').map((a) => a.tipo);
 
@@ -285,4 +287,111 @@ test('F3d: a linha de situacao diz quantos agentes rodam, ate 3 pelo nome, e o p
   for (const p of [null, undefined, 5, '', '   ']) assert.ok(!/Plano:/.test(saude.linhaDeSituacao([ag('a')], p)), String(p));
   assert.match(saude.linhaDeSituacao([ag('a')], 'proxima: F3d.'), /\nPlano: proxima: F3d\.$/);
   assert.ok(/^[\n\x20-\x7E]*$/.test(saude.linhaDeSituacao([ag('a\u00e7\u00e3o')], 'x')), 'ASCII');
+});
+
+// D986: com a pasta da chamada (cwd), o `sed -i` em arquivo que existe e ja e LF passa: nao ha CRLF a perder. Na duvida
+// (alvo que falta, curinga, variavel sem valor, comando que pode trocar o arquivo antes), segue barrado.
+test('D986: sed -i so em arquivo LF passa; com CRLF, alvo que nao se le ou arquivo que muda antes, segue armadilha', () => {
+  const d = pasta('sed-lf');
+  fs.mkdirSync(path.join(d, 'sub'));
+  for (const [n, t] of [['lf.js', 'a\nb\n'], ['lf2.js', 'a\n'], ['crlf.js', 'a\r\nb\r\n'], ['sub/lf.js', 'a\n'],
+    ['sub/crlf.js', 'a\r\n'], ['sub/misto.js', 'a\n'], ['misto.js', 'a\r\n']]) fs.writeFileSync(path.join(d, n), t);
+  const b = d.replace(/\\/g, '/');
+  const barrado = (c, cwd) => armadilhas.achar(c, 'Bash', 'win32', cwd).some((a) => a.tipo === 'sed-crlf');
+  const passa = ["sed -i 's/a/x/' lf.js", "sed -i 's/a/x/' lf.js lf2.js", "sed -i -e 's/a/x/' -e 's/b/y/' lf.js",
+    "sed -i.bak 's/a/x/' lf.js", 'sed -i \'s/a/x/\' "' + b + '/lf.js"', "cd sub && sed -i 's/a/x/' lf.js",
+    'F="' + b + '/lf.js"; sed -i \'s/a/x/\' "$F"', 'D=' + b + '; sed -i \'s/a/x/\' "${D}/lf.js" && echo ok',
+    'for f in lf.js lf2.js; do echo; done; sed -i \'s/a/x/\' "$f"', "git status && sed -i 's/a$/x/' lf.js",
+    "sed -i 's/a/x/' lf.js > /dev/null", "sed -i 's/a/x/' lf.js 2>/dev/null", "sed -i 's/a/x/' lf.js && git add lf.js",
+    "sed -i 's/a/x/' lf.js; node t.js", "sed -i 's/a/x/' -- lf.js", "cp lf.js lf.bak && sed -i 's/a/x/' lf.js",
+    "node --test t.js 2>&1 | tail -3; sed -i 's/a/x/' lf.js", "cat crlf.js > fora.txt; sed -i 's/a/x/' lf.js",
+    "grep -c a lf.js | head; sed -i '3d' ./lf.js", "sed 's/a/x/' crlf.js; sed -i 's/a/x/' lf.js",
+    "sed -b -i 's/a/x/' crlf.js; sed -i 's/a/x/' lf.js", "{ cd sub; sed -i 's/a/x/' lf.js; }",
+    "if git diff --quiet; then sed -i 's/a/x/' lf.js; fi", "for f in lf.js lf2.js; do sed -i 's/a/x/' $f; done",
+    "while false; do sed -i 's/a/x/' lf.js; done", 'echo "$(git rev-parse HEAD)"; sed -i \'s/a/x/\' lf.js',
+    "sort lf.js | uniq -c; uniq lf.js; sed -i 's/a/x/' lf.js", "sed -b -i 's/a/b/' lf.js; sed -i 's/a/x/' lf.js",
+    "sed -b -i 's/b$/c/' lf.js; sed -i 's/a/x/' lf.js", 'echo "$(ls) #1"; sed -i s/a/x/ lf.js', "uniq - < lf.js; sed -i 's/a/x/' lf.js",
+    "for f in lf.js; do sed -i 's/a/x/' $f; echo $f; done", "for f in lf.js lf2.js; do sed -i 's/x/y/' $f; done; npm test",
+    'for v in 1 2; do sed -i "s/x/$v/" lf.js; done', "V=1; sed -i \"s/a/$V/\" lf.js && sed -i 's/b/c/' lf.js"];
+  if (/^[A-Za-z]:/.test(b)) passa.push("sed -i 's/a/x/' /" + b[0].toLowerCase() + b.slice(2) + '/lf.js');
+  for (const c of passa) {
+    assert.strictEqual(barrado(c, d), false, 'devia passar: ' + c);
+    assert.strictEqual(barrado(c), true, 'sem cwd segue barrado: ' + c);
+  }
+  const S = "; sed -i 's/a/x/' lf.js";
+  for (const c of ["{ cd sub; sed -i 's/a/x/' misto.js; }", "{ cd sub; sed -i 's/a/x/' crlf.js; }",
+    "if true; then cd sub; fi; sed -i 's/a/x/' misto.js", "if npm run build; then sed -i 's/a/x/' lf.js; fi",
+    "if cp crlf.js lf.js; then sed -i 's/a/x/' lf.js; fi", "while npm run build; do sed -i 's/a/x/' lf.js; done",
+    "if a; then ls; elif npm run build; then sed -i 's/a/x/' lf.js; fi", 'then F=crlf.js; F=lf.js; sed -i s/a/x/ $F',
+    "for f in crlf.js; do sed -i 's/a/x/' $f; done", "if true; then sed -i 's/a/x/' crlf.js; fi", "{ sed -i 's/a/x/' crlf.js; }",
+    'OUT="$(npm run build)"' + S, 'echo "$(npm run build)"' + S, 'echo "`npm run build`"' + S, 'echo "$(echo "$(npm run build)")"' + S,
+    'echo "$(ls) e $(npm run build)"' + S, 'sort -o lf.js crlf.js' + S, 'sort --output=lf.js crlf.js' + S, 'sort -uo lf.js crlf.js' + S,
+    'uniq crlf.js lf.js' + S, 'cat crlf.js | uniq - lf.js' + S,
+    'echo "$(date) file isn\'t $(npm run build)"' + S, "for i in 1 2; do sed -i 's/a/x/' lf.js; npm run build; done; ls",
+    "while sed -i 's/a/x/' lf.js; npm run build; do ls; done", 'V="\\r"; sed -i "s/$/$V/" lf.js' + S,
+    'echo "$(ls) #1 $(npm run build)"' + S, 'echo "`ls` #1 `npm run build`"' + S, "F='s/$/\\r/'; sed -b -i \"$F\" lf.js" + S, 'sed -b -i "s/a/$X/" lf.js' + S,
+    "for i in 1 2; do sed -i 's/a/x/' lf.js; npm run build; done", "for i in 1 2; do sed -i 's/a/x/' lf.js; cp crlf.js lf.js; done",
+    'cp -t . sub/lf.js' + S, 'cp --target-directory=. sub/lf.js' + S, 'cp crlf.js lf.js -f' + S, 'echo `npm run build`' + S, "sed -b -i 's/$/\\r/' lf.js" + S,
+    "sed -b -i -f x.sed lf.js" + S, 'sed -b -i --file=x.sed lf.js' + S, "sed -i 's/a/x/' crlf.js", "sed -i 's/a/x/' lf.js crlf.js", "sed -i -e 's/a/x/' crlf.js",
+    "sed -i 's/a/x/' nao-ha.js", "sed -i 's/a/x/' *.js", "sed -i 's/a/x/' $F", "sed -i 's/a/x/' $(ls)",
+    "cd sub && sed -i 's/a/x/' ../misto.js", "cd $X && sed -i 's/a/x/' lf.js", "git checkout lf.js && sed -i 's/a/x/' lf.js",
+    "cp crlf.js lf.js && sed -i 's/a/x/' lf.js", "cp misto.js sub && sed -i 's/a/x/' sub/misto.js",
+    "cp crlf.js $X && sed -i 's/a/x/' lf.js", "mv crlf.js lf.js; sed -i 's/a/x/' lf.js",
+    "cat crlf.js >lf.js; sed -i 's/a/x/' lf.js", 'cat crlf.js >"lf.js"; sed -i \'s/a/x/\' lf.js',
+    "cat crlf.js >| lf.js; sed -i 's/a/x/' lf.js", "cat crlf.js &> lf.js; sed -i 's/a/x/' lf.js",
+    "node --check x; sed -i 's/a/x/' lf.js", "unix2dos lf.js; sed -i 's/a/x/' lf.js",
+    "find . -name lf.js -exec unix2dos {} +; sed -i 's/a/x/' lf.js", "F=lf.js; F=crlf.js; sed -i 's/a/x/' $F",
+    "F=lf.js; for i in 1; do F=crlf.js; done; sed -i s/a/x/ $F",
+    "for f in lf.js crlf.js; do echo; done; sed -i 's/a/x/' $f", "sed -i 's/a/x/' lf.js && sed -i 's/a/x/' crlf.js",
+    "sed -i 's/a/x/' //srv/c/lf.js", "sed -i 's/a/x/' `ls`", "sed -i 's/a/x/' sub", "read F; sed -i 's/a/x/' $F",
+    "F=lf.js; read F; sed -i 's/a/x/' $F", "sed -i 's/a/x/' {lf,crlf}.js", "tee lf.js < crlf.js; sed -i 's/a/x/' lf.js",
+    "sudo sed -i 's/a/x/' crlf.js", "sed -i 's/a/x/' \"$@\"", "F=${G:-lf.js}; sed -i s/a/x/ $F", "sed -i 's/a/x/' crl\\f.js"]) {
+    assert.strictEqual(barrado(c, d), true, 'devia barrar: ' + c);
+  }
+  assert.deepStrictEqual(fs.readFileSync(path.join(d, 'lf.js'), 'utf8'), 'a\nb\n', 'so le');
+});
+
+// D986: os limites e as formas menos comuns da leitura do `sed -i`, um caso para cada.
+test('D986: os limites da leitura do sed -i e as formas menos comuns dos alvos', () => {
+  const d = pasta('sed-limites');
+  const b = d.replace(/\\/g, '/');
+  for (const [n, t] of [['lf.js', 'a\n'], ['crlf.js', 'a\r\n'], ['[x].js', 'a\n'], ['a$b.js', 'a\n']]) fs.writeFileSync(path.join(d, n), t);
+  fs.mkdirSync(path.join(d, 'sub'));
+  const MAIOR = 8 * 1024 * 1024;
+  fs.writeFileSync(path.join(d, 'maior.txt'), Buffer.alloc(MAIOR, 'a'));
+  fs.writeFileSync(path.join(d, 'passou.txt'), Buffer.alloc(MAIOR + 1, 'a'));
+  const barrado = (c, cwd) => armadilhas.achar(c, 'Bash', 'win32', cwd || d).some((a) => a.tipo === 'sed-crlf');
+  const S = "sed -i 's/a/x/' ";
+  const nomes = (n) => 'for f in lf.js ' + Array.from({ length: n - 1 }, (_, i) => 'g' + i).join(' ') + '; do echo; done; ';
+  const passa = ['sed -i --expression=s/a/x/ lf.js', 'sed -i --expression s/a/x/ lf.js', 'sed -i --file=x.sed lf.js',
+    "sed -i --line-length 80 's/a/x/' lf.js", 'sed -i -f x.sed lf.js', S + 'maior.txt', nomes(60) + S + '$f', S + '"[x].js"',
+    S + "'a$b.js'", 'cd $X; ' + S + '"' + b + '/lf.js"', 'echo a >"fora.txt"; ' + S + 'lf.js', 'echo "a>b"; ' + S + 'lf.js',
+    'for f in lf.js nao-ha.js; do echo; done; ' + S + '$f'];
+  const doTemp = path.relative(os.tmpdir(), d).replace(/\\/g, '/');
+  if (!/^\.\.|:/.test(doTemp)) passa.push(S + '/tmp/' + doTemp + '/lf.js');
+  for (const c of passa) assert.strictEqual(barrado(c), false, 'devia passar: ' + c.slice(0, 80));
+  for (const c of [S + 'passou.txt', nomes(61) + S + '$f', nomes(60) + 'cd $f; ' + S + 'lf.js', 'cat crlf.js > //srv/c; ' + S + 'lf.js',
+    'cat crlf.js > /qq/x; ' + S + 'lf.js', 'cd $X; cat crlf.js > lf.js; ' + S + '"' + b + '/lf.js"', 'cat crlf.js a>lf.js; ' + S + 'lf.js',
+    'unix2dos lf.js in; ' + S + 'lf.js', 'for f in crlf.js lf.js; do echo; done; ' + S + '$f', 'cd -P sub && ' + S + 'lf.js',
+    "for f in lf.js 'a\0b'; do echo; done; " + S + '$f']) {
+    assert.strictEqual(barrado(c), true, 'devia barrar: ' + c.slice(0, 80));
+  }
+  // a variavel do ambiente fora da lista pode mudar ate o comando rodar
+  process.env.SWORN_T986 = 'lf.js';
+  try { assert.strictEqual(barrado(S + '$SWORN_T986'), true); } finally { delete process.env.SWORN_T986; }
+  // a pasta da chamada que nao e absoluta, ou de rede, nao se le
+  assert.strictEqual(barrado(S + 'lf.js', '//?/' + b), true, 'de rede');
+  const solta = path.relative(process.cwd(), d);
+  if (!path.isAbsolute(solta)) assert.strictEqual(barrado(S + 'lf.js', solta), true, 'relativa');
+});
+
+test('D986: a conferencia do sed -i nao passa de poucas vezes o custo de antes em comando hostil', () => {
+  const d = pasta('sed-hostil');
+  fs.writeFileSync(path.join(d, 'lf.js'), 'a\n');
+  for (const c of ['F=a; '.repeat(10000) + 'sed -i s/a/x/ $F', 'sed -i s/a/x/ ' + '$F'.repeat(20000),
+    'cd a; '.repeat(8000) + 'sed -i s/a/x/ lf.js', 'for f in ' + 'a '.repeat(25000) + '; do sed -i s/a/x/ $f; done']) {
+    const t0 = process.cpuUsage();
+    armadilhas.achar(c, 'Bash', 'win32', d);
+    assert.ok(comum.cpuDesde(t0) < 1500, 'lento: ' + c.slice(0, 20));
+  }
 });

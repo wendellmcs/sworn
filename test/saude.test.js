@@ -1572,3 +1572,174 @@ test('F5b r1: com duas conferencias da tela rodando, o motivo cita a mais recent
   assert.strictEqual(r.conferenciaRodando, true);
   assert.match(r.comandoDaConferenciaRodando, /--saida s2$/);
 });
+
+// D991: a prova declarada que nao e um dos comandos de teste conhecidos tambem se le dentro do stash.
+test('D991: a prova declarada dentro do stash nao conta; com "No local changes to save", conta', () => {
+  const ver = (comando, saida, prova, raiz) => comTranscript([edita('e', 'src/a.js'), res('e', 'ok'), cmd('a', comando), res('a', saida)],
+    (f) => saude.testesDoTranscript(f, prova || 'make check', false, raiz));
+  const C = 'git stash; make check; git stash pop';
+  assert.strictEqual(ver('make check', 'ok').provaPendente, false, 'controle');
+  assert.strictEqual(ver(C, 'ok').provaPendente, true, 'a prova viu o codigo de antes');
+  assert.strictEqual(ver('git stash && make check', 'ok').provaPendente, true, 'sem devolver');
+  assert.strictEqual(ver('git stash && npm test', 'ok', 'npm test').provaPendente, true, 'sem devolver, npm');
+  assert.strictEqual(ver(C + ' && make check', 'ok').provaPendente, false, 'a de fora conta');
+  assert.strictEqual(ver('git stash; make "a b"; git stash pop', 'ok', 'make "a b"').provaPendente, true, 'pedaco com aspas');
+  // nada foi guardado: a prova viu o codigo de agora
+  const nada = 'No local changes to save\nok\n';
+  const r = ver(C, nada);
+  assert.strictEqual(r.provaPendente, false, 'nada guardado');
+  assert.deepStrictEqual(r.ultimoTeste, { comando: C, falhou: false });
+  assert.strictEqual(ver('git stash; npm test; git stash pop', nada, 'npm test').provaPendente, false, 'nada guardado, npm');
+  const raiz = { raiz: process.cwd() };
+  assert.strictEqual(ver(C, 'No local changes to save\nℹ fail 2\n', null, raiz).provaVermelha, true, 'vermelha com nada guardado');
+  // em segundo plano, quem diz que nada foi guardado e o arquivo da saida
+  const arquivo = pathT.join(require('./lib/comum.js').pasta('stash-fundo'), 's.output');
+  const fundo = (texto) => {
+    fsT.writeFileSync(arquivo, texto);
+    return comTranscript([edita('e', 'src/a.js'), emFundo('b', C), lancado('b'), fimDoFundo('b', 'completed', 'x (exit code 0)', arquivo)],
+      (f) => saude.testesDoTranscript(f, 'make check')).provaPendente;
+  };
+  assert.strictEqual(fundo(nada), false);
+  assert.strictEqual(fundo('ok\n'), true);
+  // dois guardados e um aviso so: nao se sabe qual deles estava vazio
+  assert.strictEqual(ver('git stash; git stash pop; git stash; make check; git stash pop', nada).provaPendente, true, 'dois stash');
+  // a opcao que roda sem processo filho, e a prova dentro de outro shell
+  const semFilho = 'git stash; node --experimental-test-isolation=none --test; git stash pop';
+  assert.strictEqual(ver(semFilho, 'ok', 'node --test').provaPendente, true, 'sem isolamento');
+  assert.strictEqual(ver('git stash; bash -c "make check"; git stash pop', 'ok').provaPendente, true, 'dentro de outro shell');
+  // o lint da prova nao e rodada de teste: nao traz resumo, e nao conta na ordem deles
+  const LT = 'npm run lint && npm test';
+  const dois = 'git stash; ' + LT + '; git stash pop; ';
+  const lint = (c, saida) => ver(c, saida, LT).ultimoTeste.falhou;
+  assert.strictEqual(lint(dois + LT, 'ℹ fail 2\nℹ fail 0\n✖ failing tests:\n'), false, 'so o de antes falhou');
+  assert.strictEqual(lint(dois + LT, 'ℹ fail 0\nℹ fail 2\n✖ failing tests:\n'), true, 'o de agora falhou');
+  assert.strictEqual(lint('npm run lint; git stash; npm test; git stash pop; npm test', 'ℹ fail 2\nℹ fail 0\n✖ failing tests:\n'), true,
+    'o lint solto, fora do stash, pode ser o que falhou');
+  const SO_ANTES = 'ℹ fail 2\nℹ fail 0\n✖ failing tests:\n';
+  const TL = 'npm test && npm run lint';
+  assert.strictEqual(ver('git stash; ' + TL + '; git stash pop; ' + TL, SO_ANTES, TL).ultimoTeste.falhou, false, 'o lint no fim');
+  assert.strictEqual(lint(dois + 'npm run lint 2>&1 && npm test', SO_ANTES), false, 'o redirecionamento nao separa');
+  assert.strictEqual(lint(dois + 'npm run lint && echo ok; npm test', SO_ANTES), true, 'a cadeia do && acaba antes do teste');
+  assert.strictEqual(lint(dois + 'npm test && npm run lint; ls', SO_ANTES), true, 'a falha do lint some no comando seguinte');
+  const SI = 'node --import ./s.js --test-isolation=none --test';
+  assert.strictEqual(ver('git stash; ' + SI + '; git stash pop', 'ℹ fail 1\n✖ failing tests:\n', SI).ultimoTeste, null, 'a prova sem isolamento');
+  // a coerencia com nada guardado viu o codigo de agora
+  assert.strictEqual(ver('git stash; node --test c.js; git stash pop', nada, null,
+    { raiz: process.cwd(), coerencia: 'node --test c.js' }).coerenciaVerde, true, 'coerencia');
+});
+
+test('D988: evento sem id e funcao que falha nao derrubam a leitura nem escondem edicao', () => {
+  const semId = (l) => { const o = JSON.parse(typeof l === 'string' ? l : JSON.stringify(l)); for (const b of o.message.content) { delete b.id; delete b.tool_use_id; } return typeof l === 'string' ? JSON.stringify(o) : o; };
+  const ver = (linhas, opcoes) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, 'npm test', false, opcoes));
+  assert.strictEqual(ver([cmd('a', 'npm test'), res('a', '# fail 0'), semId(edita('e', 'src/a.js')),
+    semId(res('x', 'erro', true))]).provaPendente, true);
+  const r = ver([edita('e', 'src/a.js'), fimDoFundo('b', 'completed', 'x (exit code 0)', null)],
+    { provaLancada: () => { throw new Error('estado'); } });
+  assert.strictEqual(r.provaPendente, true);
+});
+
+// D988: a edicao negada (ou que falhou) nao mexeu no arquivo; contada, pedia a prova de novo.
+test('D988: a edicao negada ou que falhou nao deixa a prova pendente; a que rodou, deixa', () => {
+  const suite = [cmd('a', 'npm test'), res('a', '# fail 0')];
+  const ver = (linhas, opcoes) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, 'npm test', false, opcoes));
+  assert.strictEqual(ver(suite.concat([edita('e', 'src/a.js'), res('e', 'hook error: negado', true)])).provaPendente, false);
+  assert.strictEqual(ver(suite.concat([edita('e', 'src/a.js'), res('e', 'ok')])).provaPendente, true);
+  assert.strictEqual(ver(suite.concat([edita('e', 'src/a.js')])).provaPendente, true, 'sem resultado ainda');
+  assert.strictEqual(ver(suite.concat([edita('e', 'src/a.js'), res('e', 'ok'), edita('n', 'src/b.js'),
+    res('n', 'negado', true)])).provaPendente, true, 'a negada nao apaga a que rodou');
+  assert.strictEqual(ver(suite.concat([edita('l', 'src/a.js', 'Read')])).provaPendente, false, 'so ler o arquivo nao e editar');
+});
+
+// D988: a conversa compactada, ou longa, tira o lancamento da suite da cauda que o portao le; o aviso de fim fica.
+test('D988: o fim da prova lancada antes da cauda conta como prova, pelo id que a sessao guardou', () => {
+  const dir = require('./lib/comum.js').pasta('prova-de-antes');
+  const raiz = pathT.join(dir, 'projeto');
+  fsT.mkdirSync(raiz);
+  const PROVA = 'npm test';
+  const verde = pathT.join(dir, 'v.output');
+  const vermelha = pathT.join(dir, 'f.output');
+  fsT.writeFileSync(verde, '# pass 3\n# fail 0\n');
+  fsT.writeFileSync(vermelha, '# pass 1\n# fail 2\n');
+  const antes = [emFundo('b', PROVA), lancado('b')].concat(enchimentoAlemDaCauda());
+  const fim = (arquivo, status, id) => fimDoFundo(id || 'b', status || 'completed',
+    'Background command "suite" completed (exit code 0)', arquivo || verde);
+  const fora = edita('e', pathT.join(dir, 'auxiliar.js'));
+  const dentro = edita('d', pathT.join(raiz, 'a.js'));
+  const base = { raiz: raiz, mesmoCodigoDaProva: () => true, provaLancada: (id) => (id === 'b' ? PROVA : null) };
+  const ver = (linhas, mais) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, PROVA, false, Object.assign({}, base, mais)));
+  const r = ver(antes.concat([fora, fim()]));
+  assert.strictEqual(r.provaPendente, false, 'o arquivo de fora e perdoado');
+  assert.deepStrictEqual(r.ultimoTeste, { comando: PROVA, falhou: false });
+  assert.strictEqual(r.provaVermelha, false);
+  assert.strictEqual(ver(antes.concat([fim(), fora])).provaPendente, false);
+  // continua pendente: a edicao do projeto na cauda, o codigo mudado, o id que a sessao nao guardou, sem a funcao
+  assert.strictEqual(ver(antes.concat([dentro, fim()])).provaPendente, true, 'edicao do projeto');
+  assert.strictEqual(ver(antes.concat([fim(), dentro])).provaPendente, true, 'edicao do projeto depois do fim');
+  assert.strictEqual(ver(antes.concat([fora, fim()]), { mesmoCodigoDaProva: () => false }).provaPendente, true, 'codigo mudado');
+  assert.strictEqual(ver(antes.concat([fora, fim(null, null, 'x')])).provaPendente, true, 'outro id');
+  assert.strictEqual(ver(antes.concat([fora, fim()]), { provaLancada: undefined }).provaPendente, true, 'sem a funcao');
+  assert.strictEqual(ver(antes.concat([fora, fim()]), { provaLancada: () => 'ls' }).provaPendente, true, 'nao e a prova');
+  assert.strictEqual(ver(antes.concat([fora])).provaPendente, true, 'sem o fim nao e prova');
+  // a vermelha aparece como vermelha, e a parada tambem
+  assert.strictEqual(ver(antes.concat([fim(vermelha)])).provaVermelha, true);
+  assert.strictEqual(ver(antes.concat([fim(verde, 'killed')])).provaVermelha, true);
+  // a lancada na cauda manda na de antes, qualquer que termine por ultimo
+  const ids = [];
+  const anota = { mesmoCodigoDaProva: (id) => { ids.push(id); return true; } };
+  ver(antes.concat([emFundo('c', PROVA), lancado('c'), fim(null, null, 'c'), fim(), fora]), anota);
+  ver(antes.concat([fim(), emFundo('c', PROVA), lancado('c'), fim(null, null, 'c'), fora]), anota);
+  assert.deepStrictEqual(ids, ['c', 'c']);
+  // o comando que a cauda mostra, e nao e a prova, nao vira prova pelo id
+  assert.strictEqual(ver([emFundo('b', 'ls'), lancado('b'), fim(), fora]).provaPendente, true, 'a chamada esta na cauda');
+});
+
+// D991: entre `git stash` e `git stash pop` o codigo e o de antes: o vermelho dali e a prova de que o teste ve o defeito.
+test('D991: o teste rodado com o trabalho guardado no stash nao diz o estado do codigo', () => {
+  const ver = (linhas, opcoes) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, 'npm test', false, opcoes));
+  const um = (comando, saida, erro) => ver([cmd('a', comando), res('a', saida, erro)]).ultimoTeste;
+  const T = 'node --test test/a.test.js';
+  const P = 'git stash pop -q';
+  const VERDE = 'ℹ pass 3\nℹ fail 0\n';
+  const VERMELHA = 'ℹ pass 1\nℹ fail 2\n✖ failing tests:\n';
+  const antes = [cmd('v', T), res('v', VERDE)];
+  // tudo dentro do stash: vale o teste de antes, verde ou vermelho
+  ['git stash', 'git stash -q -- a.js', 'git stash push -q a.js', 'git stash save x'].forEach(function (g) {
+    const c = g + ' && ' + T + '; ' + P;
+    assert.deepStrictEqual(ver(antes.concat([cmd('a', c), res('a', VERMELHA)])).ultimoTeste, { comando: T, falhou: false }, g);
+    assert.strictEqual(um(c, VERDE), null, g + ' verde');
+  });
+  assert.strictEqual(um('cd x\ngit stash\n' + T + '\ngit stash apply', VERMELHA), null, 'uma linha por comando');
+  // dentro e fora: so o de fora conta, na ordem em que a saida traz os resumos
+  const misto = T + ' | tail -8; git stash -q && ' + T + ' 2>&1 | grep -E "^x|(fail)"; ' + P;
+  const depois = 'git stash -q && ' + T + '; ' + P + ' && ' + T;
+  assert.deepStrictEqual(um(misto, VERDE + VERMELHA), { comando: misto, falhou: false });
+  assert.deepStrictEqual(um(depois, VERMELHA + VERDE), { comando: depois, falhou: false });
+  assert.deepStrictEqual(um(depois, '# fail 2\n# fail 0\n'), { comando: depois, falhou: false }, 'resumo do TAP');
+  assert.strictEqual(um(misto, VERMELHA + VERDE).falhou, true, 'o de fora vermelho');
+  assert.strictEqual(um(depois, VERDE + VERMELHA).falhou, true, 'o de depois vermelho');
+  assert.strictEqual(um(depois, '# fail 0\n# fail 1\n').falhou, true, 'uma falha so ja conta');
+  assert.strictEqual(um(misto, VERMELHA).falhou, true, 'falta o resumo de um');
+  assert.strictEqual(um(misto, VERDE + VERMELHA + VERDE).falhou, true, 'resumo a mais');
+  assert.strictEqual(um(misto, 'Exit code 1\n' + VERDE + VERMELHA, true).falhou, true, 'o codigo de saida manda');
+  // segue vermelho: o trabalho que ficou guardado, o stash que nao guardou nada, o so citado e o teste de antes dele
+  // sem devolver no mesmo comando, o codigo guardado tambem e o de antes: nem verde nem vermelho contam
+  assert.strictEqual(um('git stash; ' + T, VERMELHA), null, 'sem devolver');
+  assert.strictEqual(um('git stash && npm test', VERDE), null, 'sem devolver, verde');
+  assert.strictEqual(um(T + '; git stash', VERMELHA).falhou, true, 'guardado depois do teste');
+  assert.strictEqual(um('git stash; ' + T + '; ' + P, 'No local changes to save\n' + VERMELHA).falhou, true, 'nada guardado');
+  assert.strictEqual(um('echo "; git stash"; ' + T + '; ' + P, VERMELHA).falhou, true, 'entre aspas');
+  assert.strictEqual(um('git stash list; ' + T + '; ' + P, VERMELHA).falhou, true, 'so lista');
+  assert.strictEqual(um(T + '; git stash; ls; ' + P, VERMELHA).falhou, true, 'nenhum teste dentro');
+  assert.strictEqual(um('git stash; ls; ' + P + '; ' + T, VERMELHA).falhou, true, 'teste depois');
+  // a prova rodada com o trabalho guardado nao prova nada; a de fora prova
+  const e = edita('e', 'src/a.js');
+  const prova = (c) => ver([e, cmd('a', c), res('a', VERDE)]).provaPendente;
+  assert.strictEqual(prova('git stash; npm test; ' + P), true);
+  assert.strictEqual(prova('git stash; ls; ' + P + '; npm test'), false);
+  assert.strictEqual(prova('git stash; npm test; ' + P + '; npm test'), false);
+  assert.strictEqual(prova('npm test; git stash; npm test; ' + P), false);
+  // em segundo plano, o aviso de fim segue a mesma regra
+  const fundo = ver(antes.concat([emFundo('b', 'git stash; ' + T + '; ' + P), lancado('b'),
+    fimDoFundo('b', 'completed', 'Background command "x" completed (exit code 0)', null)]));
+  assert.deepStrictEqual(fundo.ultimoTeste, { comando: T, falhou: false });
+});

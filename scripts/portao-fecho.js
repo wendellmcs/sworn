@@ -370,6 +370,37 @@ function paradaSemAlegacao(msg) {
 }
 const PARADA_COM_PEDIDO = /^[ \t>*_-]*(?:preciso do dono|espero|need the owner|waiting on)[ \t]*:[ \t]*\S/im;
 
+// D998: a espera que nao e de algo rodando - nada, o dono, ou a resposta de gente (ai o trabalho acabou, e a prova e
+// devida). A resposta de algo que roda ("a resposta do inspetor", "o ok da suite") e espera de verdade.
+const GENTE = 'don[oa]|owner|usu[a\u00e1]ri[oa]|user|voc[e\u00ea]|you';
+const DONO = '(?:' + GENTE + '|your|seu|sua|nada|ningu[e\u00e9]m|nenhum[a]?|nothing|none)(?![\\p{L}\\p{N}_])';
+const ALGO_QUE_RODA = '(?:sub)?(?:agent|inspe[ct]|revisor|reviewer|refut|su[i\u00ed]te|test|prova|build|compila|pipeline|' +
+  'script|comando|command|job|ci(?![\\p{L}\\p{N}_]))';
+// o comeco repetido ("que voce", "for the user") e o que vem de gente ("o retorno do dono") contam; "a suite do
+// usuario" roda, e nao e espera por gente. Quem age vem tambem por "pelo dono" ("a revisao do PR pelo dono"); o que
+// a pessoa so pediu ou lancou ("a carga pedida pelo dono") roda sem ela
+const SO_PEDIU = '(?:pedid|solicitad|iniciad|lan[c\u00e7]ad|disparad|request|start|launch|trigger)\\p{L}*\\s+';
+const ESPERA_SEM_FUNDO = new RegExp('^(?:(?:que|por|for|the|uma?|(?:pel)?[oa]s?)\\s+){0,3}(?:' + DONO +
+  '|(?:sim|ok|aceite|aval|resposta|decis[a\u00e3]o|escolha|aprova[c\u00e7][a\u00e3]o|confirma[c\u00e7][a\u00e3]o|' +
+  'autoriza[c\u00e7][a\u00e3]o|yes|go-ahead|answer|approval|confirmation|decision|reply)(?![\\p{L}\\p{N}_])' +
+  '(?!\\s+(?:d[oae]s?|of|from)\\s+(?:the\\s+)?(?!' + DONO + ')(?:\\S+\\s+){0,2}' + ALGO_QUE_RODA + ')' +
+  '|(?!(?:\\S+\\s+)?' + ALGO_QUE_RODA + ')\\S+(?:\\s+\\S+)?\\s+(?:d[oae]s?|of|from)\\s+(?:the\\s+)?' +
+  '(?:' + GENTE + ')(?![\\p{L}\\p{N}_-])' +
+  '|(?:(?!' + ALGO_QUE_RODA + ')\\S+\\s+){1,6}(?<!' + SO_PEDIU + ')(?:pel[oa]s?|by|por\\s+parte\\s+d[oae]s?)\\s+' +
+  '(?:the\\s+)?(?:' + GENTE + ')(?![\\p{L}\\p{N}_-]))', 'iu');
+/** D998: a resposta declara, fora dos blocos, que espera algo que ainda roda ("Espero: <o que>", com o que na linha ou
+ *  logo abaixo). "Preciso do dono:" e a espera do dono nao contam. */
+function esperaAlgoRodando(msg) {
+  const linhas = evidencia.semBlocos(msg).split(/\r?\n/);
+  return linhas.some(function (l, i) {
+    if (!ESPERA_DECLARADA.test(l)) return false;
+    const oQue = [l.replace(ESPERA_DECLARADA, ''), linhas[i + 1] || ''].map(function (x) {
+      return x.replace(/^[^\p{L}\p{N}]+/u, ''); // so pontuacao nao diz o que se espera
+    }).find(Boolean);
+    return Boolean(oQue) && !ESPERA_SEM_FUNDO.test(oQue);
+  });
+}
+
 function paradaSemDono(e, s, projeto, cwd) {
   if (!s.trabalhoReal || e.agent_id) return null;
   if (!require('./lib/continuo.js').ativo(projeto)) return null;
@@ -591,17 +622,20 @@ function semAvisoDeDegradada(e, s, projeto) {
 /** D634: o motivo quando a prova existe mas o resultado dela nao sustenta a alegacao - o bloco colado mostra falha
  *  (7a), o ultimo teste rodado na sessao falhou (7b) ou a provaDePronto nao rodou depois da ultima edicao de codigo
  *  (8). Declarar o que nao rodou, ou que a falha segue, libera. O transcript so e lido quando ha alegacao. D785: com
- *  provaDePronto e codigo editado no turno, quem cobra antes e o laco da prova (cobrarOuRodarProva), sem a ressalva. */
-function motivoDoResultado(e, projeto, s) {
+ *  provaDePronto e codigo editado no turno, quem cobra antes e o laco da prova (cobrarOuRodarProva), sem a ressalva.
+ *  `soFalha` (D998) devolve so a falha conhecida, nao a prova que falta ou ainda roda, e nao pede a alegacao nem aceita
+ *  a ressalva: a causa dada por achada e o bloco inventado ao lado de "um teste falha" tambem chegam aqui. */
+function motivoDoResultado(e, projeto, s, soFalha) {
   const msg = e.last_assistant_message;
   if (evidencia.deveBloquearPorFalha(msg)) return evidencia.MOTIVO_FALHA;
-  if (!evidencia.analisar(msg).alegaSucesso || evidencia.declaraRessalva(msg)) return null;
+  if (!soFalha && (!evidencia.analisar(msg).alegaSucesso || evidencia.declaraRessalva(msg))) return null;
   const prova = provaDe(projeto);
   const t = comProvaDoGancho(e, s, lerTranscript(e, prova, projeto), prova);
   if (!t) return null;
   // R2b: a conferencia da tela que saiu 1 barra o pronto ate uma que saia 0, mesmo com outro teste verde depois.
   if (t.ultimaConferencia && t.ultimaConferencia.falhou) return evidencia.motivoConferenciaVermelha(t.ultimaConferencia.comando);
   if (t.ultimoTeste && t.ultimoTeste.falhou) return evidencia.motivoTesteVermelho(t.ultimoTeste.comando);
+  if (soFalha) return null;
   if (t.provaRodando) return evidencia.motivoProvaRodando(projeto.provaDePronto);
   if (t.conferenciaRodando) return evidencia.motivoConferenciaRodando(t.comandoDaConferenciaRodando);
   if (t.provaPendente) return evidencia.motivoProvaNaoRodou(projeto.provaDePronto);
@@ -647,9 +681,10 @@ function lerTranscript(e, prova, projeto) {
     const raiz = config.raizDoProjeto(e.cwd);
     const coerencia = coerenciaDe(projeto);
     // D875: a edicao fora do projeto depois da prova so a pede de novo se o codigo do repositorio mudou desde ela
-    const mesmo = require('./lib/impressao-codigo.js').mesmoCodigoDesde(e.session_id, raiz);
+    const impressao = require('./lib/impressao-codigo.js');
     const t = saude.testesDoTranscript(e.transcript_path, saude.provasEquivalentes(prova, raiz), true,
-      { raiz: raiz, coerencia: coerencia || null, mesmoCodigoDaProva: mesmo });
+      { raiz: raiz, coerencia: coerencia || null, mesmoCodigoDaProva: impressao.mesmoCodigoDesde(e.session_id, raiz),
+        provaLancada: impressao.provaLancadaEm(e.session_id) });
     // A suite inteira vermelha antes das edicoes de agora nao se apaga com a prova focada delas. F1c: com o grupo de
     // coerencia declarado, ele tambem tem de ter rodado verde depois da ultima edicao.
     const focada = Boolean(t && projeto && projeto.provaPorArquivoTocado === true && t.provaPendente && t.provaFocada &&
@@ -747,9 +782,11 @@ function cobrarOuRodarProva(e, s, projeto) {
   if (!t) return null;
   // F3b (D828): a parada declarada ("Espero:" ou "Preciso do dono:") que nao afirma sucesso nao paga a prova so
   // pendente: esperando um agente ou o dono, o turno nao diz que o codigo esta pronto (a prova volta a ser cobrada no
-  // turno que disser). O teste vermelho conhecido segue cobrado.
+  // turno que disser). O teste vermelho conhecido segue cobrado. D998: esperando algo que roda, nem a que afirma paga
+  // aqui; o resultado parcial sem prova sai com um aviso (o bloco do Stop).
   const vermelhoConhecido = t.ultimoTeste !== null && t.ultimoTeste.falhou;
-  if (!vermelhoConhecido && paradaSemAlegacao(e.last_assistant_message)) return null;
+  if (!vermelhoConhecido && (paradaSemAlegacao(e.last_assistant_message) ||
+    esperaAlgoRodando(e.last_assistant_message))) return null;
   const g = rodarProvaNoGancho(e, s, prova, t);
   if (g && g.passou) return null;
   if (g && typeof g.cauda === 'string') {
@@ -772,6 +809,32 @@ function cobrarOuRodarProva(e, s, projeto) {
     vermelho && t.ultimoTeste.barradoPeloSandbox === true) + (vermelho ? '' : caminhoDaProvaFocada(projeto)) + aviso;
 }
 
+/** D998: o aviso ao dono no lugar do bloqueio; `falta` diz o que a resposta nao provou. */
+function avisoNaEspera(falta) {
+  return 'sworn: a resposta ' + falta + ' e diz que ainda espera algo rodar. Por ora e so um aviso: leia como parcial. ' +
+    'No fim do trabalho, a prova volta a ser cobrada.';
+}
+
+/** A prova que falta a resposta, por tipo, e o `aviso` que entra no lugar do bloqueio (D998) quando ela declara que
+ *  espera algo que roda e nenhuma falha e conhecida; sem isso, null. O laco da prova ja cobrou por ela. */
+function provaQueFalta(e, s, projeto, doLaco) {
+  const msg = e.last_assistant_message;
+  // D794: a alegacao sem bloco tem a prova que o gancho rodou (sem edicao depois dela): nao falta evidencia.
+  const semEvidencia = !doLaco && evidencia.deveBloquear(msg) && !provaDoGanchoVale(e, s, projeto);
+  // P04 (C1): a causa dada por achada sem o defeito reproduzido; mesmo balde da falta de bloco.
+  const semReproducao = !doLaco && !semEvidencia && evidencia.deveBloquearPorCausa(msg);
+  // D634: se a falta de bloco nao barrou, o resultado da prova; conta no mesmo balde (a evidencia nao sustenta a alegacao).
+  const semResultado = doLaco || semEvidencia || semReproducao ? null : motivoDoResultado(e, projeto, s);
+  // H6a (D891): o bloco colado que nao aparece em nenhuma saida de ferramenta da sessao; mesmo balde da falta de
+  // bloco. Depois do resultado: o teste vermelho diz mais que o bloco sem recibo.
+  const semRecibo = !doLaco && !semEvidencia && !semReproducao && !semResultado && blocoSemRecibo(e, s, projeto);
+  const falta = Boolean(semEvidencia || semReproducao || semResultado || semRecibo);
+  const soAvisa = falta && esperaAlgoRodando(msg) && !motivoDoResultado(e, projeto, s, true);
+  return { semEvidencia, semReproducao, semResultado, falta,
+    aviso: soAvisa ? avisoNaEspera(semReproducao ? 'da uma causa por achada sem o defeito reproduzido'
+      : semRecibo ? 'traz um bloco colado que nao apareceu em nenhuma ferramenta' : 'conta um resultado sem a prova') : null };
+}
+
 /** Um bloqueio por turno, com os motivos que o turno juntou - o do subitem aberto OU o da
  *  evidencia (o subitem sai antes de a evidencia ser olhada), mais o do handoff: o segundo Stop
  *  chega com stop_hook_active e libera, e um motivo deixado para depois nunca seria cobrado.
@@ -792,10 +855,13 @@ io.blindar(function () {
     // Ja bloqueou neste turno, ou o harness avisa que estamos em laco: encerra. D785 (2.1): menos o laco da prova, que
     // barra de novo pelo contador dele; o resto do turno ja foi cobrado.
     if (s.bloqueouNesteTurno || e.stop_hook_active === true) {
-      const doLaco = s.editouCodigo
-        ? cobrarOuRodarProva(e, s, config.carregarProjeto(config.raizDoProjeto(e.cwd))) : null;
-      return doLaco ? barrar(e, s, [doLaco], false)
-        : encerrarOuSeguir(e, s, config.carregarProjeto(config.raizDoProjeto(e.cwd)));
+      const projeto = config.carregarProjeto(config.raizDoProjeto(e.cwd));
+      const doLaco = s.editouCodigo ? cobrarOuRodarProva(e, s, projeto) : null;
+      if (doLaco) return barrar(e, s, [doLaco], false);
+      // D998: a volta que diz que espera tambem sai com o aviso de que e parcial
+      const avisa = s.trabalhoReal && projetoLib.travasDe(projeto).fecho !== false &&
+        esperaAlgoRodando(e.last_assistant_message);
+      return encerrarOuSeguir(e, s, projeto, avisa ? provaQueFalta(e, s, projeto, null).aviso : null);
     }
 
     // D694 (T3 da escada): o pedido de escalada sem despacho entra no bloqueio do turno com ou sem trabalho e com a
@@ -911,41 +977,36 @@ io.blindar(function () {
 
     // D785 (2.1): o laco da prova cobra antes, e no lugar, da falta de bloco e do resultado (conta o balde ele mesmo).
     const doLaco = cobrarOuRodarProva(e, s, projeto);
-    // D794: a alegacao sem bloco tem a prova que o gancho rodou (sem edicao depois dela): nao falta evidencia.
-    const semEvidencia = !doLaco && evidencia.deveBloquear(e.last_assistant_message) && !provaDoGanchoVale(e, s, projeto);
-    // P04 (C1): a causa dada por achada sem o defeito reproduzido; mesmo balde da falta de bloco.
-    const semReproducao = !doLaco && !semEvidencia && evidencia.deveBloquearPorCausa(e.last_assistant_message);
-    // D634: se a falta de bloco nao barrou, o resultado da prova; conta no mesmo balde (a evidencia nao sustenta a alegacao).
-    const semResultado = doLaco || semEvidencia || semReproducao ? null : motivoDoResultado(e, projeto, s);
-    // H6a (D891): o bloco colado que nao aparece em nenhuma saida de ferramenta da sessao; mesmo balde da falta de
-    // bloco. Depois do resultado: o teste vermelho diz mais que o bloco sem recibo.
-    const semRecibo = !doLaco && !semEvidencia && !semReproducao && !semResultado && blocoSemRecibo(e, s, projeto);
+    const prova = provaQueFalta(e, s, projeto, doLaco);
+    const barraPelaProva = prova.falta && !prova.aviso;
     // H6f (15.9): o teste editado sem um vermelho depois; balde proprio. A linha "SEM VERMELHO:" libera e limpa a lista.
     const vermelhoAntes = require('./lib/vermelho-antes.js');
     if (vermelhoAntes.declarou(e.last_assistant_message) && s.testesSemVermelho !== undefined) s.testesSemVermelho = [];
-    const semVermelho = !doLaco && !semEvidencia && !semReproducao && !semResultado && !semRecibo &&
+    const semVermelho = !doLaco && !barraPelaProva &&
       vermelhoAntes.motivoDoFecho(s.testesSemVermelho, e.last_assistant_message, projeto, cwd);
-    const nada = !doLaco && !semEvidencia && !semRecibo && !semReproducao && !semResultado && !semVermelho &&
-      !semPrompt && !doTurno.length;
+    const nada = !doLaco && !barraPelaProva && !semVermelho && !semPrompt && !doTurno.length;
     // Item 10 do radar (D943): o "corrigido" que descreve um contorno vai ao dono junto do aviso do plano; nao barra.
     const contorno = evidencia.avisoDeContorno(e.last_assistant_message);
-    if (nada) return encerrarOuSeguir(e, s, projeto, [planoIlegivel, contorno].filter(Boolean).join('\n\n') || null);
+    if (nada) return encerrarOuSeguir(e, s, projeto,
+      [planoIlegivel, contorno, prova.aviso].filter(Boolean).join('\n\n') || null);
 
     const motivos = [];
     if (planoIlegivel) motivos.push(planoIlegivel);
     if (doLaco) motivos.push(doLaco);
-    else if (semEvidencia || semRecibo || semReproducao || semResultado) {
+    else if (barraPelaProva) {
       s.contadores = s.contadores || {};
       s.contadores.fecho_sem_evidencia = (s.contadores.fecho_sem_evidencia || 0) + 1;
-      motivos.push(semEvidencia ? evidencia.MOTIVO : semReproducao ? evidencia.MOTIVO_CAUSA
-        : semResultado || evidencia.MOTIVO_SEM_RECIBO);
+      motivos.push(prova.semEvidencia ? evidencia.MOTIVO : prova.semReproducao ? evidencia.MOTIVO_CAUSA
+        : prova.semResultado || evidencia.MOTIVO_SEM_RECIBO);
     } else if (semVermelho) {
       s.contadores = s.contadores || {};
       s.contadores.teste_sem_vermelho = (s.contadores.teste_sem_vermelho || 0) + 1;
       motivos.push(semVermelho);
     }
-    // revisao s380 (P2): barrado por outro motivo, o aviso do contorno vai junto, senao some com a resposta refeita
+    // revisao s380 (P2): barrado por outro motivo, o aviso do contorno e o da espera vao junto, senao somem com a
+    // resposta refeita
     if (contorno) motivos.push(contorno);
+    if (prova.aviso) motivos.push(prova.aviso);
     barrar(e, s, motivos.concat(doTurno), semPrompt);
   });
 });

@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const escopoLib = require('./escopo.js');
+const noProjeto = require('./caminho.js');
 const { semBom } = require('./texto.js');
 
 // D660: o plano em ingles conta igual - Task = Tarefa aqui; Step/Stage = Etapa, Wave = Onda, Phase = Fase no RE_ITEM.
@@ -321,6 +322,7 @@ function abrir(cwd, arquivoDoPlano, sessionId) {
   // Plano 082 (p7-16): o erro do disco (EACCES, ENOSPC, pasta que e arquivo) sobe com o arquivo e o que fazer, sem stack.
   // Plano 083 (p3-14): com acento e a causa em palavras (o --abrir e comando, nao aviso de gancho: fora da R5).
   try {
+    noProjeto.paraGravar(cwd, ATIVO);
     fs.mkdirSync(path.dirname(alvo), { recursive: true });
     fs.writeFileSync(alvo, JSON.stringify(dado, null, 2) + '\n', 'utf8');
   } catch (e) {
@@ -334,7 +336,8 @@ function abrir(cwd, arquivoDoPlano, sessionId) {
 const CAUSA_DO_DISCO = {
   EACCES: 'sem permissão', EPERM: 'sem permissão', ENOSPC: 'disco cheio', EROFS: 'o disco só permite leitura',
   ENOENT: 'o arquivo ou a pasta não existe', EISDIR: 'o caminho é uma pasta, não um arquivo',
-  ENOTDIR: 'um arquivo ocupa o lugar de uma pasta no caminho', EEXIST: 'um arquivo ocupa o lugar de uma pasta no caminho'
+  ENOTDIR: 'um arquivo ocupa o lugar de uma pasta no caminho', EEXIST: 'um arquivo ocupa o lugar de uma pasta no caminho',
+  ELINKFORA: 'o caminho passa por um link que leva para fora do projeto e pode ter vindo no repositório'
 };
 
 function causaDoDisco(e) {
@@ -873,11 +876,11 @@ function linhaDoPlano(ativo, tarefas) {
   const semCaixas = resumo.semCaixas;
   const partes = ['plano ' + nomeCurto(ativo)];
   if (p) {
-    const titulo = umaLinha(p.titulo);
+    const titulo = limpo(p.titulo);
     // Plano 083 (p3-2): o corte nao parte um emoji (par substituto) ao meio - recua um se cairia entre os dois.
     let corte = TITULO_NA_LINHA - 3;
     if (/[\uD800-\uDBFF]/.test(titulo.charAt(corte - 1))) corte--;
-    partes.push(conta, 'próxima: ' + umaLinha(p.tipo) + ' ' + umaLinha(p.id) + (titulo ? ' — ' +
+    partes.push(conta, 'próxima: ' + limpo(p.tipo) + ' ' + limpo(p.id) + (titulo ? ' — ' +
       (titulo.length > TITULO_NA_LINHA ? titulo.slice(0, corte) + '...' : titulo) : ''));
   } else if (semCaixas) {
     partes.push(conta, semCaixas + ' sem caixas, confira à mão');

@@ -17,11 +17,22 @@ const path = require('node:path');
 const textoLib = require('./texto.js');
 const escopoLib = require('./escopo.js');
 const vigia = require('./vigia-local.js');
+const caminho = require('./caminho.js');
 
 const VELHA = 'esquadro';
 const NOVA = 'sworn';
 const MARCA = 'migracao-avisada.json';
 const RE_SEGMENTO = /(\.claude[\\/])esquadro(?=[\\/])/g;
+
+/** P3.2: um link que veio no clone, em `rel` ou dentro dela, leva para fora? Mudada de nome, a pasta deixaria de ser
+ *  a que o git conhece, e o link passaria por um do dono. Lanca no que nao se le. */
+function temLinkParaFora(base, rel) {
+  if (caminho.linkLevaParaFora(base, rel)) return true;
+  return fs.readdirSync(path.join(base, rel), { withFileTypes: true }).some(function (d) {
+    if (d.isDirectory()) return temLinkParaFora(base, rel + '/' + d.name);
+    return d.isSymbolicLink() && caminho.linkLevaParaFora(base, rel + '/' + d.name);
+  });
+}
 
 function ehPasta(p) {
   try { return fs.statSync(p).isDirectory(); } catch (e) { return false; }
@@ -78,9 +89,11 @@ function trocarReferencias(arquivo) {
 
 /**
  * Leva <base>/.claude/esquadro/ para <base>/.claude/sworn/. `rotulo` e como a pasta aparece na mensagem ('.claude/'
- * ou '~/.claude/'), `onde` completa a frase. `depois(nova)` roda so se moveu e devolve o complemento da mensagem.
+ * ou '~/.claude/'), `onde` completa a frase. `depois(nova)` roda so se moveu e devolve o complemento da mensagem; a
+ * home vem sem ele e sem a conferencia do link: nao veio de um clone, e o link dali e do dono (P3.2).
  */
 function mover(base, rotulo, onde, depois) {
+  const daCasa = !depois;
   const velha = path.join(base, '.claude', VELHA);
   const nova = path.join(base, '.claude', NOVA);
   if (!ehPasta(velha)) return null;
@@ -89,11 +102,20 @@ function mover(base, rotulo, onde, depois) {
   if (fs.existsSync(nova)) {
     const marca = path.join(nova, MARCA);
     if (fs.existsSync(marca)) return null;
-    try { fs.writeFileSync(marca, JSON.stringify({ avisadoEm: new Date().toISOString() }) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ }
+    let marcou = true;
+    try {
+      if (!daCasa) caminho.paraGravar(base, '.claude/' + NOVA + '/' + MARCA);
+      fs.writeFileSync(marca, JSON.stringify({ avisadoEm: new Date().toISOString() }) + '\n', 'utf8');
+    } catch (e) { marcou = false; }
     return 'sworn: achei a pasta antiga ' + de + ' e a nova ' + para + ' juntas' + onde + ': nao mexi em nenhuma. ' +
-      'O sworn le so a nova; leve a mao o que ainda servir da antiga. Este aviso sai uma vez so.';
+      'O sworn le so a nova; leve a mao o que ainda servir da antiga. ' +
+      (marcou ? 'Este aviso sai uma vez so.' : 'Este aviso volta na proxima sessao: nao consegui gravar a marca dele.');
   }
   try {
+    if (!daCasa && temLinkParaFora(base, '.claude/' + VELHA)) {
+      return 'sworn: nao levei ' + de + ' para ' + para + onde + ': ha ali um link que leva para fora do projeto e ' +
+        'pode ter vindo no repositorio. Confira a pasta e leve a mao o que for seu.';
+    }
     fs.renameSync(velha, nova);
   } catch (e) {
     return 'sworn: nao consegui levar ' + de + ' para ' + para + onde + ' (' +

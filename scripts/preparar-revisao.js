@@ -527,6 +527,16 @@ if (telaDepois) {
 // A3-12b: a base com o id de antes que ocupa o nome de outro arquivo (a__b.js antigo na pasta de a/b.js) vai para o id
 // novo do arquivo dela antes da escolha, depois de toda conferencia que para sem gravar. O rename que falha para aqui:
 // seguir poria as rondas de um arquivo na conta do outro.
+// P3.2: antes de mover ou gravar o que for, a pasta da revisao nao pode levar para fora por um link do clone
+// (as duas bases, a do id novo e a do de antes: mudado de nome, o link deixaria de ser o que o git conhece)
+const basesPossiveis = formatoAntigo ? [''] : [cegar.idDoArquivo(rel), cegar.idDeAntes(rel) || ''];
+const pastaComLink = basesPossiveis.map(function (id) { return '.claude/sworn/revisao/' + id; })
+  .find(function (pasta) { return caminho.linkLevaParaFora(cwd, pasta); });
+if (pastaComLink) {
+  process.stdout.write('ERRO: ' + pastaComLink + ' passa por um link que leva para fora do projeto e pode ter vindo no ' +
+    'repositorio. Nada foi gravado. Tire o link e rode de novo.\n');
+  process.exit(1);
+}
 const movida = formatoAntigo ? null : cegar.migrarBaseAntiga(revisao, rel);
 if (movida && movida.erro) {
   process.stdout.write('ERRO: a revisao em ' + path.relative(cwd, movida.de).replace(/\\/g, '/') + ' usa o nome antigo da pasta e ' +
@@ -682,6 +692,7 @@ if (!conferenciaPedida && (fechadaAntes || abertaVencida())) {
   for (let k = 2; fs.existsSync(destino); k++) destino = path.join(pai, carimbo + '-' + k);
   const faltavam = pastasQueFaltam(pai);
   try {
+    caminho.paraGravar(cwd, path.relative(cwd, pai));
     fs.mkdirSync(pai, { recursive: true });
     fs.renameSync(base, destino);
     arquivada = destino;
@@ -699,8 +710,8 @@ if (!conferenciaPedida && (fechadaAntes || abertaVencida())) {
         ? ' ficou aberta e o arquivo ganhou commit depois dela, mas nao consegui arquivar '
         : ' ja esta fechada (fechada.json) e nao consegui arquivar ') +
         path.relative(cwd, base).replace(/\\/g, '/') + ' em ' + path.relative(cwd, destino).replace(/\\/g, '/') +
-        ' (causa: ' + textoLib.causaDoErro(e) + '). Nada foi gravado. Feche o que estiver usando essa pasta e ' +
-        'rode de novo.\n');
+        ' (causa: ' + textoLib.causaDoErro(e) + '). Nada foi gravado. ' + (e && e.code === 'ELINKFORA' ? 'Tire o link'
+        : 'Feche o que estiver usando essa pasta') + ' e rode de novo.\n');
       process.exit(1);
     }
   }
@@ -877,6 +888,7 @@ let designMd = null;
 let detectorJson = null;
 let inventarioJson = null;
 try {
+  caminho.paraGravar(cwd, path.relative(cwd, dir)); // a pasta de numero que e link nao conta como ronda: seria esta
   fs.mkdirSync(dir, { recursive: true });
   criada = true;
   // H6e3: na ronda 1 da base nova, ao lado do mapa.json; o inspetor nao o recebe. Logo depois do mkdir: a ronda que
@@ -976,8 +988,9 @@ try {
       : 'rode de novo com --refazer, que a poe de lado sem apagar nada.') + ondeFoi + '\n');
   } else {
     process.stdout.write('ERRO: nao consegui criar a pasta da ronda ' + dirRel + ' (causa: ' + causa + '). ' +
-      (arquivada || refeita ? 'A ronda nova nao foi gravada.' : 'Nada foi gravado.') + ' Confira se ' +
-      '.claude/sworn/revisao, e cada pasta do caminho ate ela, e uma pasta e nao um arquivo, e rode de novo.' + ondeFoi + '\n');
+      (arquivada || refeita ? 'A ronda nova nao foi gravada.' : 'Nada foi gravado.') +
+      (e && e.code === 'ELINKFORA' ? ' Tire o link' : ' Confira se .claude/sworn/revisao, e cada pasta do caminho ate ' +
+      'ela, e uma pasta e nao um arquivo,') + ' e rode de novo.' + ondeFoi + '\n');
   }
   process.exit(1);
 }
@@ -1055,12 +1068,6 @@ if (recorte) {
     aviso += ' Ficaram sem as linhas a mostra, pelo teto de ' + contratoLib.TETO_EXTRAS + ' linhas a mais por lado: ' +
       contrato.cortadosDoProprio.join(', ') + '.';
   }
-}
-// H9-14 (D851): com a chave gravidade ligada, o teto de bagatelas vai ao briefing; a apuracao corta o que passar dele
-const gravidadeLigada = require('./lib/projeto.js').gravidade(projetoCfg);
-if (gravidadeLigada) {
-  aviso += ' A chave gravidade do projeto.json esta ligada: o briefing pede no maximo ' +
-    gravidadeLigada.bagatelasPorRonda + ' achado(s) de melhoria por inspetor.';
 }
 if (novo) {
   aviso += ' E arquivo novo: um dos lados e vazio, entao nao ha lado escondido; julgue o lado cheio pelo que ele e, ' +
@@ -1254,7 +1261,6 @@ try {
         vereditos: path.join(pasta, 'vereditos'), contrato: saida.contrato, regua: regua, referencia: saida.referencia,
         design: designMd, pedido: pedido, trecho: saida.trecho, novo: novo, identico: identico,
         fotos: saida.fotos ? { A: fotoDe('A'), B: fotoDe('B') } : null,
-        melhorias: gravidadeLigada ? gravidadeLigada.bagatelasPorRonda : 0,
         ronda: n, abertos: abertosDaAnterior, mudou: linhasDoConserto, estreias: estreias,
         conferencia: conferenciaPedida ? conferenciaPedida.abertos : null,
         ladoNovo: r.mapa.A === 'trabalho' ? 'A' : 'B'

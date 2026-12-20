@@ -7,14 +7,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const retomar = require('./retomar.js');
+const noProjeto = require('./caminho.js');
 
 // A mesma margem do CARACTERES_REINJETADOS (reinjecao.js) abaixo dos 10 mil do harness, em bytes, que nunca sao menos
 // que os caracteres.
 const TETO_DA_SAIDA = 9000;
 const PASTA = path.join('.sworn', 'reabertura');
 const TETO_DE_ARQUIVOS = 10;
-// O nome que o sworn da ao arquivo (o session_id saneado, como no estado.js): so este a poda apaga.
-const NOME_DO_SWORN = /^[a-zA-Z0-9_-]+\.md$/;
+// O nome de uma sessao: o uuid (no dsh, depois de `session-`), o `ses_` do OpenCode ou o de quem nao manda id. So
+// estes a poda apaga; qualquer outro .md da pasta pode ser uma nota do dono, e fica.
+const NOME_DO_SWORN = /^(?:(?:session-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|ses_[a-zA-Z0-9]+|sem-sessao)\.md$/i;
 
 function bytes(t) { return Buffer.byteLength(t, 'utf8'); }
 
@@ -35,6 +37,7 @@ function podar(pasta) {
 /** Grava o texto inteiro e devolve o caminho; o disco que nao grava, null (e o texto sai inteiro, como antes). */
 function gravar(raiz, sessao, texto) {
   try {
+    noProjeto.paraGravar(raiz, PASTA + '/' + nomeDoArquivo(sessao));
     const pasta = path.join(raiz, PASTA);
     fs.mkdirSync(pasta, { recursive: true });
     retomar.protegerPasta(pasta);

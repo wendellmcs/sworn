@@ -621,3 +621,51 @@ test('evidencia item 10: corrigido junto de contorno avisa; o negado e o sozinho
   assert.ok(/^[\x20-\x7E\n]+$/.test(a), 'ASCII (R5)');
   assert.ok(cabe(a));
 });
+
+// D985: a palavra de sucesso dentro de condicao, espera, negacao ou citacao do estado nao afirma nada; a afirmacao
+// feita na mesma frase (ou depois dela) segue contando.
+test('D985: "quando ficar verde" e "ainda nao passou" nao alegam; "com a suite verde, publiquei" alega', () => {
+  for (const t of ['Tudo pronto.', 'A suíte passou.', 'Com a suíte verde, publiquei a versão.', 'Quando rodei de novo, passou.',
+    'Quando rodei de novo passou.', 'Entregou com tudo verde, e eu conferi.', 'Depois de terminar verde, publiquei.',
+    'A suíte, ao terminar verde, liberou o commit.', 'A prova de pronto passou.', 'Está "pronto".',
+    'A saída mostra "all tests passed".', 'Passou de primeira.', 'O teste não falhou e passou.', 'Não, funciona.',
+    'Não há problema: pronto.', 'Não só passou como ficou rápido.', 'Com a suíte verde, o commit foi feito.',
+    'O bug não volta, está corrigido.', 'It is done.', 'Once I ran it, tests passed.', 'Not only fixed but faster.',
+    'Voltou do agente com a suíte verde.', 'Com ela verde, publiquei e sigo.', 'Passou a suíte inteira.',
+    'Passou a rodar e está pronto.', 'When it finished, tests passed.', 'Não quebrou: corrigido.',
+    'Se terminar verde aviso. Está pronto.', 'Passaram 12 de 12.', 'Com tudo pronto, o dono pode usar.',
+    'Agora está pronto e "verde".', 'The fix is done, not pending.',
+    'A suíte voltou a ficar verde.', 'Consegui fazer a suíte ficar verde.', 'Rodei até ficar verde.', 'Quando rodei, fiz a suíte ficar verde.',
+    'A suíte passou de 3 falhas para 0.', 'O login passou a funcionar.', 'Os testes passaram a passar.',
+    'Quando corrigi o import a suíte voltou a ficar verde.', 'A suíte se recuperou e voltou a ficar verde.',
+    'Quando eles mexeram ali a suíte conseguiu terminar verde.', 'Quando refiz o laço fiz a suíte ficar verde.',
+    'O lint passou de 1.200 erros para 0.', 'O servidor passou a subir.', 'O login passou a dar certo.', 'O app passou a iniciar.',
+    'Quando o commit fez a suíte ficar verde, publiquei.', 'Quando vi a suíte ficar verde, publiquei.',
+    'Quando ajustamos o timeout conseguimos fazer a suíte ficar verde.', 'O login passou a aceitar a senha correta.',
+    'O formulário passou a gravar no banco.', 'A busca passou a mostrar os resultados.']) {
+    assert.strictEqual(ev.analisar(t).alegaSucesso, true, 'devia alegar: ' + t);
+  }
+  for (const t of ['Espero: o fim da prova de pronto exata (x).', 'Com ela verde, sigo para o push.',
+    'Quando ela terminar verde, faço o commit.', 'Espero: a suíte (em segundo plano) terminar verde para repetir.',
+    'O commit sai quando a prova der verde.', 'Quando ela fechar verde, faço o commit.', 'O commit só sai com ela verde.',
+    'O commit só sai quando ela terminar sem erro.', 'A suíte ainda não está verde.', 'A suíte ainda não passou inteira.',
+    'Só é registrado, não corrigido.', 'Quando você der o "pronto", sigo.', 'Escopo negado e "verde" sem prova barrado.',
+    'A conversa passou de 280 mil tokens.', 'A conversa passou do limite.', 'A checagem passou a aceitar esse corte.',
+    'A 1ª rodada não ficou verde: falhou 1.', 'The fix is not done yet.', 'It is not yet fixed.', "It isn't done yet.",
+    "The bug hasn’t been fixed.", "The suite wasn't green.", 'Se a prova estiver pronta, publico.', 'Falta a suíte ficar verde.', 'I ran the proof of done.',
+    'When the suite is green, I commit.', 'Once it passes, I will commit.', 'Espero: com a suíte inteira verde, faço o commit.', 'Quando o meu teste ficar verde, sigo.',
+    'Se ela ou a outra ficar verde, sigo.', 'Quando a prova daqui terminar verde, sigo.', 'O aviso passou a contar só o novo.',
+    'A trava passou a barrar o link.', 'O portão de commit passou a cobrar a suíte.', 'O arquivo passou de 1.200 linhas.']) {
+    assert.strictEqual(ev.analisar(t).alegaSucesso, false, 'nao devia alegar: ' + t);
+  }
+});
+
+test('D985: as frases que nao afirmam se leem em tempo linear', () => {
+  for (const t of ['quando '.repeat(20000), 'com ela '.repeat(20000), 'ainda não '.repeat(15000) + 'verde', 'x'.repeat(100000) + ' verde',
+    'passou de '.repeat(15000), '"'.repeat(60000) + 'pronto', 'Espero: ' + 'a '.repeat(50000) + 'verde', 'só sai com '.repeat(12000),
+    'quando' + ' '.repeat(60000) + 'verde', 'not '.repeat(25000) + 'done']) {
+    const t0 = process.cpuUsage();
+    ev.analisar(t);
+    assert.ok(comum.cpuDesde(t0) < 400, 'lento: ' + JSON.stringify(t.slice(0, 12)));
+  }
+});

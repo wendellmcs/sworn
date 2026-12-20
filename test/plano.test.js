@@ -286,6 +286,15 @@ test('pedido 30: linhaDoPlano - nome curto, feitas de total com a unidade e a pr
     'plano x · 1 de 2 tarefas · próxima: Tarefa 2 — marcha');
 });
 
+// P3.2 da revisao 10x: o plano pode vir num clone; um ESC no titulo chegava cru a faixa e ao terminal.
+test('P3.2: linhaDoPlano - caractere de controle do plano vira "?", no titulo, no tipo, no id e no nome', () => {
+  const c = String.fromCharCode(27) + '[31m';
+  const item = { estado: 'aberta', tipo: 'Ta' + c + 'refa', id: '1' + c, titulo: 'ti' + c + 'tulo' };
+  const l = plano.linhaDoPlano({ arquivo: 'p/2026-01-01-x' + c + '-plano.md' }, [item]);
+  assert.ok(!/[\u0000-\u001F\u007F-\u009F]/.test(l), JSON.stringify(l));
+  assert.strictEqual((l.match(/\?\[31m/g) || []).length, 4, l);
+});
+
 test('plano 082 (p7-9): a unidade segue o tipo das linhas que contam (singular no total 1); misturados viram "itens"', () => {
   const casos = [['### Etapa 1: a\n- [x] p\n### Etapa 2: b\n- [ ] p', '1 de 2 etapas'],
     ['### Fase 1: a\n- [ ] p\n### Fase 2: b\n- [ ] p', '0 de 2 fases'], ['### Onda 1: a\n- [ ] p', '0 de 1 onda'],

@@ -38,6 +38,7 @@ function refazerOHandoff(e) {
   if (path.posix.dirname(rel) !== hc.PASTA || /-retomar-/.test(rel) || !require('./lib/saude.js').ehArquivoDeHandoff(rel)) return;
   const doCwd = path.resolve(require('./lib/config.js').raizDoProjeto(typeof e.cwd === 'string' && e.cwd ? e.cwd : process.cwd()));
   if (process.platform === 'win32' ? doCwd.toLowerCase() !== raiz.toLowerCase() : doCwd !== raiz) return;
+  require('./lib/caminho.js').paraGravar(raiz, rel);
   const r = hc.refazer(raiz, fs.readFileSync(abs, 'utf8'), { frente: s.frente || null });
   if (!r.mudou) return;
   // grava ao lado e troca: um corte no meio nao deixa o handoff pela metade, e o temporario que falhou (na escrita ou

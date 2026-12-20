@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const saude = require('./saude.js');
 const volta = require('./volta.js');
+const noProjeto = require('./caminho.js');
 const { milhar } = require('./medidor.js');
 const { CLASSES_GENERICAS } = require('./sanitacao.js');
 
@@ -282,6 +283,7 @@ function gravar(raiz, sessao, agora, texto) {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('o identificador deste chat nao serve de nome de arquivo');
   // A5-18: sem horario valido, o nome leva a data de hoje (nunca "NaN-NaN-NaN" nem "----------")
   const rel = PASTA + '/' + dia(horarioValido(agora) ? agora : Date.now()) + '-retomar-' + id + '.md';
+  noProjeto.paraGravar(raiz, rel);
   fs.mkdirSync(path.join(raiz, PASTA), { recursive: true });
   protegerPasta(path.join(raiz, PASTA));
   fs.writeFileSync(path.join(raiz, rel), texto);
@@ -370,7 +372,7 @@ function reclamar(raiz, arquivo, sessao, agora) {
   if (!donos || typeof donos !== 'object' || Array.isArray(donos)) donos = {};
   const antes = donos[rel];
   donos[rel] = { sessao: id, em: agora };
-  fs.writeFileSync(path.join(raiz, DONOS), JSON.stringify(donos, null, 2) + '\n');
+  fs.writeFileSync(noProjeto.paraGravar(raiz, DONOS), JSON.stringify(donos, null, 2) + '\n');
   if (!antes || typeof antes !== 'object' || antes.sessao === id || typeof antes.em !== 'number' ||
       agora - antes.em >= POSSE_MS) return null;
   const min = Math.max(0, Math.round((agora - antes.em) / 60000));
@@ -397,7 +399,7 @@ function soltar(raiz, sessao) {
   const meus = Object.keys(donos).filter(function (rel) { return donos[rel] && donos[rel].sessao === id; });
   if (!meus.length) return 0;
   for (const rel of meus) delete donos[rel];
-  fs.writeFileSync(arquivo, JSON.stringify(donos, null, 2) + '\n');
+  fs.writeFileSync(noProjeto.paraGravar(raiz, DONOS), JSON.stringify(donos, null, 2) + '\n');
   return meus.length;
 }
 

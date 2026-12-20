@@ -42,6 +42,49 @@ function semNegadas(prosa) {
   return NEGADAS.reduce(function (t, r) { return t.replace(r, ' '); }, prosa);
 }
 
+// D985: a palavra da alegacao que nao afirma nada. Cada regra tira so o trecho dela, e na duvida a palavra fica e o
+// portao cobra: o passado com a mesma palavra ("quando rodei, passou", "com a suite verde, publiquei") segue alegando.
+const FIM = '(?![A-Za-zÀ-ÿ])';
+const ESTADO = '(?:verdes?|pront[oa]s?|sem erros?|conclu[ií]d[oa]s?|corrigid[oa]s?|resolvid[oa]s?|funcionando)';
+// entre a condicao e o infinitivo, o verbo no passado diz que ja aconteceu: "quando corrigi X a suite voltou a ficar verde"
+const JA_FOI = '\\b(?!(?:meu|seu|teu|aqui|daqui|dali)\\b)(?:\\w+(?:ou|iu|eu|ei|[aei]ram|[aei]mos)|\\w{3,}i|' +
+  'vi|li|fui|foi|fiz|fez|veio|quis|disse|trouxe|teve|houve)\\b';
+// o que uma checagem passa a fazer; com outro verbo ("passou a funcionar") ou outro sujeito ("o login passou a aceitar a
+// senha") a frase conta
+const CHECAGEM = '(?<=\\b(?:checagem|confer[eê]ncia|trava|regra|aviso|port[aã]o|gancho|hook|lint)\\b[^.,;:!?\\n]{0,40})';
+const VERBO_DE_REGRA = '(?:aceitar|recusar|negar|barrar|cobrar|exigir|pedir|avisar|dizer|mostrar|listar|contar|ler|medir|' +
+  'comparar|conferir|usar|gravar|guardar|ignorar|considerar|incluir|valer|ter|receber|chamar)';
+const SEM_AFIRMAR = [
+  // o nome da prova, e nao o estado dela: "a prova de pronto", "definition of done"
+  /\b(?:prova|defini[cç][aã]o) de pronto\b/gi, /\b(?:proof|definition) of done\b/gi,
+  // a palavra citada sozinha, depois de artigo, possessivo, preposicao ou "e": 'quando voce der o "pronto"'
+  new RegExp('(?<=\\b(?:o|a|um|seu|teu|meu|sem|de|do|e|ou|the|your|an?|and|or) )(?:"' + LETRA + '+"|“' + LETRA + '+”)', 'gi'),
+  // a negacao colada na palavra, com verbo de estado ou "ainda" no meio: "ainda nao esta verde", "nao corrigido"
+  new RegExp('\\bn[ãa]o (?:(?:est[aá]|est[aã]o|ficou|ficaram|foi|foram|[eé]|s[aã]o|ainda) ){0,2}(?:' + ESTADO +
+    '|passou|passaram|implementad[oa]s?)' + FIM, 'gi'),
+  /(?:\bnot|n['’]t) (?:(?:yet|been|all|fully) ){0,2}(?:fixed|done|green|ready|working|resolved|implemented|completed|passed)\b/gi,
+  // o que ainda vai acontecer: "se a prova der verde"; o verbo que tambem e infinitivo so com a condicao antes dele, na
+  // mesma oracao: "quando ela terminar verde" espera, "consegui fazer a suite ficar verde" conta
+  new RegExp('(?:\\b(?:der|estiver)|(?<=\\b(?:quando|se|assim que|logo que|caso|espero|aguardo|falta)\\b(?:(?!' + JA_FOI +
+    ')[^.,;!?\\n]){0,60})' + '\\b(?:terminar|fechar|ficar|sair|voltar|acabar))(?:em)? (?:tudo |tod[oa]s? |inteir[oa] )?' + ESTADO + FIM, 'gi'),
+  /\b(?:when|once|until|if|unless|as soon as) (?:it|they|everything|the (?:[\w-]+ ){1,3}?)(?: ?(?:is|are|finishes|finish))? ?(?:all )?(?:green|fixed|done|ready|working|pass(?:es)?)\b/gi,
+  // "com ela verde, sigo": a condicao abre a frase e o que vem e no presente ou no futuro
+  new RegExp('\\bcom(?<=(?:^|[.!?;:\\n])[ \\t*_>-]{0,20}com) (?:tudo|el[ae]s?|isso|[ao]s? [^.,;:!?\\n]{1,40}?) ' + ESTADO +
+    '(?=, (?:eu )?(?:sigo|fa[cç]o|parto|sai|saem|publico|commito|rodo|fecho|vou|entr[ao]|repito|confiro|come[cç]o|' +
+    'abro|gravo|mando|aplico|passo|vem|v[eê]m)' + FIM + ')', 'gi'),
+  new RegExp('\\bs[oó] (?:sai|saem|vai|v[aã]o|entra|entram|segue|seguem|fa[cç]o|publico) com (?:tudo|el[ae]s?|' +
+    '[ao]s? [^.,;:!?\\n]{1,40}?) ' + ESTADO + FIM, 'gi'),
+  // passou de uma medida ou passou a fazer o que a regra faz: mudanca, nao teste verde ("passou de primeira" e "passou
+  // de 3 falhas para 0" contam)
+  new RegExp('\\b(?:pass(?:ou|aram) (?:d[eo]s? (?:\\d|limite\\b|teto\\b)(?!(?:[^.;!?\\n]|\\.(?=\\d)){0,60}\\bpara (?:0(?![.,]?\\d)|zero\\b|nenhuma?\\b)))|' +
+    CHECAGEM + 'pass(?:ou|aram) a ' + VERBO_DE_REGRA + '\\b)', 'gi')
+];
+
+/** D985: a prosa sem o que so cita, nega ou espera a palavra da alegacao. */
+function semAfirmar(prosa) {
+  return SEM_AFIRMAR.reduce(function (t, r) { return t.replace(r, ' '); }, prosa);
+}
+
 // s287 (D759): a ressalva nova so vale fechando a frase. Depois da virgula ou dos dois-pontos pode vir a alegacao
 // ("nenhum teste executado, todos passaram"), e o participio solto e adjetivo em "nenhum teste rodado reprovou".
 const FECHA_FRASE = '(?: (?:ainda|at[eé] agora|n?esta sess[aã]o))?[\\s)*"”\']*(?:[.!?\\n]|$)';
@@ -125,7 +168,7 @@ function semBlocos(texto) {
 function analisar(texto) {
   const bruto = comoTexto(texto);
   const prosa = semBlocos(bruto);
-  const alegavel = semNegadas(prosa);
+  const alegavel = semAfirmar(semNegadas(prosa));
   return {
     alegaSucesso: ALEGACOES.some(function (r) { return r.test(alegavel); }),
     temBloco: blocosDeSaida(bruto).length > 0,
@@ -393,8 +436,7 @@ function motivoDoLaco(tipo, comando, n, sandbox) {
 
 // P04 (R-mattpocock, C1 do plano unico): "achei a causa" so com o defeito reproduzido. A alegacao de causa achada,
 // testada fora dos blocos e sem as frases negadas, como a de sucesso. Sem a flag u, o \b nao fecha depois de letra
-// acentuada ("a causa é"): o fim de palavra e o lookahead FIM.
-const FIM = '(?![A-Za-zÀ-ÿ])';
+// acentuada ("a causa é"): o fim de palavra e o lookahead FIM, do alto.
 // O verbo de achar negado ate 2 palavras antes ("ainda nao descobri", "nem achei", "have not yet found", "haven't
 // yet found") nao alega.
 const CAUSA = [

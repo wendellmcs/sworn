@@ -512,7 +512,25 @@ test('quemCita: o nome de rede, que o shell expande ou fora da raiz nem e buscad
     assert.ok(cheio && cheio.indexOf('\n  sem busca, porque o git nao respondeu (confira com `git grep`): "lib/util.js"') !== -1,
       String(cheio));
     assert.ok(String(comGit({ status: 2 })).indexOf('porque o git nao respondeu') !== -1);
-    assert.strictEqual(comGit({ status: 128 }), null);
+    assert.strictEqual(comGit({ status: 128, stderr: 'fatal: not a git repository (or any of the parent directories): .git' }), null);
+    // D989: o 128 e todo erro fatal do git; so o "fora de repositorio" e nada a buscar
+    // o `.git` que aponta para uma pasta que nao ha tambem diz "not a git repository", e ali havia o que buscar
+    const quebrado = comGit({ status: 128, stderr: 'fatal: not a git repository: C:/x/.git/worktrees/y' });
+    assert.ok(String(quebrado).indexOf('porque o git nao respondeu') !== -1, String(quebrado));
+    const deOutro = comGit({ status: 128, stderr: "fatal: detected dubious ownership in repository at 'x'" });
+    assert.ok(String(deOutro).indexOf('porque o git nao respondeu') !== -1, String(deOutro));
+    // D989: so com linhas "sem busca", o aviso nao diz que ha quem cite
+    for (const so of [negado, tarde, lento, cheio, deOutro]) {
+      assert.ok(so.startsWith('sworn: o apagar segue. Nao deu para ver quem cita') && !/citam/.test(so), so);
+    }
+    // D989: o mesmo arquivo escrito de dois jeitos e uma busca so; o texto do git vem em ingles
+    const buscas = [];
+    git.rodar = function (cwd, args, opcoes) { buscas.push(opcoes.env); return rodarReal.apply(git, arguments); };
+    const repetido = alvoApagar.quemCita(['lib/util.js', './lib/util.js', 'lib/../lib/util.js'], dir, dir);
+    git.rodar = rodarReal;
+    assert.deepStrictEqual(buscas, [{ LC_ALL: 'C' }]);
+    assert.ok(repetido.startsWith('sworn: o apagar segue. Estes arquivos citam'), repetido);
+    assert.strictEqual(repetido.split('\n').filter(function (l) { return / e citado em: /.test(l); }).length, 1, repetido);
     assert.strictEqual(comGit({ status: 1 }), null, 'o git grep sai 1 quando ninguem cita');
   } finally {
     fs.lstatSync = lstatReal;
@@ -522,6 +540,26 @@ test('quemCita: o nome de rede, que o shell expande ou fora da raiz nem e buscad
     fs.rmSync(fora, { recursive: true, force: true });
   }
 });
+
+test('D989: o nome que e so o fim de um nome com acento nao e citacao dele', () => semPrazo(() => {
+  const dir = repoQueCita();
+  try {
+    criar(dir, 'lib/o.js', '1');
+    criar(dir, 'lib/a\u00e7\u00e3o.js', '1');
+    criar(dir, 'm/acento.js', "require('../lib/a\u00e7\u00e3o.js');\n");
+    criar(dir, 'm/certo.js', "require('../lib/o.js');\n");
+    criar(dir, 'm/curva.md', 'veja \u201co.js\u201d\n');
+    criar(dir, 'm/traco.md', 'o nome\u2014o.js\n');
+    criar(dir, 'm/bom.txt', '\ufeffo.js\n');
+    criar(dir, 'm/baixa.md', 'veja \u201eo.js\u201c\n');
+    criar(dir, 'm/larga.md', '\uff08o.js\uff09\n');
+    assert.deepStrictEqual(citantes(alvoApagar.quemCita(['lib/o.js'], dir, dir), 'lib/o.js'),
+      ['m/baixa.md', 'm/bom.txt', 'm/certo.js', 'm/curva.md', 'm/larga.md', 'm/traco.md']);
+    assert.deepStrictEqual(citantes(alvoApagar.quemCita(['lib/a\u00e7\u00e3o.js'], dir, dir), 'lib/a\u00e7\u00e3o.js'), ['m/acento.js']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}));
 
 test('quemCita: teto de nomes listados, e fora de repositorio git nada', () => semPrazo(() => {
   const dir = repoQueCita();

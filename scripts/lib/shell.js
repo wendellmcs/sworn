@@ -47,7 +47,7 @@ const TABELA = CARGA.tabela;
  * ter aspas desbalanceadas.
  * 0.3.4/item 2: com `idioma` ('bash' ou 'powershell') as aspas seguem o idioma e a que abre
  * primeiro manda: aspa simples nao tem escape nos dois, e a dupla escapa com barra no bash e com
- * crase no PowerShell. Sem `idioma` (o `conferir`) fica como era.
+ * crase no PowerShell. Sem `idioma` fica como era.
  * T4 r2: o comentario entra na mesma varredura, porque o que vem primeiro manda: o apostrofo de
  * `# it's` nao abre literal, e o `<#` dentro de uma string nao abre comentario de bloco.
  */
@@ -223,6 +223,8 @@ function avisoTabela(problemas) {
 // a opcao depois do prefixo (`command -p cd x`) tira o cd da posicao de comando, e ele passa sem aviso.
 const PALAVRA_CHAVE_BASH = new Set(['then', 'do', 'else', 'elif', 'if', 'while', 'until', 'time', '!',
   'builtin', 'command']);
+// o que sai do laco ou da funcao sem rodar o resto; o `exit` sai do shell, e nao ha pasta que sobre
+const SALTO = new Set(['break', 'continue', 'return']);
 const ATRIBUICAO = /^[A-Za-z_][A-Za-z0-9_]*\+?=/; // `x=1 cd y`: a atribuicao na frente nao tira a posicao de comando
 const ASPA = String.fromCharCode(0); // bash: marca o trecho entre aspas na palavra (`'cd'` e cd, `'then'` nao e palavra-chave)
 // `cd..` e `cd\` sao funcoes do PowerShell 5.1 (medido, D290); `sl\` nao e comando.
@@ -233,7 +235,8 @@ const HEREDOC = /<<(-?)[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/y;
 const FUNCAO_VAZIA = /[ \t]*\([ \t]*\)/y;
 
 /**
- * Devolve os eventos de pasta do comando, em ordem: { p: 'cd'|'push'|'pop', achado, arg, reg, junto },
+ * Devolve os eventos de pasta do comando, em ordem: { p: 'cd'|'push'|'pop'|'salto', achado, arg, alvo, reg, junto,
+ * cdFalhou } (salto: `break`, `continue` ou `return`; cdFalhou: so roda se o cd colado antes dele falhou),
  * ou null quando passou do teto de aninhamento e nao se leu inteiro (T1/F3-06).
  */
 function lerComando(s, idioma) {
@@ -251,6 +254,7 @@ function lerComando(s, idioma) {
   let regiao = '';
   let seq = 0;
   const abrir = () => { regiao += '/' + (++seq); };
+  const doCdFalho = new Set(); // D984: regioes abertas pelo || logo depois de um cd (so rodam se ele falhou)
   const doPush = new Set(); // T1/F3-13: regioes abertas pelo && logo depois de um pushd (so rodam se ele rodou)
 
   const emitir = (ev) => { if (!isolado) eventos.push(Object.assign({ reg: regiao }, ev)); };
@@ -303,22 +307,26 @@ function lerComando(s, idioma) {
     const pilha = []; // bash: case/grupo/funcao; PowerShell: bloco/hash
     let cmdPos = true;
     let palavra = '';
-    let seg = { ini: eventos.length, cano: false }; // o comando de agora; em cano, nada dele conta
+    // o comando de agora; em cano, nada dele conta; nega (ganho depois) = com `!` na frente
+    let seg = { ini: eventos.length, cano: false };
     let defPendente = null; // nome de funcao do bash esperando o `{` do corpo
     let esperaNome = false; // viu `function`
-    let base = null; // a regiao de antes do primeiro && ou || da lista: o resto dela pode nao rodar
+    // { reg, ini } do comeco da lista com && ou ||: a regiao de antes (o resto da lista pode nao rodar) e o 1o evento
+    let base = null;
     let segDoPush = null; // o comando que fez o ultimo pushd
+    let segDoCd = null; // e o que fez o ultimo cd
     let aposOperador = false; // nada lido desde o && ou ||: a quebra de linha continua a lista
     let variavel = false; // PowerShell: a palavra de antes abriu o comando com `$x` ou `[tipo]$x` (D342)
     const topo = () => pilha[pilha.length - 1];
     const noPadrao = () => { const t = topo(); return !!t && t.t === 'case' && t.fase === 'padrao'; };
 
     const operador = (e) => { // `&&` (e) ou `||`: cada um abre uma regiao dentro da anterior
-      if (base === null) base = regiao;
+      if (base === null) base = { reg: regiao, ini: seg.ini };
       abrir(); aposOperador = true;
       if (e && segDoPush === seg) doPush.add(regiao);
+      if (!e && segDoCd === seg && !seg.cano && !seg.nega) doCdFalho.add(regiao);
     };
-    const fimDaLista = () => { if (base !== null) { regiao = base; base = null; } };
+    const fimDaLista = () => { if (base !== null) { regiao = base.reg; base = null; } };
     // bash: if/while/until/for/{ }/funcao comecam lista nova; o fim deles volta a regiao e a lista de fora
     const empilhar = (q) => { q.reg = regiao; q.base = base; base = null; pilha.push(q); };
     const desempilhar = () => { const t = pilha.pop(); regiao = t.reg; base = t.base; return t; };
@@ -355,7 +363,7 @@ function lerComando(s, idioma) {
       if (ps && variavel && /^([-+*\/%]|\?\?)?=$/.test(w)) { variavel = false; cmdPos = true; return i; }
       variavel = ps && cmdPos && /^[$[]/.test(w);
       if (!ps && w === 'esac' && topo() && topo().t === 'case' && (cmdPos || noPadrao())) {
-        pilha.pop(); cmdPos = false; return i;
+        desempilhar(); cmdPos = false; return i;
       }
       if (!cmdPos) { defPendente = null; return i; }
       if (!ps) {
@@ -376,10 +384,10 @@ function lerComando(s, idioma) {
           }
           cmdPos = false; return i;
         }
-        if (nome === null && PALAVRA_CHAVE_BASH.has(w)) { condicao(w); return i; }
+        if (nome === null && PALAVRA_CHAVE_BASH.has(w)) { if (w === '!') seg.nega = true; condicao(w); return i; }
         if (nome === null && ATRIBUICAO.test(w)) return i;
         if (nome === null && w === 'function') { esperaNome = true; return i; }
-        if (nome === null && w === 'case') { pilha.push({ t: 'case', fase: 'padrao' }); cmdPos = false; return i; }
+        if (nome === null && w === 'case') { empilhar({ t: 'case', fase: 'padrao' }); cmdPos = false; return i; }
         FUNCAO_VAZIA.lastIndex = i;
         const vazia = FUNCAO_VAZIA.exec(s);
         if (nome !== null || (vazia && /^[\w.:-]+$/.test(w))) { // `f() {` e `function f {`
@@ -390,7 +398,8 @@ function lerComando(s, idioma) {
         if (t && t.t === 'se' && (w === 'fi' || w === 'done')) desempilhar();
         else if (w === 'for' || w === 'select') empilhar({ t: 'se' }); // o `do` dele abre a regiao
         const v = w.split(ASPA).join(''); // a palavra sem as aspas (T1/F3-01)
-        if (v === 'cd') emitir({ p: 'cd', achado: v });
+        if (v === 'cd') { emitir({ p: 'cd', achado: v, alvo: alvoDoCd(s, i) }); segDoCd = seg; }
+        else if (SALTO.has(v)) emitir({ p: 'salto', cdFalhou: doCdFalho.has(regiao) });
         else if (v === 'pushd') { emitir({ p: 'push', achado: v, arg: temArgumento(i) }); segDoPush = seg; }
         else if (v === 'popd') emitir({ p: 'pop', achado: v, junto: doPush.has(regiao) });
         else if (funcoes.has(v)) repetir(v);
@@ -429,7 +438,12 @@ function lerComando(s, idioma) {
       }
       if (c === '&') {
         if (s[i - 1] === '<' || s[i - 1] === '>' || s[i + 1] === '>') { i++; continue; } // `2>&1`, `&>`
-        if (s[i + 1] === '&') operador(true); else { fimDaLista(); aposOperador = false; }
+        if (s[i + 1] === '&') operador(true);
+        else {
+          // em segundo plano a lista && e || inteira roda num subshell, como o elo do cano
+          if (!ps) { seg.cano = true; if (base) seg.ini = Math.min(seg.ini, base.ini); }
+          fimDaLista(); aposOperador = false;
+        }
         separador();
         i += s[i + 1] === '&' ? 2 : 1; continue;
       }
@@ -448,7 +462,9 @@ function lerComando(s, idioma) {
       }
       if (c === ')') {
         const t = topo();
-        if (!ps && t && t.t === 'case' && t.fase === 'padrao') { t.fase = 'corpo'; cmdPos = true; }
+        if (!ps && t && t.t === 'case' && t.fase === 'padrao') {
+          t.fase = 'corpo'; regiao = t.reg; abrir(); cmdPos = true; // cada braco do case pode nao rodar
+        }
         i++; continue;
       }
       if (ps && c === '{') {
@@ -526,22 +542,43 @@ function idiomaDoCd(ferramenta, plataforma) {
  * desempilha (`pushd x && make && popd` nega); Push e Pop no mesmo bloco condicional se anulam. A
  * excecao e o Pop logo depois de `pushd x &&` (`pushd x && popd`): se o pushd falha, a pasta nao mudou.
  * T1/F3-06: comando com mais de 100 niveis de aninhamento nao se le inteiro e nega (`teto`), mesmo sem cd.
+ * D945 e D984: com a `cwd` da chamada (so no bash), o `cd` para ela nao conta, em qualquer ponto do comando: a pasta
+ * que fica valendo e a mesma. Escrito pelo caminho inteiro, ele tambem desfaz o cd de antes (`cd x; ls; cd "<cwd>"`),
+ * se roda sempre que o outro rodou, a regra do Pop, sem `break`, `continue` ou `return` no meio. O `.` fica onde esta e nao desfaz nada.
+ * D996 (decisao do dono): com as `raizes` do projeto, o `cd` para fora de todas elas tambem nao conta (saiDoProjeto).
  */
-function cdSolto(comando, ferramenta, plataforma) {
+function cdSolto(comando, ferramenta, plataforma, cwd, windows = process.platform === 'win32', raizes = []) {
   const forma = idiomaDoCd(ferramenta, plataforma);
   const pilha = [];
   const eventos = lerComando(String(comando == null ? '' : comando), forma);
   if (!eventos) return { forma, achado: null, teto: true };
   const garantido = (pop, push) => push === pop || push.startsWith(pop + '/');
+  let solto = null; // o primeiro cd que ainda vale no fim
+  let saltou = false; // depois dele, um salto que pode pular o cd de volta
+  let antes = null; // o evento anterior
+  let mexeu = false; // um cd antes: o nome relativo ja nao parte da `cwd`
   for (const ev of eventos) {
+    const colado = antes;
+    antes = ev;
+    // o salto que so roda se o proprio cd solto falhou acha a pasta como estava
+    if (ev.p === 'salto') { saltou = saltou || (!!solto && !(ev.cdFalhou && colado === solto)); continue; }
+    if (ev.p === 'cd' && !pilha.length && (ev.alvo === '.' || ev.alvo === './')) continue;
+    if (ev.p === 'cd' && !pilha.length && mesmaPasta(ev.alvo, cwd, windows)) {
+      if (solto && !saltou && garantido(ev.reg, solto.reg)) solto = null;
+      continue;
+    }
+    const sai = ev.p === 'cd' && saiDoProjeto(ev.alvo, mexeu ? null : cwd, raizes, windows);
+    mexeu = true;
+    if (sai) continue;
     if (ev.p === 'push') pilha.push({ achado: ev.achado, mudou: ev.arg, reg: ev.reg });
     else if (ev.p === 'pop') {
       const t = pilha[pilha.length - 1];
       if (t && (ev.junto || garantido(ev.reg, t.reg))) pilha.pop();
     }
-    else if (!pilha.length) return { forma, achado: ev.achado };
+    else if (!pilha.length) solto = solto || ev;
     else pilha[pilha.length - 1].mudou = true;
   }
+  if (solto) return { forma, achado: solto.achado };
   const sobra = pilha.find((p) => p.mudou);
   return sobra ? { forma, achado: sobra.achado } : null;
 }
@@ -654,10 +691,17 @@ function avisoCdCorrigido(achado, deNovo) {
   ].map(ascii).join('\n');
 }
 
-// D945: o `cd` do comeco, o caminho escrito como texto puro: entre aspas duplas (sem $, crase nem a barra que escapa),
-// entre aspas simples, ou sem aspas e sem caractere especial (o `~` do comeco nunca e igual ao cwd, que e absoluto).
-// Depois dele, so o `&&`.
-const CD_NO_COMECO = /^\s*cd[ \t]+(?:"((?:[^"$`\\]|\\(?![$`"\\\n]))*)"|'([^']*)'|([^\s;&|<>()$`'"\\]+))[ \t]*&&([\s\S]*)$/;
+// D945: o alvo do `cd` escrito como texto puro: entre aspas duplas (sem $, crase nem a barra que escapa), entre aspas
+// simples, ou sem aspas e sem caractere especial (o `~` do comeco nunca e igual ao cwd, que e absoluto). Depois dele,
+// so o fim do comando: outro argumento ou um desvio de saida deixa o alvo sem leitura, e o cd conta.
+const ALVO_DO_CD = /[ \t]+(?:"((?:[^"$`\\]|\\(?![$`"\\\n]))*)"|'([^']*)'|([^\s;&|<>()$`'"\\]+))[ \t]*(?=$|[\r\n;&|)])/y;
+
+/** O alvo do `cd` cuja palavra termina em `i`, ou null quando ele nao e texto puro. */
+function alvoDoCd(s, i) {
+  ALVO_DO_CD.lastIndex = i;
+  const m = ALVO_DO_CD.exec(s);
+  return m ? (m[1] ?? m[2] ?? m[3]) : null;
+}
 
 /** A pasta numa grafia so, sem a barra do fim. No Windows tambem: barra normal, o `/c/` do Git Bash como `c:/` e tudo
  *  em minusculas (o Windows nao distingue a caixa); fora dele a barra invertida e nome e a caixa conta. O `..` no meio
@@ -673,23 +717,47 @@ function pastaNormal(p, windows) {
   return windows ? n.toLowerCase() : n;
 }
 
+/** D945: o alvo do `cd` e a propria pasta da chamada? limite: a pasta escrita por outro nome (o nome curto WENDEL~1 do
+ *  Windows, um link, um `..`) nao se reconhece e segue solta. */
+function mesmaPasta(alvo, cwd, windows) {
+  return !!alvo && typeof cwd === 'string' && !!cwd && pastaNormal(alvo, windows) === pastaNormal(cwd, windows);
+}
+
 /**
- * D945: o `cd` do comeco do comando para a propria pasta da chamada (`cwd`) nao muda nada: a pasta que ficaria
- * valendo e a mesma. Devolve o resto depois do `&&` (que o cdSolto le de novo), ou null quando o comando nao comeca
- * assim. O `.` e o `./` tambem sao a pasta atual. limite: a pasta escrita por outro nome (o nome curto WENDEL~1 do
- * Windows, um link, um `..`) nao se reconhece e segue solta, como antes.
+ * D996: o `cd` leva para fora de todas as `raizes` do projeto? O relativo so se le com a `cwd`. Conta o nome escrito e
+ * o caminho de verdade: o atalho que entra no projeto, ou que sai dele, fica do lado de dentro. De fora, a volta para a
+ * propria raiz tambem passa, senao a sessao ficaria presa la. `~`, `-`, curinga e caminho de rede nao se leem: false.
  */
-function restoDoCdNaPastaAtual(comando, cwd, windows = process.platform === 'win32') {
-  if (typeof comando !== 'string' || typeof cwd !== 'string' || !cwd) return null;
-  const m = CD_NO_COMECO.exec(comando);
-  if (!m) return null;
-  const alvo = m[1] ?? m[2] ?? m[3];
-  if (!alvo) return null;
-  if (alvo !== '.' && alvo !== './' && pastaNormal(alvo, windows) !== pastaNormal(cwd, windows)) return null;
-  return m[4];
+function saiDoProjeto(alvo, cwd, raizes, windows) {
+  if (!raizes.length || !alvo || /^[~-]|^[A-Za-z]:(?![\\/])|[*?[{]/.test(alvo)) return false;
+  const p = windows ? path.win32 : path.posix;
+  const daqui = typeof cwd === 'string' && p.isAbsolute(cwd) ? cwd : null;
+  if (!daqui && !/^\/|^[A-Za-z]:/.test(alvo)) return false;
+  const base = daqui || raizes[0];
+  const abs = windows ? require('./armadilhas-shell.js').noWindows(alvo, base) : p.resolve(base, alvo);
+  if (!abs) return false;
+  // a pasta que ainda nao existe vale pelo pai: o comando pode cria-la atras de um atalho que entra no projeto
+  const nomes = function (x) { // no disco que nao existe nao ha atalho
+    return fs.existsSync(p.parse(x).root) ? [x, require('./caminho.js').alvoReal(x, 64)] : [x];
+  };
+  const fora = function (x) {
+    return nomes(x).every(function (n) {
+      return deProjeto.every(function (r) {
+        const rel = p.relative(r, n);
+        return rel === '..' || rel.startsWith('..' + p.sep) || p.isAbsolute(rel);
+      });
+    });
+  };
+  let deProjeto;
+  try {
+    deProjeto = raizes.flatMap(nomes);
+    return fora(abs) || (!!daqui && fora(daqui) && raizes.some(function (r) { return p.relative(r, abs) === ''; }));
+  } catch (err) {
+    return false; // atalho em roda, ou disco que nao se le: nao da para ver onde cai
+  }
 }
 
 module.exports = {
   semLiterais, conferir, problemasDaTabela, avisoTabela, motivoIdioma, cdSolto, motivoCdSolto, envolverEmSubshell,
-  avisoCdCorrigido, restoDoCdNaPastaAtual
+  avisoCdCorrigido
 };

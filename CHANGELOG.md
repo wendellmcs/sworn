@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.102.0 — as oito travas param de barrar o que não deviam
+
+Esta versão nasceu de uma medida: as travas passaram por comandos e respostas reais, guardados para isso. De cada 1.000
+comandos certos, 155 eram barrados à toa; agora são 6. De cada 1.000 fins de turno certos, eram 172; agora são 59. Nenhum
+comando perigoso da amostra passou a escapar.
+
+**Mudado**
+
+- **Apagar dentro da pasta temporária do sistema passa, mesmo pasta inteira** (`scripts/portao-destrutivo.js`). Vale para
+  o comando simples com o caminho por extenso. Seguem barrados o projeto da sessão, o estado do sworn, a pasta com atalho
+  para outro lugar e a que tem mais de 20.000 itens.
+- **O `cd` para fora do projeto passa, e a volta também** (`scripts/lib/shell.js`). Dentro do projeto, o `cd` solto segue
+  barrado, porque muda a pasta do comando seguinte.
+- **Enquanto algo ainda roda, a prova que falta vira aviso** (`scripts/portao-fecho.js`). A resposta que conta um resultado
+  parcial e diz "Espero: a suíte" não é mais barrada. O teste vermelho continua barrando, e esperar uma pessoa não conta.
+- **Saíram três peças sem uso**: o script `experimento`, a chave `gravidade` e o agente `dedupe-judge`. A chave num projeto
+  antigo é ignorada, sem erro.
+- **A chave `travas.escopo` saiu** (`scripts/lib/config.js`). Ela aparecia entre as travas que se desligam, mas nada a lia.
+
+**Corrigido**
+
+- **O `cd` que volta para a pasta de onde saiu não é mais barrado** (`scripts/lib/shell.js`).
+- **O fim do turno não lê mais "ainda não está verde" como pronto** (`scripts/lib/evidencia.js`). Frases como "a prova de
+  pronto" e "quando terminar verde" também contavam como entrega.
+- **O `sed -i` passa quando o arquivo não tem CRLF a perder** (`scripts/lib/armadilhas-shell.js`).
+- **O texto que só é procurado não conta como comando perigoso** (`scripts/lib/destrutivo.js`). Buscar `rm -rf` num arquivo
+  era barrado como se fosse apagar.
+- **O teste que passou não se perde** quando uma edição é negada ou quando a conversa é compactada no meio da suíte
+  (`scripts/lib/saude.js`).
+- **O teste rodado com o trabalho guardado no `git stash` não conta como o estado do código** (`scripts/lib/saude.js`).
+- **O aviso de arquivo que muda muito voltou a aparecer** (`scripts/lib/area-quente.js`). Num repositório grande, uma
+  leitura lenta do git o calava pela sessão inteira.
+- **O aviso de quem cita o arquivo apagado não some mais calado** quando o git falha (`scripts/conferir-depois.js`).
+- **A revisão cega aceita a refutação que chega depois da última ronda** (`scripts/apurar-ronda.js`), e a melhoria que volta
+  como erro passa a segurar a ronda.
+
+**Segurança**
+
+- **Os ganchos não gravam mais por um atalho de pasta que veio no projeto** (`scripts/lib/caminho.js`). Um projeto clonado
+  podia levar a gravação para fora dele.
+- **Seus pedidos e as cópias de segurança ficam fora do git do projeto** (`scripts/lib/pedidos.js`). Num projeto que
+  versiona a pasta `.claude/`, um `git add -A` os publicaria.
+- **O título de uma tarefa do plano não manda mais comandos ao terminal** (`scripts/lib/plano.js`). Cada caractere de
+  controle vira "?".
+
 ## 0.101.3 — os guias dos modelos conferidos de novo
 
 **Mudado**

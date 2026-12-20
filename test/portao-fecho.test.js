@@ -2659,6 +2659,142 @@ test('F3b: a parada declarada sem alegacao nao paga a prova pendente; com alegac
   });
 });
 
+// D998 (pergunta do dono, 2026-12-19: "Avisar durante a espera"): o resultado parcial contado enquanto algo ainda roda
+// sai com um aviso; no fim de verdade (sem a linha, ou esperando so o dono) e na falha conhecida, a prova e cobrada.
+test('D998: com a espera declarada, o resultado parcial sem prova avisa em vez de barrar; no fim, barra', () => {
+  comTmp((tmp) => {
+    const dir = projetoCom(tmp, 'd998', { provaDePronto: 'npm test' });
+    const pendente = linhasDoTranscript(tmp, 'd998', [usoEdit('e', path.join(dir, 'a.js'))]);
+    const vai = (id, msg, transcript) => {
+      gravar(tmp, id, dir, 'Edit', 'a.js');
+      return fecho(tmp, id, dir, msg, { transcript_path: transcript || pendente });
+    };
+    const PARCIAL = 'Pronto, os testes do parser passaram.\n\n';
+    const avisa = (id, msg, transcript) => {
+      const r = vai(id, msg, transcript);
+      assert.ok(r.json && r.json.decision === undefined && /ainda espera/.test(r.json.systemMessage), msg + ' -> ' + r.stdout);
+      assert.ok(/^[\n\x20-\x7E]*$/.test(r.json.systemMessage), 'ASCII (R5)');
+    };
+    const barra = (id, msg, transcript) => {
+      const r = vai(id, msg, transcript);
+      assert.ok(r.json && r.json.decision === 'block', msg + ' -> ' + r.stdout);
+    };
+    avisa('e1', PARCIAL + 'Espero: a suite inteira em segundo plano.');
+    avisa('e2', PARCIAL + '**Espero:** o inspetor da ronda 2; depois o dono aprova.');
+    avisa('e3', PARCIAL + 'Waiting on:\n- the full suite');
+    // o bloco colado que a sessao nao mostrou: tambem aviso
+    const comSaida = linhasDoTranscript(tmp, 'd998b', [usoEdit('e', path.join(dir, 'a.js')), usoBash('a', 'ls'),
+      resultado('a', 'a.js lista de arquivos da pasta')]);
+    avisa('e4', PARCIAL + '```\ntests 12 | pass 12 | fail 0\n```\nEspero: a suite inteira.', comSaida);
+    const semEdicao = linhasDoTranscript(tmp, 'd998s', [usoBash('a', 'ls'), resultado('a', 'a.js lista de arquivos da pasta')]);
+    const semRecibo = vai('e6', PARCIAL + '```\ntests 12 | pass 12 | fail 0\n```\nEspero: a suite inteira.', semEdicao);
+    assert.ok(semRecibo.json && semRecibo.json.decision === undefined, semRecibo.stdout);
+    assert.match(semRecibo.json.systemMessage, /bloco colado[^.]*ainda espera/, 'o aviso diz o que falta: o recibo');
+    const semCausa = vai('e5', 'A causa raiz era o cache velho.\n\nEspero: a suite inteira.');
+    assert.ok(semCausa.json && semCausa.json.decision === undefined, semCausa.stdout);
+    assert.match(semCausa.json.systemMessage, /causa[^.]*reproduzid[^.]*ainda espera/);
+    // sem a linha, com ela vazia, negada, so num bloco, ou a espera do dono: o trabalho acabou, e a prova e cobrada
+    barra('f1', PARCIAL);
+    barra('f2', PARCIAL + 'Espero:');
+    barra('f3', PARCIAL + 'Espero: nada.');
+    barra('f4', PARCIAL + 'O log:\n```\nEspero: o lock\n```');
+    barra('f5', PARCIAL + 'Espero: o sim do dono.');
+    barra('f6', PARCIAL + 'Espero: sua resposta.');
+    barra('f7', PARCIAL + 'Preciso do dono: aprovar o envio.');
+    // a resposta de gente sem dizer de quem, e o que so tem pontuacao, tambem nao sao algo rodando
+    ['o aceite para publicar.', 'confirma\u00e7\u00e3o.', 'a resposta sua.', 'approval to merge', 'o ok para rodar a suite',
+      'a sua decisao', 'the go-ahead', 'a resposta do dono da suite', '(nada)', '"nada"', '.', '`...`', '[voce]',
+      'que voc\u00ea aprove o PR', 'por voce', 'for you to merge', 'o retorno do dono', 'o retorno final do dono', 'feedback from the user',
+      'que o dono aprove', 'a revisao do PR pelo dono', 'o retorno por parte do dono', 'que o PR seja aprovado pelo dono',
+      'the final review by the owner'].forEach((o, i) => {
+      barra('h' + i, PARCIAL + 'Espero: ' + o);
+    });
+    // a resposta de algo que roda e espera de verdade
+    ['a resposta do inspetor', 'o ok da suite inteira', 'a aprova\u00e7\u00e3o do CI', 'the answer from the reviewer agent', '`npm test`',
+      'a okapi-suite', '3 agentes', 'a resposta da segunda suite', 'o ok do novo agente',
+      'que a suite termine', 'pela suite', 'a suite do usuario', 'que o inspetor responda', 'o fim da carga',
+      'a carga de user-service', 'o fim da carga pedida pelo usuario', 'a ronda do inspetor pedida pelo dono',
+      'a suite escrita pelo dono', 'the download requested by the user'].forEach((o, i) => {
+      avisa('k' + i, PARCIAL + 'Espero: ' + o);
+    });
+    // a falha conhecida e cobrada mesmo na espera: o teste vermelho da sessao e o bloco que mostra a falha
+    const vermelho = linhasDoTranscript(tmp, 'd998c', [usoEdit('e', path.join(dir, 'a.js')), usoBash('a', 'npm test'),
+      resultado('a', 'Exit code 1\n# fail 1', true)]);
+    barra('f8', PARCIAL + 'Espero: a suite inteira.', vermelho);
+    barra('f9', PARCIAL + '```\n# pass 3\n# fail 2\n```\nEspero: a suite inteira.');
+    // o vermelho conhecido vale tambem sem a alegacao de pronto (a causa dada por achada)
+    barra('f10', 'A causa raiz era o cache velho.\n\nEspero: a suite inteira.', vermelho);
+    // a prova que ja passou com a espera: nada a avisar
+    const verde = linhasDoTranscript(tmp, 'd998d', [usoEdit('e', path.join(dir, 'a.js')), usoBash('a', 'npm test'),
+      resultado('a', '# pass 3\n# fail 0')]);
+    const limpo = vai('g1', PARCIAL + '```\n# pass 3\n# fail 0\n```\nEspero: o inspetor.', verde);
+    assert.strictEqual(limpo.json, null, limpo.stdout);
+    // na volta de um turno ja barrado, a espera tambem nao paga a prova so pendente
+    gravar(tmp, 'g2', dir, 'Edit', 'a.js');
+    const volta = fecho(tmp, 'g2', dir, PARCIAL + 'Espero: a suite inteira.', { transcript_path: pendente, stop_hook_active: true });
+    assert.ok(volta.json && volta.json.decision === undefined, volta.stdout);
+    assert.match(volta.json.systemMessage, /conta um resultado sem a prova e diz que ainda espera/, 'a volta tambem avisa');
+    // na volta, sem espera ou com o vermelho conhecido, segue barrando; com a trava 3 desligada, nada de aviso da espera
+    const naVolta = (id, pasta, msg, transcript) => {
+      gravar(tmp, id, pasta, 'Edit', 'a.js');
+      const r = fecho(tmp, id, pasta, msg, { transcript_path: transcript, stop_hook_active: true });
+      assert.strictEqual(r.status, 0, id + ': ' + r.stderr); // o gancho que quebra tambem sai sem o aviso
+      return r.stdout;
+    };
+    const voltaBarra = (id, msg, transcript) => {
+      const saida = naVolta(id, dir, msg, transcript);
+      assert.strictEqual((JSON.parse(saida || '{}')).decision, 'block', id + ': ' + saida);
+      assert.doesNotMatch(saida, /ainda espera/, id);
+    };
+    voltaBarra('g3', PARCIAL, pendente);
+    voltaBarra('g4', PARCIAL + 'Espero: a suite inteira.', vermelho);
+    const ligada = projetoCom(tmp, 'd998l', {});
+    assert.match(naVolta('g5l', ligada, PARCIAL + 'Espero: a suite inteira.', semEdicao), /ainda espera/, 'o controle do g5');
+    const semTrava = projetoCom(tmp, 'd998t', { travas: { fecho: false } });
+    assert.doesNotMatch(naVolta('g5', semTrava, PARCIAL + 'Espero: a suite inteira.', semEdicao), /ainda espera/);
+    assert.strictEqual(fecho(tmp, 'g6', dir, PARCIAL + 'Espero: a suite inteira.', { transcript_path: pendente,
+      stop_hook_active: true }).json, null, 'sem trabalho no turno, nada a cobrar');
+  });
+});
+
+// D998: a espera livra so a prova; o que o turno deve por outro motivo continua barrando.
+test('D998: a espera declarada nao livra o teste editado sem vermelho nem a conferencia de tela vermelha', () => {
+  comTmp((tmp) => {
+    const dir = projetoCom(tmp, 'd998v', {});
+    const t = linhasDoTranscript(tmp, 'd998v', [usoEdit('e', path.join(dir, 'a.js')),
+      usoBash('c', 'node scripts/conferir-tela.js x.html'), resultado('c', 'Exit code 1\nreprovado', true)]);
+    gravar(tmp, 'v1', dir, 'Edit', 'a.js');
+    const r = fecho(tmp, 'v1', dir, 'Pronto, a tela esta corrigida.\n\nEspero: a suite inteira.', { transcript_path: t });
+    assert.ok(r.json && r.json.decision === 'block', r.stdout);
+    // o controle: com a mesma tela verde, o mesmo texto so avisa; quem barrou foi a conferencia vermelha
+    const verde = linhasDoTranscript(tmp, 'd998w', [usoEdit('e', path.join(dir, 'a.js')),
+      usoBash('c', 'node scripts/conferir-tela.js x.html'), resultado('c', '{"ok":true}')]);
+    gravar(tmp, 'v5', dir, 'Edit', 'a.js');
+    const telaVerde = fecho(tmp, 'v5', dir, 'Pronto, a tela esta corrigida.\n\nEspero: a suite inteira.', { transcript_path: verde });
+    assert.ok(telaVerde.json && telaVerde.json.decision === undefined && /ainda espera/.test(telaVerde.json.systemMessage), telaVerde.stdout);
+    // sem provaDePronto nao ha laco antes: a causa dada por achada com o teste da sessao vermelho barra por ele
+    const vermelho = linhasDoTranscript(tmp, 'd998r', [usoEdit('e', path.join(dir, 'a.js')), usoBash('a', 'npm test'),
+      resultado('a', 'Exit code 1\n# fail 1', true)]);
+    gravar(tmp, 'v3', dir, 'Edit', 'a.js');
+    const c = fecho(tmp, 'v3', dir, 'A causa raiz era o cache velho.\n\nEspero: a suite inteira.', { transcript_path: vermelho });
+    assert.ok(c.json && c.json.decision === 'block', c.stdout);
+    // dizer que um teste falha nao faz do bloco inventado um resultado parcial: com o vermelho conhecido, ele barra
+    gravar(tmp, 'v4', dir, 'Edit', 'a.js');
+    const inventado = fecho(tmp, 'v4', dir, 'Pronto, o parser passou; um teste ainda falha.\n\n```\ntests 12 | pass 12 | fail 0\n```\n' +
+      'Espero: a suite inteira.', { transcript_path: vermelho });
+    assert.ok(inventado.json && inventado.json.decision === 'block', inventado.stdout);
+    assert.ok(inventado.json.reason.includes(require('../scripts/lib/evidencia.js').MOTIVO_SEM_RECIBO), inventado.stdout);
+    // o teste editado que ninguem viu falhar: a prova vira aviso, e ele segue cobrado
+    fs.writeFileSync(path.join(dir, 'a.test.js'), '');
+    gravar(tmp, 'v2', dir, 'Edit', 'a.test.js');
+    const so = linhasDoTranscript(tmp, 'd998w', [usoEdit('e', path.join(dir, 'a.test.js'))]);
+    const v = fecho(tmp, 'v2', dir, 'Pronto, os testes do parser passaram.\n\nEspero: a suite inteira.', { transcript_path: so });
+    assert.ok(v.json && v.json.decision === 'block' && /a\.test\.js/.test(v.json.reason), v.stdout);
+    // o segundo Stop nao avisa mais: o aviso vai junto do motivo que barrou
+    assert.match(v.json.reason, /ainda espera/);
+  });
+});
+
 // A4 (s369, P2 da s453): a prova em segundo plano contava como "nao rodou", e o laco ia ao teto e mandava escalar
 // com ela ainda rodando. Rodando, o laco nao conta volta (o aviso de fim acorda o modelo), e o pronto sem o resultado
 // barra; o fim vermelho volta a barrar no laco.

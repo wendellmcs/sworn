@@ -127,12 +127,12 @@ test('projeto: montar preenche a partir da varredura e das respostas', () => {
   assert.deepStrictEqual(p.intocaveis, ['segredos/**']);
 });
 
-test('projeto: montar liga as quatro travas por padrao', () => {
+test('projeto: montar liga as tres travas por padrao', () => {
   const p = projeto.montar({ plataforma: { so: 'linux', shell: 'bash' } }, {
     modeloDeAmeaca: 'publico', fontesCanonicas: [], provaDePronto: 'make test',
     intocaveis: [], quemDecide: 'time', marchas: { aaa: [], padrao: [], rapida: [] }
   });
-  assert.deepStrictEqual(p.travas, { fecho: true, escopo: true, destrutivo: true, outraFrente: true });
+  assert.deepStrictEqual(p.travas, { fecho: true, destrutivo: true, outraFrente: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -220,19 +220,25 @@ test('projeto: validar nao estoura com valor hostil que sobrevive a JSON.parse',
   }
 });
 
-test('projeto: travas so passa com as quatro chaves booleanas (sem perfil; com ele, ver H3)', () => {
+test('projeto: travas so passa com as tres chaves booleanas (sem perfil; com ele, ver H3)', () => {
   for (const ruim of [null, undefined, {}, [], 'sim', 1, true,
-                      { fecho: true, escopo: true, destrutivo: true },
-                      { fecho: true, escopo: true, destrutivo: true, outraFrente: 'sim' }]) {
+                      { fecho: true, destrutivo: true },
+                      { fecho: true, destrutivo: true, outraFrente: 'sim' }]) {
     const r = projeto.validar(copia({ travas: ruim }));
     assert.strictEqual(r.ok, false, 'travas=' + JSON.stringify(ruim) + ' devia ser recusado');
   }
   const arr = projeto.validar(copia({ travas: [] }));
-  assert.ok(arr.erros.some((e) => e === 'travas tem de ser objeto com as quatro chaves'),
+  assert.ok(arr.erros.some((e) => e === 'travas tem de ser objeto com as chaves fecho, destrutivo, outraFrente'),
     arr.erros.join(' | '));
   // desligar uma trava DE PROPOSITO e valido: e escolha declarada, nao acidente
   assert.strictEqual(projeto.validar(copia({
-    travas: { fecho: true, escopo: false, destrutivo: true, outraFrente: true } })).ok, true);
+    travas: { fecho: false, destrutivo: true, outraFrente: true } })).ok, true);
+  // D990: o arquivo antigo traz a chave `escopo`, que nada lia: segue valido, com qualquer valor
+  for (const antigo of [true, false, 'sim']) {
+    assert.deepStrictEqual(projeto.validar(copia({
+      travas: { fecho: true, escopo: antigo, destrutivo: true, outraFrente: true } })).erros || [], []);
+  }
+  assert.deepStrictEqual(Object.keys(projeto.montar({}, { travas: { escopo: false } }).travas), ['fecho', 'destrutivo', 'outraFrente']);
 });
 
 test('projeto: marchas nao-objeto cai na mensagem de tipo', () => {
@@ -291,8 +297,8 @@ test('projeto: montar respeita a trava que o dono desligou, e ignora resposta na
   const desligou = projeto.montar({}, { travas: { destrutivo: false } });
   assert.strictEqual(desligou.travas.destrutivo, false, 'religou calado a trava que o dono desligou');
   assert.strictEqual(desligou.travas.fecho, true, 'trava nao respondida tem de ficar ligada');
-  const lixo = projeto.montar({}, { travas: { destrutivo: 'nao', escopo: 0, fecho: null } });
-  assert.deepStrictEqual(lixo.travas, { fecho: true, escopo: true, destrutivo: true, outraFrente: true },
+  const lixo = projeto.montar({}, { travas: { destrutivo: 'nao', outraFrente: 0, fecho: null } });
+  assert.deepStrictEqual(lixo.travas, { fecho: true, destrutivo: true, outraFrente: true },
     'resposta que nao e booleana tem de cair no default ligado');
 });
 
@@ -605,7 +611,7 @@ test('D442/5: re-init aceita as chaves de liga/desliga em vez de ignorar', () =>
 // nada muda. Por tipo (tela, codigo, texto), cada um uma lista de caminho ou URL - por isso fora de conferirCaminhos.
 test('D503: referencias e opcional e aceita listas de caminho ou URL por tipo', () => {
   assert.deepStrictEqual(projeto.CHAVES_OPCIONAIS, ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao',
-    'provaDeCoerencia', 'perfil', 'gravidade', 'dispensas']);
+    'provaDeCoerencia', 'perfil', 'dispensas']);
   assert.deepStrictEqual(projeto.TIPOS_REFERENCIA, ['tela', 'codigo', 'texto']);
   assert.strictEqual(projeto.CHAVES.indexOf('referencias'), -1, 'opcional nao entra nas obrigatorias');
   const com = copia({ referencias: { tela: ['docs/ref.png', 'https://exemplo.com/painel'], codigo: [], texto: ['README.md'] } });
@@ -872,7 +878,6 @@ test('H3: comPerfil aplica leve e estrito, a chave escrita vence, e entrada tort
   assert.strictEqual(leve.travas.fecho, false);
   assert.strictEqual(leve.travas.outraFrente, false);
   assert.notStrictEqual(projeto.travasDe(leve).destrutivo, false, 'o leve nao desliga o apagar');
-  assert.notStrictEqual(projeto.travasDe(leve).escopo, false, 'o leve nao mexe em travas.escopo');
   for (const k of ['portaoRevisao', 'portaoReferencia', 'portaoManual', 'portaoCommit', 'portaoAdvisor', 'sugerirAprender',
     'oferecerRadar', 'auditarNaAbertura', 'atalhosNaAbertura']) assert.strictEqual(leve[k], false, k);
   const escrito = projeto.comPerfil({ perfil: 'leve', travas: { fecho: true }, portaoCommit: true });
@@ -918,10 +923,10 @@ test('H3: validar aceita o perfil, recusa o que nao existe, e com perfil as trav
     assert.ok(projeto.avisosDeTipo({ perfil: p }).indexOf('perfil tem de ser um de: leve, padrao, estrito') !== -1,
       JSON.stringify(p));
   }
-  assert.strictEqual(projeto.validar(copia({ travas: {} })).ok, false, 'sem perfil, as quatro travas seguem obrigatorias');
+  assert.strictEqual(projeto.validar(copia({ travas: {} })).ok, false, 'sem perfil, as tres travas seguem obrigatorias');
   assert.deepStrictEqual(projeto.validar(copia({ perfil: 'leve', travas: null })).erros,
     ['travas tem de ser objeto: {} ou so as travas que mudam o perfil']);
-  assert.deepStrictEqual(projeto.validar(copia({ travas: null })).erros, ['travas tem de ser objeto com as quatro chaves']);
+  assert.deepStrictEqual(projeto.validar(copia({ travas: null })).erros, ['travas tem de ser objeto com as chaves fecho, destrutivo, outraFrente']);
   assert.strictEqual(projeto.validar(copia({ perfil: 'leve', travas: { fecho: 'nao' } })).ok, false);
   assert.ok(projeto.avisosDeTipo({ perfil: 'turbo' }).indexOf('perfil tem de ser um de: leve, padrao, estrito') !== -1);
   assert.deepStrictEqual(projeto.avisosDeTipo({ perfil: 'leve' }), []);
@@ -936,7 +941,7 @@ test('H3: montar grava o perfil escolhido e, com ele, so as travas respondidas',
   // o perfil torto vai como veio, e o validar o recusa: o dono ve o erro em vez de cair no padrao calado
   const torto = projeto.montar({}, { perfil: 'strict', modeloDeAmeaca: 'interno', quemDecide: 'Ana' });
   assert.strictEqual(torto.perfil, 'strict');
-  assert.deepStrictEqual(torto.travas, { fecho: true, escopo: true, destrutivo: true, outraFrente: true });
+  assert.deepStrictEqual(torto.travas, { fecho: true, destrutivo: true, outraFrente: true });
   assert.ok(projeto.validar(torto).erros.indexOf('perfil tem de ser um de: leve, padrao, estrito') !== -1);
   assert.strictEqual('perfil' in projeto.montar({}, {}), false);
 });
@@ -972,33 +977,9 @@ test('H3: o re-init que troca de perfil troca as travas pelas respondidas agora;
   assert.deepStrictEqual(antigo.travas, { fecho: true, escopo: true, destrutivo: true, outraFrente: true });
 });
 
-// H9-14 (D851, D881): a chave gravidade e opcional, desligada por padrao, e a forma torta e erro na validacao
-test('H9-14: a chave gravidade valida a forma e so liga com ligada: true', () => {
-  assert.ok(projeto.CHAVES_OPCIONAIS.indexOf('gravidade') !== -1, 'o re-init ignoraria a chave');
-  assert.deepStrictEqual(projeto.gravidade({ gravidade: { ligada: true } }), { bagatelasPorRonda: projeto.BAGATELAS_POR_RONDA });
-  assert.deepStrictEqual(projeto.gravidade({ gravidade: { ligada: true, bagatelasPorRonda: 5 } }), { bagatelasPorRonda: 5 });
-  assert.strictEqual(projeto.gravidade({ gravidade: { ligada: false, bagatelasPorRonda: 5 } }), null);
-  assert.strictEqual(projeto.gravidade({}), null);
-  assert.strictEqual(projeto.gravidade(null), null);
-  assert.strictEqual(projeto.gravidade({ gravidade: { ligada: true, bagatelasPorRonda: 0 } }), null, 'torta vale como hoje');
-  const tortas = [
-    [[], /gravidade tem de ser objeto/],
-    [{ bagatelasPorRonda: 2 }, /gravidade\.ligada tem de ser true ou false/],
-    [{ ligada: true, bagatelasPorRonda: 1.5 }, /bagatelasPorRonda tem de ser inteiro de 1 para cima/],
-    [{ ligada: true, bagatelasPorRonda: 0 }, /bagatelasPorRonda tem de ser inteiro de 1 para cima/],
-    [{ ligada: true, bagatelasPorRonda: -1 }, /bagatelasPorRonda tem de ser inteiro de 1 para cima/],
-    [{ ligada: true, bagatelasPorRonda: '5' }, /bagatelasPorRonda tem de ser inteiro de 1 para cima/],
-    [{ ligada: true, gerados: ['dist/**'] }, /gravidade tem 1 chave\(s\) que nao conhece: as que valem sao ligada, bagatelasPorRonda/]
-  ];
-  for (const [g, re] of tortas) {
-    assert.ok(projeto.avisosDeTipo({ gravidade: g }).some(function (a) { return re.test(a); }), JSON.stringify(g));
-    // e erro na validacao, nao so aviso
-    const v = projeto.validar(copia({ gravidade: g }));
-    assert.strictEqual(v.ok, false, JSON.stringify(g));
-    assert.ok(v.erros.some(function (e) { return re.test(e); }), JSON.stringify(g) + ' ' + JSON.stringify(v.erros));
-  }
-  // o nome da chave desconhecida vem do arquivo e nao vai ao texto do gancho (acento e controle, D64/R5)
-  const forjada = projeto.avisosDeTipo({ gravidade: { ligada: false, 'ligadá\n[forjado]': 1 } });
-  assert.ok(forjada.every(function (a) { return a.indexOf('forjado') === -1 && a.indexOf('á') === -1; }), JSON.stringify(forjada));
-  assert.ok(projeto.avisosDeTipo({ gravidade: [] }).some(function (a) { return a.indexOf('"bagatelasPorRonda": ' + projeto.BAGATELAS_POR_RONDA) !== -1; }));
+// D999: a chave gravidade saiu; o projeto.json antigo que ainda a tem segue valido e sem aviso
+test('D999: gravidade num projeto.json antigo e ignorada', () => {
+  const g = { ligada: true, bagatelasPorRonda: 5 };
+  assert.strictEqual(projeto.validar(copia({ gravidade: g })).ok, true);
+  assert.deepStrictEqual(projeto.avisosDeTipo({ gravidade: g }), []);
 });

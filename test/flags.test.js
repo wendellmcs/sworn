@@ -81,15 +81,6 @@ test('A4-71 flags: plano.js (stderr) e cicatriz.js (stdout) recusam valor so de 
   assert.strictEqual(c.stderr, '');
 });
 
-test('A4-48 flags: experimento.js diz o que a flag espera, e a repetida diz que e repetida', () => {
-  const falta = rodar('experimento.js', ['--manual', ' ']);
-  assert.strictEqual(falta.status, 1, contar(falta));
-  assert.strictEqual(falta.stdout, 'ERRO: --manual pede um valor (a pasta com os SKILL.md do manual antigo).\n');
-  const dupla = rodar('experimento.js', ['--manual', 'a', '--manual', 'b']);
-  assert.strictEqual(dupla.status, 1, contar(dupla));
-  assert.strictEqual(dupla.stdout, 'ERRO: --manual aparece mais de uma vez; passe-a uma vez so.\n');
-});
-
 // A4-43 (0.66.0): os cinco que ainda copiavam a regra. Cada caso fixa a saida inteira (stdout, stderr vazio, 1): o
 // valor que e outra flag do USO, o so de espaco e a repetida, cada um com a frase do script.
 const REPETIDA = ' aparece mais de uma vez; passe-a uma vez so.';

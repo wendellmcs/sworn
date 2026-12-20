@@ -477,7 +477,7 @@ test('RX-15 MATA PECA: travas.fecho:false desliga a COBRANCA, nunca o ledger (R-
 
 test('RX-16 CONTROLE (D104): travas.escopo nao tem leitor, e isso e de proposito', () => {
   comBancada((novoDir, tmp) => {
-    // A chave continua no schema e em montar()/validar(); nenhum portao a le.
+    // D990: a chave saiu do schema; o arquivo antigo que a traz segue valido, e nenhum portao a le.
     // As duas decisoes tem de ser IDENTICAS com ela ligada e desligada.
     const off = gravarProjeto(novoDir(), {
       travas: Object.assign({}, TRAVAS_LIGADAS, { escopo: false })
@@ -489,9 +489,8 @@ test('RX-16 CONTROLE (D104): travas.escopo nao tem leitor, e isso e de proposito
     permitiuPorDecisao(escrita(off, tmp, 'notas/a.md', 'rx16c'), 'RX-16 desligada permite');
     permitiuPorDecisao(escrita(on, tmp, 'notas/a.md', 'rx16d'), 'RX-16 ligada permite');
 
-    // e a chave continua obrigatoria e booleana no schema
-    assert.ok(projetoLib.TRAVAS.indexOf('escopo') !== -1, 'a chave saiu do schema');
-    assert.strictEqual(projetoLib.montar({}, {}).travas.escopo, true);
+    assert.strictEqual(projetoLib.TRAVAS.indexOf('escopo'), -1, 'chave sem leitor nao volta ao schema');
+    assert.strictEqual('escopo' in projetoLib.montar({}, {}).travas, false);
   });
 });
 

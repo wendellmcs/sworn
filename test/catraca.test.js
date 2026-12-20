@@ -137,8 +137,8 @@ test('catraca REGRESSAO: "maximo" conta UMA vez, nao duas', () => {
 
 // Ronda 1 do 8c.5: a faixa de acentos do semAcento estava em caractere cru - uma marca
 // combinante sozinha no fonte, invisivel no editor, que um salvamento em NFC pode fundir
-// com o `[` e mudar o regex sem mudar nada que se veja. Os irmaos (auditoria.js,
-// obrigacoes.js) usam escape. O semAcento com acento ja se confere acima.
+// com o `[` e mudar o regex sem mudar nada que se veja. O irmao (auditoria.js)
+// usa escape. O semAcento com acento ja se confere acima.
 test('catraca: nenhum script traz marca combinante crua - a faixa de acentos vai em escape', () => {
   const crus = [];
   const visitar = (dir) => {

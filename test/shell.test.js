@@ -1002,3 +1002,41 @@ test('A9-04/A9-05 (D745): motivo e sugestao da tabela real saem no aviso em port
     assert.ok(/\bnao\b/.test(r.motivo), 'o motivo diz o que falta, em portugues: ' + r.motivo);
   }
 });
+
+// D984: com a pasta da chamada (cwd), o cd para ela mesma nao conta em ponto nenhum do comando, e desfaz o de antes
+// quando roda com certeza. Sem cwd, tudo segue como antes.
+test('D984: o cd que termina na pasta da chamada nao e solto; o que pode nao rodar ou tem mais coisa junto segue solto', () => {
+  const cwd = 'C:\\obra\\x', b = 'C:/obra/x';
+  const solto = (c, pasta) => !!shell.cdSolto(c, 'Bash', null, pasta, true);
+  for (const c of ['cd "' + b + '"; ls', 'S="a"; cd "' + b + '" && ls', 'cd sub; ls; cd "' + b + '" && ls',
+    'cd sub; ls; cd /c/obra/x/', 'cd . ; ls', 'ls\ncd ' + b + '\nls', 'if true; then cd "' + b + '"; fi; ls',
+    "cd '" + cwd + "'; ls", 'cd "' + cwd + '"; ls', 'pushd a; cd "' + b + '"; popd', 'case $v in a) cd sub; cd "' + b + '";; esac; ls', 'case $v in a) ls;; esac; cd "' + b + '"; ls', 'f() { cd "' + b + '"; }; f; ls',
+    // o salto que so roda se o cd falhou nao deixa a pasta mudada
+    'while x; do cd sub || continue; ls; cd "' + b + '"; done', 'cd sub || exit 1; ls; cd "' + b + '"',
+    'for i in a; do ls; break; done; cd sub; cd "' + b + '"', 'cd sub || { echo a; return 1; }; cd "' + b + '"',
+    'cd sub && npm start & ls; cd "' + b + '"']) {
+    assert.strictEqual(solto(c, cwd), false, c);
+    assert.strictEqual(solto(c), !/^cd \. |^pushd/.test(c), 'sem cwd, como antes: ' + c);
+  }
+  for (const c of ['cd sub; cd .', 'cd sub; x', 'cd "' + b + '"; cd sub', 'cd sub; true && cd "' + b + '"',
+    'cd sub; if x; then cd "' + b + '"; fi', 'cd sub; case $v in a) cd "' + b + '";; esac; ls',
+    'case $v in a) cd sub;; b) cd "' + b + '";; esac; ls', 'cd sub; case $v in a) ls;; *) cd "' + b + '"; esac; ls',
+    'true && case $v in a) cd sub;; esac; ls', 'cd "' + b + '" y; ls', 'cd "' + b + '/sub"; ls', 'cd $X; ls', 'cd; ls',
+    'cd -; ls', 'pushd a; cd "' + b + '"', 'cd "' + b + '"extra; ls', 'cd "' + b + '" > /dev/null; ls', 'pushd a; cd .',
+    'while true; do cd sub; break; cd "' + b + '"; done', 'for i in a; do cd sub; ls || continue; cd "' + b + '"; done',
+    'for i in a; do cd sub || ls && continue; cd "' + b + '"; done', 'f() { cd sub; return; cd "' + b + '"; }; f',
+    'cd sub; cd "' + b + '" &', 'cd sub; { ls; cd "' + b + '"; } & ls',
+    // a lista && inteira vai para o segundo plano; e o salto do cd que falhou, com outro cd valendo antes
+    'cd sub; cd "' + b + '" && npm start &', 'cd sub; { cd "' + b + '" && ls || x & }',
+    'while x; do cd sub; cd c || break; cd "' + b + '"; done', 'while x; do cd sub || { cd c; break; }; cd "' + b + '"; done',
+    // com ! ou num cano, o || nao diz que o cd falhou
+    'while x; do ! cd sub || break; cd "' + b + '"; done', 'while x; do cd sub; cd c | false || break; cd "' + b + '"; done']) {
+    assert.strictEqual(solto(c, cwd), true, c);
+  }
+  // fora do Windows a caixa conta e o /c/ nao e unidade
+  assert.ok(shell.cdSolto('cd /Obra; ls', 'Bash', null, '/obra', false));
+  assert.ok(shell.cdSolto('cd /c/obra; ls', 'Bash', null, 'C:/obra', false));
+  assert.strictEqual(shell.cdSolto('ls; cd /obra/; ls', 'Bash', null, '/obra', false), null);
+  // sem dizer o sistema, vale o desta maquina
+  assert.strictEqual(shell.cdSolto('cd /Obra; ls', 'Bash', null, '/obra') === null, process.platform === 'win32');
+});

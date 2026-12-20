@@ -317,6 +317,6 @@ function montarReferencia(entradas, ler) {
   return { texto: blocos.join('\n'), faltam: faltam, urls: urls, grandes: grandes };
 }
 
-module.exports = { semente, rotular, proximaRonda, idDoArquivo, REGRA_DO_ID, baseDoArquivo, migrarBaseAntiga,
+module.exports = { idDeAntes, semente, rotular, proximaRonda, idDoArquivo, REGRA_DO_ID, baseDoArquivo, migrarBaseAntiga,
   temPastaNumeradaSolta,
   TRECHO_MARGEM, recortarTrecho, linhasDoTrecho, tipoDaReferencia, TETO_DA_REFERENCIA, montarReferencia };

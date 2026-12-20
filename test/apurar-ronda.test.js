@@ -653,6 +653,13 @@ test('T2/item 12: apurar duas vezes uma revisao fechada conta revisao_fechada um
     assert.strictEqual(r2.json.revisaoFechadaContada.jaContada, true);
     assert.strictEqual(r2.json.revisaoFechadaContada.sessao, 'idem', 'diz onde foi contada: a do arquivo');
     assert.strictEqual(r2.json.encerrar, true, 'o resto da saida nao muda');
+    // o registro de versao antiga, sem `aprovado`, nao diz se o resultado mudou: fica como esta
+    const arq = path.join(cwd, '.claude', 'sworn', 'revisao', 'src__a.js', 'fechada.json');
+    const velho = JSON.stringify({ ronda: 2, sessao: 'idem' });
+    fs.writeFileSync(arq, velho, 'utf8');
+    const r3 = rodar(['--sessao', 'outra'], cwd, tmp);
+    assert.deepStrictEqual(r3.json.revisaoFechadaContada, { jaContada: true, sessao: 'idem' }, r3.stdout);
+    assert.strictEqual(fs.readFileSync(arq, 'utf8'), velho);
   });
 });
 
@@ -857,6 +864,32 @@ test('0.3.2/item 2: sessao fora de [a-zA-Z0-9_-] para com erro, sem contar e sem
     assert.strictEqual(fs.existsSync(path.join(base, 'fechada.json')), false);
     assert.ok(nadaGravadoEm(tmp));
   });
+});
+
+test('P3.2 (seguranca): o fechada.json nao sai do projeto por um link que veio no clone; pelo do dono, sai', (t) => {
+  for (const doClone of [false, true]) {
+    comRepo((cwd, tmp) => {
+      const fora = comum.temporaria('sworn-link-fora-');
+      const base = baseFechada(cwd);
+      const git = function (args, entrada) {
+        return spawnSync('git', args, { cwd: cwd, encoding: 'utf8', input: entrada || '', windowsHide: true }).stdout.trim();
+      };
+      git(['init', '-q']);
+      fs.cpSync(path.dirname(base), path.join(fora, 'revisao'), { recursive: true });
+      fs.rmSync(path.dirname(base), { recursive: true, force: true });
+      try { fs.symlinkSync(path.join(fora, 'revisao'), path.dirname(base), 'junction'); } catch (e) {
+        t.skip('nao deu para criar link neste disco ou usuario (' + e.code + ')');
+        return;
+      }
+      if (doClone) {
+        git(['update-index', '--add', '--cacheinfo', '120000,' + git(['hash-object', '-w', '--stdin'], '../fora') + ',.claude/sworn/revisao']);
+      }
+      const r = rodar(['--sessao', 'link', '--arquivo', 'src/a.js'], cwd, tmp);
+      assert.strictEqual(fs.existsSync(path.join(fora, 'revisao', 'src__a.js', 'fechada.json')), !doClone, r.stdout);
+      assert.strictEqual(r.status, doClone ? 1 : 0, r.stdout);
+      fs.unlinkSync(path.dirname(base));
+    });
+  }
 });
 
 test('0.3.2/item 3: --sessao sem valor para com erro, mesmo com o ambiente e mesmo sem revisao fechada', () => {
@@ -1320,133 +1353,14 @@ test('T2/F3-22: pasta vereditos que nao se le (ENOTDIR) diz a causa traduzida', 
   });
 });
 
-// ---------------------------------------------------------------------------------------------
-// D387 (#11c): mesmos.json (resposta do juiz-mesmo). Tratado como o refutados.json; so alimenta
-// provaveisMesmos, nunca a contagem.
-// ---------------------------------------------------------------------------------------------
-
-const K_NOVO = 'P1|trabalho|5|borda';
-const K_VELHO = 'P2|trabalho|3|correcao';
-
-/** Ronda 1: um P2 em A.txt:3. Ronda 2: um P1 novo em A.txt:5 (2 linhas de distancia: um par candidato). */
-function baseComPar(cwd) {
+/** Ronda 1: um P2 em A.txt:3. Ronda 2: um P1 novo em A.txt:5. */
+function baseDeDuasRondas(cwd) {
   gravarNaBase(cwd, 'src__a.js', 'src/a.js', 1, [{ lente: 'correcao', melhor: 'A',
     achados: [{ estado: 'confirmado', trecho: 'x', severidade: 'P2', tipo: 'erro', arquivo: 'A.txt', linha: 3, descricao: 'raiz' }] }]);
   gravarNaBase(cwd, 'src__a.js', 'src/a.js', 2, [{ lente: 'borda', melhor: 'A',
     achados: [{ estado: 'confirmado', trecho: 'x', severidade: 'P1', arquivo: 'A.txt', linha: 5, descricao: 'repete a raiz' }] }]);
   return path.join(cwd, '.claude', 'sworn', 'revisao', 'src__a.js');
 }
-
-test('D387/mesmos.json: ausente deixa a saida de hoje e acrescenta paresCandidatos e provaveisMesmos', () => {
-  comRepo((cwd, tmp) => {
-    baseComPar(cwd);
-    const r = rodar(['--sessao', 'mz-aus'], cwd, tmp);
-    assert.strictEqual(r.status, 0, r.stdout);
-    assert.strictEqual(r.json.encerrar, false);
-    assert.strictEqual(r.json.rondasSecas, 0);
-    assert.strictEqual(r.json.achadosNovosP0P1.length, 1);
-    assert.deepStrictEqual(r.json.paresCandidatos.map((p) => [p.novo.chave, p.outro.chave, p.distancia]), [[K_NOVO, K_VELHO, 2]]);
-    // F2d parte b: a 2 linhas, o par e candidato, mas nao vai ao juiz
-    assert.deepStrictEqual(r.json.paresFortes, []);
-    assert.deepStrictEqual(r.json.provaveisMesmos, []);
-  });
-});
-
-test('D387/mesmos.json: sem par candidato, os dois campos saem como lista vazia', () => {
-  comRepo((cwd, tmp) => {
-    baseFechada(cwd);
-    const r = rodar(['--sessao', 'mz-vazio'], cwd, tmp);
-    assert.strictEqual(r.status, 0, r.stdout);
-    assert.deepStrictEqual(r.json.paresCandidatos, []);
-    assert.deepStrictEqual(r.json.paresFortes, []);
-    assert.deepStrictEqual(r.json.provaveisMesmos, []);
-  });
-});
-
-test('D387/mesmos.json: com "sim" o aviso aparece e a contagem e a mesma de sem o arquivo', () => {
-  comRepo((cwd, tmp) => {
-    const base = baseComPar(cwd);
-    const sem = rodar(['--sessao', 'mz-sem'], cwd, tmp);
-    fs.writeFileSync(path.join(base, 'mesmos.json'), JSON.stringify([{ novo: K_NOVO, outro: K_VELHO, resposta: 'sim' }]), 'utf8');
-    const com = rodar(['--sessao', 'mz-com'], cwd, tmp);
-    assert.strictEqual(com.status, 0, com.stdout);
-    assert.deepStrictEqual(com.json.provaveisMesmos, [{ chave: K_NOVO, mesmoQue: K_VELHO, lente: 'correcao', ronda: 1,
-      texto: 'provavel mesmo defeito que ' + K_VELHO + ' (lente correcao, ronda 1)' }]);
-    for (const campo of ['ronda', 'rondasSecas', 'encerrar', 'motivo', 'placarDaUltimaRonda', 'achadosNovosP0P1',
-      'achadosDoLadoAntigo', 'refutados', 'paresCandidatos']) {
-      assert.deepStrictEqual(com.json[campo], sem.json[campo], campo + ' muda com o mesmos.json');
-    }
-    assert.strictEqual(com.json.achadosNovosP0P1.length, 1, 'o achado novo segue molhando a ronda');
-  });
-});
-
-test('D387/mesmos.json: "nao" e "nao-sei" nao geram aviso', () => {
-  comRepo((cwd, tmp) => {
-    const base = baseComPar(cwd);
-    for (const resposta of ['nao', 'nao-sei']) {
-      fs.writeFileSync(path.join(base, 'mesmos.json'), JSON.stringify([{ novo: K_NOVO, outro: K_VELHO, resposta }]), 'utf8');
-      const r = rodar(['--sessao', 'mz-' + resposta], cwd, tmp);
-      assert.strictEqual(r.status, 0, r.stdout);
-      assert.deepStrictEqual(r.json.provaveisMesmos, []);
-    }
-  });
-});
-
-test('D387/mesmos.json: ilegivel para com erro que cita o caminho e diz o que fazer, sem contar', () => {
-  comRepo((cwd, tmp) => {
-    const base = baseFechada(cwd);
-    fs.writeFileSync(path.join(base, 'mesmos.json'), '[ { "novo": ', 'utf8');
-    const r = rodar(['--sessao', 'mz-ile'], cwd, tmp);
-    assert.strictEqual(r.status, 1, r.stdout);
-    assert.strictEqual(r.json, null, r.stdout);
-    assert.ok(r.stdout.startsWith('ERRO:'), r.stdout);
-    assert.ok(r.stdout.includes(REL_BASE + '/mesmos.json ilegivel'), 'cita o caminho: ' + r.stdout);
-    assert.ok(/corrija/i.test(r.stdout) && /apague/i.test(r.stdout) && /de novo/.test(r.stdout), 'diz o que fazer: ' + r.stdout);
-    assert.strictEqual(fs.existsSync(path.join(base, 'fechada.json')), false);
-    assert.ok(nadaGravadoEm(tmp), 'nao apurou, nao conta');
-  });
-});
-
-test('D387/mesmos.json: o que se le mas nao e lista para com erro que cita o arquivo e a forma', () => {
-  comRepo((cwd, tmp) => {
-    const base = baseFechada(cwd);
-    for (const conteudo of ['{}', '5', 'null', '"x"', 'true']) {
-      fs.writeFileSync(path.join(base, 'mesmos.json'), conteudo, 'utf8');
-      const r = rodar(['--sessao', 'mz-forma'], cwd, tmp);
-      assert.strictEqual(r.status, 1, conteudo + ' nao pode sair 0: ' + r.stdout);
-      assert.ok(r.stdout.startsWith('ERRO:'), r.stdout);
-      assert.ok(r.stdout.includes(REL_BASE + '/mesmos.json nao e uma lista'), 'cita o arquivo: ' + r.stdout);
-      assert.ok(r.stdout.includes('[]'), 'diz a forma: ' + r.stdout);
-      assert.strictEqual(r.json, null, r.stdout);
-      assert.ok(nadaGravadoEm(tmp), conteudo + ' nao conta');
-    }
-    // controle: [] e a forma de "o juiz nao achou par" e segue valendo
-    fs.writeFileSync(path.join(base, 'mesmos.json'), '[]', 'utf8');
-    const ok = rodar(['--sessao', 'mz-forma'], cwd, tmp);
-    assert.strictEqual(ok.status, 0, ok.stdout);
-    assert.deepStrictEqual(ok.json.provaveisMesmos, []);
-  });
-});
-
-test('D387/mesmos.json: item fora da forma ou com chave que nao existe para com erro que cita o mesmos.json', () => {
-  comRepo((cwd, tmp) => {
-    const base = baseComPar(cwd);
-    const ruins = [
-      [{ novo: K_NOVO, outro: 'P1|trabalho|99|borda', resposta: 'sim' }],
-      [{ novo: K_NOVO, outro: K_VELHO, resposta: 'talvez' }],
-      ['x']
-    ];
-    for (const ruim of ruins) {
-      fs.writeFileSync(path.join(base, 'mesmos.json'), JSON.stringify(ruim), 'utf8');
-      const r = rodar(['--sessao', 'mz-item'], cwd, tmp);
-      assert.strictEqual(r.status, 1, JSON.stringify(ruim) + ': ' + r.stdout);
-      assert.ok(r.stdout.startsWith('ERRO:') && r.stdout.includes('mesmos.json'), r.stdout);
-      assert.ok(r.stdout.includes('Corrija ' + REL_BASE + '/mesmos.json'), 'a 2a linha manda corrigir o mesmos.json: ' + r.stdout);
-      assert.ok(!r.stdout.includes('refutados.json'), 'nao confunde com o refutados.json: ' + r.stdout);
-      assert.ok(nadaGravadoEm(tmp));
-    }
-  });
-});
 
 // ---------------------------------------------------------------------------------------------
 // Lote 2 da D422: RV-04 (BOM do PowerShell 5.1), RV-03 (linha em texto) e RV-01 (arquivo igual ao HEAD).
@@ -1472,7 +1386,7 @@ for (const alvo of ['2/vereditos/correcao.json', '2/mapa.json']) {
 
 test('RV-04: refutados.json com BOM le normalmente e a refutacao vale', () => {
   comRepo((cwd, tmp) => {
-    const base = baseComPar(cwd);
+    const base = baseDeDuasRondas(cwd);
     fs.writeFileSync(path.join(base, 'refutados.json'), JSON.stringify([{ ronda: 2, lente: 'borda', arquivo: 'A.txt',
       linha: 5, severidade: 'P1', prova: 'src/a.js:5 ja trata', simbolo: 'trata' }]), 'utf8');
     // D821: a prova citada existe no repositorio, com o simbolo na linha
@@ -1482,17 +1396,6 @@ test('RV-04: refutados.json com BOM le normalmente e a refutacao vale', () => {
     const r = rodar(['--sessao', 'rv04-ref'], cwd, tmp);
     assert.strictEqual(r.status, 0, r.stdout);
     assert.strictEqual(r.json.achadosNovosP0P1.length, 0, 'a refutacao tem de valer: ' + r.stdout);
-  });
-});
-
-test('RV-04: mesmos.json com BOM le normalmente e o aviso do juiz aparece', () => {
-  comRepo((cwd, tmp) => {
-    const base = baseComPar(cwd);
-    fs.writeFileSync(path.join(base, 'mesmos.json'), JSON.stringify([{ novo: K_NOVO, outro: K_VELHO, resposta: 'sim' }]), 'utf8');
-    comBom(path.join(base, 'mesmos.json'));
-    const r = rodar(['--sessao', 'rv04-mes'], cwd, tmp);
-    assert.strictEqual(r.status, 0, r.stdout);
-    assert.strictEqual(r.json.provaveisMesmos.length, 1, r.stdout);
   });
 });
 
@@ -1970,11 +1873,11 @@ test('F2a (D828.5): pelo CLI, com referencia a mudanca e a da 1a passada, e o ac
     const p1 = (arquivo, linha, trecho) => ({ estado: 'confirmado', severidade: 'P1', arquivo: arquivo, linha: linha,
       trecho: trecho, descricao: 'quebra na linha ' + linha });
     gravarRondaRef(cwd, 1, { A: 'trabalho', B: 'HEAD' }, [ok([p1('A.txt', 10, 'linha 10')])], [ok([])],
-      { A: QUARENTA.join('\n'), B: 'velho\n', invA: 'velho\n', invB: QUARENTA.join('\n') });
+      { A: QUARENTA.join('\n'), B: 'velho\n' });
     // na 2a passada o lado novo e o B.txt de invertida/
     gravarRondaRef(cwd, 2, { A: 'trabalho', B: 'HEAD' }, [ok([])],
       [ok([p1('B.txt', 30, 'linha 30'), p1('B.txt', 11, 'linha 11')])],
-      { A: depois.join('\n'), B: 'velho\n', invA: 'velho\n', invB: depois.join('\n') });
+      { A: depois.join('\n'), B: 'velho\n' });
     const r = rodar(['--sessao', 'mudref'], cwd, tmp);
     assert.strictEqual(r.status, 0, r.stdout);
     assert.deepStrictEqual(r.json.registros.map((a) => [a.ronda, a.passada, a.linha, a.registro]), [[2, 2, 30, 'linha nova']]);
@@ -2022,14 +1925,111 @@ test('F2a (D828.3): pelo CLI, o fecho no teto marca o arquivo com o blob do HEAD
     assert.strictEqual(denovo.status, 0, denovo.stdout);
     assert.strictEqual(denovo.json.revisaoFechadaContada.jaContada, true, denovo.stdout);
     assert.deepStrictEqual(estadoDe(tmp, 'teto').revisadosNoTeto, { [a]: blob, [novo]: '' });
+    // o veredito que perde os achados depois do fecho no teto muda o resultado: aprova, a marca sai e o fecho nao
+    // conta outra vez
+    const baseNovo = path.join(cwd, '.claude', 'sworn', 'revisao', 'src__novo.js');
+    assert.ok(JSON.parse(fs.readFileSync(path.join(baseNovo, 'fechada.json'), 'utf8')).seguraram.length > 0);
+    const antes = contadorDe(tmp, 'teto');
+    for (const pasta of fs.readdirSync(baseNovo).filter((n) => /^\d+$/.test(n))) {
+      const dirV = path.join(baseNovo, pasta, 'vereditos');
+      for (const f of fs.readdirSync(dirV)) {
+        const ver = JSON.parse(fs.readFileSync(path.join(dirV, f), 'utf8'));
+        fs.writeFileSync(path.join(dirV, f), JSON.stringify(Object.assign(ver, { achados: [] })));
+      }
+    }
+    const limpo = rodar(['--sessao', 'teto', '--arquivo', 'src/novo.js'], cwd, tmp);
+    assert.strictEqual(limpo.json.aprovado, true, limpo.stdout);
+    assert.strictEqual(limpo.json.revisaoFechadaContada.jaContada, true, limpo.stdout);
+    assert.strictEqual(contadorDe(tmp, 'teto'), antes, 'o fecho e o mesmo');
+    assert.deepStrictEqual(estadoDe(tmp, 'teto').revisadosNoTeto, { [a]: blob });
+    assert.deepStrictEqual(estadoDe(tmp, 'teto').revisadosAprovados, [novo]);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(baseNovo, 'fechada.json'), 'utf8')).aprovado, true);
     // a revisao nova do a.js (a base antiga sai, como o preparar-revisao.js faz ao arquivar) aprova: a marca dele sai
     fs.renameSync(path.join(cwd, '.claude', 'sworn', 'revisao', 'src__a.js'), path.join(cwd, '.claude', 'sworn', 'arquivada'));
     gravarNaBase(cwd, 'src__a.js', 'src/a.js', 1, [SECO]);
     gravarNaBase(cwd, 'src__a.js', 'src/a.js', 2, [SECO]);
     const ap = rodar(['--sessao', 'teto', '--arquivo', 'src/a.js'], cwd, tmp);
     assert.strictEqual(ap.json.motivo, 'duas rondas secas seguidas: aprovado', ap.stdout);
-    assert.deepStrictEqual(estadoDe(tmp, 'teto').revisadosNoTeto, { [novo]: '' });
-    assert.deepStrictEqual(estadoDe(tmp, 'teto').revisadosAprovados, [a]);
+    assert.deepStrictEqual(estadoDe(tmp, 'teto').revisadosNoTeto, {});
+    assert.deepStrictEqual(estadoDe(tmp, 'teto').revisadosAprovados.slice().sort(), [a, novo].sort());
+  });
+});
+
+// P3.4: a refutacao que chega depois do fecho refaz o registro e o estado na sessao certa, sem contar outro fecho.
+test('apurar de novo a ronda fechada: o que segura muda no fechada.json, e a aprovacao que caiu sai do estado', () => {
+  comTmp((tmp) => {
+    const cwd = comum.repo(comum.pasta('apurar-refeito'), { 'src/a.js': 'um\n' });
+    const abs = path.resolve(cwd, 'src/a.js');
+    const base = path.join(cwd, '.claude', 'sworn', 'revisao', 'src__a.js');
+    const p1 = (linha) => ({ estado: 'confirmado', trecho: 'x', severidade: 'P1', arquivo: 'A.txt', linha: linha, descricao: 'quebra' });
+    const grava = (n, achados) => {
+      gravarNaBase(cwd, 'src__a.js', 'src/a.js', n, [{ lente: 'correcao', melhor: 'B', achados: achados }]);
+      const m = path.join(base, String(n), 'mapa.json');
+      fs.writeFileSync(m, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(m, 'utf8')), { hashDoTrabalho: 'h' + n })), 'utf8');
+    };
+    // refuta os achados das linhas dadas (a linha e a ronda vezes 10), com a resposta do refutador; sem nenhuma, a
+    // refutacao some
+    const refuta = (...quais) => {
+      const pasta = path.join(base, 'refutacoes');
+      const itens = quais.map((l) => ({ ronda: l / 10, lente: 'correcao', arquivo: 'A.txt', linha: l, severidade: 'P1',
+        prova: 'a suite passa: src/a.js:1' }));
+      fs.mkdirSync(pasta, { recursive: true });
+      itens.forEach((i) => fs.writeFileSync(path.join(pasta, 'r' + i.ronda + '-correcao-A-' + i.linha + '-P1.json'),
+        JSON.stringify(Object.assign({ refutacoes: pasta, veredito: 'refutado' }, i)), 'utf8'));
+      fs.writeFileSync(path.join(base, 'refutados.json'), JSON.stringify(itens.map((i) => (
+        Object.assign({ comando: 'node --test' }, i)))), 'utf8');
+    };
+    const fechada = () => JSON.parse(fs.readFileSync(path.join(base, 'fechada.json'), 'utf8'));
+    const linhas = () => fechada().seguraram.map((a) => a.linha).sort();
+    [1, 2, 3].forEach((n) => grava(n, [p1(n * 10)]));
+    const r1 = rodar(['--sessao', 'dona', '--arquivo', 'src/a.js'], cwd, tmp);
+    assert.deepStrictEqual([r1.json.encerrar, r1.json.aprovado], [true, false], r1.stdout);
+    assert.deepStrictEqual(linhas(), [10, 20, 30]);
+    const contado = contadorDe(tmp, 'dona');
+    // um dos tres cai, e o teto segue sem aprovar: a conferencia le a lista nova. Sem --sessao, vale a do fecho
+    refuta(10);
+    const r2 = rodar(['--arquivo', 'src/a.js'], cwd, tmp);
+    assert.strictEqual(r2.json.aprovado, false, r2.stdout);
+    assert.deepStrictEqual(linhas(), [20, 30]);
+    assert.deepStrictEqual([r2.json.revisaoFechadaContada.jaContada, r2.json.revisaoFechadaContada.sessao,
+      r2.json.revisaoFechadaContada.aviso], [true, 'dona', undefined], r2.stdout);
+    // sem mudanca, o registro nao se regrava
+    const gravado = fs.statSync(path.join(base, 'fechada.json')).mtimeMs;
+    fs.utimesSync(path.join(base, 'fechada.json'), new Date(gravado - 5000), new Date(gravado - 5000));
+    const antes = fs.statSync(path.join(base, 'fechada.json')).mtimeMs;
+    rodar(['--arquivo', 'src/a.js'], cwd, tmp);
+    assert.strictEqual(fs.statSync(path.join(base, 'fechada.json')).mtimeMs, antes, 'nada mudou, nada se grava');
+    // todos caem: aprova, na sessao do fecho
+    refuta(10, 20, 30);
+    const r3 = rodar(['--arquivo', 'src/a.js'], cwd, tmp);
+    assert.strictEqual(r3.json.aprovado, true, r3.stdout);
+    assert.deepStrictEqual(estadoDe(tmp, 'dona').revisadosAprovados, [abs]);
+    assert.deepStrictEqual(estadoDe(tmp, 'dona').revisadosHash, { [abs]: 'h3' });
+    assert.ok(!fs.existsSync(path.join(tmp, 'sworn', 'sem-sessao.json')), 'nada vai para a sessao que ninguem le');
+    // a refutacao retirada: o achado volta, e a aprovacao sai
+    refuta();
+    const r4 = rodar(['--sessao', 'dona', '--arquivo', 'src/a.js'], cwd, tmp);
+    assert.strictEqual(r4.json.aprovado, false, r4.stdout);
+    assert.deepStrictEqual(estadoDe(tmp, 'dona').revisadosAprovados, []);
+    assert.deepStrictEqual(estadoDe(tmp, 'dona').revisadosHash, {});
+    assert.deepStrictEqual(Object.keys(estadoDe(tmp, 'dona').revisadosNoTeto), [abs]);
+    assert.strictEqual(contadorDe(tmp, 'dona'), contado, 'o fecho e um so');
+    // o registro que nao se grava: a ordem de rodar de novo nao ameaca com outra contagem (o root grava assim mesmo)
+    const arq = path.join(base, 'fechada.json');
+    if (!process.getuid || process.getuid() !== 0) {
+      refuta(10);
+      fs.chmodSync(arq, 0o444);
+      const r5 = rodar(['--sessao', 'dona', '--arquivo', 'src/a.js'], cwd, tmp);
+      fs.chmodSync(arq, 0o644);
+      assert.notStrictEqual(r5.status, 0, r5.stdout);
+      assert.match(r5.stdout, /rodar de novo nao conta outro fecho/);
+      assert.strictEqual(contadorDe(tmp, 'dona'), contado);
+    }
+    // a sessao que vem do registro passa pela mesma conferencia da linha de comando, antes de virar nome de arquivo
+    fs.writeFileSync(arq, JSON.stringify(Object.assign(fechada(), { sessao: '../fora', seguraram: [] })), 'utf8');
+    const r6 = rodar(['--arquivo', 'src/a.js'], cwd, tmp);
+    assert.notStrictEqual(r6.status, 0, r6.stdout);
+    assert.match(r6.stdout, /o valor de fechada\.json \(\.\.\/fora\) nao serve de id de sessao/);
   });
 });
 
@@ -2280,54 +2280,6 @@ test('A3-06: pelo CLI, a saida traz achadosAindaAbertos, e o motivo diz quantos 
   comRepo((cwd, tmp) => {
     for (const n of [1, 2]) { gravarMapa(cwd, n, { A: 'trabalho', B: 'HEAD' }); gravarRonda(cwd, n, [SECO]); }
     assert.deepStrictEqual(rodar(['--sessao', 'aberto0'], cwd, tmp).json.achadosAindaAbertos, []);
-  });
-});
-
-// H9-14 (D851, D881): a chave gravidade, desligada por padrao, corta as melhorias acima do teto por ronda
-test('H9-14: pelo CLI, com a chave gravidade ligada, a ronda guarda so as primeiras melhorias; sem ela, todas', () => {
-  const tres = { lente: 'correcao', melhor: 'B', achados: [3, 5, 7].map(function (n) {
-    return { estado: 'confirmado', trecho: 'x', severidade: 'P2', tipo: 'melhoria', arquivo: 'A.txt', linha: n,
-      descricao: 'nome melhor na linha ' + n };
-  }) };
-  comRepo((cwd, tmp) => {
-    gravarNaBaseComFaixa(cwd, 1, 'uma', [tres]);
-    const r = rodar(['--sessao', 'sem', '--arquivo', 'src/a.js'], cwd, tmp);
-    assert.strictEqual(r.status, 0, r.stdout);
-    assert.strictEqual(r.json.registros.length, 3, r.stdout);
-    assert.strictEqual(r.json.bagatelasCortadas, undefined, 'sem a chave nada muda');
-  });
-  comRepo((cwd, tmp) => {
-    fs.mkdirSync(path.join(cwd, '.claude', 'sworn'), { recursive: true });
-    fs.writeFileSync(path.join(cwd, '.claude', 'sworn', 'projeto.json'),
-      JSON.stringify({ gravidade: { ligada: true, bagatelasPorRonda: 1 } }), 'utf8');
-    gravarNaBaseComFaixa(cwd, 1, 'uma', [tres]);
-    const r = rodar(['--sessao', 'com', '--arquivo', 'src/a.js'], cwd, tmp);
-    assert.strictEqual(r.status, 0, r.stdout);
-    assert.deepStrictEqual(r.json.registros.map(function (a) { return a.linha; }), [3], r.stdout);
-    assert.strictEqual(r.json.bagatelasCortadas, 2);
-    assert.match(r.json.motivo, /2 melhoria\(s\) acima de 1 por ronda ficaram fora dos registros \(contadas em bagatelasCortadas\): para guarda-las, desligue "gravidade" no \.claude\/sworn\/projeto\.json/);
-    assert.ok(r.json.aprovado, 'cortar a bagatela nao muda o veredito');
-  });
-  // desligada, ou torta (no interruptor ou no numero), vale como hoje: nada se corta
-  const comoHoje = [
-    { ligada: false, bagatelasPorRonda: 1 },
-    { ligada: 'sim', bagatelasPorRonda: 1 },
-    { ligada: true, bagatelasPorRonda: 0 },
-    { ligada: true, bagatelasPorRonda: -1 },
-    { ligada: true, bagatelasPorRonda: '1' }
-  ];
-  comoHoje.forEach(function (gravidade, i) {
-    comRepo((cwd, tmp) => {
-      fs.mkdirSync(path.join(cwd, '.claude', 'sworn'), { recursive: true });
-      fs.writeFileSync(path.join(cwd, '.claude', 'sworn', 'projeto.json'),
-        JSON.stringify({ gravidade: gravidade }), 'utf8');
-      gravarNaBaseComFaixa(cwd, 1, 'uma', [tres]);
-      const r = rodar(['--sessao', 'hoje' + i, '--arquivo', 'src/a.js'], cwd, tmp);
-      assert.strictEqual(r.status, 0, JSON.stringify(gravidade) + ' ' + r.stdout);
-      assert.strictEqual(r.json.registros.length, 3, JSON.stringify(gravidade) + ' ' + r.stdout);
-      assert.strictEqual(r.json.bagatelasCortadas, undefined, JSON.stringify(gravidade));
-      assert.doesNotMatch(r.json.motivo, /bagatelasCortadas/, JSON.stringify(gravidade));
-    });
   });
 });
 

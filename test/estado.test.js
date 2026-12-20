@@ -123,9 +123,7 @@ test('estado: escrita de contadores nao deixa arquivo temporario (D30)', () => {
       estado.descarregar(proj, { a: 1 });
       estado.descarregar(proj, { b: 2 });
       estado.descarregar(proj, { c: 3 });
-      const arquivos = fs.readdirSync(pasta);
-      const apenasContadores = arquivos.filter(f => f === 'contadores.json' || f.endsWith('.corrompido'));
-      assert.deepStrictEqual(arquivos, apenasContadores, 'nao ha arquivo temporario na pasta');
+      assert.deepStrictEqual(fs.readdirSync(pasta), ['contadores.json'], 'so o contador, sem temporario');
     } finally {
       fs.rmSync(proj, { recursive: true, force: true });
     }
@@ -446,5 +444,47 @@ test('A2 (s193): sessao ou balde de contador torto no disco nao lanca e a conta 
     assert.strictEqual(estado.ler('s').contadoresSessao, undefined, 'o balde da sessao torto sai');
     escrever('s', { contadoresSessao: { a: 2, b: '3' } });
     assert.deepStrictEqual(estado.ler('s').contadoresSessao, { a: 2 }, 'so o numero fica no balde da sessao');
+  });
+});
+
+test('estado: o valor que nao e numero no contadores.json recomeca a conta, nao emenda texto', () => {
+  comTmp((estado) => {
+    const proj = comum.temporaria('sworn-proj-');
+    try {
+      const pasta = path.join(proj, '.claude', 'sworn');
+      fs.mkdirSync(pasta, { recursive: true });
+      fs.writeFileSync(path.join(pasta, 'contadores.json'), '{"a":"2","b":{"x":1},"c":5,"d":"fica"}', 'utf8');
+      assert.strictEqual(estado.descarregar(proj, { a: 1, b: 1, c: 1 }), true);
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(pasta, 'contadores.json'), 'utf8')), { a: 1, b: 1, c: 6, d: 'fica' });
+    } finally {
+      fs.rmSync(proj, { recursive: true, force: true });
+    }
+  });
+});
+
+test('estado: o contadores.json que o disco nao deixa ler fica como esta, sem virar .corrompido', (t) => {
+  comTmp((estado) => {
+    const proj = comum.temporaria('sworn-proj-');
+    const lerDeVerdade = fs.readFileSync;
+    try {
+      const pasta = path.join(proj, '.claude', 'sworn');
+      fs.mkdirSync(pasta, { recursive: true });
+      const arquivo = path.join(pasta, 'contadores.json');
+      fs.writeFileSync(arquivo, '{"a":7}', 'utf8');
+      let recusas = Infinity;
+      t.mock.method(fs, 'readFileSync', function (p) {
+        if (p === arquivo && recusas-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+        return lerDeVerdade.apply(fs, arguments);
+      });
+      assert.strictEqual(estado.descarregar(proj, { a: 1 }), false, 'sem ler, nao grava');
+      assert.strictEqual(lerDeVerdade(arquivo, 'utf8'), '{"a":7}');
+      assert.deepStrictEqual(fs.readdirSync(pasta), ['contadores.json']);
+      recusas = 2;
+      assert.strictEqual(estado.descarregar(proj, { a: 1 }), true, 'a recusa passageira: tenta de novo');
+      assert.strictEqual(JSON.parse(lerDeVerdade(arquivo, 'utf8')).a, 8);
+    } finally {
+      t.mock.restoreAll();
+      fs.rmSync(proj, { recursive: true, force: true });
+    }
   });
 });

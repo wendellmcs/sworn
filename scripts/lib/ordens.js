@@ -59,7 +59,7 @@ function ordemDoCalibrar(cwd, projeto, opcoes) {
     if (!(n >= require('./calibracao.js').AMOSTRA_MINIMA.sessoes)) return '';
     const continuo = require('./continuo.js');
     const padrao = continuo.ativo(projeto) ? continuo.TOKENS_CONTEXTO : require('./saude.js').LIMIARES_PADRAO.tokensDeContexto;
-    try { fs.writeFileSync(marca, JSON.stringify({ ultima: new Date(agora).toISOString() }) + '\n', 'utf8'); } catch (e) { /* sai de novo na proxima */ }
+    try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_CALIBRAR), JSON.stringify({ ultima: new Date(agora).toISOString() }) + '\n', 'utf8'); } catch (e) { /* sai de novo na proxima */ }
     return [
       'sworn: ja ha ' + n + ' conversas salvas neste projeto e o limiar de troca de chat',
       'nunca foi calibrado (vale o padrao, ' + emMil(padrao) + ' tokens).',

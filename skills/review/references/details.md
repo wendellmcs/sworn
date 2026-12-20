@@ -72,13 +72,6 @@ The hook writes the answer to `<base>/refutacoes/`. The tally counts the refutat
 answer it stops with `ERRO`. `inconclusivo` and `confirmado` keep the finding: take the refutation out and fix it. A gap, a
 P2 and a finding on the HEAD side don't need the refuter.
 
-## Same defect twice (`mesmos.json`)
-
-`paresCandidatos` lists the pairs up to 10 lines apart; `paresFortes`, those on the same line. If `paresFortes` is not
-empty, dispatch **one** `sworn:dedupe-judge` with that list (with more than 50 pairs, batches of up to 50). Write its answer
-as `mesmos.json`, next to `refutados.json`: `[{ "novo": "<key>", "outro": "<key>", "resposta": "sim" }]`, and run the tally again: the output
-brings `provaveisMesmos`. The new finding still holds the round: prove the repeat at the source and use `refutados.json`.
-
 ## The design detector and the screen inventory
 
 `detector` (style file with `design.json`): each `soDetector` item is a value outside the system that the inspector did not

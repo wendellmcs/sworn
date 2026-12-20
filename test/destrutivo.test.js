@@ -206,6 +206,17 @@ test('destrutivo: padrao invalido no projeto nao derruba o portao', () => {
   assert.strictEqual(destrutivo.classificar('npm test', projeto).destrutivo, false);
 });
 
+test('P3.2: comandosBloqueados que nao e lista de textos nao derruba o portao nem vira padrao', () => {
+  for (const torto of [7, true, { a: 7 }, 'npm test', [null, 7, ['npm']], ['']]) {
+    const projeto = { comandosBloqueados: torto };
+    for (const comando of ['npm test', 'echo null 7']) {
+      assert.strictEqual(destrutivo.classificar(comando, projeto).destrutivo, false, JSON.stringify(torto) + ' em ' + comando);
+    }
+    assert.deepStrictEqual(destrutivo.regrasRecusadas(projeto), []);
+  }
+  assert.strictEqual(destrutivo.classificar('npm test', { comandosBloqueados: [7, 'npm test'] }).destrutivo, true, 'o item certo vale');
+});
+
 test('destrutivo: motivo e ASCII puro e nomeia o comando', () => {
   const r = destrutivo.classificar('rm -rf build');
   const m = destrutivo.motivo('rm -rf build', r);
@@ -462,8 +473,7 @@ test('destrutivo D48: comando que apenas cita um destrutivo e barrado - limite d
   // trecho entre aspas abriria `bash -c "rm -rf src"`, que e muito pior: deixar
   // passar um comando que apaga custa mais que barrar uma mensagem de commit.
   for (const cmd of ['echo "rm -rf isso e so texto"',
-                     'git commit -m "removi o rm -rf do script"',
-                     'cat README.md | grep "git reset --hard"']) {
+                     'git commit -m "removi o rm -rf do script"']) {
     assert.strictEqual(destrutivo.classificar(cmd).destrutivo, true,
       'o limite declarado tem de continuar visivel: ' + cmd);
   }
@@ -477,6 +487,8 @@ test('destrutivo D48: comando que apenas cita um destrutivo e barrado - limite d
   // aspas da D50 nao pode quebrar isso - por isso ele so tira aspas de UM token.
   assert.strictEqual(destrutivo.classificar('grep -rn "rm -rf" .').destrutivo, false,
     'frase entre aspas nao pode ser descascada');
+  // D987: o padrao de busca do grep que le de um pipe tambem passa; antes caia no limite acima.
+  assert.strictEqual(destrutivo.classificar('cat README.md | grep "git reset --hard"').destrutivo, false);
 });
 
 test('D45: a trava 5b nao se escapa trocando a caixa do caminho', () => {
@@ -691,7 +703,7 @@ test('destrutivo D871: del /f do cmd e o apagar no fim do cano barram; o cano qu
     'del /f do cmd: forca o apagar, ate do arquivo somente leitura': ['del /f a.txt', 'erase /F/Q a.txt',
       'cmd /c del /f /q a.txt', 'del.exe /q /f a.txt', 'DEL /F a.txt', 'del /f "meu arquivo.txt"'],
     'apagar no fim do cano: apaga cada item que o comando anterior lista': ['Get-ChildItem -Recurse | Remove-Item',
-      'gci *.tmp | ri', 'ls | xargs rm', 'ls -n 1 | xargs -n 1 rm', 'find . -name x | xargs -0 rm', 'ls | xargs -I {} rm {}',
+      'gci *.tmp | ri', 'powershell -c "gci src | ri"', 'ls | xargs rm', 'ls -n 1 | xargs -n 1 rm', 'find . -name x | xargs -0 rm', 'ls | xargs -I {} rm {}',
       'ls |& rm', 'ls | sudo -u root rm', 'gci | % { rm $_ }', 'gci | ForEach-Object { Remove-Item $_ }',
       'ls | /usr/bin/rm', 'gci |Remove-Item', 'ls | timeout 5 rm', 'ls | "rm"',
       // ronda 1: toda instrucao do bloco, o valor de opcao de cada portador, o env e a duracao, o -c depois do xargs
@@ -3082,7 +3094,7 @@ test('D420/SH-02: estado nao gravavel nao libera o comando destrutivo (o contado
   try {
     // SWORN_TMP aponta para um ARQUIVO: o mkdir do diretorio de estado lanca ENOTDIR
     // D486 (s108): o cd solto que o Bash corrige nao passa pelo contador; o que segue negado (fim em barra) passa
-    for (const cmd of ['rm -rf ./build', 'git push --force origin main', 'cd .. && ls \\']) {
+    for (const cmd of ['rm -rf ./build', 'git push --force origin main', 'cd sub && ls \\']) {
       const saida = chamarPortaoDestrutivo(cmd, arquivo);
       assert.ok(saida && saida.hookSpecificOutput, 'devia negar com o estado fora do ar: ' + cmd + ' -> ' + JSON.stringify(saida));
       assert.strictEqual(saida.hookSpecificOutput.permissionDecision, 'deny', cmd);
@@ -3633,4 +3645,61 @@ test('L1-s102-10: git checkout main * descarta mudancas e barra', () => {
   const r = destrutivo.classificar('git checkout main *');
   assert.strictEqual(r.destrutivo, true, 'git checkout main * sobrescreve os arquivos com o main e devia barrar');
   assert.strictEqual(r.motivo, 'git checkout . (ou git checkout -- .) descarta todas as mudancas', 'barrou com outro motivo');
+});
+
+// D987: o texto buscado (o padrao entre aspas do grep/rg/Select-String e do --test-name-pattern do node) nao e comando,
+// em nenhuma das leituras; o que roda dentro dele, ou depois dele, segue barrando.
+test('D987: apagar escrito no texto buscado nao barra; o que roda de verdade segue barrando', () => {
+  for (const c of ['grep -rn "del /f do cmd" test', 'grep -n "rm -r\\|Remove-Item .*-Recurse\\|rd /s" a.js | head',
+    'grep -rn "x.*git reset --hard" test | head -30', 'node --test --test-name-pattern="del /f do cmd" test/a.test.js',
+    'node --test --test-skip-pattern="rm -rf x" test/a.test.js', 'rg "git reset --hard" src',
+    'Select-String -Path a -Pattern "Remove-Item x -Recurse"', "grep $'a\\tb' \"rm -rf x\" a", 'grep "a b" x > "meu dir/arquivo"']) {
+    assert.strictEqual(destrutivo.classificar(c).destrutivo, false, 'devia passar: ' + c);
+  }
+  for (const c of ['grep "a\\" ; rm -rf x #"', 'grep "a" b; rm -rf x', 'grep "$(rm -rf x)" b', 'grep "`rm -rf x`" b',
+    'rg --pre "rm -rf x" a', 'rg --hostname-bin "rm -rf x" a', 'grep -l x . | xargs sh -c "rm -rf x"', 'sh -c "rm -rf x"',
+    'node --test --test-name-pattern="$(rm -rf x)" a', 'node --test --test-name-pattern="a" && rm -rf x',
+    'xargs grep "a" ; git reset --hard', 'grep "a" b && git reset --hard', 'findstr "a\\" & rd /s /q x"',
+    "grep 'a\\' ; rm -rf x '", "grep $'a\\' b' ; rm -rf src ; echo ''", "echo $'a\\' b ; grep c' ; rm -rf src ; echo 'x y'",
+    'cmd /c "findstr \'x & rd /s /q src & echo \' a.txt"', 'grep x <(bash -c "rm -rf src")', 'foo --test-name-pattern="rm -rf x"', 'cmd /c "grep x y & rd /s /q z"',
+    // a aspa com barra antes nao abre string no bash: o resto do comando roda
+    'grep \\" a.txt; rm -rf src', "grep -c \\' a.txt && git reset --hard", 'grep a\\"b f; rm -rf src; echo "',
+    'echo \\" "; grep a "b ; rm -rf src"', 'grep "${ rm -rf src; }" f', 'grep "${| rm -rf src; }" f',
+    'node --test --test-name-pattern="${ rm -rf src; }" a',
+    // o apostrofo do comentario colado nao abre string: a linha de baixo roda
+    "grep x a.txt #don't\nrm -rf src", "grep x a.txt;#don't\ngit reset --hard", 'ls #a "b\nrm -rf src',
+    "grep x a.txt #'\nrm -rf src", 'grep x a.txt #"\nrm -rf src', "Select-String x a.txt,#don't\nrm -rf src"]) {
+    assert.strictEqual(destrutivo.classificar(c).destrutivo, true, 'devia barrar: ' + c);
+  }
+});
+
+test('D987: Remove-Item Env:X tira uma variavel, nao um arquivo; com outro alvo, curinga ou expansao, segue apagar', () => {
+  for (const c of ['Remove-Item Env:X', 'Remove-Item Env:ELECTRON -ErrorAction SilentlyContinue',
+    'try { a } finally { Remove-Item Env:X; Pop-Location }', 'Remove-Item Env:A,Env:B_L; "ok"', 'Remove-Item Env:\\A', 'a; ri env:A']) {
+    assert.strictEqual(destrutivo.temApagar(c), false, 'nao apaga arquivo: ' + c);
+  }
+  for (const c of ['Remove-Item Env:X -Force', 'ri Env:X -Force -ErrorAction Ignore', 'a; Remove-Item Env:X -Force; b']) {
+    assert.strictEqual(destrutivo.classificar(c).destrutivo, false, 'o -Force da variavel: ' + c);
+    assert.strictEqual(destrutivo.temApagar(c), false, 'o -Force da variavel: ' + c);
+  }
+  for (const c of ['Remove-Item Env:X -Force; Remove-Item src -Force', 'Remove-Item Env:X,src -Force', 'Remove-Item Env:X -Recurse',
+    'Remove-Item "Env:X -Force; Remove-Item src" -Force', 'powershell -c "Remove-Item Env:X, src -Force"']) {
+    assert.strictEqual(destrutivo.classificar(c).destrutivo, true, 'devia barrar: ' + c);
+  }
+  for (const c of ['Remove-Item Env:X, a.txt', 'Remove-Item Env:X,a.txt', 'Remove-Item Env:X; Remove-Item a.txt',
+    'Remove-Item $env:X', 'Remove-Item -Path a.txt', 'Remove-Item Env:X a.txt', 'rm Env:X', 'Remove-Item Env:..\\a',
+    'Remove-Item Environ', 'Remove-Item Env:*', 'Remove-Item Env:X -Include a.txt', 'Remove-Item silentlycontinue Env:X',
+    'Remove-Item Env:X | % { rm a }', 'Remove-Item Env:$(rm a)', 'ls | Remove-Item -Force', 'ls | Remove-Item']) {
+    assert.strictEqual(destrutivo.temApagar(c), true, 'segue apagar: ' + c);
+  }
+});
+
+test('D987: o texto buscado se le em tempo linear', () => {
+  for (const c of ['grep "' + 'rm -rf '.repeat(8000) + '" a', 'grep ' + '"a" '.repeat(15000), 'grep "a" b; '.repeat(5000),
+    'node ' + '--test-name-pattern="a" '.repeat(3000), 'Remove-Item ' + 'Env:A,'.repeat(10000) + 'Env:B']) {
+    const t0 = process.cpuUsage();
+    destrutivo.classificar(c);
+    destrutivo.temApagar(c);
+    assert.ok(comum.cpuDesde(t0) < 1500, 'lento: ' + c.slice(0, 20));
+  }
 });
