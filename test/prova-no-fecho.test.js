@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const lib = require('../scripts/lib/prova-no-fecho.js');
@@ -130,7 +130,7 @@ test('D794: o comando ligar/desligar/ver age na raiz do projeto da pasta atual',
       JSON.stringify({ versaoConfig: 1, provaDePronto: 'node --test' }));
     fs.mkdirSync(path.join(proj, 'sub'));
     const env = Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') });
-    const cli = (arg, cwd) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'prova-no-fecho.js')].concat(arg),
+    const cli = (arg, cwd) => comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'prova-no-fecho.js')].concat(arg),
       { cwd: cwd || proj, env, encoding: 'utf8' });
     const ver0 = cli(['ver']);
     assert.strictEqual(ver0.status, 0);

@@ -4,8 +4,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const INSTALAR = path.join(RAIZ, 'scripts', 'instalar.js');
@@ -50,6 +50,8 @@ test('instalar: o Codex ganha .codex/hooks.json com a ponte em cada portao dos e
   // A ponte roda o portao com o timeout do hooks.json; o do harness tem folga para o node a mais.
   assert.strictEqual(grupoDo(cfg.PreToolUse, 'portao-shell').hooks.find((h) => h.command.endsWith(' portao-shell'))
     .timeout, 45);
+  // O Codex corta o SessionEnd em 3 s e avisa o usuario em toda sessao quando o arquivo pede mais (D1011).
+  for (const g of cfg.SessionEnd) for (const h of g.hooks) assert.strictEqual(h.timeout, 3, h.command);
   assert.ok(r.gravados.includes(arq), r.gravados.join('\n'));
 });
 
@@ -115,7 +117,7 @@ test('instalar: no dsh, os ganchos vao num arquivo proprio e o perfil sworn apon
   const p = pastas();
   const r1 = instalar.instalar('dsh', p);
   const cfg = lerJson(path.join(p.projeto, '.dsh', 'sworn-hooks.json')).hooks;
-  assert.deepStrictEqual(comandos(cfg.SubagentStart), [PONTE + ' dsh abrir-subagente', PONTE + ' dsh escalar']);
+  assert.deepStrictEqual(comandos(cfg.SubagentStart), [PONTE + ' dsh ganchos-do-agente']);
   assert.ok(!fs.existsSync(path.join(p.projeto, '.claude', 'settings.json')));
   // Sem a ponte oficial do dsh no perfil, o passo diz como pôr.
   assert.ok(r1.passos.some((s) => s.includes('dsh plugin --profile sworn add')), r1.passos.join('\n'));
@@ -181,13 +183,86 @@ test('instalar: o arquivo de instrucoes ganha o bloco que manda conferir, um por
   instalar.instalar('codex', p);
   instalar.instalar('codex', p);
   instalar.instalar('opencode', p);
+  instalar.instalar('opencode', p);
   const t = fs.readFileSync(path.join(p.projeto, 'AGENTS.md'), 'utf8');
   assert.ok(t.startsWith('# Meu projeto\n\nregra minha\n'), t);
-  assert.strictEqual(t.split('<!-- sworn:ligar codex').length - 1, 1);
+  for (const h of ['codex', 'opencode']) assert.strictEqual(t.split('<!-- sworn:ligar ' + h).length - 1, 1, h);
   assert.ok(t.includes('instalar.js" --conferir codex'), t);
   assert.ok(t.includes('instalar.js" --conferir opencode'), t);
   instalar.instalar('qwen', p);
   assert.ok(fs.readFileSync(path.join(p.projeto, 'QWEN.md'), 'utf8').includes('--conferir qwen'));
+});
+
+// D1011: o git do Windows entrega o AGENTS.md com \r\n, e o fim do bloco so era achado com \n: cada instalacao punha mais um.
+test('instalar: no arquivo de instrucoes com quebra do Windows o bloco e trocado, e o que ja dobrou volta a um so', () => {
+  const p = pastas();
+  const arq = path.join(p.projeto, 'AGENTS.md');
+  const meu = '# Meu projeto\r\n\r\nregra minha\r\n';
+  fs.writeFileSync(arq, meu);
+  instalar.instalar('codex', p);
+  const um = fs.readFileSync(arq, 'utf8');
+  assert.ok(um.startsWith(meu), um);
+  assert.doesNotMatch(um, /(?<!\r)\n/, 'o bloco segue a quebra do arquivo');
+  const bloco = um.slice(um.indexOf('<!-- sworn:ligar codex'));
+  instalar.instalar('codex', p);
+  assert.strictEqual(fs.readFileSync(arq, 'utf8'), um);
+  fs.writeFileSync(arq, um + 'outra regra\r\n' + bloco.trimEnd());
+  instalar.instalar('codex', p);
+  assert.strictEqual(fs.readFileSync(arq, 'utf8'), um + 'outra regra\r\n');
+});
+
+// D1011: a abertura sem o fechamento casava com o fechamento do bloco seguinte, e o que estava entre os dois sumia.
+test('instalar: o bloco que perdeu a linha de fechamento nao leva junto o texto do usuario', () => {
+  const p = pastas();
+  const arq = path.join(p.projeto, 'AGENTS.md');
+  const meu = '<!-- sworn:ligar codex (velho) -->\nresto do bloco\n\nregra minha\n';
+  fs.writeFileSync(arq, meu);
+  for (let i = 0; i < 3; i++) instalar.instalar('codex', p);
+  const t = fs.readFileSync(arq, 'utf8');
+  assert.ok(t.startsWith(meu), t);
+  assert.strictEqual(t.split('<!-- /sworn:ligar codex').length - 1, 1);
+});
+
+// D1011: o erro de leitura que nao e "nao existe" (arquivo preso, sem permissao) contava como arquivo vazio, e a
+// gravacao seguinte trocava o conteudo do usuario pelo do sworn.
+test('instalar: o arquivo do usuario que existe e nao se le fica como esta, e o passo diz qual', () => {
+  const casos = [
+    ['codex', (p) => path.join(p.projeto, 'AGENTS.md'), 'regra minha\n'],
+    ['codex', (p) => path.join(p.projeto, '.codex', 'hooks.json'), '{"meu":1}\n'],
+    ['dsh', (p) => path.join(p.home, '.dsh', 'profiles', 'sworn', 'cordis.patch.yml'), '- insert: meu\n'],
+  ];
+  const ler = fs.readFileSync;
+  for (const [h, onde, meu] of casos) {
+    const p = pastas();
+    const arq = onde(p);
+    fs.mkdirSync(path.dirname(arq), { recursive: true });
+    if (h === 'dsh') {
+      fs.mkdirSync(path.join(path.dirname(arq), 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
+    }
+    fs.writeFileSync(arq, meu);
+    let r;
+    fs.readFileSync = function (x, ...resto) {
+      if (x === arq) throw Object.assign(new Error('EBUSY: preso'), { code: 'EBUSY' });
+      return ler.call(this, x, ...resto);
+    };
+    try { r = instalar.instalar(h, p); } finally { fs.readFileSync = ler; }
+    assert.strictEqual(fs.readFileSync(arq, 'utf8'), meu);
+    assert.ok(!r.gravados.includes(arq), arq);
+    assert.ok(r.passos.some((x) => x.includes(arq) && x.includes('não deu para ler')), r.passos.join('\n'));
+  }
+});
+
+// D1011: a condicao era o bloco "sworn - regras", que nao sai no projeto sem regras.md; com os ganchos ligados, o Codex
+// rodou a conferencia em 21 comandos de 24 rodadas.
+test('instalar: o bloco so manda conferir sem nenhum texto do sworn na abertura', () => {
+  const arquivo = { codex: 'AGENTS.md', qwen: 'QWEN.md', agy: 'AGENTS.md', dsh: 'AGENTS.md', opencode: 'AGENTS.md' };
+  for (const h of Object.keys(arquivo)) {
+    const p = pastas();
+    instalar.instalar(h, p);
+    const t = fs.readFileSync(path.join(p.projeto, arquivo[h]), 'utf8');
+    assert.match(t, /Se nenhum bloco que começa com "# sworn - " apareceu no começo da sessão, rode uma vez/, h);
+    assert.doesNotMatch(t, /sworn - regras/, h);
+  }
 });
 
 // D785 item 3: o bloco mandava esperar o usuario dizer "ligados" (8 de 24 rodadas "com" do Codex paravam ali, D784).
@@ -507,6 +582,44 @@ test('conferir: no Codex, gancho rodado so e verde com todos os ganchos do sworn
   assert.match(r.passos.join('\n'), new RegExp('aprovados: ' + (total - 1) + ' de ' + total + '\\)'));
 });
 
+test('Codex: config.toml que existe e nao se le vira passo proprio, nao "aprovados: 0"', () => {
+  const p = pastas();
+  instalar.instalar('codex', p);
+  aprovarNoCodex(p);
+  ponte.rodar('codex', 'portao-fecho', { session_id: 's-preso', cwd: p.projeto, hook_event_name: 'Stop' },
+    { executar: () => '' });
+  const toml = path.join(p.home, '.codex', 'config.toml');
+  const ler = fs.readFileSync;
+  fs.readFileSync = function (x, ...resto) {
+    if (x === toml) throw Object.assign(new Error('EBUSY: preso'), { code: 'EBUSY' });
+    return ler.call(this, x, ...resto);
+  };
+  let passos;
+  try { passos = [instalar.instalar('codex', p), instalar.conferir('codex', p)]; } finally { fs.readFileSync = ler; }
+  assert.strictEqual(passos[1].verde, false);
+  for (const r of passos) {
+    assert.ok(r.passos.some((s) => s.includes(toml) && s.includes('não deu para ler')), r.passos.join('\n'));
+    assert.ok(!r.passos.some((s) => s.includes('rode /hooks')), r.passos.join('\n'));
+  }
+});
+
+test('conferir: no dsh, so le: perfil sem a entrada do sworn vira passo de instalar, sem gravar a camada', () => {
+  const p = pastas();
+  instalar.instalar('dsh', p);
+  const perfil = path.join(p.home, '.dsh', 'profiles', 'sworn');
+  fs.mkdirSync(path.join(perfil, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
+  const arq = path.join(perfil, 'cordis.patch.yml');
+  fs.writeFileSync(arq, '- insert: meu\n');
+  const r = instalar.conferir('dsh', p);
+  assert.strictEqual(fs.readFileSync(arq, 'utf8'), '- insert: meu\n');
+  assert.ok(r.passos.some((s) => s.includes(arq) && s.includes('" dsh')), r.passos.join('\n'));
+  assert.ok(!r.passos.some((s) => s.includes('abra o dsh')), r.passos.join('\n'));
+  // Com a entrada posta pelo instalador, o passo volta a ser abrir o dsh.
+  instalar.instalar('dsh', p);
+  const depois = instalar.conferir('dsh', p).passos.join('\n');
+  assert.ok(depois.includes('abra o dsh') && !depois.includes(arq), depois);
+});
+
 test('Codex: com todos aprovados nao pede /hooks; sem o hooks.json, pede instalar de novo, nao aprovar', () => {
   const p = pastas();
   instalar.instalar('codex', p);
@@ -553,13 +666,13 @@ test('conferir: marca de antes da instalacao nao conta, e o sworn noutra pasta p
 
 test('instalar.js: harness desconhecido sai com 2; --conferir sai com 1 ate um gancho rodar', () => {
   const p = pastas();
-  const errado = spawnSync(process.execPath, [INSTALAR, 'gemini'], { cwd: p.projeto, encoding: 'utf8' });
+  const errado = comum.nodeSync(process.execPath, [INSTALAR, 'gemini'], { cwd: p.projeto, encoding: 'utf8' });
   assert.strictEqual(errado.status, 2);
   assert.match(errado.stderr, /uso:/);
-  const ok = spawnSync(process.execPath, [INSTALAR, 'qwen'], { cwd: p.projeto, encoding: 'utf8' });
+  const ok = comum.nodeSync(process.execPath, [INSTALAR, 'qwen'], { cwd: p.projeto, encoding: 'utf8' });
   assert.strictEqual(ok.status, 0, ok.stderr);
   assert.ok(fs.existsSync(path.join(p.projeto, '.qwen', 'settings.json')));
-  const c = spawnSync(process.execPath, [INSTALAR, '--conferir', 'qwen'], { cwd: p.projeto, encoding: 'utf8' });
+  const c = comum.nodeSync(process.execPath, [INSTALAR, '--conferir', 'qwen'], { cwd: p.projeto, encoding: 'utf8' });
   assert.strictEqual(c.status, 1);
   assert.match(c.stdout, /faltam/);
 });
@@ -916,7 +1029,7 @@ const SUBAGENTE = { tool: 'subagent', sessionID: 'ses_a', id: 'c9',
 test('opencode 2: o subagent chega ao portao como Agent, com o `agent` no subagent_type', async () => {
   const o = await pluginV2();
   await o.ganchos['tool.execute.before'](Object.assign({}, SUBAGENTE));
-  const c = o.chamadas.find((x) => x.script === 'portao-agente');
+  const c = o.chamadas.find((x) => x.script === 'ganchos-do-agente');
   const [n] = harnessLib.normalizar('opencode', c.bruta, 'PreToolUse');
   assert.strictEqual(n.tool_name, 'Agent');
   assert.strictEqual(n.tool_input.subagent_type, 'sworn:inspector');
@@ -925,7 +1038,7 @@ test('opencode 2: o subagent chega ao portao como Agent, com o `agent` no subage
 });
 
 test('opencode 2: o background-result do subagent vira SubagentHandback, uma vez, com o tipo do agente', async () => {
-  const o = await pluginV2((s) => (s === 'gravar-veredito' ? JSON.stringify({ contexto: 'GRAVADO' }) : ''));
+  const o = await pluginV2((s) => (s === 'ganchos-do-agente' ? JSON.stringify({ contexto: 'GRAVADO' }) : ''));
   await o.ganchos['tool.execute.after'](Object.assign({ status: 'completed', result: {
     output: { sessionID: 'ses_filho', status: 'running', output: 'The subagent is working in the background' },
     content: [{ type: 'text', text: 'The subagent is working in the background' }],
@@ -936,7 +1049,7 @@ test('opencode 2: o background-result do subagent vira SubagentHandback, uma vez
   await o.ganchos['session.context'](um);
   // o mesmo passo de novo (nova tentativa do modelo) nao repete o handback
   await o.ganchos['session.context']({ sessionID: 'ses_a', agent: 'build', system: [], messages: msgs });
-  const handbacks = o.chamadas.filter((x) => x.script === 'gravar-veredito')
+  const handbacks = o.chamadas.filter((x) => x.script === 'ganchos-do-agente')
     .map((x) => harnessLib.normalizar('opencode', x.bruta, 'PostToolUse')[0])
     .filter((n) => n.tool_name === 'SubagentHandback');
   assert.strictEqual(handbacks.length, 1);
@@ -1091,7 +1204,7 @@ test('opencode 2: dois background-result na mesma parte de texto viram dois hand
     '<background-result kind="subagent" sessionID="ses_2" state="completed">\ndois\n</background-result>' }] };
   await o.ganchos['session.context']({ sessionID: 'ses_a', system: [], messages: [
     { role: 'assistant', content: [{ type: 'text', text: 'lancei' }] }, dois] });
-  const filhos = o.chamadas.filter((x) => x.script === 'gravar-veredito')
+  const filhos = o.chamadas.filter((x) => x.script === 'ganchos-do-agente')
     .map((x) => harnessLib.normalizar('opencode', x.bruta, 'PostToolUse')[0])
     .filter((n) => n.tool_name === 'SubagentHandback').map((n) => n.agent_id);
   assert.deepStrictEqual(filhos, ['ses_1', 'ses_2']);
@@ -1099,7 +1212,7 @@ test('opencode 2: dois background-result na mesma parte de texto viram dois hand
 });
 
 test('opencode 2: contexto sem onde entrar (system ou resultado que nao e objeto) chega na chamada seguinte', async () => {
-  const o = await pluginV2((s) => (s === 'gravar-veredito' || s === 'marcar-trabalho'
+  const o = await pluginV2((s) => (s === 'ganchos-do-agente' || s === 'marcar-trabalho'
     ? JSON.stringify({ contexto: 'GUARDADO-' + s }) : ''));
   const msgs = [{ role: 'assistant', content: [{ type: 'text', text: 'lancei' }] }, FUNDO('ses_f', 'feito')];
   await o.ganchos['session.context']({ sessionID: 'ses_a', messages: msgs }); // sem system
@@ -1109,7 +1222,7 @@ test('opencode 2: contexto sem onde entrar (system ou resultado que nao e objeto
   await o.ganchos['session.context'](depois);
   // o juntar da ponte une os contextos de uma chamada num texto so: uma entrada por chamada guardada
   const textos = depois.system.map((t) => t.text);
-  assert.strictEqual(textos.filter((t) => /GUARDADO-gravar-veredito/.test(t) && /GUARDADO-marcar-trabalho/.test(t)).length, 2,
+  assert.strictEqual(textos.filter((t) => /GUARDADO-ganchos-do-agente/.test(t) && /GUARDADO-marcar-trabalho/.test(t)).length, 2,
     JSON.stringify(textos));
   // entregue uma vez so
   const mais = { sessionID: 'ses_a', system: [], messages: msgs };

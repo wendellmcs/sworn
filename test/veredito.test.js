@@ -92,23 +92,6 @@ test('G4j: a ui-antiref cita os sinais concretos de pagina generica e a ui-micro
   }
 });
 
-test('veredito: mudanca sem UI despacha so a familia de codigo', () => {
-  assert.deepStrictEqual(v.familiasPara(true, false), ['codigo']);
-});
-
-test('veredito: mudanca com UI despacha as duas familias', () => {
-  assert.deepStrictEqual(v.familiasPara(true, true), ['codigo', 'ui']);
-});
-
-// Ronda 2 do 8c.10: "Codigo sempre" mandava as 9 de codigo tambem na mudanca so de tela, contra
-// a regra da spec (decisao 8) e a tabela do /sworn:review. So tela, as 8. Nada declarado e
-// duvida, e na duvida vao as duas - nunca nenhuma, que seria revisao sem voto.
-test('veredito: mudanca so de tela despacha so a familia de tela; na duvida, as duas', () => {
-  assert.deepStrictEqual(v.familiasPara(false, true), ['ui']);
-  assert.deepStrictEqual(v.familiasPara(false, false), ['codigo', 'ui']);
-  assert.deepStrictEqual(v.familiasPara(), ['codigo', 'ui']);
-});
-
 // D825 (D3b): a mudanca so de tela tambem e conferida contra o pedido. A familia de tela segue com 8; a revisao so de
 // tela despacha as 8 e a lente do pedido (a `escopo`, que ja vem na familia de codigo quando a mudanca e dos dois).
 test('D825: a revisao so de tela despacha as oito de tela e a lente do pedido', () => {
@@ -187,7 +170,7 @@ test('D485: lentesDaFaixa - as lentes de cada faixa existem em LENTES; a complet
 });
 
 test('veredito: as duas familias somam 18 lentes sem chave repetida', () => {
-  const todas = v.FAMILIAS.codigo.concat(v.FAMILIAS.ui);
+  const todas = v.LENTES.concat(v.LENTES_UI);
   assert.strictEqual(todas.length, 18);
   assert.strictEqual(new Set(todas.map((l) => l.chave)).size, 18);
 });

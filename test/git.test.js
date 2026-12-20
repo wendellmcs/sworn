@@ -124,7 +124,7 @@ test('F5a: rodar entrega ao spawnSync o prazo e a saida padrao finitos e o env s
 });
 
 // A5-07: o status da foto e o ls-files corriam com 1 MiB; a lista de um repositorio grande estourava e virava null
-test('A5-07: modificados e rastreados pedem 32 MiB ao spawnSync, e a lista acima de 1 MiB nao vira null', () => {
+test('A5-07: modificados, mudancasRastreadas e rastreados pedem 32 MiB ao spawnSync, e a lista acima de 1 MiB nao vira null', () => {
   const cp = require('node:child_process');
   const original = cp.spawnSync;
   const grande = 'x'.repeat(2 * 1024 * 1024);
@@ -134,16 +134,20 @@ test('A5-07: modificados e rastreados pedem 32 MiB ao spawnSync, e a lista acima
     if (args[0] === 'rev-parse') return { status: 0, stdout: '\n', stderr: '' };
     // a resposta passa de 1 MiB: o spawnSync de verdade, com o buffer pequeno, daria ENOBUFS
     if (grande.length > config.maxBuffer) return { status: null, stdout: '', stderr: '', error: { code: 'ENOBUFS' } };
-    return { status: 0, stdout: args[0] === 'status' ? '?? ' + grande + '\0' : grande + '\n', stderr: '' };
+    return { status: 0, stdout: args[0] === 'status' ? '?? ' + grande + '\0' : grande + '\0', stderr: '' };
   };
   let foto;
+  let mudancas;
   let lista;
   try {
     foto = gitLib.modificados(RAIZ);
+    mudancas = gitLib.mudancasRastreadas(RAIZ);
     lista = gitLib.rastreados(RAIZ);
   } finally { cp.spawnSync = original; }
-  assert.deepStrictEqual(vistos.filter((v) => v[0] !== 'rev-parse'), [['status', 32 * 1024 * 1024], ['ls-files', 32 * 1024 * 1024]]);
+  assert.deepStrictEqual(vistos.filter((v) => v[0] !== 'rev-parse'), [['status', 32 * 1024 * 1024],
+    ['status', 32 * 1024 * 1024], ['ls-files', 32 * 1024 * 1024]]);
   assert.ok(Array.isArray(foto) && foto.length === 1, 'a foto grande nao vira null');
+  assert.deepStrictEqual(mudancas, { mudados: [], conflitos: [] }, 'a lista grande do que mudou nao vira null');
   assert.ok(Array.isArray(lista) && lista.length === 1, 'a lista grande nao vira null');
 });
 
@@ -243,4 +247,132 @@ test('R4: rodar entrega o input em texto a entrada do git, e o input que nao e t
   const semTexto = gitLib.rodar(RAIZ, ['hash-object', '--stdin'], { input: Buffer.from('abc\n') });
   assert.strictEqual(semTexto.status, 0, semTexto.stderr);
   assert.strictEqual(semTexto.stdout.trim(), vazio, 'o Buffer nao passa: a entrada fica vazia');
+});
+
+// P4.1 (D1001): cada git custa de 55 a 75 ms so para abrir (Windows), e o prefixo era um a mais em todo comando com a
+// arvore suja. Na pasta que tem o proprio `.git` ele e vazio por definicao: sai do disco, sem processo.
+function contandoGit(fn) {
+  const cp = require('node:child_process');
+  const original = cp.spawnSync;
+  const vistos = [];
+  cp.spawnSync = function (cmd, args) { vistos.push(args.slice(0, 2).join(' ')); return original.apply(this, arguments); };
+  try { return { valor: fn(), vistos: vistos }; } finally { cp.spawnSync = original; }
+}
+
+test('P4.1: modificados e mudancasRastreadas na raiz do repositorio sujo rodam so o status', () => {
+  const comum = require('./lib/comum.js');
+  const dir = comum.repo(comum.temporaria('sworn-git-raiz-'), { 'pacote/a.txt': 'um' });
+  fs.writeFileSync(path.join(dir, 'pacote', 'a.txt'), 'dois');
+  const m = contandoGit(() => gitLib.modificados(dir));
+  assert.deepStrictEqual(m.valor, ['pacote/a.txt']);
+  assert.deepStrictEqual(m.vistos, ['status --porcelain'], m.vistos.join(' | '));
+  const r = contandoGit(() => gitLib.mudancasRastreadas(dir));
+  assert.deepStrictEqual(r.valor, { mudados: ['pacote/a.txt'], conflitos: [] });
+  assert.deepStrictEqual(r.vistos, ['status --porcelain'], r.vistos.join(' | '));
+});
+
+test('P4.1: onde o .git da pasta nao diz a raiz sozinho, o prefixo segue o do git', () => {
+  const comum = require('./lib/comum.js');
+  const dir = comum.repo(comum.temporaria('sworn-git-prefixo-'), { 'pacote/a.txt': 'um' });
+  const sub = path.join(dir, 'pacote');
+  fs.writeFileSync(path.join(sub, 'a.txt'), 'dois');
+  // um `.git` que o git pula (sem HEAD que preste): o repositorio e o de cima
+  fs.mkdirSync(path.join(sub, '.git', 'objects'), { recursive: true });
+  fs.mkdirSync(path.join(sub, '.git', 'refs'));
+  fs.writeFileSync(path.join(sub, '.git', 'config'), '');
+  fs.writeFileSync(path.join(sub, '.git', 'HEAD'), 'lixo');
+  assert.deepStrictEqual(gitLib.modificados(sub), ['a.txt'], 'HEAD invalido');
+  fs.writeFileSync(path.join(sub, '.git', 'HEAD'), 'ref: refs/heads/x');
+  fs.rmdirSync(path.join(sub, '.git', 'refs'));
+  assert.deepStrictEqual(gitLib.modificados(sub), ['a.txt'], 'sem a pasta refs');
+  fs.mkdirSync(path.join(sub, '.git', 'refs'));
+  fs.rmdirSync(path.join(sub, '.git', 'objects'));
+  assert.deepStrictEqual(gitLib.modificados(sub), ['a.txt'], 'sem a pasta objects');
+
+  // core.worktree: o `.git` esta em b/, a arvore e a pasta de cima
+  const fora = comum.temporaria('sworn-git-worktree-');
+  fs.mkdirSync(path.join(fora, 'b'));
+  const b = comum.repo(path.join(fora, 'b'), { 'a.txt': 'um' });
+  assert.ok(gitLib.ok(gitLib.rodar(b, ['config', 'core.worktree', fora.split(path.sep).join('/')])));
+  fs.writeFileSync(path.join(b, 'novo.txt'), 'x');
+  assert.ok(gitLib.modificados(b).includes('novo.txt'), 'core.worktree: ' + JSON.stringify(gitLib.modificados(b)));
+
+  // GIT_WORK_TREE no ambiente: o mesmo, sem nada no config
+  const fora2 = comum.temporaria('sworn-git-env-');
+  fs.mkdirSync(path.join(fora2, 'c'));
+  const c = comum.repo(path.join(fora2, 'c'), { 'a.txt': 'um' });
+  fs.writeFileSync(path.join(c, 'novo.txt'), 'x');
+  const antes = [process.env.GIT_DIR, process.env.GIT_WORK_TREE];
+  process.env.GIT_DIR = path.join(c, '.git');
+  process.env.GIT_WORK_TREE = fora2;
+  let lista;
+  try { lista = gitLib.modificados(c); } finally {
+    ['GIT_DIR', 'GIT_WORK_TREE'].forEach((n, i) => { if (antes[i] === undefined) delete process.env[n]; else process.env[n] = antes[i]; });
+  }
+  assert.ok(lista.includes('novo.txt'), 'GIT_WORK_TREE: ' + JSON.stringify(lista));
+});
+
+test('P4.1: raizSemGit acha a raiz de uma subpasta e responde null quando nao tem certeza', () => {
+  const comum = require('./lib/comum.js');
+  const dir = comum.repo(comum.temporaria('sworn-git-semgit-'), { 'p/q/a.txt': 'um' });
+  const real = fs.realpathSync.native(dir);
+  assert.strictEqual(gitLib.raizSemGit(dir), real);
+  assert.strictEqual(gitLib.raizSemGit(path.join(dir, 'p', 'q')), real);
+  assert.strictEqual(gitLib.raizSemGit(path.join(dir, '.git', 'refs')), null, 'dentro do .git o git nao da raiz');
+  assert.strictEqual(gitLib.raizSemGit(path.join(dir, 'nao-existe')), null);
+  assert.strictEqual(gitLib.raizSemGit(path.join(dir, 'p', 'q', 'a.txt')), null, 'arquivo nao e pasta');
+  // com uma destas no ambiente, o git procura o repositorio de outro jeito
+  for (const n of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES']) {
+    const antes = process.env[n];
+    process.env[n] = dir;
+    try { assert.strictEqual(gitLib.raizSemGit(dir), null, n); } finally { if (antes === undefined) delete process.env[n]; else process.env[n] = antes; }
+  }
+  // o HEAD solto (o SHA no lugar do ramo) e repositorio inteiro; o config com include pode trazer um core.worktree
+  assert.ok(gitLib.ok(gitLib.rodar(dir, ['checkout', '--detach'])));
+  assert.strictEqual(gitLib.raizSemGit(dir), real, 'HEAD solto');
+  const inclui = comum.repo(comum.temporaria('sworn-git-include-'), { 'a.txt': 'um' });
+  fs.appendFileSync(path.join(inclui, '.git', 'config'), '[include]\n\tpath = outro\n');
+  assert.strictEqual(gitLib.raizSemGit(inclui), null, 'include no config');
+  // o repositorio sem arvore (bare) que se chama `.git`: o git responde que nao ha raiz
+  const bare = comum.repo(comum.temporaria('sworn-git-bare-'), { 'a.txt': 'um' });
+  assert.ok(gitLib.ok(gitLib.rodar(bare, ['config', 'core.bare', 'true'])));
+  assert.strictEqual(gitLib.raizSemGit(bare), null, 'core.bare no config');
+  // o worktree ligado tem `.git` de arquivo: quem responde e o git
+  const w = path.join(comum.temporaria('sworn-git-ligado-'), 'w');
+  assert.ok(gitLib.ok(gitLib.rodar(dir, ['worktree', 'add', '--detach', w])));
+  assert.strictEqual(gitLib.raizSemGit(w), null);
+  fs.writeFileSync(path.join(w, 'p', 'q', 'a.txt'), 'dois');
+  assert.deepStrictEqual(gitLib.modificados(w), ['p/q/a.txt']);
+});
+
+test('P4.1: o renome visto so na arvore (add -N) traz a origem nos dois leitores do status', () => {
+  const comum = require('./lib/comum.js');
+  const dir = comum.repo(comum.temporaria('sworn-git-renome-'), { 'velho.txt': 'um\ndois\ntres\n', 'z.txt': 'a' });
+  fs.renameSync(path.join(dir, 'velho.txt'), path.join(dir, 'novo.txt'));
+  fs.writeFileSync(path.join(dir, 'z.txt'), 'b');
+  assert.ok(gitLib.ok(gitLib.rodar(dir, ['add', '-N', 'novo.txt'])));
+  assert.match(gitLib.rodar(dir, ['status', '--porcelain']).stdout, /^ R /m, 'o caso existe neste git');
+  assert.deepStrictEqual(gitLib.modificados(dir).sort(), ['novo.txt', 'velho.txt', 'z.txt']);
+  assert.deepStrictEqual(gitLib.mudancasRastreadas(dir).mudados.sort(), ['velho.txt', 'z.txt']);
+  // o arquivo que so o indice conhece, renomeado na arvore (` R` e `A `): nao tem o que restaurar do HEAD
+  const so = comum.repo(comum.temporaria('sworn-git-renome-ar-'), { 'z.txt': 'a' });
+  fs.writeFileSync(path.join(so, 'posto.txt'), 'um\ndois\ntres\n');
+  assert.ok(gitLib.ok(gitLib.rodar(so, ['add', 'posto.txt'])));
+  fs.renameSync(path.join(so, 'posto.txt'), path.join(so, 'outro.txt'));
+  assert.ok(gitLib.ok(gitLib.rodar(so, ['add', '-N', 'outro.txt'])));
+  assert.match(gitLib.rodar(so, ['status', '--porcelain']).stdout, /^ R posto[^]*^A {2}posto/m, 'o caso existe neste git');
+  assert.deepStrictEqual(gitLib.mudancasRastreadas(so).mudados, []);
+  // renomeado no indice e de novo na arvore (`R  b<-a` e ` R c<-b`): so o `a` existe no HEAD
+  const dois = comum.repo(comum.temporaria('sworn-git-renome-dois-'), { 'a.txt': 'um\ndois\ntres\n' });
+  assert.ok(gitLib.ok(gitLib.rodar(dois, ['mv', 'a.txt', 'b.txt'])));
+  fs.renameSync(path.join(dois, 'b.txt'), path.join(dois, 'c.txt'));
+  assert.ok(gitLib.ok(gitLib.rodar(dois, ['add', '-N', 'c.txt'])));
+  assert.match(gitLib.rodar(dois, ['status', '--porcelain']).stdout, /^ R b\.txt -> c\.txt/m, 'o caso existe neste git');
+  assert.deepStrictEqual(gitLib.mudancasRastreadas(dois).mudados, ['a.txt']);
+});
+
+test('P4.1: rastreados devolve o nome com acento como esta no disco', () => {
+  const comum = require('./lib/comum.js');
+  const dir = comum.repo(comum.temporaria('sworn-git-acento-'), { 'a\u00e7\u00e3o.md': 'um', 'b c.txt': 'dois' });
+  assert.deepStrictEqual(gitLib.rastreados(dir).sort(), ['a\u00e7\u00e3o.md', 'b c.txt']);
 });

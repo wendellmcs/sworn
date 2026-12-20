@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const aq = require('../scripts/lib/area-quente.js');
 const estado = require('../scripts/lib/estado.js');
@@ -33,9 +34,9 @@ function foraDoGit(prefixo, fn) {
   }
 }
 
-function gitNoDir(dir, args) {
+function gitNoDir(dir, args, entrada) {
   const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'core.autocrlf=false'].concat(args),
-    { cwd: dir, encoding: 'utf8', shell: false, timeout: 20000 });
+    { cwd: dir, encoding: 'utf8', shell: false, timeout: 20000, input: entrada });
   assert.strictEqual(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr + (r.error ? ' / ' + r.error.message : ''));
 }
 
@@ -51,17 +52,23 @@ function criar(dir, rel, conteudo) {
  * sub/lib/s.js em 11 (a raiz do projeto em subpasta). Cada commit toca cada arquivo uma vez so.
  */
 function montarRepo(dir) {
-  gitNoDir(dir, ['init', '-q', dir]);
+  gitNoDir(dir, ['init', '-q', '-b', 'base', dir]);
+  // P4.2: os commits entram por um fast-import so, no lugar de um add e um commit para cada (50 processos)
+  let fluxo = '';
   for (let i = 0; i < COMMITS; i++) {
+    fluxo += 'commit refs/heads/base\ncommitter t <t@t> ' + (1700000000 + i) + ' +0000\ndata <<FIM\nc' + i + '\nFIM\n';
     const tocar = ['config.json', 'notas.md', 'package-lock.json', 'dist/saida.js', 'lib/a.min.js'];
     if (i < 12) tocar.push('lib/quente.js');
     if (i < 10) tocar.push('lib/morno.js');
     if (i < 9) tocar.push('lib/frio.js');
     if (i < 11) tocar.push('sub/lib/s.js');
-    tocar.forEach(function (rel) { criar(dir, rel, '// ' + rel + ' versao ' + i + '\n'); });
-    gitNoDir(dir, ['add', '-A']);
-    gitNoDir(dir, ['commit', '-q', '-m', 'c' + i]);
+    tocar.forEach(function (rel) {
+      fluxo += 'M 100644 inline ' + rel + '\ndata <<FIM\n// ' + rel + ' versao ' + i + '\nFIM\n';
+    });
+    fluxo += '\n';
   }
+  gitNoDir(dir, ['fast-import', '--quiet'], fluxo);
+  gitNoDir(dir, ['reset', '-q', '--hard']);
 }
 
 // o git de quem roda (assinatura de commit, gancho, lista de ignorados, o repositorio que um gancho do git exporta) nao
@@ -127,20 +134,24 @@ test('lerHistorico: o repositorio sem commit e o git que passa do prazo dao null
 test('lerHistorico: o merge nao entra no total; o nome acentuado conta pelo nome', function () {
   foraDoGit('sworn-i7-merge-', function (dir) {
     gitNoDir(dir, ['init', '-q', '-b', 'base', dir]);
-    gitNoDir(dir, ['commit', '-q', '--allow-empty', '-m', 'raiz']);
+    // P4.2: os 31 commits por um fast-import so. Marca: a raiz e a 1; a volta i tem c (ramo), b (base) e m (merge).
+    const cabeca = function (ramo, marca, mensagem) {
+      return 'commit refs/heads/' + ramo + '\nmark :' + marca + '\ncommitter t <t@t> ' + (1700000000 + marca) +
+        ' +0000\ndata <<FIM\n' + mensagem + '\nFIM\n';
+    };
+    const arquivo = function (rel, i) { return 'M 100644 inline ' + rel + '\ndata <<FIM\n// v' + i + '\nFIM\n'; };
+    let fluxo = cabeca('base', 1, 'raiz') + '\n';
     // a base anda junto com o ramo: o merge difere dos dois pais, e o `-- .` sozinho nao o tira do log
     for (let i = 0; i < 10; i++) {
-      gitNoDir(dir, ['checkout', '-q', '-b', 'r' + i]);
-      criar(dir, 'lib/ação.js', '// v' + i + '\n');
-      criar(dir, 'notas.txt', 'v' + i + '\n');
-      gitNoDir(dir, ['add', '-A']);
-      gitNoDir(dir, ['commit', '-q', '-m', 'c' + i]);
-      gitNoDir(dir, ['checkout', '-q', 'base']);
-      criar(dir, 'lib/outro.js', '// v' + i + '\n');
-      gitNoDir(dir, ['add', '-A']);
-      gitNoDir(dir, ['commit', '-q', '-m', 'b' + i]);
-      gitNoDir(dir, ['merge', '-q', '--no-ff', '-m', 'm' + i, 'r' + i]);
+      const antes = 1 + i * 3, c = antes + 1, b = antes + 2, m = antes + 3;
+      const doRamo = arquivo('lib/ação.js', i) + arquivo('notas.txt', i);
+      fluxo += cabeca('r' + i, c, 'c' + i) + 'from :' + antes + '\n' + doRamo + '\n' +
+        cabeca('base', b, 'b' + i) + 'from :' + antes + '\n' + arquivo('lib/outro.js', i) + '\n' +
+        cabeca('base', m, 'm' + i) + 'from :' + b + '\nmerge :' + c + '\n' + doRamo + '\n';
     }
+    gitNoDir(dir, ['fast-import', '--quiet'], fluxo);
+    const merges = spawnSync('git', ['rev-list', '--merges', '--count', 'base'], { cwd: dir, encoding: 'utf8' });
+    assert.strictEqual(merges.stdout.trim(), '10', 'a montagem tem 10 merges: ' + merges.stderr);
     const h = aq.lerHistorico(dir, LENTO);
     assert.strictEqual(h.total, 20, 'os 10 merges ficam fora do total');
     assert.deepStrictEqual(h.quentes, [['lib/ação.js', 10], ['lib/outro.js', 10]], 'notas.txt nao conta');
@@ -204,17 +215,17 @@ test('avisoDaEdicao: o frio, o que nao conta e o caminho torto ficam calados', f
 test('lerHistorico: dois caminhos que so diferem na caixa, no mesmo commit, contam uma vez onde o disco nao tem caixa', function () {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-i7-caixa-'));
   try {
-    gitNoDir(dir, ['init', '-q', dir]);
-    // pelo indice, sem passar pelo disco (no Windows os dois nomes seriam o mesmo arquivo)
+    gitNoDir(dir, ['init', '-q', '-b', 'base', dir]);
+    // pelo fast-import, sem passar pelo disco (no Windows os dois nomes seriam o mesmo arquivo)
+    let fluxo = '';
     for (let i = 0; i < 10; i++) {
-      const r = spawnSync('git', ['hash-object', '-w', '--stdin'],
-        { cwd: dir, input: 'v' + i + '\n', encoding: 'utf8', timeout: 20000 });
-      assert.strictEqual(r.status, 0, 'git hash-object: ' + r.stderr + (r.error ? ' / ' + r.error.message : ''));
-      const blob = r.stdout.trim();
-      gitNoDir(dir, ['update-index', '--add', '--cacheinfo', '100644,' + blob + ',Lib/D.js']);
-      gitNoDir(dir, ['update-index', '--add', '--cacheinfo', '100644,' + blob + ',lib/d.js']);
-      gitNoDir(dir, ['commit', '-q', '-m', 'c' + i]);
+      fluxo += 'commit refs/heads/base\ncommitter t <t@t> ' + (1700000000 + i) + ' +0000\ndata <<FIM\nc' + i + '\nFIM\n';
+      ['Lib/D.js', 'lib/d.js'].forEach(function (rel) { fluxo += 'M 100644 inline ' + rel + '\ndata <<FIM\nv' + i + '\nFIM\n'; });
+      fluxo += '\n';
     }
+    gitNoDir(dir, ['-c', 'core.ignorecase=false', 'fast-import', '--quiet'], fluxo);
+    const nomes = spawnSync('git', ['ls-tree', '-r', '--name-only', 'base'], { cwd: dir, encoding: 'utf8' });
+    assert.strictEqual(nomes.stdout, 'Lib/D.js\nlib/d.js\n', 'a montagem tem os dois caminhos: ' + nomes.stderr);
     const h = aq.lerHistorico(dir, LENTO);
     assert.deepStrictEqual(h.quentes, SEM_CAIXA ? [['lib/d.js', 10]] : [['Lib/D.js', 10], ['lib/d.js', 10]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -298,7 +309,7 @@ test('avisoDaEdicao: o caminho que comeca por barra invertida cala tambem onde e
     'const aq = require(' + JSON.stringify(require.resolve('../scripts/lib/area-quente.js')) + ');' +
     'console.log(aq.avisoDaEdicao("i7-o", process.cwd(), "\\\\x.js", { versaoConfig: 1 }));';
   comEstado(function (tmp) {
-    const r = spawnSync(process.execPath, ['-e', codigo], { cwd: tmp, encoding: 'utf8', timeout: 20000 });
+    const r = comum.nodeSync(process.execPath, ['-e', codigo], { cwd: tmp, encoding: 'utf8', timeout: 20000 });
     assert.deepStrictEqual([r.status, r.stdout.trim()], [0, 'null'], String(r.error || r.stderr));
   });
 });

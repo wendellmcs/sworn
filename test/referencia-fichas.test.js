@@ -8,7 +8,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
@@ -27,7 +26,7 @@ function escrever(dir, rel, conteudo) {
  * toda chamada: abertura que quebra sai com stdout vazio, e o "nao avisou" passaria por isso.
  */
 function abrir(dir, id, rotulo) {
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
     cwd: dir, encoding: 'utf8', timeout: comum.PRAZO,
     input: JSON.stringify({ session_id: id, cwd: dir, source: 'startup' }),
     env: comum.ambiente({ SWORN_TMP: path.join(dir, '_sessoes'), SWORN_VIGIA: path.join(dir, '_vigia') })

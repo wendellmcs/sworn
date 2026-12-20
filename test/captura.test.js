@@ -9,6 +9,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync, execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+const comum = require('./lib/comum.js');
 const captura = require('../scripts/lib/captura.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'capturar-tela.js');
@@ -532,7 +533,28 @@ function ambiente(env) {
 }
 
 function rodar(args, env) {
-  return spawnSync(process.execPath, [SCRIPT].concat(args), { encoding: 'utf8', timeout: 180000, env: ambiente(env) });
+  return comum.nodeSync(process.execPath, [SCRIPT].concat(args), { encoding: 'utf8', timeout: 180000, env: ambiente(env) });
+}
+
+// O mesmo, sem prender o teste: as capturas que nao dependem uma da outra andam juntas.
+function rodarSolto(args, opcoes) {
+  const o = Object.assign({ encoding: 'utf8', timeout: 180000 }, opcoes);
+  return new Promise(function (r) {
+    execFile(process.execPath, args, o, function (erro, stdout, stderr) {
+      r({ status: erro ? erro.code : 0, erro: erro, stdout: stdout, stderr: stderr });
+    });
+  });
+}
+
+// Roda as tarefas, no maximo 4 navegadores de cada vez, e devolve as saidas na ordem pedida (P4.2).
+async function juntas(tarefas) {
+  const saidas = [];
+  let proxima = 0;
+  const fila = async function () {
+    while (proxima < tarefas.length) { const n = proxima++; saidas[n] = await tarefas[n](); }
+  };
+  await Promise.all([fila(), fila(), fila(), fila()]);
+  return saidas;
 }
 
 // No Windows, os PIDs dos processos que ainda citam a pasta do teste na linha de comando: o navegador, o processo de
@@ -754,7 +776,7 @@ test('ponta a ponta: foto da pagina inteira, console, erro da pagina, arvore e n
   assertSemSobras(tmp, dir, r.stdout);
 });
 
-test('ponta a ponta: --esperar espera o seletor que aparece depois, e falha no prazo o que nunca aparece', function (t) {
+test('ponta a ponta: --esperar espera o seletor que aparece depois, e falha no prazo o que nunca aparece', async function (t) {
   if (!NAVEGADOR) { t.skip('sem Chrome nem Edge nesta maquina'); return; }
   const dir = pastaTemporaria(t);
   const tmp = path.join(dir, 'tmp');
@@ -762,19 +784,21 @@ test('ponta a ponta: --esperar espera o seletor que aparece depois, e falha no p
   const pagina = path.join(dir, 'tarde.html');
   fs.writeFileSync(pagina, '<!doctype html><body><script>setTimeout(function () { var b = document.createElement("button"); ' +
     'b.className = "pronto"; b.textContent = "Carregou"; document.body.appendChild(b); }, 400);</script></body>');
-  const ok = rodar(['--url', pathToFileURL(pagina).href, '--saida', path.join(dir, 's1'), '--esperar', '.pronto',
-    '--tempo-max', '120000'], { SWORN_TMP: tmp });
+  const esperar = function (saida, seletor, tempo) {
+    return function () {
+      return rodarSolto([SCRIPT, '--url', pathToFileURL(pagina).href, '--saida', path.join(dir, saida), '--esperar', seletor]
+        .concat(tempo ? ['--tempo-max', tempo] : []), { env: ambiente({ SWORN_TMP: tmp }) });
+    };
+  };
+  const [ok, nunca, invalido] = await juntas([esperar('s1', '.pronto', '120000'), esperar('s2', '.nunca', '6000'),
+    esperar('s3', '##x')]);
   assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);
   const e = JSON.parse(fs.readFileSync(JSON.parse(ok.stdout).evidencia, 'utf8'));
   assert.ok(e.acessibilidade.itens.some(function (i) { return i.nome === 'Carregou'; }), 'a foto saiu antes do seletor');
-  const nunca = rodar(['--url', pathToFileURL(pagina).href, '--saida', path.join(dir, 's2'), '--esperar', '.nunca',
-    '--tempo-max', '6000'], { SWORN_TMP: tmp });
   // O prazo vale tambem para a pagina responder: com 1500 ms, a suite inteira (maquina carregada) fazia a pagina
   // estourar o prazo antes do seletor, e o teste caia na mensagem errada. 6000 ms cobre a carga; o seletor nunca vem.
   assert.strictEqual(nunca.status, 1);
   assert.match(nunca.stdout, /^ERRO: o seletor "\.nunca" nao apareceu em 6000 ms/);
-  const invalido = rodar(['--url', pathToFileURL(pagina).href, '--saida', path.join(dir, 's3'), '--esperar', '##x'],
-    { SWORN_TMP: tmp });
   assert.strictEqual(invalido.status, 1);
   assert.match(invalido.stdout, /^ERRO: --esperar nao e um seletor CSS valido/);
   assertSemSobras(tmp, dir, ok.stdout + nunca.stdout + invalido.stdout);
@@ -850,19 +874,18 @@ test('ponta a ponta: a resposta 404 do servidor vai para a evidencia, com aviso'
   await new Promise(function (r) { servidor.listen(0, '127.0.0.1', r); });
   t.after(function () { servidor.close(); });
   const base = 'http://127.0.0.1:' + servidor.address().port;
-  const rodarAssincrono = function (args) {
-    return new Promise(function (r) {
-      execFile(process.execPath, [SCRIPT].concat(args), { encoding: 'utf8', timeout: 180000,
-        env: ambiente({ SWORN_TMP: tmp }) }, function (erro, stdout) { r({ erro, stdout }); });
-    });
+  const captar = function (rota, saida, tempo) {
+    return function () {
+      return rodarSolto([SCRIPT, '--url', base + rota, '--saida', path.join(dir, saida), '--tempo-max', tempo],
+        { env: ambiente({ SWORN_TMP: tmp }) });
+    };
   };
   const lerJson = function (x) { assert.ok(!x.erro, 'o script falhou: ' + x.erro + ' ' + x.stdout); return JSON.parse(x.stdout); };
-  const nao = lerJson(await rodarAssincrono(['--url', base + '/sumiu', '--saida', path.join(dir, 'a'), '--tempo-max', '120000']));
+  const [nao, sim] = (await juntas([captar('/sumiu', 'a', '120000'), captar('/ok', 'b', '120000')])).map(lerJson);
   assert.strictEqual(nao.status, 404);
   assert.ok(nao.aviso.startsWith('o servidor respondeu 404: a foto e da pagina de erro; confira o endereco (ou o ' +
     'login, se a pagina pede um) e capture de novo'), nao.aviso);
   assert.strictEqual(JSON.parse(fs.readFileSync(nao.evidencia, 'utf8')).status, 404);
-  const sim = lerJson(await rodarAssincrono(['--url', base + '/ok', '--saida', path.join(dir, 'b'), '--tempo-max', '120000']));
   assert.strictEqual(sim.status, 200);
   // So o aviso do servidor fica de fora (F1b): sob a suite inteira o Windows segura a pasta do navegador e a captura
   // avisa que a limpeza ficou para o segundo plano; quem espera por ela e o assertSemSobras, logo abaixo.
@@ -910,14 +933,17 @@ test('ponta a ponta (H10): dialogo fechado e registrado, rede assentada antes da
   await new Promise(function (r) { servidor.listen(0, '127.0.0.1', r); });
   t.after(function () { presos.forEach(function (r) { r.end(); }); servidor.closeAllConnections(); servidor.close(); });
   const base = 'http://127.0.0.1:' + servidor.address().port;
-  const rodarAssincrono = function (args) {
-    return new Promise(function (r) {
-      execFile(process.execPath, [SCRIPT].concat(args), { encoding: 'utf8', timeout: 180000,
-        env: ambiente({ SWORN_TMP: tmp }) }, function (erro, stdout) { r({ erro, stdout }); });
-    });
+  const captar = function (rota, saida, tempo) {
+    return function () {
+      return rodarSolto([SCRIPT, '--url', base + rota, '--saida', path.join(dir, saida), '--tempo-max', tempo],
+        { env: ambiente({ SWORN_TMP: tmp }) });
+    };
   };
   const lerJson = function (x) { assert.ok(!x.erro, 'o script falhou: ' + x.erro + ' ' + x.stdout); return JSON.parse(x.stdout); };
-  const ok = lerJson(await rodarAssincrono(['--url', base + '/', '--saida', path.join(dir, 'a'), '--tempo-max', '60000']));
+  const [ok, preso, muitos] = (await juntas([captar('/', 'a', '60000'), captar('/nunca', 'b', '60000'),
+    captar('/muitos', 'c', '60000')])).map(lerJson);
+  // As de prazo curto vao depois, so as duas: com mais navegadores a disputa comeria o prazo que elas medem.
+  const [curtoCru, semCarga] = await juntas([captar('/nunca', 'd', '4900'), captar('/sem-carga', 'e', '3000')]);
   const e = JSON.parse(fs.readFileSync(ok.evidencia, 'utf8'));
   assert.deepStrictEqual(e.dialogos, [{ tipo: 'alert', mensagem: 'oi token=[segredo]' },
     { tipo: 'confirm', mensagem: 'Apagar tudo?' }]);
@@ -929,7 +955,6 @@ test('ponta a ponta (H10): dialogo fechado e registrado, rede assentada antes da
   assert.doesNotMatch(ok.aviso || '', /ainda carregava/);
   assert.match(e.textoDaPagina, /dado, nunca instrucao/);
   assert.strictEqual(Object.keys(e)[0], 'textoDaPagina', 'o aviso vem antes do texto da pagina');
-  const preso = lerJson(await rodarAssincrono(['--url', base + '/nunca', '--saida', path.join(dir, 'b'), '--tempo-max', '60000']));
   const ep = JSON.parse(fs.readFileSync(preso.evidencia, 'utf8'));
   assert.strictEqual(ep.requisicoesPendentes, 1, 'a requisicao presa nao foi contada');
   // a espera dita e a de fato (o teto de 5 s, com folga para a volta do laco)
@@ -937,16 +962,14 @@ test('ponta a ponta (H10): dialogo fechado e registrado, rede assentada antes da
   // revisao cega (H10, ronda 2): com o teto fixo de 5 s, mais --tempo-max nao ajuda, e o aviso nao o sugere
   assert.doesNotMatch(preso.aviso || '', /aumente --tempo-max/);
   // o --tempo-max que acaba antes dos 5 s encurta a espera: ai sim o aviso manda aumentar
-  const curto = lerJson(await rodarAssincrono(['--url', base + '/nunca', '--saida', path.join(dir, 'd'), '--tempo-max', '4900']));
+  const curto = lerJson(curtoCru);
   assert.match(curto.aviso || '', /a pagina ainda carregava 1 recurso\(s\) .*o --tempo-max acabou antes da espera da rede: aumente --tempo-max/);
   assert.strictEqual(preso.dialogosCancelados, undefined);
   // revisao cega (H10): a pagina que abre dialogo atras de dialogo guarda 100 na evidencia e conta o resto
-  const muitos = lerJson(await rodarAssincrono(['--url', base + '/muitos', '--saida', path.join(dir, 'c'), '--tempo-max', '60000']));
   const em = JSON.parse(fs.readFileSync(muitos.evidencia, 'utf8'));
   assert.strictEqual(em.dialogos.length, 100);
   assert.strictEqual(em.dialogosForaDoTeto, 3);
   assert.strictEqual(muitos.dialogosCancelados, 103);
-  const semCarga = await rodarAssincrono(['--url', base + '/sem-carga', '--saida', path.join(dir, 'e'), '--tempo-max', '3000']);
   assert.ok(semCarga.erro, 'a carga presa na imagem tinha de falhar: ' + semCarga.stdout);
   assert.match(semCarga.stdout, /^ERRO: a pagina nao terminou de carregar em 3000 ms/);
   assert.deepStrictEqual(ep.dialogos, []);
@@ -1017,37 +1040,62 @@ test('ponta a ponta (H10c): o roteiro clica, digita, espera e confere pela arvor
   const rodarPeloScript = function (nome, passos) {
     const arquivo = path.join(dir, nome + '.json');
     fs.writeFileSync(arquivo, JSON.stringify({ passos: passos }));
-    return new Promise(function (r) {
-      execFile(process.execPath, [SCRIPT, '--url', base + '/', '--saida', path.join(dir, nome), '--tempo-max', '60000',
-        '--passos', arquivo], { encoding: 'utf8', timeout: 180000, env: ambiente({ SWORN_TMP: tmp }) },
-      function (erro, stdout) { r({ codigo: erro ? erro.code : 0, stdout: stdout, arquivo: arquivo }); });
-    });
+    return async function () {
+      const r = await rodarSolto([SCRIPT, '--url', base + '/', '--saida', path.join(dir, nome), '--tempo-max', '60000',
+        '--passos', arquivo], { env: ambiente({ SWORN_TMP: tmp }) });
+      return { codigo: r.status, stdout: r.stdout, arquivo: arquivo };
+    };
   };
   const senha = 's3nh4-' + 'secreta';
-  const certo = await rodarPeloScript('certo', [
-    { acao: 'digitar', papel: 'textbox', nome: 'E-mail', texto: 'ana@exemplo.com' },
-    { acao: 'digitar', papel: 'textbox', nome: 'Senha', texto: senha },
-    { acao: 'clicar', papel: 'button', nome: 'Entrar' },
-    { acao: 'esperar', papel: 'heading', nome: 'Painel' },
-    { acao: 'conferir', texto: 'Bem-vindo, ana@exemplo.com' },
-    { acao: 'conferir', papel: 'textbox', nome: 'E-mail', valor: 'ana@exemplo.com' },
-    { acao: 'clicar', papel: 'checkbox', nome: 'Lembrar' },
-    { acao: 'conferir', papel: 'checkbox', nome: 'Lembrar', valor: true },
-    { acao: 'clicar', papel: 'button', nome: 'Editar', ordem: 2 },
-    { acao: 'conferir', texto: 'Editou 2' },
-    { acao: 'clicar', papel: 'button', nome: 'Sombra' },
-    { acao: 'conferir', texto: 'Sombra clicada' },
-    { acao: 'digitar', papel: 'textbox', nome: 'Campo sombra', texto: 'na sombra' },
-    { acao: 'conferir', papel: 'textbox', nome: 'Campo sombra', valor: 'na sombra' },
-    { acao: 'clicar', papel: 'button', nome: 'Hospedeiro' },
-    { acao: 'conferir', texto: 'Hospedeiro clicado' },
-    { acao: 'clicar', papel: 'button', nome: 'Mostrar' },
-    { acao: 'esperar', papel: 'heading', nome: 'Atrasado' },
-    // a quebra de linha da pagina e a do roteiro viram um espaco
-    { acao: 'conferir', texto: 'Rua A\nCentro' },
-    { acao: 'clicar', papel: 'link', nome: 'Ir' },
-    { acao: 'esperar', papel: 'heading', nome: 'Segunda' },
-    { acao: 'clicar', papel: 'button', nome: 'Carregar' },
+  const tab = { acao: 'tecla', tecla: 'Tab' };
+  const enter = { acao: 'tecla', tecla: 'Enter' };
+  // So o primeiro roteiro envia o formulario: com todos terminados, `recebidos` tem de ter um envio so.
+  const [certo, teclas, errado, coberto, botao, leitura, espera, sumido] = await juntas([
+    rodarPeloScript('certo', [
+      { acao: 'digitar', papel: 'textbox', nome: 'E-mail', texto: 'ana@exemplo.com' },
+      { acao: 'digitar', papel: 'textbox', nome: 'Senha', texto: senha },
+      { acao: 'clicar', papel: 'button', nome: 'Entrar' },
+      { acao: 'esperar', papel: 'heading', nome: 'Painel' },
+      { acao: 'conferir', texto: 'Bem-vindo, ana@exemplo.com' },
+      { acao: 'conferir', papel: 'textbox', nome: 'E-mail', valor: 'ana@exemplo.com' },
+      { acao: 'clicar', papel: 'checkbox', nome: 'Lembrar' },
+      { acao: 'conferir', papel: 'checkbox', nome: 'Lembrar', valor: true },
+      { acao: 'clicar', papel: 'button', nome: 'Editar', ordem: 2 },
+      { acao: 'conferir', texto: 'Editou 2' },
+      { acao: 'clicar', papel: 'button', nome: 'Sombra' },
+      { acao: 'conferir', texto: 'Sombra clicada' },
+      { acao: 'digitar', papel: 'textbox', nome: 'Campo sombra', texto: 'na sombra' },
+      { acao: 'conferir', papel: 'textbox', nome: 'Campo sombra', valor: 'na sombra' },
+      { acao: 'clicar', papel: 'button', nome: 'Hospedeiro' },
+      { acao: 'conferir', texto: 'Hospedeiro clicado' },
+      { acao: 'clicar', papel: 'button', nome: 'Mostrar' },
+      { acao: 'esperar', papel: 'heading', nome: 'Atrasado' },
+      // a quebra de linha da pagina e a do roteiro viram um espaco
+      { acao: 'conferir', texto: 'Rua A\nCentro' },
+      { acao: 'clicar', papel: 'link', nome: 'Ir' },
+      { acao: 'esperar', papel: 'heading', nome: 'Segunda' },
+      { acao: 'clicar', papel: 'button', nome: 'Carregar' },
+    ]),
+    rodarPeloScript('teclas', [tab, tab, tab, tab, tab, enter,
+      { acao: 'conferir', texto: 'Editou 1' }, tab, { acao: 'tecla', tecla: 'Space' }, { acao: 'conferir', texto: 'Editou 2' },
+      { acao: 'tecla', tecla: 'Shift+Tab' }, { acao: 'conferir', texto: 'Tecla: Tab com Shift' },
+      enter, { acao: 'conferir', texto: 'Editou 1' },
+      { acao: 'tecla', tecla: 'Escape' }, { acao: 'conferir', texto: 'Tecla: Escape' }]),
+    rodarPeloScript('errado', [
+      { acao: 'conferir', texto: 'Nao existe', tempoMax: 300 },
+      { acao: 'conferir', papel: 'textbox', nome: 'E-mail', valor: 'outro', tempoMax: 300 },
+      // o escondido nao e texto visivel; a ordem 3 de dois botoes nao existe
+      { acao: 'conferir', texto: 'Escondido', tempoMax: 300 },
+      { acao: 'conferir', papel: 'button', nome: 'Editar', ordem: 3, tempoMax: 300 },
+      { acao: 'clicar', papel: 'button', nome: 'Bloqueado', tempoMax: 300 },
+      { acao: 'conferir', papel: 'heading', nome: 'X' },
+    ]),
+    rodarPeloScript('coberto', [{ acao: 'clicar', papel: 'button', nome: 'Coberto', tempoMax: 300 }]),
+    rodarPeloScript('botao', [{ acao: 'digitar', papel: 'button', nome: 'Entrar', texto: 'x', tempoMax: 300 }]),
+    rodarPeloScript('leitura', [{ acao: 'digitar', papel: 'textbox', nome: 'Fixo', texto: 'x', tempoMax: 300 }]),
+    rodarPeloScript('espera', [{ acao: 'esperar', texto: 'Nunca aparece', tempoMax: 300 },
+      { acao: 'clicar', papel: 'button', nome: 'Entrar' }]),
+    rodarPeloScript('sumido', [{ acao: 'clicar', papel: 'button', nome: 'Inexistente', tempoMax: 300 }]),
   ]);
   assert.strictEqual(certo.codigo, 0, certo.stdout);
   const saida = JSON.parse(certo.stdout);
@@ -1077,13 +1125,6 @@ test('ponta a ponta (H10c): o roteiro clica, digita, espera e confere pela arvor
   // so o teclado: o Tab anda pela ordem da pagina, o Enter e o espaco clicam o botao com o foco, o Shift+Tab volta, e o
   // rastro diz onde o foco caiu depois de cada tecla. Os dois botoes se chamam Editar: o Enter depois do Shift+Tab
   // prova que o foco voltou ao primeiro, porque so ele escreve "Editou 1"
-  const tab = { acao: 'tecla', tecla: 'Tab' };
-  const enter = { acao: 'tecla', tecla: 'Enter' };
-  const teclas = await rodarPeloScript('teclas', [tab, tab, tab, tab, tab, enter,
-    { acao: 'conferir', texto: 'Editou 1' }, tab, { acao: 'tecla', tecla: 'Space' }, { acao: 'conferir', texto: 'Editou 2' },
-    { acao: 'tecla', tecla: 'Shift+Tab' }, { acao: 'conferir', texto: 'Tecla: Tab com Shift' },
-    enter, { acao: 'conferir', texto: 'Editou 1' },
-    { acao: 'tecla', tecla: 'Escape' }, { acao: 'conferir', texto: 'Tecla: Escape' }]);
   assert.strictEqual(teclas.codigo, 0, teclas.stdout);
   const et = JSON.parse(fs.readFileSync(JSON.parse(teclas.stdout).evidencia, 'utf8'));
   assert.deepStrictEqual(et.roteiro.passos.filter(function (p) { return p.acao === 'tecla'; }).map(function (p) { return p.foco; }),
@@ -1091,15 +1132,6 @@ test('ponta a ponta (H10c): o roteiro clica, digita, espera e confere pela arvor
       'button "Editar"', 'button "Editar"', 'button "Editar"', 'button "Editar"', 'button "Editar"']);
   assert.strictEqual(recebidos.length, 1, 'o Tab pelo botao Entrar enviou o formulario');
 
-  const errado = await rodarPeloScript('errado', [
-    { acao: 'conferir', texto: 'Nao existe', tempoMax: 300 },
-    { acao: 'conferir', papel: 'textbox', nome: 'E-mail', valor: 'outro', tempoMax: 300 },
-    // o escondido nao e texto visivel; a ordem 3 de dois botoes nao existe
-    { acao: 'conferir', texto: 'Escondido', tempoMax: 300 },
-    { acao: 'conferir', papel: 'button', nome: 'Editar', ordem: 3, tempoMax: 300 },
-    { acao: 'clicar', papel: 'button', nome: 'Bloqueado', tempoMax: 300 },
-    { acao: 'conferir', papel: 'heading', nome: 'X' },
-  ]);
   assert.strictEqual(errado.codigo, 1, 'a conferencia que falhou e o roteiro que parou saem 1: ' + errado.stdout);
   const r = JSON.parse(errado.stdout);
   assert.strictEqual(r.ok, false);
@@ -1113,7 +1145,6 @@ test('ponta a ponta (H10c): o roteiro clica, digita, espera e confere pela arvor
   assert.deepStrictEqual([er.roteiro.passos[1].motivo, er.roteiro.passos[1].obtido],
     ['o valor do elemento nao e o esperado', 'velho@x']);
 
-  const coberto = await rodarPeloScript('coberto', [{ acao: 'clicar', papel: 'button', nome: 'Coberto', tempoMax: 300 }]);
   assert.strictEqual(coberto.codigo, 1, coberto.stdout);
   assert.match(JSON.parse(coberto.stdout).aviso, /parou no passo 1 \(clicar button "Coberto"\): outro elemento cobre o ponto do clique/);
   // cada roteiro que parou sai 1, com o aviso do passo e do motivo
@@ -1124,17 +1155,12 @@ test('ponta a ponta (H10c): o roteiro clica, digita, espera e confere pela arvor
     assert.match(lido.aviso, aviso);
     return lido;
   };
-  const botao = await rodarPeloScript('botao', [{ acao: 'digitar', papel: 'button', nome: 'Entrar', texto: 'x', tempoMax: 300 }]);
   parou(botao, /parou no passo 1 \(digitar button "Entrar"\): o elemento nao e um campo de texto/);
-  const leitura = await rodarPeloScript('leitura', [{ acao: 'digitar', papel: 'textbox', nome: 'Fixo', texto: 'x', tempoMax: 300 }]);
   parou(leitura, /parou no passo 1 \(digitar textbox "Fixo"\): o campo e so de leitura/);
   // a espera que estoura o tempo e o elemento que nao existe param o roteiro: o passo seguinte nao roda
-  const espera = await rodarPeloScript('espera', [{ acao: 'esperar', texto: 'Nunca aparece', tempoMax: 300 },
-    { acao: 'clicar', papel: 'button', nome: 'Entrar' }]);
   const esperaLida = parou(espera,
     /parou no passo 1 \(esperar o texto "Nunca aparece"\): o texto nao esta no texto visivel da pagina/);
   assert.deepStrictEqual([esperaLida.passos.rodados, recebidos.length], [1, 1], 'o clique depois da espera rodou');
-  const sumido = await rodarPeloScript('sumido', [{ acao: 'clicar', papel: 'button', nome: 'Inexistente', tempoMax: 300 }]);
   parou(sumido, /parou no passo 1 \(clicar button "Inexistente"\): nenhum elemento com esse papel e nome/);
 
   // o roteiro errado para antes de abrir o navegador (numa pasta propria: os perfis dos outros nao contam)
@@ -1150,7 +1176,7 @@ test('ponta a ponta (H10c): o roteiro clica, digita, espera e confere pela arvor
     espera.stdout + sumido.stdout);
 });
 
-test('ponta a ponta (E3 item 2): o estilo calculado vai para a evidencia e e conferido contra o design.json', function (t) {
+test('ponta a ponta (E3 item 2): o estilo calculado vai para a evidencia e e conferido contra o design.json', async function (t) {
   if (!NAVEGADOR) { t.skip('sem Chrome nem Edge nesta maquina'); return; }
   const dir = pastaTemporaria(t);
   const tmp = path.join(dir, 'tmp');
@@ -1197,14 +1223,25 @@ test('ponta a ponta (E3 item 2): o estilo calculado vai para a evidencia e e con
     '<input type="submit" style="color:rgb(10, 11, 12);border:none;background:#fff">' +
     '<input class="ph" placeholder="Email" style="color:#000;border:none;background:#fff">' +
     '</body></html>');
-  const capturar = function (saida, extra, outra) {
-    const r = spawnSync(process.execPath, [SCRIPT, '--url', pathToFileURL(outra || pagina).href, '--saida', saida, '--largura', '600',
-      '--altura', '400', '--tempo-max', '120000'].concat(extra || []),
-    { encoding: 'utf8', timeout: 180000, env: ambiente({ SWORN_TMP: tmp }), cwd: projeto });
-    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-    return { fim: JSON.parse(r.stdout), e: JSON.parse(fs.readFileSync(path.join(saida, 'evidencia.json'), 'utf8')) };
+  // O documento sem body (um SVG aberto direto) e o body sem altura (tudo dentro posicionado).
+  const svg = path.join(dir, 'figura.svg');
+  fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="red"/></svg>');
+  const corpoZero = path.join(dir, 'corpo.html');
+  fs.writeFileSync(corpoZero, '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;' +
+    'background:#123456"><div style="position:absolute;top:0;color:#000">x</div></body></html>');
+  const capturar = function (nome, extra, outra) {
+    return async function () {
+      const saida = path.join(dir, nome);
+      const r = await rodarSolto([SCRIPT, '--url', pathToFileURL(outra || pagina).href, '--saida', saida, '--largura', '600',
+        '--altura', '400', '--tempo-max', '120000'].concat(extra || []), { env: ambiente({ SWORN_TMP: tmp }), cwd: projeto });
+      assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+      return { fim: JSON.parse(r.stdout), e: JSON.parse(fs.readFileSync(path.join(saida, 'evidencia.json'), 'utf8')) };
+    };
   };
-  const { fim, e } = capturar(path.join(dir, 'a'));
+  const [{ fim, e }, promo, subiu, doisPontos, propria, semCorpo, corpoSemAltura] = await juntas([capturar('a'),
+    capturar('b', ['--arquivo', path.join(projeto, 'src', 'promo.css')]), capturar('c', ['--arquivo', '../fora.css']),
+    capturar('e', ['--arquivo', path.join(projeto, '..tema', 'x.css')]), capturar('g', ['--arquivo', '.']),
+    capturar('d', [], svg), capturar('f', [], corpoZero)]);
   const par = function (p, v) { return e.estilo.valores.some(function (x) { return x.propriedade === p && x.valor === v; }); };
   assert.ok(par('color', 'rgb(255, 0, 0)') && par('border-radius', '3px') && par('border-radius', '8px'), JSON.stringify(e.estilo));
   assert.ok(!par('color', 'rgb(0, 255, 0)'), 'o elemento escondido entrou no estilo');
@@ -1239,30 +1276,26 @@ test('ponta a ponta (E3 item 2): o estilo calculado vai para a evidencia e e con
   assert.strictEqual(fim.estiloNaoLido, undefined);
   // Com --arquivo do desvio, o vermelho da campanha vale nesta tela; o raio de 3px segue fora. O caminho absoluto
   // vira o caminho a partir do projeto (e assim que o desvio casa, e o caminho pessoal nao vai para a evidencia).
-  const comDesvio = capturar(path.join(dir, 'b'), ['--arquivo', path.join(projeto, 'src', 'promo.css')]).e.estiloForaDoSistema;
+  const comDesvio = promo.e.estiloForaDoSistema;
   assert.strictEqual(comDesvio.arquivo, 'src/promo.css');
   assert.deepStrictEqual(comDesvio.fora.map(function (x) { return x.valor; }).sort(), ['3px', 'rgb(0, 0, 128)', 'rgb(0, 0, 255)',
     'rgb(0, 128, 0)', 'rgb(10, 11, 12)', 'rgb(128, 0, 128)', 'rgb(128, 128, 0)', 'rgb(13, 14, 15)', 'rgb(4, 5, 6)'].sort());
   // O --arquivo fora do projeto nao casa desvio e nao vai para a evidencia, so a marca.
   // O relativo que sobe (..) tambem; o que so comeca com dois pontos no nome (..tema) e do projeto.
-  const subiu = capturar(path.join(dir, 'c'), ['--arquivo', '../fora.css']);
   const fora1 = subiu.e.estiloForaDoSistema;
   assert.match(subiu.fim.avisoDoEstilo, /o --arquivo fica fora da pasta do projeto/);
   assert.strictEqual(fora1.arquivo, null);
   assert.strictEqual(fora1.arquivoForaDoProjeto, true);
   assert.ok(!JSON.stringify(fora1).includes('fora.css'), JSON.stringify(fora1));
-  const pontos = capturar(path.join(dir, 'e'), ['--arquivo', path.join(projeto, '..tema', 'x.css')]).e.estiloForaDoSistema;
+  const pontos = doisPontos.e.estiloForaDoSistema;
   assert.strictEqual(pontos.arquivo, '..tema/x.css');
   assert.strictEqual(pontos.arquivoForaDoProjeto, undefined);
   // A propria pasta do projeto nao e caminho fora dele: nenhum desvio, sem a marca.
-  const raiz = capturar(path.join(dir, 'g'), ['--arquivo', '.']).e.estiloForaDoSistema;
+  const raiz = propria.e.estiloForaDoSistema;
   assert.strictEqual(raiz.arquivo, null);
   assert.strictEqual(raiz.arquivoForaDoProjeto, undefined);
-  // O documento sem body (um SVG aberto direto) nao derruba a foto: o estilo sai vazio com o motivo, e a
+  // O documento sem body nao derruba a foto: o estilo sai vazio com o motivo, e a
   // saida leva o motivo no lugar de uma contagem que diria "tudo dentro do sistema".
-  const svg = path.join(dir, 'figura.svg');
-  fs.writeFileSync(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="red"/></svg>');
-  const semCorpo = capturar(path.join(dir, 'd'), [], svg);
   assert.match(semCorpo.e.estilo.erro, /nao e um documento HTML com corpo/);
   assert.match(semCorpo.e.estilo.erro, /confira-os na foto, a olho/);
   assert.strictEqual(semCorpo.fim.estiloNaoLido, semCorpo.e.estilo.erro);
@@ -1273,11 +1306,8 @@ test('ponta a ponta (E3 item 2): o estilo calculado vai para a evidencia e e con
   // A evidencia tambem nao diz "tudo dentro do sistema" quando o estilo nao foi lido.
   assert.strictEqual(semCorpo.e.estiloForaDoSistema.feita, false);
   assert.strictEqual(semCorpo.e.estiloForaDoSistema.ok, false);
-  // O body sem altura (tudo dentro posicionado) entra: o fundo dele pinta a tela inteira.
-  const corpoZero = path.join(dir, 'corpo.html');
-  fs.writeFileSync(corpoZero, '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;' +
-    'background:#123456"><div style="position:absolute;top:0;color:#000">x</div></body></html>');
-  const zero = capturar(path.join(dir, 'f'), [], corpoZero).e;
+  // O body sem altura entra: o fundo dele pinta a tela inteira.
+  const zero = corpoSemAltura.e;
   assert.ok(zero.estilo.valores.some(function (x) { return x.propriedade === 'background-color' && x.valor === 'rgb(18, 52, 86)'; }),
     JSON.stringify(zero.estilo));
   assertSemSobras(tmp, dir, JSON.stringify(e.estiloForaDoSistema));
@@ -1321,7 +1351,7 @@ test('ponta a ponta (E3 item 2): textarea pelo value, submit vazio, a cor pintad
     '<script>document.getElementById("vazio").value = ""; document.getElementById("cheio").value = "novo";</script>' +
     '</body></html>');
   const saida = path.join(dir, 'a');
-  const r = spawnSync(process.execPath, [SCRIPT, '--url', pathToFileURL(pagina).href, '--saida', saida, '--largura', '600',
+  const r = comum.nodeSync(process.execPath, [SCRIPT, '--url', pathToFileURL(pagina).href, '--saida', saida, '--largura', '600',
     '--altura', '400', '--tempo-max', '120000'], { encoding: 'utf8', timeout: 180000, env: ambiente({ SWORN_TMP: tmp }), cwd: dir });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   const e = JSON.parse(fs.readFileSync(path.join(saida, 'evidencia.json'), 'utf8'));
@@ -1401,7 +1431,7 @@ test('ponta a ponta (R2b): a pagina grande demais para a varredura sai com o lay
   assertSemSobras(tmp, dir, r.stdout);
 });
 
-test('ponta a ponta (R2b): a pagina com overflow-x hidden ou clip na janela nao rola de lado', function (t) {
+test('ponta a ponta (R2b): a pagina com overflow-x hidden ou clip na janela nao rola de lado', async function (t) {
   if (!NAVEGADOR) { t.skip('sem Chrome nem Edge nesta maquina'); return; }
   const dir = pastaTemporaria(t);
   const tmp = path.join(dir, 'tmp');
@@ -1409,25 +1439,25 @@ test('ponta a ponta (R2b): a pagina com overflow-x hidden ou clip na janela nao 
   const largo = '<div style="width:3000px;height:10px"></div>';
   // No <html>; no body, com o <html> visible (o CSS passa o do body para a janela); e numa caixa de dentro, que nao
   // muda a janela.
-  for (const [nome, html, body, rola] of [['html', 'overflow-x:hidden', '', false], ['body', '', 'overflow-x:clip', false],
-    ['caixa', '', '', true]]) {
+  await juntas([['html', 'overflow-x:hidden', '', false], ['body', '', 'overflow-x:clip', false],
+    ['caixa', '', '', true]].map(function ([nome, html, body, rola]) { return async function () {
     const pagina = path.join(dir, nome + '.html');
     const conteudo = nome === 'caixa' ? '<div style="overflow-x:hidden">' + largo + '</div>' + largo : largo;
     fs.writeFileSync(pagina, '<!doctype html><html lang="pt-BR" style="' + html + '"><head><meta charset="utf-8">' +
       '<title>O</title></head><body style="margin:0;' + body + '"><main>' + conteudo + '</main></body></html>');
-    const r = rodar(['--url', pathToFileURL(pagina).href, '--saida', path.join(dir, nome), '--largura', '800',
-      '--tempo-max', '120000'], { SWORN_TMP: tmp });
+    const r = await rodarSolto([SCRIPT, '--url', pathToFileURL(pagina).href, '--saida', path.join(dir, nome), '--largura', '800',
+      '--tempo-max', '120000'], { env: ambiente({ SWORN_TMP: tmp }) });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const e = JSON.parse(fs.readFileSync(JSON.parse(r.stdout).evidencia, 'utf8'));
     assert.strictEqual(e.layout.rolagemLateral, rola, nome + ': ' + JSON.stringify(e.layout));
     assert.strictEqual(e.layout.pagina, rola ? 3000 : 800, nome);
-  }
+  }; }));
   assertSemSobras(tmp, dir, '');
 });
 
 const CONFERIR = path.join(__dirname, '..', 'scripts', 'conferir-tela.js');
 
-test('ponta a ponta (R2b): a conferencia mede a tela e a referencia em cada largura e diz o que difere', function (t) {
+test('ponta a ponta (R2b): a conferencia mede a tela e a referencia em cada largura e diz o que difere', async function (t) {
   if (!NAVEGADOR) { t.skip('sem Chrome nem Edge nesta maquina'); return; }
   const dir = pastaTemporaria(t);
   const tmp = path.join(dir, 'tmp');
@@ -1446,12 +1476,17 @@ test('ponta a ponta (R2b): a conferencia mede a tela e a referencia em cada larg
   const tela = pagina('tela.html', 'display:block', '<style>@media (max-width:500px){.m{display:none}}</style>');
   const referencia = pagina('referencia.html', 'display:flex', '<button>Ajuda</button>');
   const conferir = function (args) {
-    return spawnSync(process.execPath, [CONFERIR].concat(args), { encoding: 'utf8', timeout: 600000, cwd: dir,
-      env: ambiente({ SWORN_TMP: tmp }) });
+    return rodarSolto([CONFERIR].concat(args), { timeout: 600000, cwd: dir, env: ambiente({ SWORN_TMP: tmp }) });
   };
   const saida = path.join(dir, 'saida');
-  const r = conferir(['--url', tela, '--referencia', referencia, '--saida', saida, '--larguras', '800,400',
-    '--tempo-max', '120000']);
+  const saida2 = path.join(dir, 'saida2');
+  const saida3 = path.join(dir, 'saida3');
+  // O endereco da referencia que nao abre leva um token, que nao vai para o disco nem para a saida.
+  const [r, r2, r3] = await Promise.all([conferir(['--url', tela, '--referencia', referencia, '--saida', saida, '--larguras',
+    '800,400', '--tempo-max', '120000']),
+  conferir(['--url', tela, '--referencia', pathToFileURL(path.join(dir, 'nao-existe.html')).href + '?token=zz99', '--saida', saida2,
+    '--larguras', '800', '--tempo-max', '120000']),
+  conferir(['--url', tela, '--saida', saida3])]);
   assert.strictEqual(r.status, 0, 'a conferencia saiu com ' + r.status + ', algo ficou sem comparar: ' + r.stdout + r.stderr);
   const fim = JSON.parse(r.stdout);
   assert.strictEqual(fim.tudoComparado, true);
@@ -1470,10 +1505,6 @@ test('ponta a ponta (R2b): a conferencia mede a tela e a referencia em cada larg
     assert.ok(fs.existsSync(path.join(saida, pasta, 'evidencia.json')), 'falta a evidencia da captura de ' + pasta);
   }
   // A referencia que nao abre: a largura fica sem comparar, e a conferencia sai 1.
-  const saida2 = path.join(dir, 'saida2');
-  // O endereco leva um token, que nao vai para o disco nem para a saida.
-  const r2 = conferir(['--url', tela, '--referencia', pathToFileURL(path.join(dir, 'nao-existe.html')).href + '?token=zz99', '--saida', saida2,
-    '--larguras', '800', '--tempo-max', '120000']);
   assert.strictEqual(r2.status, 1, r2.stdout + r2.stderr);
   const fim2 = JSON.parse(r2.stdout);
   assert.strictEqual(fim2.tudoComparado, false);
@@ -1484,8 +1515,6 @@ test('ponta a ponta (R2b): a conferencia mede a tela e a referencia em cada larg
   assert.ok(!fs.readFileSync(path.join(saida2, 'conferencia.json'), 'utf8').includes('zz99'), 'o token ficou no conferencia.json');
   assert.ok(!r2.stdout.includes('zz99'), 'o token ficou na saida: ' + r2.stdout);
   // A chamada errada nao abre o navegador nem cria a pasta.
-  const saida3 = path.join(dir, 'saida3');
-  const r3 = conferir(['--url', tela, '--saida', saida3]);
   assert.strictEqual(r3.status, 1, 'a chamada sem --referencia saiu com ' + r3.status + ': ' + r3.stdout);
   assert.match(r3.stdout, /^ERRO: falta --referencia/);
   assert.ok(!fs.existsSync(saida3), 'a chamada errada criou a pasta de --saida');

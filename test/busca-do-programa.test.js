@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 /**
  * Pendencia #25 (D964): no Windows, o processo filho chamado por nome solto ('git', 'taskkill') e
@@ -40,7 +40,7 @@ test('#25: git.exe plantado na pasta: o rodar do git.js chama o git do PATH, nao
     for (const k of Object.keys(env)) if (k.toLowerCase() === VAR.toLowerCase()) delete env[k];
     const codigo = 'const r = require(' + JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'git.js')) + ')' +
       '.rodar(' + JSON.stringify(dir) + ', ["--version"]); process.stdout.write(String(r.stdout));';
-    const r = spawnSync(process.execPath, ['-e', codigo], { cwd: dir, env: env, encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    const r = comum.nodeSync(process.execPath, ['-e', codigo], { cwd: dir, env: env, encoding: 'utf8', windowsHide: true, timeout: 30000 });
     assert.strictEqual(r.status, 0, 'o filho falhou: ' + JSON.stringify({ erro: r.error && r.error.message, sinal: r.signal, stderr: r.stderr }));
     assert.doesNotMatch(r.stdout, /^v\d+\./, 'rodou o plantado: ' + JSON.stringify(r.stdout));
     assert.match(r.stdout, /^git version /, 'o git do PATH nao respondeu (git fora do PATH?): ' + JSON.stringify(r.stdout));

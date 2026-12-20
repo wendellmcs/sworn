@@ -34,4 +34,16 @@ function valor(argv, nome, flagsDoUso, recusar) {
   return v;
 }
 
-module.exports = { valor };
+/**
+ * O valor depois de `nome`, para quem da a propria frase a cada falta: undefined sem a opcao; '' quando falta o valor
+ * (fim da linha, vazio, so espaco ou outra opcao do comando) ou quando a opcao se repete, como em `valor`.
+ */
+function opcional(args, nome, opcoes) {
+  const i = args.indexOf(nome);
+  if (i === -1) return undefined;
+  const v = args[i + 1];
+  const falta = typeof v !== 'string' || v.trim() === '' || opcoes.indexOf(v) !== -1 || args.indexOf(nome, i + 1) !== -1;
+  return falta ? '' : v;
+}
+
+module.exports = { valor, opcional };

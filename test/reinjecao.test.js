@@ -462,7 +462,7 @@ test('F2-20: Plano: e Dono: do plano ativo passam por umaLinha (uma linha so, te
       [nome]: '### Tarefa 3: x\n- [ ] a\n'
     });
     try {
-      const t = rein.montar(dir, 's1', 'compact');
+      const t = rein.montar(dir, 's1', 'resume');
       const linhas = t.split('\n');
       assert.ok(!linhas.some((l) => /^INJETADO/.test(l)), 'o dono injetou uma linha: ' + t);
       const plano = linhas.filter((l) => l.startsWith('Plano: '))[0];
@@ -732,19 +732,30 @@ test('0.9.1 (D568): HEAD de cada repositorio onde houve arquivo tocado, na ordem
       git(filho, ['add', 'c.js']); git(filho, ['commit', '-q', '-m', 'c']);
       fs.writeFileSync(path.join(dir, 'a.js'), 'x', 'utf8');
       git(dir, ['add', 'a.js']); git(dir, ['commit', '-q', '-m', 'a']);
-      const shaFilho = git(filho, ['rev-parse', '--short', 'HEAD']);
-      const shaRaiz = git(dir, ['rev-parse', '--short', 'HEAD']);
+      const shaFilho = git(filho, ['rev-parse', '--short=10', 'HEAD']);
+      const shaRaiz = git(dir, ['rev-parse', '--short=10', 'HEAD']);
       require('../scripts/lib/estado.js').gravar('p6', {
         arquivosTocados: [path.join(filho, 'c.js'), path.join(dir, 'a.js'), path.join(filho, 'novo.js')]
       });
-      const b = blocoDe(rein.montar(dir, 'p6', 'compact') || '', 'ESTADO - trabalho desta sessao') || '';
+      // P4.1: um git por repositorio (eram dois, 56 a 72 ms cada): o mesmo rev-parse traz o SHA e o ramo
+      const gitLib = require('../scripts/lib/git.js');
+      const original = gitLib.correr;
+      const chamadas = [];
+      gitLib.correr = function (pasta, args) {
+        if (args[0] === 'rev-parse' && args.indexOf('HEAD') !== -1) chamadas.push(pasta);
+        return original.apply(this, arguments);
+      };
+      let b;
+      try { b = blocoDe(rein.montar(dir, 'p6', 'compact') || '', 'ESTADO - trabalho desta sessao') || ''; }
+      finally { gitLib.correr = original; }
+      assert.strictEqual(chamadas.length, 2, 'um git por repositorio: ' + JSON.stringify(chamadas));
       // A linha inteira: o segundo arquivo do filho nao repete o repositorio.
       assert.strictEqual((b.match(/^HEAD: .*$/m) || [''])[0], 'HEAD: filho ' + shaFilho + ' (ramo) | raiz ' + shaRaiz + ' (principal)', b);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
 
-// A5-55: cada repositorio custa duas chamadas ao git no SessionStart; do 4o em diante so se nomeia
+// A5-55: cada repositorio custa uma chamada ao git no SessionStart; do 4o em diante so se nomeia
 test('A5-55: o HEAD sai de no maximo 3 repositorios, e a linha nomeia os que ficaram de fora', (t) => {
   comTmp((rein) => {
     const dir = projeto();
@@ -768,7 +779,7 @@ test('A5-55: o HEAD sai de no maximo 3 repositorios, e a linha nomeia os que fic
         git(repo, ['add', 'a.js']); git(repo, ['commit', '-q', '-m', 'a']);
         tocados.push(path.join(repo, 'a.js'));
       }
-      const sha = function (n) { return git(path.join(dir, n), ['rev-parse', '--short', 'HEAD']); };
+      const sha = function (n) { return git(path.join(dir, n), ['rev-parse', '--short=10', 'HEAD']); };
       require('../scripts/lib/estado.js').gravar('p55', { arquivosTocados: tocados.slice(0, 4) });
       const b = blocoDe(rein.montar(dir, 'p55', 'compact') || '', 'ESTADO - trabalho desta sessao') || '';
       assert.strictEqual((b.match(/^HEAD: .*$/m) || [''])[0], 'HEAD: r1 ' + sha('r1') + ' (m) | r2 ' + sha('r2') +
@@ -1801,6 +1812,64 @@ test('R-T26-04: objetivo, Dentro e Fora do escopo saem em ASCII', () => {
       assert.ok(t.includes('  - src/**\n'), 'item que nao mudou ganhou a nota: ' + t);
       const bloco = blocoDe(t, 'ESTADO - escopo') || '';
       assert.ok(/^[\x20-\x7E\n]+$/.test(bloco), 'sobrou caractere fora de ASCII ou de controle: ' + bloco);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('P4.1: o HEAD conta o repositorio pela pasta do disco: a outra caixa e o atalho nao o repetem, a pasta outra entra', () => {
+  const comum = require('./lib/comum.js');
+  const { linhaDoHead } = require('../scripts/lib/reinjecao.js');
+  const dir = comum.temporaria('sworn-caixa-');
+  for (const n of ['r1', 'R1']) {
+    const repo = path.join(dir, n);
+    fs.mkdirSync(repo, { recursive: true }); // onde o disco nao separa a caixa, as duas sao a mesma pasta
+    if (!fs.existsSync(path.join(repo, '.git'))) comum.repo(repo, { 'a.js': 'x' });
+  }
+  const pastas = fs.readdirSync(dir).length;
+  const quantos = function (rels) { return linhaDoHead(dir, rels).split(' | ').length; };
+  assert.strictEqual(quantos(['r1/a.js', 'R1/a.js']), pastas);
+  fs.symlinkSync(path.join(dir, 'r1'), path.join(dir, 'atalho'), 'junction');
+  assert.strictEqual(quantos(['r1/a.js', 'atalho/a.js']), 1);
+  fs.mkdirSync(path.join(dir, 'outro'));
+  comum.repo(path.join(dir, 'outro'), { 'a.js': 'x' });
+  assert.strictEqual(quantos(['r1/a.js', 'outro/a.js']), 2);
+});
+
+test('P5.1 (D1003): depois de compactar, a regra volta sem a falha de origem; nas outras origens ela volta inteira', () => {
+  comTmp((rein) => {
+    const dir = projeto({
+      '.claude/sworn/regras.md': '- ao editar -> rodar git status (falha de origem: editei (de novo) sem olhar; pedido 1)\n' +
+        '- ao medir -> anotar (falha de origem: numero solto) e citar a fonte (o arquivo)\n' +
+        '- ao publicar -> pedir o sim (so o do dono)\n' +
+        '- when closing -> say what ran (root failure: a wall of text)\n'
+    });
+    try {
+      for (const origem of ['compact', 'subagente']) {
+        const t = rein.montar(dir, 's1', origem);
+        assert.ok(t.includes('- ao editar -> rodar git status\n'), origem + ': ' + t);
+        assert.ok(t.includes('- ao medir -> anotar (falha de origem: numero solto) e citar a fonte (o arquivo)\n'),
+          'so sai o que fecha a regra; o que vem depois e parte da acao: ' + t);
+        assert.ok(t.includes('- ao publicar -> pedir o sim (so o do dono)\n'), 'outro parentese fica: ' + t);
+        assert.ok(t.includes('- when closing -> say what ran\n'), 'o modelo do init e em ingles: ' + t);
+      }
+      for (const origem of ['startup', 'resume', 'clear']) {
+        assert.ok(rein.montar(dir, 's1', origem).includes('(falha de origem: editei (de novo) sem olhar; pedido 1)'), origem);
+      }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+test('P5.1 (D1003): depois de compactar, o plano de outra sessao fica so no aviso do fim da abertura', () => {
+  comTmp((rein) => {
+    const dir = projeto({
+      '.claude/sworn/regras.md': '- ao editar -> rodar git status\n',
+      '.claude/sworn/plano-ativo.json': JSON.stringify({ arquivo: 'p.md', sessionId: 'outra' }),
+      'p.md': '### Tarefa 4: portao\n- [x] a\n- [ ] b\n'
+    });
+    try {
+      assert.ok(!rein.montar(dir, 's1', 'compact').includes('plano em execucao'));
+      assert.ok(rein.montar(dir, 'outra', 'compact').includes('Tarefa 4'), 'o plano desta sessao fica');
+      assert.ok(rein.montar(dir, 's1', 'resume').includes('Tarefa 4'), 'fora da compactacao fica como antes');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });

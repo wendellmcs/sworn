@@ -21,7 +21,7 @@ function ambienteDoApurador(tmp, extraEnv) {
 
 /** O apurador num processo de verdade. */
 function apuradorPorProcesso(args, cwd, env) {
-  return spawnSync(process.execPath, [APURADOR].concat(args || []), { cwd: cwd, encoding: 'utf8', env: env });
+  return comum.nodeSync(process.execPath, [APURADOR].concat(args || []), { cwd: cwd, encoding: 'utf8', env: env });
 }
 
 /**

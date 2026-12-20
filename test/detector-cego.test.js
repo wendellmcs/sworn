@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const detectorCego = require('../scripts/lib/detector-cego.js');
 
 const RAIZ = path.join(__dirname, '..');
@@ -99,7 +100,7 @@ test('E3 item 3: cruzar separa lente e detector, so detector e so lente', () => 
 function apurar(cwd, tmp) {
   const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
   delete env.CLAUDE_CODE_SESSION_ID;
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'apurar-ronda.js'), '--sessao', 'detector'],
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'apurar-ronda.js'), '--sessao', 'detector'],
     { cwd, encoding: 'utf8', env, timeout: 60000 });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch (e) { json = null; } // o ERRO sai em texto: o chamador confere
@@ -165,7 +166,7 @@ test('E3 item 3: pelo CLI, o preparar grava o detector.json do arquivo de estilo
     g(['add', '-A']); g(['commit', '-qm', 'base']);
     fs.writeFileSync(path.join(dir, 'src', 'a.css'), '.a { color: #abcdef; }\n.b { color: #123456; }\n');
     fs.writeFileSync(path.join(dir, 'src', 'b.js'), 'module.exports = 2;\n');
-    const preparar = (arquivo) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'preparar-revisao.js'),
+    const preparar = (arquivo) => comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'preparar-revisao.js'),
       '--arquivo', arquivo, '--semente', 'fixa'], { cwd: dir, encoding: 'utf8', shell: false, timeout: 60000 });
     const css = preparar('src/a.css');
     assert.strictEqual(css.status, 0, css.stdout + css.stderr);

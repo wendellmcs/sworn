@@ -6,6 +6,14 @@ function semBom(valor) {
   return s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s;
 }
 
+/**
+ * D1008: no Windows o `npm.cmd`, em qualquer caixa, e o `npm`: devolve o comando com o nome em minusculas e sem a
+ * extensao, para as listas casarem.
+ */
+function semCmd(t) {
+  return String(t).replace(/\b(npm|pnpm|yarn)\.cmd\b/gi, function (m, nome) { return nome.toLowerCase(); });
+}
+
 const TRADUCOES = {
   ENOENT: 'nao existe',
   EACCES: 'sem permissao',
@@ -38,12 +46,29 @@ function causaDoErro(e) {
  * O prompt que chegou ao UserPromptSubmit e retorno de subagente ou aviso de tarefa, e nao fala do dono?
  * D475/D477: o relatorio que CITA "o contexto esta bom?" ou uma correcao nao e o dono falando.
  * s103: no 2.1.296 o retorno vem como "Another Claude session sent a message[ while you were working]:" + a tag.
- * D484: um lugar so (saude.perguntaSobreSaude e correcao.pareceCorrecao); se a CLI mudar a forma, muda aqui.
+ * D484: um lugar so (saude.perguntaSobreSaude e pedidoCasa); se a CLI mudar a forma, muda aqui.
  */
 function veioDeSubagente(prompt) {
   if (typeof prompt !== 'string') return false;
   const t = prompt.toLowerCase().replace(/\s+/g, ' ').trim();
   return /^(?:another claude session sent a message[a-z ]*: )?<(?:agent-message|task-notification)\b/.test(t);
+}
+
+// Inicio de clausula: comeco do texto, depois de pontuacao, ou depois de conjuncao curta.
+const INI = '(?:^|[.!?,;:]\\s*|\\b(?:e|mas|ok|entao|ai|and|but|so)\\s+)';
+
+/**
+ * O dono disse, nesta mensagem, algo que casa com um dos `padroes`? Uma fonte so para os detectores de prompt
+ * (correcao.js e radar-oferta.js). O texto vai ao padrao sem acento, em minusculas, com espaco unico e apostrofo reto.
+ */
+function pedidoCasa(prompt, padroes) {
+  if (typeof prompt !== 'string') return false;
+  const t = prompt.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019\u00b4`]/g, "'")
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!t) return false;
+  // D477/D484: o relatorio que CITA uma correcao ou um pedido nao e o dono falando
+  if (veioDeSubagente(prompt)) return false;
+  return padroes.some(function (re) { return re.test(t); });
 }
 
 /**
@@ -111,4 +136,10 @@ function caminhoParaShell(p, shell) {
   return '"' + p.replace(/([\\$`"])/g, '\\$1') + '"';
 }
 
-module.exports = { semBom, causaDoErro, veioDeSubagente, entreAspas, mensagemDoSubagente, ehObjeto, caminhoParaShell };
+/** O dia AAAA-MM-DD de `d` no fuso de quem roda (o dia em que a pessoa conferiu, nao o de Greenwich). */
+function diaLocal(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+module.exports = { semBom, semCmd, causaDoErro, veioDeSubagente, INI, pedidoCasa, entreAspas, mensagemDoSubagente, ehObjeto, caminhoParaShell,
+  diaLocal };

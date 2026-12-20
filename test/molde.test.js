@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const comum = require('./lib/comum.js');
 const molde = require('../scripts/lib/molde.js');
 
 const PROJETO = { provaDePronto: 'npm test', quemDecide: 'Ana' };
@@ -338,7 +339,7 @@ test('A4-08: gerar-skill recusa o slug fora do formato e diz o valor aceito; o d
 
 function gerarSkill(raiz, args) {
   const path = require('node:path');
-  return require('node:child_process').spawnSync(process.execPath,
+  return comum.nodeSync(process.execPath,
     [path.join(__dirname, '..', 'scripts', 'gerar-skill.js')].concat(args), { cwd: raiz, encoding: 'utf8', timeout: 60000 });
 }
 
@@ -395,7 +396,7 @@ test('A4-gsk-3: skill que aparece entre a conferencia e a escrita nao e sobrescr
   fs.writeFileSync(cego, "const fs = require('fs'); const e = fs.existsSync;\n" +
     "fs.existsSync = function (p) {\n  return /SKILL\.md$/.test(String(p)) ? false : e.apply(fs, arguments);\n};\n",
     'utf8');
-  const r = require('node:child_process').spawnSync(process.execPath, ['--require', cego,
+  const r = comum.nodeSync(process.execPath, ['--require', cego,
     path.join(__dirname, '..', 'scripts', 'gerar-skill.js'), '--respostas', 'respostas.json', '--gravar'],
     { cwd: raiz, encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);

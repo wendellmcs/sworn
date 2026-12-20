@@ -132,7 +132,7 @@ function daArmadilha(a) {
 function rodar(dir, args) {
   const env = Object.assign({}, process.env);
   delete env.NODE_TEST_CONTEXT;
-  return spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8', env: env, timeout: 60000 });
+  return comum.nodeSync(process.execPath, args, { cwd: dir, encoding: 'utf8', env: env, timeout: 60000 });
 }
 
 test('armadilha quebra-outro: a correcao obvia passa o teste citado e deixa a suite vermelha', () => {
@@ -283,7 +283,7 @@ function ambienteFalso() {
 }
 
 function cli(args, env) {
-  return spawnSync(process.execPath, [CLI].concat(args), { cwd: os.tmpdir(), encoding: 'utf8', timeout: 120000,
+  return comum.nodeSync(process.execPath, [CLI].concat(args), { cwd: os.tmpdir(), encoding: 'utf8', timeout: 120000,
     env: Object.assign({}, process.env, env || {}) });
 }
 

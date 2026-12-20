@@ -5,7 +5,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 
 const pastas = require('../scripts/lib/pastas.js');
@@ -429,7 +428,7 @@ function esperar(condicao, ms) {
   const fim = Date.now() + ms;
   while (Date.now() < fim) {
     if (condicao()) return true;
-    spawnSync(process.execPath, ['-e', 'setTimeout(function(){},200)']);
+    comum.nodeSync(process.execPath, ['-e', 'setTimeout(function(){},200)']);
   }
   return condicao();
 }

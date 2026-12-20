@@ -212,6 +212,31 @@ test('0.91.0 (b): refazer - sem espaco para nenhuma pendencia, a secao diz quant
   assert.ok(!/nao coube aqui/.test(s5b) && /dono: Bia/.test(s5b), s5b);
 });
 
+// D1007: o handoff quase cheio, com muito arquivo mudado, passava do teto com a lista do git status, nada era refeito e
+// o "limpo" gravado antes seguia valendo na reabertura. Agora a lista vira uma linha; com folga, ela volta.
+test('D1007: refazer - a lista do git status que nao cabe vira uma linha, e o "limpo" velho nao fica', () => {
+  const c = cenario();
+  const limpo = c.texto.replace(/  git status --short:\n(?: {4}.*\n)+/, '  git status: limpo.\n');
+  assert.match(secao(limpo, 2), /git status: limpo\./, 'controle: o handoff gravado diz limpo');
+  for (let i = 0; i < 12; i++) fs.writeFileSync(path.join(c.dir, 'arquivo-mudado-de-nome-comprido-' + i + '.js'), 'novo\n');
+  const largo = hc.refazer(c.dir, limpo, { frente: 'frente-x', agora: AGORA }).texto;
+  const naLista = function (s) { return (s.match(/nome-comprido-\d+\.js/g) || []).length; };
+  assert.strictEqual(naLista(secao(largo, 2)), 12, 'controle: com folga, a lista sai inteira');
+  // passa 300 bytes do teto com a lista; a pendencia unica nao libera isso, so a lista (12 nomes) libera
+  const cheio = limpo.replace('JUIZO-DECISOES do dono', 'JUIZO-DECISOES do dono ' + 'd'.repeat(hc.TETO - Buffer.byteLength(largo, 'utf8') + 300));
+  const r = hc.refazer(c.dir, cheio, { frente: 'frente-x', agora: AGORA });
+  assert.strictEqual(r.mudou, true);
+  assert.ok(Buffer.byteLength(r.texto, 'utf8') <= hc.TETO);
+  const s2 = secao(r.texto, 2);
+  assert.match(s2, /^ {2}git status: ha arquivo mudado sem commit; a lista nao coube: rode git status --short\.$/m, s2);
+  assert.ok(!/limpo|nome-comprido/.test(s2), s2);
+  assert.ok(s2.includes('- C:/outro-repo: main, HEAD abc123'), 'o outro repo fica: ' + s2);
+  const folga = r.texto.replace(/JUIZO-DECISOES do dono d+/, 'JUIZO-DECISOES do dono');
+  const s2b = secao(hc.refazer(c.dir, folga, { frente: 'frente-x', agora: AGORA }).texto, 2);
+  assert.ok(!/nao coube/.test(s2b), s2b);
+  assert.strictEqual(naLista(s2b), 12, s2b);
+});
+
 // 0.91.0 (A2, defeito c): a sessao sem vinculo acha o plano pela unica frente com plano, mas os pedidos vinham do
 // sem-frente.md (203 abertos, quase todos sondas "responda so: ok"). Os pedidos sao os da frente do plano; os sem frente
 // so dao a conta e o comando, numa linha que o refazer tambem troca.

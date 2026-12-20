@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const flags = require('../scripts/lib/flags.js');
 
 const USO = ['--raiz', '--destino', '--gravar'];
@@ -56,7 +56,7 @@ test('A4-48 flags: a flag repetida e recusada, mesmo com os dois valores bons', 
 // Pelos scripts: o valor so de espaco agora e erro de uso, no canal e com o codigo de cada um
 const SCRIPTS = path.join(__dirname, '..', 'scripts');
 function rodar(script, args, cwd) {
-  return spawnSync(process.execPath, [path.join(SCRIPTS, script)].concat(args),
+  return comum.nodeSync(process.execPath, [path.join(SCRIPTS, script)].concat(args),
     { cwd: cwd || path.join(__dirname, '..'), encoding: 'utf8', timeout: 60000 });
 }
 /** O que sai na mensagem de falha: o processo morto pelo timeout diz que morreu, nao so "null !== 1". */
@@ -160,4 +160,15 @@ test('A4-43 referencia: um argumento vazio antes da ficha nao esconde a ficha', 
   const r = rodar('referencia.js', ['', 'nao-existe.md']);
   assert.strictEqual(r.status, 1, contar(r));
   assert.match(JSON.parse(r.stdout).erro, /^nao consegui ler a ficha nao-existe\.md /, r.stdout);
+});
+
+test('P6.1 flags: opcional devolve vazio quando falta o valor ou a opcao se repete', () => {
+  const opcional = require('../scripts/lib/flags.js').opcional;
+  const ops = ['--dono', '--texto'];
+  assert.strictEqual(opcional(['--texto', 'x'], '--dono', ops), undefined, 'sem a opcao');
+  assert.strictEqual(opcional(['--dono', 'Ana', '--texto', 'x'], '--dono', ops), 'Ana');
+  assert.strictEqual(opcional(['--dono', '-x'], '--dono', ops), '-x', 'traco que nao e opcao e valor');
+  for (const args of [['--dono'], ['--dono', ''], ['--dono', ' \t'], ['--dono', '--texto', 'x'], ['--dono', 'Ana', '--dono', 'Bia']]) {
+    assert.strictEqual(opcional(args, '--dono', ops), '', JSON.stringify(args));
+  }
 });

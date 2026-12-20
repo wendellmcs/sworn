@@ -151,7 +151,7 @@ function podar(pasta) {
       try { nomes.push({ x: x, t: fs.statSync(path.join(pasta, x)).mtimeMs }); } catch (e) { /* sumiu: fora */ }
     }
     nomes.sort(function (a, b) { return a.t - b.t; });
-    for (const v of nomes.slice(0, Math.max(0, nomes.length - TETO))) fs.rmSync(path.join(pasta, v.x), { force: true });
+    noProjeto.apagarOsQueDer(nomes.slice(0, Math.max(0, nomes.length - TETO)).map(function (v) { return path.join(pasta, v.x); }));
   } catch (e) { /* a poda falha sozinha: a proxima gravacao tenta de novo */ }
 }
 

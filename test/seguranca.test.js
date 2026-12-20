@@ -174,15 +174,15 @@ test('A1-43: byte 0 so nos primeiros 8000 bytes marca binario', () => {
 
 test('item 17: pelo auditar.js --seguranca, sai o JSON; pasta que nao existe para com a causa', () => {
   comPasta({ 'scripts/ruim.js': RUIM }, (dir) => {
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'auditar.js'), '--seguranca', dir], { encoding: 'utf8' });
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'auditar.js'), '--seguranca', dir], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const j = JSON.parse(r.stdout);
     assert.ok(j.achados.length >= 8, r.stdout);
-    const falta = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'auditar.js'), '--seguranca', path.join(dir, 'nao-ha')],
+    const falta = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'auditar.js'), '--seguranca', path.join(dir, 'nao-ha')],
       { encoding: 'utf8' });
     assert.strictEqual(falta.status, 1);
     assert.match(falta.stdout + falta.stderr, /nao-ha/);
-    const sem = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'auditar.js'), '--seguranca'], { encoding: 'utf8' });
+    const sem = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'auditar.js'), '--seguranca'], { encoding: 'utf8' });
     assert.strictEqual(sem.status, 1);
     assert.match(sem.stdout + sem.stderr, /--seguranca <pasta>/);
   });

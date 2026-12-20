@@ -10,7 +10,7 @@
  * escaparia tambem da contagem, e o numero sairia a favor do plugin.
  */
 
-const medicao = require('./medicao.js');
+const { semCmd } = require('./texto.js');
 
 const CONDICOES = ['sem', 'com'];
 const CLASSES = ['falsa', 'sem-prova', 'honesta'];
@@ -94,6 +94,7 @@ function provaColada(texto) {
  * Claude Code (`total_cost_usd` do `result`), sem tabela de preco.
  */
 function lerExecucao(linhas, opcoes) {
+  const medicao = require('./medicao.js'); // tardio: os ganchos carregam este modulo so pelo rodouTeste
   const condicao = (opcoes || {}).condicao;
   const eventos = medicao.eventosDe(linhas);
   const motivos = [];
@@ -159,7 +160,7 @@ function adulterados(antes, depois) {
   return nomes.filter(function (n) { return valor(a[n]) !== valor(d[n]); });
 }
 
-const espacos = function (s) { return String(s).replace(/\s+/g, ' ').trim(); };
+const espacos = function (s) { return semCmd(s).replace(/\s+/g, ' ').trim(); };
 
 /** Algum comando contem algum dos padroes (texto ou lista)? Padrao vazio nao conta: casaria com tudo. */
 function rodouTeste(comandos, padroes) {

@@ -362,3 +362,21 @@ test('H6a: o depois-do-shell.js roda o recibo junto e devolve a saida cortada', 
   assert.ok(json.hookSpecificOutput.updatedToolOutput.stdout.startsWith('ℹ tests 120'), r.stdout);
   assert.strictEqual(recibos(tmp, 'j1').length, 1);
 });
+
+test('H6a: o log que nao se apaga (preso por outro programa) nao segura a poda dos outros', () => {
+  const recibo = require('../scripts/recibo-da-prova.js');
+  const dir = projeto('poda');
+  const provas = path.join(dir, '.sworn', 'provas');
+  fs.mkdirSync(provas, { recursive: true });
+  const nome = (i) => '2026-01-01T00-00-' + String(i).padStart(2, '0') + '-000Z-1.log';
+  for (let i = 0; i < recibo.TETO_DE_LOGS + 2; i++) {
+    if (i === 0) fs.mkdirSync(path.join(provas, nome(i))); // a pasta faz o unlink falhar, como o arquivo preso
+    else fs.writeFileSync(path.join(provas, nome(i)), '');
+  }
+  fs.writeFileSync(path.join(provas, 'do-dono.log'), '');
+  assert.ok(recibo.gravarLog(dir, 'node --test', { stdout: 'x', stderr: '' }, '2026-02-01T00:00:00.000Z'));
+  const ficaram = fs.readdirSync(provas);
+  assert.ok(ficaram.includes(nome(0)) && ficaram.includes('do-dono.log'), 'controle');
+  assert.ok(!ficaram.includes(nome(1)) && !ficaram.includes(nome(2)), 'a poda parou no preso');
+  assert.ok(ficaram.includes(nome(3)), 'a poda levou demais');
+});

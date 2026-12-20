@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const apelidos = require('../scripts/lib/apelidos.js');
 const custo = require('../scripts/lib/custo.js');
@@ -199,7 +199,7 @@ test('T5: os tres relatorios de comando abrem com a 1a linha na forma (o que e o
   try {
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'), JSON.stringify({ cd_solto: 2 }), 'utf8');
-    const u = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'uso.js')], { cwd: dir, encoding: 'utf8' });
+    const u = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'uso.js')], { cwd: dir, encoding: 'utf8' });
     const linhas = u.stdout.split('\n');
     assert.match(linhas[0], /^sworn - \S.*\.$/, u.stdout);
     assert.ok(linhas.some((l) => /^ +- ".*contadores\.json"$/.test(l)), 'o arquivo lido entre aspas: ' + u.stdout);

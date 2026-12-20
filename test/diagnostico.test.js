@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const diag = require('../scripts/lib/diagnostico.js');
 
 const CLI = path.join(__dirname, '..', 'scripts', 'conferir-diagnostico.js');
@@ -71,7 +71,7 @@ test('D826: o CLI le o arquivo dos achados e responde JSON; sem arquivo, ERRO co
   try {
     const arq = path.join(c.raiz, 'achados.json');
     fs.writeFileSync(arq, JSON.stringify([achado('plano', 'plano.md', 2, 'passo 1'), achado('plano', 'plano.md', 9, 'x')]), 'utf8');
-    const r = spawnSync(process.execPath, [CLI, '--achados', arq, '--transcricoes', c.transcricoes],
+    const r = comum.nodeSync(process.execPath, [CLI, '--achados', arq, '--transcricoes', c.transcricoes],
       { cwd: c.raiz, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const saida = JSON.parse(r.stdout);
@@ -81,17 +81,17 @@ test('D826: o CLI le o arquivo dos achados e responde JSON; sem arquivo, ERRO co
     assert.strictEqual(saida.raizes[1], path.resolve(c.transcricoes), 'a pasta das transcricoes passada no --transcricoes');
     assert.strictEqual(saida.aviso, undefined);
     // sem --transcricoes e sem a pasta do projeto em projects/: so o projeto vale, e o aviso diz o passo
-    const semPasta = spawnSync(process.execPath, [CLI, '--achados', arq],
+    const semPasta = comum.nodeSync(process.execPath, [CLI, '--achados', arq],
       { cwd: c.raiz, encoding: 'utf8', shell: false, env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: c.transcricoes }) });
     assert.strictEqual(semPasta.status, 0, semPasta.stdout + semPasta.stderr);
     const s2 = JSON.parse(semPasta.stdout);
     assert.strictEqual(s2.raizes.length, 1);
     assert.match(s2.aviso, /^nao achei a pasta das transcricoes deste projeto: .*passe --transcricoes <pasta>/);
-    const sem = spawnSync(process.execPath, [CLI, '--achados', path.join(c.raiz, 'nada.json')],
+    const sem = comum.nodeSync(process.execPath, [CLI, '--achados', path.join(c.raiz, 'nada.json')],
       { cwd: c.raiz, encoding: 'utf8', shell: false });
     assert.strictEqual(sem.status, 1);
     assert.match(sem.stdout, /^ERRO: nao li os achados em .*nada\.json \(causa: .*\)\. Grave a lista dos analistas nesse arquivo e rode de novo\.\n$/);
-    const rodar = (args) => spawnSync(process.execPath, [CLI].concat(args), { cwd: c.raiz, encoding: 'utf8', shell: false });
+    const rodar = (args) => comum.nodeSync(process.execPath, [CLI].concat(args), { cwd: c.raiz, encoding: 'utf8', shell: false });
     const semValor = rodar(['--achados', arq, '--transcricoes']);
     assert.strictEqual(semValor.status, 1);
     assert.match(semValor.stdout, /^ERRO: --transcricoes pede um valor/);
@@ -108,7 +108,7 @@ test('D826: o CLI le o arquivo dos achados e responde JSON; sem arquivo, ERRO co
     assert.match(tr.stdout, /^ERRO: nao li os achados em .*truncado\.json \(causa: .*\)\. Grave a lista/);
     const torto = path.join(c.raiz, 'torto.json');
     fs.writeFileSync(torto, '{"nao": "lista"}', 'utf8');
-    const t = spawnSync(process.execPath, [CLI, '--achados', torto], { cwd: c.raiz, encoding: 'utf8', shell: false });
+    const t = comum.nodeSync(process.execPath, [CLI, '--achados', torto], { cwd: c.raiz, encoding: 'utf8', shell: false });
     assert.strictEqual(t.status, 1);
     assert.match(t.stdout, /^ERRO: .*lista/);
   } finally { limpar(c); }

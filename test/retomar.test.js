@@ -7,6 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const comum = require('./lib/comum.js');
 
 const retomar = require('../scripts/lib/retomar.js');
 
@@ -458,12 +459,11 @@ test('item 13: reclamar marca o dono do handoff e avisa a outra sessao em menos 
 });
 
 test('item 13: o marcar-trabalho avisa no Read de handoff pego por outra sessao; subagente e outro arquivo nao', () => {
-  const { spawnSync } = require('node:child_process');
   const raiz = pasta();
   const sessoes = path.join(raiz, 'sessoes');
   fs.mkdirSync(path.join(raiz, '.claude', 'sworn'), { recursive: true });
   function ler(id, arquivo, extra) {
-    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
       cwd: raiz, encoding: 'utf8',
       input: JSON.stringify(Object.assign({ session_id: id, cwd: raiz, hook_event_name: 'PostToolUse', tool_name: 'Read',
         tool_input: { file_path: arquivo } }, extra || {})),
@@ -518,12 +518,11 @@ test('s338: soltar tira as posses da sessao que gravou um handoff; as das outras
 });
 
 test('s338: o marcar-trabalho solta as posses de quem grava um handoff; subagente e arquivo comum nao soltam', () => {
-  const { spawnSync } = require('node:child_process');
   const raiz = pasta();
   const sessoes = path.join(raiz, 'sessoes');
   fs.mkdirSync(path.join(raiz, '.claude', 'sworn'), { recursive: true });
   function gancho(id, ferramenta, arquivo, extra) {
-    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
       cwd: raiz, encoding: 'utf8',
       input: JSON.stringify(Object.assign({ session_id: id, cwd: raiz, hook_event_name: 'PostToolUse',
         tool_name: ferramenta, tool_input: { file_path: arquivo } }, extra || {})),
@@ -556,14 +555,13 @@ test('s338: o marcar-trabalho solta as posses de quem grava um handoff; subagent
 
 // D869: o handoff que o agente grava com Write deixa a .sworn/handoff com o .gitignore '*'; subagente e arquivo comum nao
 test('D869: o marcar-trabalho poe o .gitignore na .sworn/handoff quando o agente principal grava um handoff', () => {
-  const { spawnSync } = require('node:child_process');
   const raiz = pasta();
   const sessoes = path.join(raiz, 'sessoes');
   fs.mkdirSync(path.join(raiz, '.claude', 'sworn'), { recursive: true });
   const dir = path.join(raiz, '.sworn', 'handoff');
   const ignora = path.join(dir, '.gitignore');
   function gancho(arquivo, extra) {
-    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
       cwd: raiz, encoding: 'utf8',
       input: JSON.stringify(Object.assign({ session_id: 's1-aaaaaa', cwd: raiz, hook_event_name: 'PostToolUse',
         tool_name: 'Write', tool_input: { file_path: arquivo } }, extra || {})),
@@ -598,7 +596,6 @@ test('D869: o marcar-trabalho poe o .gitignore na .sworn/handoff quando o agente
 
 // R5 (D939): o handoff gravado que cita o que nao existe no disco avisa no PostToolUse, sem esperar o --conferir
 test('R5: o marcar-trabalho avisa quando o handoff gravado cita caminho que nao existe; o resto cala', () => {
-  const { spawnSync } = require('node:child_process');
   const raiz = pasta();
   fs.mkdirSync(path.join(raiz, '.claude', 'sworn'), { recursive: true });
   const dir = path.join(raiz, '.sworn', 'handoff');
@@ -606,7 +603,7 @@ test('R5: o marcar-trabalho avisa quando o handoff gravado cita caminho que nao 
   const h = path.join(dir, '2026-11-28-r5.md');
   fs.writeFileSync(h, '# Handoff\n\nLeia `docs/sumiu.md` antes.\n');
   function gancho(arquivo, extra) {
-    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'marcar-trabalho.js')], {
       cwd: raiz, encoding: 'utf8',
       input: JSON.stringify(Object.assign({ session_id: 's1-bbbbbb', cwd: raiz, hook_event_name: 'PostToolUse',
         tool_name: 'Write', tool_input: { file_path: arquivo } }, extra || {})),

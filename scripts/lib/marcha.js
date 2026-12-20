@@ -30,11 +30,6 @@ function exigeEscopo(marcha) {
   return (NIVEL[marcha] || NIVEL.padrao) >= NIVEL.padrao;
 }
 
-/** D8: o agente pode subir de marcha, nunca descer. */
-function podeSubir(de, para) {
-  return (NIVEL[para] || 0) >= (NIVEL[de] || 0);
-}
-
 /**
  * D503 (plano d503, Tarefa 5): os arquivos mudados (caminho do tool_input) que resolvem para `aaa` e cujo tipo
  * (`cegar.tipoDaReferencia`, o mesmo do pacote da revisao) tem referencia de topo declarada no projeto.json.
@@ -97,4 +92,4 @@ function semRevisao(arquivos, aprovados, projeto, raiz, marcha) {
   return achados;
 }
 
-module.exports = { NIVEL, resolverMarcha, exigeEscopo, podeSubir, aaaComReferencia, semRevisao };
+module.exports = { NIVEL, resolverMarcha, exigeEscopo, aaaComReferencia, semRevisao };

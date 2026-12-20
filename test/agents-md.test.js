@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const molde = require('../scripts/lib/molde.js');
 
 const RAIZ = path.join(__dirname, '..');
@@ -77,7 +77,7 @@ function respostasEmArquivo(raiz) {
 }
 
 function rodar(raiz, args) {
-  return spawnSync(process.execPath, [GERADOR].concat(args || []), { cwd: raiz, encoding: 'utf8' });
+  return comum.nodeSync(process.execPath, [GERADOR].concat(args || []), { cwd: raiz, encoding: 'utf8' });
 }
 
 test('agents-md: sem --gravar propoe e nao escreve', (t) => {
@@ -149,13 +149,14 @@ test('A4-10: o RECUSADO diz o que houve, sem "validador", e onde corrigir', (t) 
 test('A4-gam-1: --respostas sem valor e erro de uso; JSON quebrado nao e "nao consegui ler"', (t) => {
   const raiz = pastaComProjeto(t);
   [['--respostas'], ['--respostas', ''], ['--respostas', '--gravar']].forEach((args) => {
-    const r = spawnSync(process.execPath, [GERADOR].concat(args), { cwd: raiz, encoding: 'utf8', timeout: 60000 });
+    const r = comum.nodeSync(process.execPath, [GERADOR].concat(args), { cwd: raiz, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(r.status, 1, args.join(' ') + ': ' + r.stdout + r.stderr);
     assert.ok(/--respostas pede um valor/.test(r.stdout) && /uso: gerar-agents-md\.js/.test(r.stdout), r.stdout);
     assert.strictEqual(fs.existsSync(path.join(raiz, 'AGENTS.md')), false, args.join(' ') + ': gravou');
   });
   fs.writeFileSync(path.join(raiz, 'quebrado.json'), '{"x": ', 'utf8');
-  const r = spawnSync(process.execPath, [GERADOR, '--respostas', 'quebrado.json'], { cwd: raiz, encoding: 'utf8', timeout: 60000 });
+  const r = comum.nodeSync(process.execPath, [GERADOR, '--respostas', 'quebrado.json'], { cwd: raiz, encoding: 'utf8', timeout: 60000 });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.ok(/ERRO: quebrado\.json nao e JSON valido/.test(r.stdout), r.stdout);
 });
 
@@ -164,10 +165,10 @@ test('A4-gam-1: --respostas sem valor e erro de uso; JSON quebrado nao e "nao co
 test('A4-gam-2: AGENTS.md que nao se grava sai com a causa e saida 1, sem excecao crua', (t) => {
   const raiz = pastaComProjeto(t);
   const falha = path.join(raiz, 'falha.js');
-  fs.writeFileSync(falha, "const fs = require('fs'); const w = fs.writeFileSync;\n" +
-    "fs.writeFileSync = function (p) { if (/AGENTS\.md$/.test(String(p))) { const e = new Error('negado'); " +
+  fs.writeFileSync(falha, "const fs = require('fs'); const w = fs.openSync;\n" +
+    "fs.openSync = function (p) { if (/AGENTS\.md$/.test(String(p))) { const e = new Error('negado'); " +
     "e.code = 'EACCES'; throw e; } return w.apply(fs, arguments); };\n", 'utf8');
-  const r = spawnSync(process.execPath, ['--require', falha, GERADOR, '--respostas', respostasEmArquivo(raiz), '--gravar'],
+  const r = comum.nodeSync(process.execPath, ['--require', falha, GERADOR, '--respostas', respostasEmArquivo(raiz), '--gravar'],
     { cwd: raiz, encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.ok(/ERRO: nao consegui gravar .*AGENTS\.md \(sem permissao \(EACCES\)\)/.test(r.stdout), r.stdout);
@@ -180,6 +181,79 @@ test('A4-gam-2: AGENTS.md que nao se grava sai com a causa e saida 1, sem exceca
   assert.strictEqual(r.stdout.indexOf('GRAVADO'), -1, r.stdout);
 });
 
+// P6.1: o disco que enche no meio deixava o AGENTS.md pela metade com a frase "Nada foi gravado", e a rodada seguinte
+// parava em "ja existe". A gravacao do gerador escreve num descritor (numero); o --require grava um pedaco e falha.
+test('P6.1 gerador: a escrita que falha no meio nao deixa arquivo pela metade', (t) => {
+  const raiz = pastaComProjeto(t);
+  const falha = path.join(raiz, 'falha.js');
+  fs.writeFileSync(falha, "const fs = require('fs'); const w = fs.writeFileSync;\n" +
+    "fs.writeFileSync = function (p, c) { if (typeof p === 'number' && /^# /.test(c)) { fs.writeSync(p, c.slice(0, 20)); " +
+    "const e = new Error('cheio'); e.code = 'ENOSPC'; throw e; } return w.apply(fs, arguments); };\n", 'utf8');
+  const r = comum.nodeSync(process.execPath, ['--require', falha, GERADOR, '--respostas', respostasEmArquivo(raiz), '--gravar'],
+    { cwd: raiz, encoding: 'utf8', timeout: 60000 });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  assert.ok(/ERRO: nao consegui gravar .*ENOSPC.*\nNada foi gravado: /.test(r.stdout), r.stdout + r.stderr);
+  assert.strictEqual(fs.existsSync(path.join(raiz, 'AGENTS.md')), false, 'ficou um pedaco');
+});
+
+/** Troca funcoes do fs, pede a gravacao ao gerador neste processo, confere que ele sai com 1 e devolve o que disse. O fs volta antes de
+ *  qualquer assercao: a limpeza da pasta do teste usa o rmSync de verdade. */
+function gravarComFalha(alvo, trocas) {
+  const originais = {};
+  const escrever = process.stdout.write;
+  const saidas = [];
+  let dito = '';
+  for (const nome of Object.keys(trocas)) { originais[nome] = fs[nome]; fs[nome] = trocas[nome](fs[nome]); }
+  process.stdout.write = function (m) { dito += m; return true; };
+  try { require('../scripts/lib/gerador.js').criar(function (c) { saidas.push(c); }).gravarOuSai(alvo, 'texto'); } finally {
+    process.stdout.write = escrever;
+    Object.assign(fs, originais);
+  }
+  assert.deepStrictEqual(saidas, [1], 'a falha tem de sair com 1, uma vez');
+  return dito;
+}
+function falhar(codigo) { throw Object.assign(new Error('falha de ensaio'), { code: codigo }); }
+
+// A limpeza tambem pode falhar (no Windows, outro programa segura o arquivo): a frase nao pode dizer "Nada foi gravado".
+test('P6.1 gerador: o pedaco que nem a limpeza apaga e dito, com o que fazer', (t) => {
+  const alvo = path.join(pastaComProjeto(t), 'AGENTS.md');
+  const dito = gravarComFalha(alvo, {
+    writeFileSync: function (escrita) {
+      return function (p) { return typeof p === 'number' ? falhar('ENOSPC') : escrita.apply(fs, arguments); };
+    },
+    unlinkSync: function () { return function () { falhar('EBUSY'); }; }
+  });
+  assert.match(dito, /ENOSPC[^]*\nFicou um pedaco nesse arquivo: apague-o, e resolva a causa/);
+  assert.doesNotMatch(dito, /Nada foi gravado/);
+  assert.strictEqual(fs.existsSync(alvo), true, 'a frase fala de um arquivo que nao esta la');
+});
+
+test('P6.1 gerador: o fechamento que falha tambem apaga o arquivo', (t) => {
+  const alvo = path.join(pastaComProjeto(t), 'AGENTS.md');
+  const dito = gravarComFalha(alvo, { closeSync: function (fechar) { return function (n) { fechar(n); falhar('EIO'); }; } });
+  assert.match(dito, /EIO[^]*\nNada foi gravado: /);
+  assert.strictEqual(fs.existsSync(alvo), false, 'ficou o arquivo');
+});
+
+test('P6.1 gerador: projeto.json que nao se le sai com o aviso dele, nao com "nao achei"', (t) => {
+  const raiz = pastaComProjeto(t);
+  fs.writeFileSync(path.join(raiz, '.claude', 'sworn', 'projeto.json'), '{"x": ', 'utf8');
+  const r = comum.nodeSync(process.execPath, [GERADOR], { cwd: raiz, encoding: 'utf8', timeout: 60000 });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  assert.ok(/^ERRO: sworn: \.claude\/sworn\/projeto\.json existe mas nao se le/.test(r.stdout), r.stdout);
+});
+
+test('P6.1 gerador: molde que nao se le sai com a causa, sem excecao crua', () => {
+  const saidas = [];
+  const g = require('../scripts/lib/gerador.js').criar(function (c) { saidas.push(c); });
+  const escrever = process.stdout.write;
+  let dito = '';
+  process.stdout.write = function (m) { dito += m; return true; };
+  try { g.lerMolde('nao-existe.md'); } finally { process.stdout.write = escrever; }
+  assert.deepStrictEqual(saidas, [1]);
+  assert.match(dito, /^ERRO: nao consegui ler o molde .*nao-existe\.md \(.*ENOENT.*\)\.\n.*reinstale o plugin\.\n$/);
+});
+
 // A4-gam-3 (pedido 12, R2 da A4, estados - a classe do A4-gsk-3): o AGENTS.md que aparece entre o existsSync e o write
 // era sobrescrito (flag 'w'). O --require faz o existsSync nao ver o AGENTS.md que ja esta la.
 test('A4-gam-3: AGENTS.md que aparece entre a conferencia e a escrita nao e sobrescrito', (t) => {
@@ -190,7 +264,7 @@ test('A4-gam-3: AGENTS.md que aparece entre a conferencia e a escrita nao e sobr
   fs.writeFileSync(cego, "const fs = require('fs'); const e = fs.existsSync;\n" +
     "fs.existsSync = function (p) {\n  return /AGENTS\.md$/.test(String(p)) ? false : e.apply(fs, arguments);\n};\n",
     'utf8');
-  const r = spawnSync(process.execPath, ['--require', cego, GERADOR, '--respostas', respostasEmArquivo(raiz), '--gravar'],
+  const r = comum.nodeSync(process.execPath, ['--require', cego, GERADOR, '--respostas', respostasEmArquivo(raiz), '--gravar'],
     { cwd: raiz, encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.ok(/\(ja existe \(EEXIST\)\)/.test(r.stdout), r.stdout);

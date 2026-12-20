@@ -266,13 +266,21 @@ function comPonte(valor, fn) {
   }
 }
 
+// D1011: "a pasta do sworn" nao dizia onde ela fica, e o modelo varria o disco
+test('ordens: o arquivo da pasta do sworn vai por extenso, e so o relativo quando o caminho nao e ASCII', () => {
+  assert.strictEqual(ordens.naPastaDoSworn('skills/a/SKILL.md', path.join('C:', 'p', 'sworn')).replace(/^C:\/?/, ''),
+    'p/sworn/skills/a/SKILL.md');
+  assert.strictEqual(ordens.naPastaDoSworn('skills/a/SKILL.md', path.join('C:', 'Jos\u00e9', 'sworn')),
+    'skills/a/SKILL.md na pasta do sworn');
+});
+
 test('ordens: pela ponte, o motivo do manual manda ler o SKILL.md inteiro, nao a ferramenta Skill', () => {
   // fora do Claude Code nao ha a ferramenta Skill: a ponte conta a leitura do SKILL.md como carregar (harness.js)
   const t = comPonte('1', () => ordens.motivoSemManual('src/auth/login.js'));
   assert.strictEqual(t.indexOf('ferramenta Skill'), -1, t);
   assert.ok(t.indexOf('leia inteiro o SKILL.md') !== -1, t);
   assert.ok(t.indexOf('.agents/skills/sworn-playbook/SKILL.md') !== -1, t);
-  assert.ok(t.indexOf(' skills/playbook/SKILL.md') !== -1, t);
+  assert.ok(t.indexOf('ou ' + ordens.naPastaDoSworn('skills/playbook/SKILL.md')) !== -1, t);
   assert.ok(t.indexOf('"padrao" no nome') !== -1 && t.indexOf('"src/auth/login.js"') !== -1, t);
   assert.ok(/^[\x0a\x20-\x7e]*$/.test(t), t);
   assert.ok(t.endsWith('So o dono desliga neste projeto: "portaoManual": false em .claude/sworn/projeto.json.'), t);

@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const comum = require('./lib/comum.js');
 const glob = require('../scripts/lib/glob.js');
 
 // D420/TS-05: glob.js decide escopo, intocaveis e marchas. As ancoras do regex, a
@@ -90,7 +91,6 @@ test('A2-27: o padrao e aparado e o caminho nao', () => {
 // A conta roda num processo filho com prazo: o defeito volta como prazo estourado, sem travar a suite. O prazo do
 // filho (10 s, com folga para a maquina carregada) e a unica medida de tempo: um teto em milissegundos oscilaria.
 test('glob: o padrao patologico casa em tempo linear, sem travar o portao', () => {
-  const { spawnSync } = require('node:child_process');
   const codigo = 'const g = require(' + JSON.stringify(require.resolve('../scripts/lib/glob.js')) + ');' +
     'const caminho = "a/".repeat(20) + "a".repeat(40) + ".css";' +
     // Um caminho de milhares de caracteres: o custo cresce com o caminho, nunca com potencia dele.
@@ -98,7 +98,7 @@ test('glob: o padrao patologico casa em tempo linear, sem travar o portao', () =
     'const r = [g.casa("**/**/**/**/**/**/**/**/a*a*a*a*a*a*b", caminho), g.casa("**/**/**/**/**/**/**/**/a*a*a*a*a*a*.css", caminho),' +
     ' g.casa("**/**/**/**/a*a*a*a*b", longo), g.casa("**/**/**/**/a*a*a*a*.css", longo)];' +
     'process.stdout.write(JSON.stringify(r));';
-  const filho = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', timeout: 10000 });
+  const filho = comum.nodeSync(process.execPath, ['-e', codigo], { encoding: 'utf8', timeout: 10000 });
   if (filho.error && filho.error.code === 'ETIMEDOUT') {
     assert.fail('o casamento passou do prazo de 10 s: o glob.js voltou a ter backtracking (veja casa e fecho)');
   }

@@ -7,6 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const comum = require('./lib/comum.js');
 const efetivo = require('../scripts/lib/efetivo.js');
 const auditoria = require('../scripts/lib/auditoria.js');
 
@@ -302,7 +303,7 @@ test('efetivo: o auditar.js (o /sworn:audit) pede o efetivo', (t) => {
   const dir = projeto(t, [[resposta('busca-rapida', 'claude-haiku-5-5', 'low', new Date().toISOString())]]);
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn efetivo-cli-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
-  const r = require('node:child_process').spawnSync(process.execPath,
+  const r = comum.nodeSync(process.execPath,
     [path.join(__dirname, '..', 'scripts', 'auditar.js'), '--transcricao', path.join(dir, 's1.jsonl')], { cwd: cwd, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const e = JSON.parse(r.stdout).efetivo;

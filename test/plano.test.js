@@ -216,7 +216,6 @@ test('plano: motivo cita quantos subitens ficaram abertos', () => {
 });
 
 // ---- lote 2 (D422): DC-02 e DC-03 ------------------------------------------
-const { spawnSync } = require('node:child_process');
 const RAIZ_PLUGIN = path.join(__dirname, '..');
 
 test('plano.js --abrir: sem --sessao grava o dono de CLAUDE_CODE_SESSION_ID (DC-03)', () => {
@@ -224,7 +223,7 @@ test('plano.js --abrir: sem --sessao grava o dono de CLAUDE_CODE_SESSION_ID (DC-
   try {
     const env = Object.assign({}, process.env, { CLAUDE_CODE_SESSION_ID: 'sessao-real-x' });
     delete env.CLAUDE_SESSION_ID;
-    const r = spawnSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--abrir', 'docs/p.md'],
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--abrir', 'docs/p.md'],
       { cwd: dir, encoding: 'utf8', env: env });
     assert.strictEqual(r.status, 0, r.stderr);
     const gravado = JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'sworn', 'plano-ativo.json'), 'utf8'));
@@ -238,7 +237,7 @@ test('abertura.js: o aviso de plano alheio cita um caminho REAL, nunca a variave
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'plano-ativo.json'),
       JSON.stringify({ arquivo: 'docs/p.md', sessionId: 'dono-outro', tarefa: null }), 'utf8');
-    const r = spawnSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'abertura.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'abertura.js')], {
       cwd: dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'eu-mesmo', cwd: dir, source: 'startup' }),
       env: Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_sessoes') })
@@ -255,7 +254,7 @@ test('abertura.js: o aviso de plano alheio cita um caminho REAL, nunca a variave
 test('plano.js --proxima-decisao: arquivo ausente avisa no stderr; pasta sai 1 (D460)', () => {
   const dir = tmp({ 'docs/decisoes.md': '### D41 · a\n' });
   try {
-    const cli = (alvo) => spawnSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--proxima-decisao', alvo],
+    const cli = (alvo) => comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--proxima-decisao', alvo],
       { cwd: dir, encoding: 'utf8' });
     const certo = cli('docs/decisoes.md');
     assert.strictEqual(certo.status, 0, certo.stderr);
@@ -438,10 +437,10 @@ test('083 T4 (p3-23): o modo JSON diz a causa de nao ler o plano', () => {
   const falta = tmp({ '.claude/sworn/plano-ativo.json': JSON.stringify({ arquivo: 'p/nao-existe.md' }) });
   try {
     const script = path.join(RAIZ_PLUGIN, 'scripts', 'plano.js');
-    const a = spawnSync(process.execPath, [script], { cwd: pasta, encoding: 'utf8' });
+    const a = comum.nodeSync(process.execPath, [script], { cwd: pasta, encoding: 'utf8' });
     assert.strictEqual(a.status, 1, a.stdout);
     assert.strictEqual(a.stdout, 'ERRO: não consegui ler p/uma-pasta: o caminho é uma pasta, não um arquivo (EISDIR).\n');
-    const b = spawnSync(process.execPath, [script], { cwd: falta, encoding: 'utf8' });
+    const b = comum.nodeSync(process.execPath, [script], { cwd: falta, encoding: 'utf8' });
     assert.strictEqual(b.stdout, 'ERRO: não consegui ler p/nao-existe.md: o arquivo ou a pasta não existe (ENOENT).\n');
   } finally { for (const d of [pasta, falta]) fs.rmSync(d, { recursive: true, force: true }); }
 });
@@ -454,9 +453,9 @@ test('082 T6 (p7-5): plano-ativo.json com caminho absoluto se le na faixa, no pa
     plano.abrir(dir, abs, 's');
     assert.strictEqual(plano.linhaDoPlanoDaSessao(dir, null), 'plano x · 1 de 2 tarefas · próxima: Tarefa 2 — marcha');
     const script = path.join(RAIZ_PLUGIN, 'scripts', 'plano.js');
-    const painel = spawnSync(process.execPath, [script, '--texto'], { cwd: dir, encoding: 'utf8' });
+    const painel = comum.nodeSync(process.execPath, [script, '--texto'], { cwd: dir, encoding: 'utf8' });
     assert.ok(painel.stdout.indexOf('1 de 2 tarefas') !== -1 && painel.stdout.indexOf('Não consegui ler') === -1, painel.stdout);
-    const json = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+    const json = comum.nodeSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
     assert.strictEqual(json.status, 0, json.stdout);
     assert.strictEqual(JSON.parse(json.stdout).tarefas, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -593,7 +592,7 @@ test('A7-03: abrir recusa o plano que nao existe ou e pasta, sem gravar o plano-
       (e) => /: não consegui ler o caminho, .+\. Confira o caminho do plano e rode de novo; o plano não foi aberto\.$/.test(e.message) &&
         !/não existe/.test(e.message));
     assert.ok(!fs.existsSync(path.join(dir, plano.ATIVO)), 'gravou o plano-ativo.json de um plano que nao existe');
-    const r = spawnSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--abrir', 'docs/nao.md'],
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--abrir', 'docs/nao.md'],
       { cwd: dir, encoding: 'utf8' });
     assert.strictEqual(r.status, 1, r.stdout);
     assert.ok(r.stderr.indexOf('Não abri ') === 0 && !/\n\s+at /.test(r.stderr), r.stderr);
@@ -652,7 +651,7 @@ test('082 T6 (p7-16): abrir que nao grava diz o arquivo, a causa e o que fazer, 
       assert.ok(e.message.indexOf('o plano não foi aberto.') !== -1, e.message);
       return true;
     });
-    const r = spawnSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--abrir', 'docs/p.md'],
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--abrir', 'docs/p.md'],
       { cwd: dir, encoding: 'utf8' });
     assert.strictEqual(r.status, 1, r.stdout);
     assert.ok(r.stderr.indexOf('Não consegui gravar ') === 0, r.stderr);
@@ -727,7 +726,7 @@ test('item 14: o abrir-turno pede a nota viva depois de 5 turnos com trabalho se
   const sessoes = path.join(dir, 'sessoes');
   const antes = process.env.SWORN_TMP;
   function abrir() {
-    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'abrir-turno.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'abrir-turno.js')], {
       cwd: dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'n1', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: 'segue' }),
       env: Object.assign({}, process.env, { SWORN_TMP: sessoes })

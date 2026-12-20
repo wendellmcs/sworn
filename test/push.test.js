@@ -74,15 +74,28 @@ test('push: o endereco sai sem usuario nem senha', () => {
   assert.strictEqual(push.semCredencial('../caminho/local'), '../caminho/local');
 });
 
-/** Um repositorio com um remoto nu, o primeiro commit ja publicado e `extras` commits locais por publicar. */
-function montar(email, extras) {
-  const nu = comum.temporaria('sworn-push-nu-');
+/** O par que cada `montar` copia: o remoto `nu` e o `dir` ja publicado nele (P4.2: o push do molde roda uma vez so). */
+function moldeDoPar(par) {
+  const nu = path.join(par, 'nu');
+  const dir = path.join(par, 'dir');
+  fs.mkdirSync(nu);
+  fs.mkdirSync(dir);
   comum.git(nu, ['init', '-q', '--bare', '.']);
-  const dir = comum.repo(comum.temporaria('sworn-push-'), { 'a.txt': 'a\n' });
-  comum.git(dir, ['config', 'user.email', email]);
+  comum.repo(dir, { 'a.txt': 'a\n' });
   comum.git(dir, ['branch', '-M', 'main']);
   comum.git(dir, ['remote', 'add', 'origin', nu]);
   comum.git(dir, ['push', '-q', '-u', 'origin', 'main']);
+  comum.git(dir, ['config', '--unset', 'remote.origin.url']);
+}
+
+/** Um repositorio com um remoto nu, o primeiro commit ja publicado e `extras` commits locais por publicar. */
+function montar(email, extras) {
+  const par = comum.doMolde('push', moldeDoPar);
+  const nu = path.join(par, 'nu');
+  const dir = path.join(par, 'dir');
+  // direto no arquivo, sem um processo por chave; na config do git a barra invertida vai dobrada
+  fs.appendFileSync(path.join(dir, '.git', 'config'), '[user]\n\temail = ' + email + '\n' +
+    '[remote "origin"]\n\turl = ' + nu.replace(/\\/g, '\\\\') + '\n');
   for (const [rel, conteudo, msg] of extras) {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), conteudo);

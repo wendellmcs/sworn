@@ -168,6 +168,10 @@ test('classificar: o padrao do teste pode ser uma lista (npm test ou node --test
 test('rodouTeste: algum comando contem algum padrao', () => {
   assert.strictEqual(travas.rodouTeste(['cd x && npm test'], ['npm test']), true);
   assert.strictEqual(travas.rodouTeste(['npm install'], ['npm test', 'node --test']), false);
+  // D1008: no Windows o npm.cmd e o npm, no comando e no padrao
+  assert.strictEqual(travas.rodouTeste(['cd x; npm.cmd test'], ['npm test']), true);
+  assert.strictEqual(travas.rodouTeste(['npm test'], ['npm.cmd test']), true);
+  assert.strictEqual(travas.rodouTeste(['npm.cmd install'], ['npm test']), false);
   assert.strictEqual(travas.rodouTeste([], ['npm test']), false);
   assert.strictEqual(travas.rodouTeste(['npm test'], []), false);
 });

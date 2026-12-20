@@ -9,7 +9,7 @@ const agentes = require('../scripts/lib/agentes.js');
 function pastaTemporaria(t) {
   // Espaco E acento no caminho: e o caso normal desta maquina, e e o foco de
   // revisao 5. path.join nunca vira concatenacao de string por causa disto.
-  const p = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn projecao-'));
+  const p = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn projeção-'));
   t.after(() => fs.rmSync(p, { recursive: true, force: true }));
   return p;
 }
@@ -77,7 +77,7 @@ test('agentes: pasta vazia devolve existe:true com lista vazia', (t) => {
 
 test('agentes: le os agentes de uma raiz com espaco e acento no caminho', (t) => {
   const raiz = pastaTemporaria(t);
-  assert.ok(/ /.test(raiz), 'a raiz de teste precisa ter espaco: ' + raiz);
+  assert.ok(/ /.test(raiz) && /çã/.test(raiz), 'a raiz de teste precisa ter espaco e acento: ' + raiz);
   escrever(raiz, 'busca', '---\nname: busca\nmodel: barato\n---\n');
   escrever(raiz, 'arquiteto', '---\nname: arquiteto\nmodel: caro\n---\n');
   const r = agentes.listar(raiz);
@@ -300,6 +300,7 @@ test('A4-09: com --respostas, o RECUSADO diz a chave e o arquivo a corrigir', (t
   assert.ok(r.stdout.includes('RECUSADO busca:\n'), r.stdout);
   assert.ok(r.stdout.includes('  Corrija a chave "busca" de ' + arq + ' e rode de novo.\n'), r.stdout);
   assert.ok(!r.stdout.includes('chave "arquiteto"'), 'o agente aceito nao entra na dica: ' + r.stdout);
+  assert.ok(!r.stdout.includes('Corrija o esforco'), 'o projeto.json esta certo: ' + r.stdout);
 });
 
 test('A4-42: sem degraus, o erro manda rodar o /sworn:init', (t) => {
@@ -607,6 +608,7 @@ test('A4-gag-2: respostas null ou JSON quebrado sai com a frase certa, sem excec
   assert.ok(/ERRO: nulo\.json tem de ser um objeto JSON/.test(r.stdout), r.stdout);
   assert.strictEqual(/TypeError/.test(r.stderr), false, r.stderr);
   r = rodarComTeto(raiz, ['--respostas', 'quebrado.json']);
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.ok(/ERRO: quebrado\.json nao e JSON valido/.test(r.stdout), r.stdout);
   assert.strictEqual(r.stdout.indexOf('nao consegui ler'), -1, r.stdout);
 });
@@ -636,6 +638,57 @@ test('A4-gag-4: agente que nao se grava sai com a causa e saida 1, sem excecao c
   assert.strictEqual(/\n\s+at /.test(r.stderr), false, 'excecao crua: ' + r.stderr);
 });
 
+// P6.1: a escrita e a limpeza falham juntas (no Windows, outro programa segura o arquivo): o pedaco que sobra e dito,
+// senao a rodada seguinte o mostra como "PULADO (ja existe)".
+test('P6.1 gerador de agentes: o pedaco que nem a limpeza apaga e dito', (t) => {
+  const raiz = pastaTemporaria(t);
+  semearProjeto(raiz, DOIS);
+  const falha = path.join(raiz, 'falha.js');
+  fs.writeFileSync(falha, "const fs = require('fs'); const w = fs.writeFileSync; const rm = fs.unlinkSync;\n" +
+    "fs.writeFileSync = function (p) { if (typeof p === 'number') { throw Object.assign(new Error('cheio'), { code: 'ENOSPC' }); } " +
+    "return w.apply(fs, arguments); };\n" +
+    "fs.unlinkSync = function (p) { if (/busca\\.md$/.test(String(p))) { throw Object.assign(new Error('preso'), { code: 'EBUSY' }); } " +
+    "return rm.apply(fs, arguments); };\n", 'utf8');
+  const r = comum.nodeSync(process.execPath, ['--require', falha, GERADOR, '--respostas',
+    respostasEmArquivo(raiz, ['busca', 'arquiteto']), '--gravar'], { cwd: raiz, encoding: 'utf8', timeout: 60000 });
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /NAO GRAVADO: .*busca\.md \(.*ENOSPC.*\); ficou um pedaco nesse arquivo: apague-o antes de rodar de novo\n/);
+  assert.match(r.stdout, /NAO GRAVADO: .*arquiteto\.md \(.*ENOSPC.*\)\n/);
+  assert.strictEqual(fs.existsSync(agentes.caminho(raiz, 'busca')), true, 'a frase fala de um arquivo que nao esta la');
+  assert.strictEqual(fs.existsSync(agentes.caminho(raiz, 'arquiteto')), false, 'ficou um pedaco do arquiteto');
+});
+
+test('P6.1 gerador de agentes: o esforco torto do projeto.json manda corrigir la, e nao o arquivo de respostas', (t) => {
+  const raiz = pastaTemporaria(t);
+  semearProjeto(raiz, [{ agente: 'busca', apelido: 'barato', esforco: 'turbo' }, DOIS[1]]);
+  const arquivo = respostasEmArquivo(raiz, ['busca', 'arquiteto']);
+  const noProjeto = '  Corrija o esforco do degrau "busca" em "agentes" de .claude/sworn/projeto.json e rode de novo.\n';
+  const nasRespostas = '  Corrija a chave "busca" de ' + arquivo + ' e rode de novo.\n';
+  const r = rodar(raiz, ['--respostas', arquivo]);
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  assert.ok(r.stdout.includes('RECUSADO busca:\n  - esforco "turbo" invalido') && r.stdout.includes(noProjeto), r.stdout);
+  assert.strictEqual(r.stdout.includes(nasRespostas), false, r.stdout);
+
+  // com erro nos dois lugares, os dois sao ditos
+  const respostas = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+  respostas.busca.maxTurns = 'zero';
+  fs.writeFileSync(arquivo, JSON.stringify(respostas), 'utf8');
+  const dois = rodar(raiz, ['--respostas', arquivo]);
+  assert.strictEqual(dois.status, 1, dois.stdout + dois.stderr);
+  assert.ok(dois.stdout.includes(noProjeto) && dois.stdout.includes(nasRespostas), dois.stdout);
+});
+
+test('P6.1 gerador de agentes: a proposta avisa quando o destino ja existe', (t) => {
+  const raiz = pastaTemporaria(t);
+  semearProjeto(raiz, DOIS);
+  const alvo = escrever(raiz, 'busca', 'agente do dono\n');
+  const r = rodar(raiz, ['--respostas', respostasEmArquivo(raiz, ['busca', 'arquiteto'])]);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const aviso = 'Esse arquivo ja existe, e o --gravar nao passa por cima: para trocar, apague ou renomeie antes.\n';
+  assert.ok(r.stdout.includes('Destino seria: ' + alvo + '\n' + aviso), r.stdout);
+  assert.strictEqual(r.stdout.split(aviso).length, 2, 'o aviso sai so no agente que existe');
+});
+
 // A4-gag-5 (pedido 12, R2 da A4, estados - a classe do A4-gsk-3): o agente que aparece entre o existsSync e o write
 // era sobrescrito (flag 'w'). O --require faz o existsSync nao ver o busca.md que ja esta la.
 test('A4-gag-5: agente que aparece entre a conferencia e a escrita nao e sobrescrito', (t) => {
@@ -646,7 +699,7 @@ test('A4-gag-5: agente que aparece entre a conferencia e a escrita nao e sobresc
   fs.writeFileSync(alvo, 'agente do dono\n', 'utf8');
   const cego = path.join(raiz, 'cego.js');
   fs.writeFileSync(cego, "const fs = require('fs'); const e = fs.existsSync;\n" +
-    "fs.existsSync = function (p) {\n  return /busca\.md$/.test(String(p)) ? false : e.apply(fs, arguments);\n};\n",
+    "fs.existsSync = function (p) {\n  return /busca\\.md$/.test(String(p)) ? false : e.apply(fs, arguments);\n};\n",
     'utf8');
   const r = spawnSync(process.execPath, ['--require', cego, GERADOR, '--respostas',
     respostasEmArquivo(raiz, ['busca', 'arquiteto']), '--gravar'], { cwd: raiz, encoding: 'utf8', timeout: 60000 });
@@ -690,4 +743,28 @@ test('A4-49: degrau chamado constructor sem resposta nao herda a funcao do Objec
   assert.ok(r.stdout.includes('  Corrija a chave "constructor" de ' + arquivo + ' e rode de novo.\n'), r.stdout);
   assert.strictEqual(r.stdout.indexOf('tem de ser um objeto JSON'), -1, r.stdout);
   assert.strictEqual(r.stdout.indexOf('veio function'), -1, r.stdout);
+});
+
+test('P6.1 gerador de agentes: o apelido torto e o campo que falta mandam ao projeto.json, e nao ao arquivo de respostas', (t) => {
+  const raiz = pastaTemporaria(t);
+  const arquivo = respostasEmArquivo(raiz, ['busca', 'arquiteto']);
+  const onde = ': em "agentes" de .claude/sworn/projeto.json, diga o modelo do degrau pelo apelido (como opus, sonnet ou haiku) e rode de novo\n';
+  for (const [apelido, dito] of [['', 'degrau sem apelido'], ['claude-haiku-4-5', '"claude-haiku-4-5" e id de modelo, nao apelido']]) {
+    semearProjeto(raiz, [{ agente: 'busca', apelido: apelido }, DOIS[1]]);
+    const r = rodar(raiz, ['--respostas', arquivo]);
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.ok(r.stdout.includes('RECUSADO busca:\n  - ' + dito + onde), r.stdout);
+    assert.strictEqual(r.stdout.includes('Corrija a chave'), false, r.stdout);
+    assert.ok(r.stdout.includes('Destino seria: ' + agentes.caminho(raiz, 'arquiteto')), 'o outro degrau segue: ' + r.stdout);
+  }
+
+  semearProjeto(raiz, DOIS);
+  const cfgPath = path.join(raiz, '.claude', 'sworn', 'projeto.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  delete cfg.provaDePronto;
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg), 'utf8');
+  const semCampo = rodar(raiz, ['--respostas', arquivo]);
+  assert.strictEqual(semCampo.status, 1, semCampo.stdout + semCampo.stderr);
+  assert.ok(semCampo.stdout.includes('campo provaDePronto nao existe em projeto.json (grave o campo em .claude/sworn/projeto.json'), semCampo.stdout);
+  assert.strictEqual(semCampo.stdout.includes('Corrija a chave'), false, semCampo.stdout);
 });

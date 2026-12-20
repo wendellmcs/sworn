@@ -30,7 +30,7 @@ function podar(pasta) {
     const nomes = fs.readdirSync(pasta).filter(function (n) { return NOME_DO_SWORN.test(n); })
       .map(function (n) { return { n: n, t: fs.statSync(path.join(pasta, n)).mtimeMs }; })
       .sort(function (a, b) { return b.t - a.t; });
-    for (const x of nomes.slice(TETO_DE_ARQUIVOS)) fs.rmSync(path.join(pasta, x.n), { force: true });
+    noProjeto.apagarOsQueDer(nomes.slice(TETO_DE_ARQUIVOS).map(function (x) { return path.join(pasta, x.n); }));
   } catch (e) { /* a poda falha sozinha: a proxima gravacao tenta de novo */ }
 }
 

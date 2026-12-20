@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const ae = require('../scripts/lib/abertura-enxuta.js');
 const projetoLib = require('../scripts/lib/projeto.js');
 
@@ -66,7 +66,7 @@ function abrir(tmp, nome, projeto, semRegras) {
       'marcar como verificado nesta sessao, inferido ou nao sei (falha de origem: a confianca acompanha a fluencia)\n',
       'utf8');
   }
-  const r = spawnSync(process.execPath, [ABERTURA], {
+  const r = comum.nodeSync(process.execPath, [ABERTURA], {
     input: JSON.stringify({ session_id: 'c6-' + nome, cwd: dir, source: 'startup' }),
     encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_TMP: path.join(tmp, '_sessoes') }), timeout: 30000
   });
@@ -114,4 +114,39 @@ test('C6: abertura.js com a chave traz as regras inteiras e os 4 resumos, e enco
     }
     assert.ok(semRegras.includes(ae.RODAPE), 'sem regras.md, o rodape');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// P5.1 (D1003): a volta da compactacao era 90% do texto que o sworn poe na conversa.
+test('P5.1: depois de compactar, os 4 blocos voltam em resumo, sem o rodape, sem o guia do modelo e sem a lista de frentes', () => {
+  const dir = comum.pasta('p51-proj');
+  const tmp = comum.pasta('p51-tmp');
+  const sworn = path.join(dir, '.claude', 'sworn');
+  fs.mkdirSync(path.join(sworn, 'escopos'), { recursive: true });
+  fs.writeFileSync(path.join(sworn, 'projeto.json'), JSON.stringify({ versaoConfig: 1, provaDePronto: 'node --test' }), 'utf8');
+  fs.writeFileSync(path.join(sworn, 'regras.md'), '- ao editar -> rodar git status\n', 'utf8');
+  fs.writeFileSync(path.join(sworn, 'escopo.md'), '**Objetivo:** geral\n## Dentro\n- a.js\n', 'utf8');
+  fs.writeFileSync(path.join(sworn, 'escopos', 'omni.md'), '**Objetivo:** outra frente\n## Dentro\n- b.js\n', 'utf8');
+  fs.writeFileSync(path.join(sworn, 'plano-ativo.json'), JSON.stringify({ arquivo: 'p.md', sessionId: 'outra' }), 'utf8');
+  fs.writeFileSync(path.join(dir, 'p.md'), '### Tarefa 4: portao\n- [ ] b\n', 'utf8');
+  const rodar = function (extra) {
+    const r = comum.rodar('scripts/abertura.js', [], { cwd: dir, env: { SWORN_TMP: tmp },
+      entrada: Object.assign({ session_id: 'p51', cwd: dir, model: 'claude-opus-5-5' }, extra) });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const nova = rodar({ source: 'startup' });
+  assert.ok(nova.includes('guia do modelo da sessao') && nova.includes('frentes de trabalho existentes') &&
+    nova.includes('Suba a escada e pare no primeiro degrau'), 'a sessao nova segue inteira: ' + nova);
+  for (const extra of [{ source: 'compact' }, { source: 'compact', agent_id: 'a1' }]) {
+    const volta = rodar(extra);
+    for (const nome of ['paralelo', 'continuo', 'qualidade', 'enxuto']) {
+      assert.ok(volta.includes(ae.LINHAS[nome] + '\n'), 'falta o resumo ' + nome + ': ' + volta);
+    }
+    for (const fora of [ae.RODAPE, 'guia do modelo da sessao', 'frentes de trabalho existentes', 'Suba a escada',
+      'plano em execucao']) {
+      assert.ok(!volta.includes(fora), 'depois de compactar nao volta: ' + fora + '\n' + volta);
+    }
+    assert.ok(volta.includes('sworn: escopo herdado de'), 'a linha do escopo em vigor fica: ' + volta);
+    assert.ok(volta.includes('outra sessao detem o plano ativo'), 'o aviso do plano alheio fica: ' + volta);
+  }
 });

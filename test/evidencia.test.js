@@ -479,7 +479,6 @@ test('P04: alegar a causa sem o bug reproduzido barra; com bloco de saida, ou co
     'Root cause identified: off-by-one in the parser.'
   ];
   for (const t of alegam) {
-    assert.strictEqual(ev.alegaCausa(t), true, 'alega: ' + t);
     assert.strictEqual(ev.deveBloquearPorCausa(t), true, 'barra: ' + t);
     assert.strictEqual(ev.deveBloquearPorCausa(t + '\n```\n$ node --test\nnot ok 1 - soma\n# fail 1\n```'), false,
       'com a saida colada passa: ' + t);

@@ -50,7 +50,7 @@ Every coding agent picks up the same habits, and none of them show on day one:
 | sends the most expensive model to fix a typo | blocks the agents in the more expensive half of the ladder when the task only has light work |
 | commits code nobody reviewed | denies the commit until the changed code has an approved blind review |
 | asks you to decide inside a wall of text | denies the question without exactly 3 options, the recommended one first |
-| loses the thread when the chat gets long | says when to switch chats, by a counted trigger, and hands over a ready prompt |
+| loses the thread when the chat gets long | has the agent write the handoff at a counted trigger, and reread it after the conversation is compacted |
 
 A rule in the prompt does not hold for long: in a long conversation it gets lost. Here each habit sits
 behind a **hook**, a script Claude Code runs at fixed moments, such as before writing a file or at the
@@ -134,9 +134,9 @@ more, the main agent closes saying what still fails, with the output, instead of
 | 2 | **Blind A/B review by distinct lenses**<br>Blocks: nothing; `/sworn:review` tallies by script.<br>Why: The author is the worst judge of the work; the inspector does not know which side is new. |
 | 3 | **Done without evidence**<br>Blocks: the end of the turn when the reply claims success without pasting output (or pastes only failing output), when the last test run failed, when the project's proof command did not run after the last code edit, or when a plan step is called finished with a box still open.<br>Why: "Done" with nothing pasted is the most common false claim. Saying what did not run always passes, and while the reply says it waits for something still running ("Waiting on: the suite"), the missing proof is only a warning. |
 | 4 | **File outside the declared scope**<br>Blocks: the write, when the target is not in the scope file, is listed as out of scope, or is untouchable.<br>Why: A fix that wanders into files nobody asked about is how a regression ships. |
-| 5 | **Destructive command and concurrent session**<br>Blocks: the command that deletes (deleting named files inside the scope passes, and so does deleting in the system temp folder; a blocked plain delete lists what it would remove), the stray `cd` inside the project, the wrong shell syntax for the tool, the shell trap that would do something else (a heredoc that eats the backslash, `grep -c` before `&&`, `grep -P` in Git Bash without a UTF-8 locale in front, such as `LC_ALL=C.UTF-8`, a backtick inside the double-quoted code of `node -e`, and, in Git Bash, `sed -i` without `-b`, which rewrites CRLF as LF, and a `/c/...` or `/tmp` path inside the code of `node -e`), and writes to files another session touched.<br>Why: Lost work cannot be reviewed back. |
+| 5 | **Destructive command and concurrent session**<br>Blocks:<br>• the command that deletes (deleting named files inside the scope passes, and in the system temp folder even a whole folder does; a blocked plain delete lists what it would remove);<br>• writing to a file another session touched;<br>• the stray `cd` inside the project;<br>• the wrong shell syntax for the tool;<br>• the shell trap that would do something else: a heredoc that eats the backslash, `grep -c` before `&&` and a backtick inside the double-quoted code of `node -e`; in Git Bash, also `grep -P` without a UTF-8 locale in front (such as `LC_ALL=C.UTF-8`), `sed -i` without `-b` (it rewrites CRLF as LF) and a `/c/...` or `/tmp` path inside the code of `node -e`.<br>Why: Lost work cannot be reviewed back. |
 | 6 | **Expensive agent, wrong model or effort, dropped request to move up**<br>Blocks:<br>• dispatching an agent from the more expensive half of the ladder, rounded down (with 2 or 3 agents, the top; with 4 or 5, the top two; with 6 or 7, the top three) when the scope only has fast-gear paths;<br>• calling a ladder agent with a model or an effort other than the one the ladder records (except the top's second dispatch below, which goes with maximum effort);<br>• ending the turn while a subagent's request to move up has not been dispatched. This block fires once per request.<br>Each block tells the main agent what to do instead, without stopping to ask you: when the top of the ladder asks for one above, it is dispatched again with maximum effort; if it asks again, the main agent closes saying what still fails, with the output.<br>Why: Cost does not hurt whoever picks the model, so the ladder picks it: no expensive agent on light work, the model and effort the ladder records, and the next rung when a subagent says the task is beyond its role. |
-| 7 | **Creating without searching**<br>Blocks: a new file when nothing was searched in the turn and the project already has a file of the same name (`utils2.js` finds `utils.js`); sworn searches by itself and lists it. Without git, any new file, as before.<br>Why: `utils2.js` next to `utils.js` is a duplicate nobody will clean up. |
+| 7 | **Creating without searching**<br>Blocks: a new file when nothing was searched in the turn and the project already has a file of the same name (`utils2.js` finds `utils.js`); sworn searches by itself and lists it. Without git, any new file.<br>Why: `utils2.js` next to `utils.js` is a duplicate nobody will clean up. |
 | 8 | **Loosened ratchet**<br>Blocks: the edit that raises a ceiling or lowers a floor.<br>Why: Lowering the bar is the easy way to make a test pass; loosening is a human decision. |
 <!-- /pagina:travas -->
 
@@ -153,7 +153,7 @@ Every switch is a `true`/`false` key in `.claude/sworn/projeto.json`; the [guide
 <!-- pagina:portoes -->
 | Gate | What it does | Why | Off switch |
 |---|---|---|---|
-| Review before commit | Denies `git commit` while code changed in the session has no approved blind review, and says how many inspectors each file needs. It also scans the staged lines for keys and tokens (`sk-`, `ghp_`, `AKIA`, JWT, `Bearer`, private key and kin) and denies with the file, the line and the kind, never the value; a false positive passes with `# sworn: segredo-visto` ("secret seen") at the end of the commit command. When the commit passes, it warns (without stopping it) about a skipped or isolated test, a new linter suppression or fewer assertions in the tests. Before `git push`, shows what it would publish: destination, commits, files, authors and sanitization. | A review after the commit is a review nobody does, a key in a commit is a key to rotate, and publishing should be a decision you saw. | `portaoCommit`; the secret scan alone, `segredoNoCommit`; the warning alone, `avisoNoCommit` |
+| Review before commit | Denies `git commit` while code changed in the session has no approved blind review, and says how many inspectors each file needs. A file where only comments or spacing changed needs none, nor does a `package.json`, `plugin.json` or `qwen-extension.json` where only the version number changed. It also scans the staged lines for keys and tokens (`sk-`, `ghp_`, `AKIA`, JWT, `Bearer`, private key and kin) and denies with the file, the line and the kind, never the value; a false positive passes with `# sworn: segredo-visto` ("secret seen") at the end of the commit command. When the commit passes, it warns (without stopping it) about a skipped or isolated test, a new linter suppression or fewer assertions in the tests. Before `git push`, shows what it would publish: destination, commits, files, authors and sanitization. | A review after the commit is a review nobody does, a key in a commit is a key to rotate, and publishing should be a decision you saw. | `portaoCommit`; the secret scan alone, `segredoNoCommit`; the warning alone, `avisoNoCommit` |
 | Review before "done" | On `aaa` code changed in the session, a claim of delivery needs an approved review, or a stated reason why there is none. With `revisaoTodoCodigo` (off by default), every code file changed in the session, of any gear. | The riskiest files are where a blind review pays. | `portaoRevisao` |
 | Advisor consult | With Claude Code's advisor on (a stronger model the agent consults mid-task; `advisorModel` in a Claude Code `settings.json`: the user, project or local one), a claim of delivery on `aaa` code changed in the session, with no advisor call in the session, goes back once per session with the order to consult it and the measured cost. Without the advisor on, nothing changes. | In sworn's own test runs (the same test tasks run with and without the advisor), the advisor on but unasked was called 0 times in 9 runs; asked, it avoided the defect in 2 of 3 runs of the one task that failed without it, at about 3.9 times the cost of the same run without the advisor. | `portaoAdvisor` |
 | Top reference | With a reference declared for the file type, an `aaa` delivery needs a review against it, in both orders. | Judged against the best of its kind, not against taste. | `portaoReferencia` |
@@ -167,7 +167,7 @@ Every switch is a `true`/`false` key in `.claude/sworn/projeto.json`; the [guide
 
 ### Rules that come back every session
 
-The session opening injects, in this order: your project rules and the scope in force (again after the context is compacted, which is exactly when a rule gets lost), plus what the session already did; the
+The session opening injects, in this order: your project rules and the scope in force, plus what the session already did; the
 **parallel work** rules (a background agent is no reason to stop, agents that edit at the same time run isolated, an agent's report is a claim to check, at most 8 agents per dispatch); **fewer stops** (validate
 before asking you to act; with the continuous mode, decide technical choices inside the scope and ask only
 the irreversible, the external and the costly); **response quality** (six rules: conclusion first, no
@@ -175,16 +175,17 @@ preamble, a technical term explained the first time, one line between tools, evi
 proves it, no repeating what you just read; the reply comes in your language); and
 **less code** (7 questions asked in order before writing code, stopping at the first that settles it: does it need to exist, does the project already have
 it, does the language or platform do it). Subagents that can write code get the last block too.
-Three blocks have a switch: `paralelismo` (parallel work), `qualidadeDeResposta` (response quality) and `menosCodigo` (less code); the project rules and fewer stops always come. The official model guide (its "How to ask" part) goes into each subagent's prompt, sworn's or not, and into the opening (off with `guiaDoModelo`), and `aberturaEnxuta` (off by default) cuts the opening to one line per block, about 2,300 characters less, for short-context models.
+After the context is compacted, which is exactly when a rule gets lost, a short version comes back: the rules without their reasons, the scope, and each of the four blocks in one line. Three blocks have a switch: `paralelismo` (parallel work), `qualidadeDeResposta` (response quality) and `menosCodigo` (less code); the project rules and fewer stops always come. The official model guide (its "How to ask" part) goes into each subagent's prompt, sworn's or not, and into the opening (off with `guiaDoModelo`), and `aberturaEnxuta` (off by default) cuts the opening to one line per block, about 2,300 characters less, for short-context models.
 
 **The right skill at the right moment.** Five routes name the sworn skill a task calls for, once per session and per
 kind: a screen edit, a plan to follow, a plan step ticked, "why did the session go wrong?" and an `aaa` file. A skill
 already loaded silences its route; the [guide](GUIA.md) (in Portuguese) has each route.
 
-### Knowing when to switch chats
+### When the chat gets long
 
-Long chats drift: the plan gets executed from memory. sworn counts instead of guessing, and warns once,
-at the end of a turn, with the reason:
+Long chats drift: the plan gets executed from memory. When a counted trigger fires, at the end of a turn, the agent
+writes the handoff and goes on in the same conversation; after compaction, sworn has it reread. A new chat is needed
+only to load a new version of sworn; coming back to a large idle chat, you choose. What it counts, saves and warns about:
 
 - **Counted triggers:** conversation size (a warning at 250 thousand tokens with the continuous mode, `modoContinuo`, on by default;
   an alarm at 450 thousand), 6 gate blocks, and your own question "is the context ok?". With the
@@ -199,12 +200,12 @@ at the end of a turn, with the reason:
 - **Before a big read:** reading a text file over 64 KB whole, with no `offset` or `limit`, puts all of it in the
   context. Claude is told the size and that Grep plus `offset` and `limit` bring only the part it needs; the read
   goes on. Once per file in a session. Off with `avisoDeLeitura`. The long output of a passing test reaches Claude as the test runner's summary plus the path of the whole output, in `.sworn/provas/`; a failing one comes whole. Off with `saidaEnxuta`.
-- **`/sworn:calibrate`** measures, in your own chats, the size from which switching pays off.
+- **`/sworn:calibrate`** measures, in your own chats, the size from which a new chat costs less than going on, and suggests it as the limit for the size warning.
 
 ### Panels
 
 Four commands that come with the plugin (Claude Code 2.1.287 or newer): `/sworn-session` shows context used, the
-5-hour and weekly windows, spend, a forecast and the switch signals; `/sworn-plan` shows the active plan, tasks done
+5-hour and weekly windows, spend, a forecast and how close each trigger is to its limit; `/sworn-plan` shows the active plan, tasks done
 and open, and the estimate of sessions left; `/sworn-review` shows each blind-review round of the session by file,
 with its inspectors and cost; `/sworn-replay` lists the files the last editing turn changed and, for each file, the
 lines before (-) and after (+), with long lines cut. To show them, sworn copies each file before and after the edit

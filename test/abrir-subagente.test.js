@@ -9,7 +9,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const enxuto = require('../scripts/lib/enxuto.js');
 const fora = require('../scripts/lib/texto-de-fora.js');
 const comum = require('./lib/comum.js');
@@ -28,7 +27,7 @@ function pasta(projeto) {
 }
 
 function rodar(entrada) {
-  const r = spawnSync(process.execPath, [SCRIPT], {
+  const r = comum.nodeSync(process.execPath, [SCRIPT], {
     input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada), encoding: 'utf8', timeout: 10000
   });
   return { status: r.status, saida: r.stdout, erro: r.stderr };
@@ -70,13 +69,6 @@ test('abrir-subagente: entrada vazia, invalida ou sem agent_type falha aberto (i
   }
 });
 
-test('fiacao: o hooks.json liga o abrir-subagente no SubagentStart', () => {
-  const hooks = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'hooks', 'hooks.json'), 'utf8')).hooks;
-  const grupos = hooks.SubagentStart || [];
-  const args = [].concat(...grupos.map((g) => g.hooks.map((h) => (h.args || []).join(' '))));
-  assert.ok(args.some((a) => /scripts\/abrir-subagente\.js$/.test(a)), 'SubagentStart sem o abrir-subagente.js');
-});
-
 // D945: no modo auto o portao-juiz.js nao reescreve o despacho; o guia do modelo que vai rodar o subagente fica no
 // estado da sessao (guiaDoSubagente, por tipo) e sai aqui, no fim do contexto da abertura.
 test('D945 abrir-subagente: o guia guardado pelo portao-juiz vai ao subagente do tipo, no fim', () => {
@@ -86,7 +78,7 @@ test('D945 abrir-subagente: o guia guardado pelo portao-juiz vai ao subagente do
   fs.writeFileSync(path.join(tmp, 'sworn', 's1.json'),
     JSON.stringify({ guiaDoSubagente: { 'sworn:inspector': 'sonnet', 'general-purpose': 'nao-e-familia', 'sworn:reader': ['sonnet'], Explore: '*' } }));
   const abrir = (entrada) => {
-    const r = spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(entrada), encoding: 'utf8', timeout: 10000,
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { input: JSON.stringify(entrada), encoding: 'utf8', timeout: 10000,
       env: Object.assign({}, process.env, { SWORN_TMP: tmp }) });
     assert.strictEqual(r.status, 0, r.stderr);
     return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;

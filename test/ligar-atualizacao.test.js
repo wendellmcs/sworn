@@ -155,6 +155,62 @@ test('ligar-atualizacao: temporario alheio com o mesmo nome nao e escrito nem ap
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// O settings.json guarda variaveis com segredo: a troca pelo arquivo novo nao pode abri-lo para os outros usuarios.
+test('ligar-atualizacao: o settings.json que ja existe fica com a permissao que tinha (D1006)', (t) => {
+  const dir = config(Object.assign({ 'settings.json': { model: 'x' } }, CONHECIDO));
+  const alvo = fs.realpathSync(path.join(dir, 'settings.json'));
+  const bits = process.platform !== 'win32';
+  try {
+    if (bits) fs.chmodSync(alvo, 0o600);
+    // o Windows nao tem esses bits: ali o stat de ensaio devolve o modo de um arquivo fechado. Nos dois se confere o
+    // que se pede ao fs, do nascimento do temporario em diante
+    const stat = fs.statSync;
+    const escrever = fs.writeFileSync;
+    const mudar = fs.chmodSync;
+    const modos = [];
+    t.mock.method(fs, 'statSync', function (p) { return !bits && String(p) === alvo ? { mode: 0o100600 } : stat.apply(fs, arguments); });
+    t.mock.method(fs, 'writeFileSync', function (p, c, o) {
+      if (/\.tmp$/.test(String(p))) modos.push(['nasce', o.mode]);
+      return escrever.apply(fs, arguments);
+    });
+    t.mock.method(fs, 'chmodSync', function (p, m) {
+      modos.push([path.basename(String(p)).endsWith('.tmp') ? 'acerta' : 'outro', m]);
+      if (bits) mudar.apply(fs, arguments);
+    });
+    const r = rodar(dir, ['--gravar']);
+    assert.strictEqual(r.status, 0, r.saida);
+    assert.deepStrictEqual(modos, [['nasce', 0o600], ['acerta', 0o600]], 'nunca fica aberto, nem por um instante');
+    t.mock.restoreAll();
+    if (bits) assert.strictEqual(fs.statSync(alvo).mode & 0o777, 0o600);
+  } finally { t.mock.restoreAll(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('ligar-atualizacao: o temporario que nao se apaga e dito na recusa, com o caminho (D1006)', (t) => {
+  const dir = config(CONHECIDO);
+  const temp = 'settings.json.' + process.pid + '.tmp';
+  const falha = (codigo) => function () { throw Object.assign(new Error(codigo + ' de ensaio'), { code: codigo }); };
+  try {
+    t.mock.method(fs, 'renameSync', falha('EPERM'));
+    const limpo = rodar(dir, ['--gravar']);
+    assert.strictEqual(limpo.status, 1, limpo.saida);
+    assert.ok(!limpo.saida.includes('sobrou') && !fs.existsSync(path.join(dir, temp)), limpo.saida);
+    t.mock.method(fs, 'unlinkSync', falha('EBUSY'));
+    const r = rodar(dir, ['--gravar']);
+    t.mock.restoreAll();
+    assert.strictEqual(r.status, 1, r.saida);
+    assert.ok(fs.existsSync(path.join(dir, temp)), 'a frase fala de um arquivo que nao esta la');
+    assert.ok(/EPERM[^]*sobrou o [^\n]*settings\.json\.\d+\.tmp: apague-o/.test(r.saida), r.saida);
+    // o disco que nao deixa criar nem apagar: nao sobrou nada, e a recusa nao manda apagar o que nao existe
+    fs.unlinkSync(path.join(dir, temp));
+    const escrever = fs.writeFileSync;
+    t.mock.method(fs, 'writeFileSync', function (p) { return /\.tmp$/.test(String(p)) ? falha('EROFS')() : escrever.apply(fs, arguments); });
+    t.mock.method(fs, 'unlinkSync', falha('EROFS'));
+    const semNada = rodar(dir, ['--gravar']);
+    assert.strictEqual(semNada.status, 1, semNada.saida);
+    assert.ok(/EROFS/.test(semNada.saida) && !semNada.saida.includes('sobrou'), semNada.saida);
+  } finally { t.mock.restoreAll(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('ligar-atualizacao: settings.json que nao abre recusa pela permissao, sem oferecer o /plugin (L4-s107-2)', () => {
   // uma pasta no lugar do arquivo: o readFileSync falha sem ser ENOENT
   const dir = config(CONHECIDO);

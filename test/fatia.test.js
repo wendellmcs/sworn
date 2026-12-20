@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const fatia = require('../scripts/lib/fatia.js');
 const hc = require('../scripts/lib/handoff-curto.js');
 
@@ -59,7 +59,7 @@ function tmp(arquivos) {
 function rodar(dir, args) {
   const env = Object.assign({}, process.env, { CLAUDE_CODE_SESSION_ID: '', CLAUDE_SESSION_ID: '',
     SWORN_TMP: path.join(dir, '.tmp-estado') });
-  return spawnSync(process.execPath, [PLANO_JS].concat(args), { cwd: dir, encoding: 'utf8', env: env, timeout: 30000 });
+  return comum.nodeSync(process.execPath, [PLANO_JS].concat(args), { cwd: dir, encoding: 'utf8', env: env, timeout: 30000 });
 }
 
 test('H6d fatia: o cabecalho acaba no titulo da secao da 1a caixa', () => {
@@ -292,7 +292,7 @@ test('H6d plano.js --fatia (revisao R1): varias frentes listadas, escopo que nao
     try { require('../scripts/lib/estado.js').gravar('sess-fc', { frente: 'fc' }); }
     finally { if (antes === undefined) delete process.env.SWORN_TMP; else process.env.SWORN_TMP = antes; }
     const env = Object.assign({}, process.env, { CLAUDE_CODE_SESSION_ID: '', CLAUDE_SESSION_ID: '', SWORN_TMP: tmpEstado });
-    const c = spawnSync(process.execPath, [PLANO_JS, '--fatia', '--sessao', 'sess-fc'], { cwd: dir, encoding: 'utf8', env: env, timeout: 30000 });
+    const c = comum.nodeSync(process.execPath, [PLANO_JS, '--fatia', '--sessao', 'sess-fc'], { cwd: dir, encoding: 'utf8', env: env, timeout: 30000 });
     assert.strictEqual(c.status, 1, c.stdout);
     assert.ok(c.stderr.indexOf('a frente fc nao tem a linha Plano: no Objetivo.') !== -1, c.stderr);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

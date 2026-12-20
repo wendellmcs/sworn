@@ -174,13 +174,6 @@ test('marcha: so padrao e AAA exigem escopo declarado', () => {
   assert.strictEqual(marcha.exigeEscopo('aaa'), true);
 });
 
-test('marcha: D8 - sobe sim, desce nao', () => {
-  assert.ok(marcha.podeSubir('padrao', 'aaa'));
-  assert.ok(marcha.podeSubir('padrao', 'padrao'));
-  assert.ok(!marcha.podeSubir('aaa', 'padrao'));
-  assert.ok(!marcha.podeSubir('padrao', 'rapida'));
-});
-
 // Plano 082, Tarefa 6 (p8-25): no Windows Src/A.js e src/a.js sao o mesmo arquivo e contavam duas vezes.
 test('082 T6 (p8-25): aaaComReferencia junta a mesma grafia em caixa diferente onde o disco nao distingue caixa', () => {
   const raiz = path.join(os.tmpdir(), 'sworn-marcha-caixa');

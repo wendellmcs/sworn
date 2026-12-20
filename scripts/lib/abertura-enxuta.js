@@ -7,6 +7,7 @@
  * uma linha cada, com o essencial do bloco. Os 4 inteiros somam perto de 3,5 mil caracteres (medido na s369); os
  * resumos, com o rodape, perto de 1,3 mil. So o booleano true liga, como o vigia (`"true"` entre aspas nao liga; a abertura avisa o tipo errado, porque a
  * chave esta em CHAVES_LIGA_DESLIGA). O bloco desligado pela chave dele segue fora: o resumo nao o religa.
+ * P5.1 (D1003): depois da compactacao os resumos saem sem a chave (abertura.js): a volta era 90% do texto injetado.
  * Texto ao modelo em ASCII (R5), em portugues (D665), como os blocos inteiros.
  */
 
@@ -36,12 +37,13 @@ function ativa(projeto) {
   return projeto !== null && typeof projeto === 'object' && projeto[CHAVE] === true;
 }
 
-/** O bloco como vai a abertura: o `inteiro`, ou a linha do resumo `nome` com a chave ligada. O bloco vazio (desligado
- *  pela chave dele) segue vazio. Nome sem resumo e erro de programa: lanca, em vez de sumir com o bloco. */
-function bloco(nome, inteiro, projeto) {
+/** O bloco como vai a abertura: o `inteiro`, ou a linha do resumo `nome` com a chave ligada ou com `compactou` (sem o
+ *  RODAPE: nao ha chave a trocar, e a proxima abertura traz o inteiro). O bloco vazio (desligado pela chave dele) segue
+ *  vazio. Nome sem resumo e erro de programa: lanca, em vez de sumir com o bloco. */
+function bloco(nome, inteiro, projeto, compactou) {
   // o nome errado lanca com a chave ligada ou desligada: o erro de programa nao se esconde no caminho padrao
   if (!Object.hasOwn(LINHAS, nome)) throw new Error('bloco sem resumo: ' + nome);
-  if (!inteiro || !ativa(projeto)) return inteiro;
+  if (!inteiro || !(compactou || ativa(projeto))) return inteiro;
   return LINHAS[nome] + '\n';
 }
 

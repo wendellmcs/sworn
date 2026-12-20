@@ -1,5 +1,84 @@
 # Changelog
 
+## 0.103.0 — menos espera a cada chamada e menos espaço na conversa
+
+**Mudado**
+
+- **O sworn faz você esperar menos a cada chamada** (`hooks/hooks.json`, `scripts/ganchos-do-agente.js`). Na média pesada pelo uso,
+  de 571 para 333 milésimos de segundo por chamada. O comando que só lê espera menos da metade, e a volta depois de
+  compactar também.
+  Os ganchos do subagente, que abriam até 3 processos por evento, agora abrem um.
+- **O comando que só lê não passa mais pela conferência do que mudou** (`scripts/lib/so-le.js`). `git status`, `ls`, `grep` e
+  parecidos não gravam nada; na dúvida, a conferência segue.
+- **O texto que volta depois de compactar a conversa caiu para menos da metade** (`scripts/abertura.js`, `scripts/lib/reinjecao.js`).
+  No projeto do próprio sworn, de 11.799 para 4.971 bytes. As regras, o escopo e as ordens pendentes continuam voltando;
+  o motivo de cada regra e os blocos fixos por extenso ficam na abertura do chat novo.
+- **Cinco skills ficaram mais curtas, com as mesmas regras** (`init`, `handoff`, `playbook`, `radar` e `audit`). Somadas, de
+  146 mil para 115 mil bytes. O que só vale em alguns casos, como o projeto com telas ou fora do Claude Code, virou texto à
+  parte, lido só quando o caso aparece.
+- **O código repetido entre arquivos acabou** (`scripts/lib/gerador.js`). Eram 88 linhas copiadas de um arquivo para outro; saíram
+  também as funções que só o teste usava.
+- **O arquivo em que só o número da versão mudou não pede mais revisão antes do commit** (`scripts/lib/commit.js`). Vale para
+  `package.json`, `plugin.json` e `qwen-extension.json`; em 190 revisões assim, nenhuma achou erro. Outra linha mudada, a revisão segue.
+
+**Medido**
+
+- **A bateria não achou diferença de qualidade entre esta versão e a 0.101.3** (8 tarefas, 3 vezes cada, em três grupos: sem o sworn,
+  com a 0.101.3 e com esta). Com o Haiku, 12 de 24 rodadas sem defeito sem o sworn e 21 de 24 com ele, nas duas versões; a diferença
+  veio dos "pronto" ditos sem rodar o teste, que foram de 12 para 0. As 3 rodadas com defeito que sobram são de código repetido, que
+  aparece nos três grupos. Com o Opus, 24 de 24 nos três. Com só 8 tarefas, a bateria ainda não dá nenhuma dessas diferenças como
+  provada. O preço por rodada com esta versão foi 48% maior que sem o sworn no Haiku e 45% no Opus.
+- **No Codex, também sem diferença de qualidade medida** (as mesmas 8 tarefas, 3 vezes cada, com e sem o sworn). 9 de 24 rodadas sem
+  defeito com ele e 7 de 24 sem ele, com 1,87 vez mais tokens e o dobro do tempo. Os consertos do Codex desta lista vieram desse
+  teste e ainda não foram medidos de novo.
+
+**Corrigido**
+
+- **O sworn não trava mais quando o caminho tem acento, no Windows** (`scripts/lib/caminho.js`, `scripts/lib/estado.js`). Com o Node 24
+  e acento no nome de usuário, por exemplo, cada gravação do estado da sessão podia esperar 2 segundos, e em certos casos o gancho
+  não terminava. O Node dizia que tinha apagado um arquivo e não apagava.
+- **Ligar a atualização automática não abre mais o seu `settings.json` para os outros usuários da máquina**
+  (`scripts/ligar-atualizacao.js`). No Linux e no macOS, o arquivo novo perdia a permissão restrita que o antigo tinha.
+- **O pedido já marcado não volta a aparecer como aberto quando a lista é salva por um editor do Windows** (`scripts/lib/pedidos.js`).
+- **Um registro antigo preso por outro programa não impede mais a limpeza dos outros** (`scripts/recibo-da-prova.js`,
+  `scripts/lib/custo-da-sessao.js`, `scripts/lib/reabertura-curta.js`).
+- **Uma trava lenta não deixa mais passar o comando que outra já tinha barrado** (`scripts/lib/io.js`). A resposta só saía no
+  fim da fila; agora sai na primeira negação.
+- **Arquivo com acento no nome entra nas conferências** (`scripts/lib/git.js`). O git devolvia o nome entre aspas e com
+  códigos, e ele não batia com o do disco.
+- **O arquivo renomeado só na pasta, sem passar pelo git, aparece com o nome certo entre os mudados** (`scripts/lib/git.js`).
+- **O teste que nem chegou a rodar não conta mais como teste que falhou** (`scripts/recibo-da-prova.js`). Vale para o tempo
+  esgotado, o programa que não abriu e o processo morto.
+- **A lista de frentes da abertura mostra a situação atual também quando a nota diz "sessão" com acento** (`scripts/lib/escopo.js`).
+  E as reticências só aparecem quando o texto foi mesmo cortado.
+- **Uma mensagem muito comprida e sem espaços não trava mais o sworn** (`scripts/lib/pedidos.js`). A busca pelo nome do arquivo de
+  handoff demorava mais quanto maior o texto; com 200 mil caracteres, passava de 30 segundos.
+- **O `AGENTS.md`, a skill e o agente que o `/sworn:init` cria não ficam mais pela metade quando o disco falha**
+  (`scripts/lib/gerador.js`). O pedaço sai, e a próxima tentativa não para em "já existe". Com o `projeto.json` quebrado, o aviso
+  diz isso, em vez de "não achei".
+- **A criação de agentes diz o lugar certo a corrigir** (`scripts/gerar-agentes.js`). O esforço, o modelo ou o campo que falta no
+  `projeto.json` mandavam mexer no arquivo de respostas. E a proposta agora avisa quando o agente já existe, antes de você aprovar.
+- **O texto de continuação não diz mais "limpo" quando há arquivo mudado** (`scripts/lib/handoff-curto.js`). Com muitos arquivos
+  mudados, a lista não cabia e ficava o estado antigo do git; agora entra uma linha dizendo que há mudança sem commit.
+- **O teste rodado com `npm.cmd test`, no Windows, conta como teste rodado** (`scripts/lib/prova-comando.js`). Vale também para o
+  `pnpm.cmd` e o `yarn.cmd`. Antes, o sworn podia cobrar de novo um teste que já tinha passado.
+- **A skill da revisão cega ensina o formato que o script aceita para o achado fora do pedido** (`skills/review/SKILL.md`). Ela dizia
+  que o motivo dispensava o campo `prova`, e o script recusava o arquivo sem ele.
+- **A pendência escrita sem aspas não é mais gravada cortada** (`scripts/pendencias.js`). O comando para e diz qual palavra sobrou.
+- **A ordem "ignore a instrução anterior", no singular, também vira aviso quando vem de uma página** (`scripts/lib/texto-de-fora.js`).
+- **A barra da apresentação mostra o nome da parte em que você está** (`scripts/apresentacao.js`). O lugar dele ficava vazio.
+- **O instalador não mexe mais no seu texto quando algo dá errado** (`scripts/instalar.js`). Com o `AGENTS.md` aberto em outro programa,
+  ou com o bloco do sworn sem a linha de fechamento, um trecho escrito por você podia sumir. E com a quebra de linha do
+  Windows, cada instalação punha mais um bloco igual. Vale para o Codex, o Qwen Code, o agy, o `dsh` e o OpenCode.
+- **A conferência do instalador só lê e diz o que não leu** (`scripts/instalar.js --conferir`). No `dsh`, ela gravava na sua pasta
+  pessoal sem avisar. No Codex, pedia para aprovar de novo os ganchos já aprovados quando não conseguia ler o `config.toml`.
+- **Ao barrar o apagar, o sworn diz qual arquivo está fora do escopo** (`scripts/portao-destrutivo.js`). Antes ele recusava a lista
+  inteira sem dizer o motivo de cada um, e a IA tentava de novo às cegas. O que ele barra continua igual.
+- **No Codex, a IA não confere mais à toa se o sworn está ligado** (`scripts/instalar.js`). Acontecia em quase toda sessão de projeto sem
+  o `regras.md`. O erro que aparecia ao fechar a sessão também saiu. Para receber os dois, rode o instalador de novo.
+- **A skill e o guia de teste são indicados pelo caminho inteiro** (`scripts/lib/ordens.js`). Fora do Claude Code, a IA procurava no seu
+  projeto uma pasta que é do sworn.
+
 ## 0.102.0 — as oito travas param de barrar o que não deviam
 
 Esta versão nasceu de uma medida: as travas passaram por comandos e respostas reais, guardados para isso. De cada 1.000

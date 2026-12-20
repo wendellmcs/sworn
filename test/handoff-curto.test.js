@@ -693,6 +693,20 @@ test('F4c comandos: pendencias.js adiciona, lista e fecha; erro de uso sai 2 com
   const valorFalta = comum.scriptComoProcesso('scripts/pendencias.js', ['--adicionar', '--dono', '--texto', 'x'], { cwd: dir });
   assert.strictEqual(valorFalta.status, 2, 'opcao no lugar do valor conta como valor faltando');
   assert.strictEqual(comum.scriptComoProcesso('scripts/pendencias.js', ['--fechar', '9', '--como', 'x'], { cwd: dir }).status, 2);
+  // o argumento que sobra e a opcao que nao existe param o comando: o texto sem aspas era gravado cortado
+  const antes = fs.readFileSync(path.join(dir, pend.ARQUIVO), 'utf8');
+  for (const c of [[['--adicionar', '--dono', 'Ana', '--texto', 'publicar', 'a versao'], '"a versao"'],
+    [['--adicionar', '--dono', 'Ana', '--texto', 'x', '--prazo', 'hoje'], '"--prazo"'], [['x', '--listar'], '"x"'],
+    [['--listar', 'x'], '"x"'], [['--adicionar', 'x', '--dono', 'Ana', '--texto', 'y'], '"x"']]) {
+    const r = comum.scriptComoProcesso('scripts/pendencias.js', c[0], { cwd: dir });
+    assert.strictEqual(r.status, 2, c[0].join(' '));
+    assert.ok(r.stderr.startsWith('sworn: nao entendi ' + c[1] + '; texto com espaco vai entre aspas. '), r.stderr);
+  }
+  const bom = comum.scriptComoProcesso('scripts/pendencias.js', ['--adicionar', '--dono', 'Ana', '--texto', 'a b', '--hoje', 'torta'], { cwd: dir });
+  assert.strictEqual(bom.status, 2);
+  assert.match(bom.stderr, /--hoje/);
+  assert.doesNotMatch(bom.stderr, /nao entendi/, 'o valor de cada opcao nao e sobra');
+  assert.strictEqual(fs.readFileSync(path.join(dir, pend.ARQUIVO), 'utf8'), antes, 'a recusa nao grava');
   const quebrado = comum.pasta('pend-cli-quebrado');
   fs.mkdirSync(path.join(quebrado, pend.ARQUIVO), { recursive: true });
   const lq = comum.scriptComoProcesso('scripts/pendencias.js', ['--listar'], { cwd: quebrado });

@@ -15,7 +15,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const ap = require('../scripts/apresentacao.js');
 
 const RAIZ = path.join(__dirname, '..');
@@ -128,7 +128,7 @@ function comCopia(fn) {
   }
 }
 // cwd na copia: um mutante que grava na pasta errada nunca suja o repositorio
-const rodar = (cwd, args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', timeout: 30000 });
+const rodar = (cwd, args) => comum.nodeSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', timeout: 30000 });
 const correrEm = (tmp, ...args) => rodar(tmp, ['--raiz', tmp, ...args]);
 // a mensagem de falha diz o timeout ou a falha ao abrir o processo, que o status null sozinho esconde
 const relato = (r) => r.stdout + r.stderr + (r.error ? ' [erro: ' + r.error.message + ']' : '') + (r.signal ? ' [sinal: ' + r.signal + ']' : '');
@@ -249,10 +249,18 @@ test('os contadores do slide da historia vem do deck.json ("pedidos" e "decisoes
     const historia = ap.lerFonte(tmp).slides.find((s) => s.id === 'historia');
     assert.ok(historia, 'o slide historia sumiu da ordem');
     // o numero do cartao e o da nota do apresentador saem os dois do deck.json
-    assert.strictEqual(historia.html.split('>4321</p>').length, 2, 'o cartao dos pedidos nao traz o "pedidos" do deck.json');
-    assert.strictEqual(historia.html.split('>8765</p>').length, 2, 'o cartao das decisoes nao traz o "decisoes" do deck.json');
-    assert.match(historia.html, /<aside[\s\S]*4321 pedidos[\s\S]*8765 decisões[\s\S]*<\/aside>/);
+    assert.strictEqual(historia.html.split('>4.321</p>').length, 2, 'o cartao dos pedidos nao traz o "pedidos" do deck.json');
+    assert.strictEqual(historia.html.split('>8.765</p>').length, 2, 'o cartao das decisoes nao traz o "decisoes" do deck.json');
+    assert.match(historia.html, /<aside[\s\S]*4\.321 pedidos[\s\S]*8\.765 decisões[\s\S]*<\/aside>/);
   });
+});
+
+test('a barra do visor diz a secao de cada slide: a ultima que comeca nele ou antes dele', () => {
+  const deck = { order: ['capa', 'um', 'dois', 'fim'],
+    sections: { b: { start: 'dois', description: 'Segunda' }, a: { start: 'um', description: 'Primeira' } } };
+  assert.deepStrictEqual(ap.secoesPorSlide(deck), ['', 'Primeira', 'Segunda', 'Segunda']);
+  const naPagina = JSON.parse(ler('apresentacao/index.html').match(/id="secoes">([^<]*)</)[1]);
+  assert.ok(naPagina.length && naPagina.every((s) => typeof s === 'string' && s), 'slide sem secao na pagina: ' + JSON.stringify(naPagina));
 });
 
 test('o deck.json sem "pedidos" ou "decisoes" inteiro e nao negativo para a montagem, dizendo o campo', () => {

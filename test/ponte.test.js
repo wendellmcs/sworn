@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const caminho = require('../scripts/lib/caminho.js');
 
 // a janela de compactacao da maquina de quem roda baixaria o limiar do handoff (lib/saude.js)
@@ -218,7 +219,7 @@ for (const h of ['dsh', 'agy']) test('ponte: no ' + h + ' a ordem do Stop vira b
 
 test('ponte: o Stop do subagente do dsh (session_id do filho) nao passa pelo portao do fecho', () => {
   const f = falso(() => JSON.stringify({ decision: 'block', reason: 'x' }));
-  ponte.rodar('dsh', 'abrir-subagente', fixture('dsh-SubagentStart'), { executar: function () { return ''; } });
+  ponte.rodar('dsh', 'ganchos-do-agente', fixture('dsh-SubagentStart'), { executar: function () { return ''; } });
   assert.strictEqual(ponte.rodar('dsh', 'portao-fecho', fixture('dsh-Stop'), { executar: f.executar }), '');
   assert.strictEqual(f.chamadas.length, 0);
 });
@@ -236,7 +237,7 @@ test('ponte: Codex - o prompt do subagente nao abre turno no pai; o wait_agent l
     { executar: f.executar });
   assert.strictEqual(f.chamadas.length, 1, 'o do usuario roda');
   const g = falso();
-  ponte.rodar('codex', 'gravar-veredito', { hook_event_name: 'PostToolUse', session_id: 'codex-4b',
+  ponte.rodar('codex', 'ganchos-do-agente', { hook_event_name: 'PostToolUse', session_id: 'codex-4b',
     tool_name: 'multi_agent_v1wait_agent', tool_input: { targets: ['id-1', 'id-2', 'id-3'] },
     tool_response: JSON.stringify({ status: { 'id-1': { completed: 'v1' }, 'id-2': { completed: 'v2' },
       'id-3': { completed: 'v3' } } }) }, { executar: g.executar });
@@ -245,13 +246,13 @@ test('ponte: Codex - o prompt do subagente nao abre turno no pai; o wait_agent l
     ['SubagentHandback', 'id-2', 'general', 'v2'], ['SubagentHandback', 'id-3', undefined, 'v3']]);
   // O tipo guardado e desta sessao: outra sessao com o mesmo id nao o herda.
   const h = falso();
-  ponte.rodar('codex', 'gravar-veredito', { hook_event_name: 'PostToolUse', session_id: 'codex-4b-outra',
+  ponte.rodar('codex', 'ganchos-do-agente', { hook_event_name: 'PostToolUse', session_id: 'codex-4b-outra',
     tool_name: 'multi_agent_v1wait_agent', tool_response: '{"status":{"id-1":{"completed":"v"}}}' },
   { executar: h.executar });
   assert.strictEqual(h.chamadas[0].entrada.agent_type, undefined);
   // Dentro de um subagente, o wait_agent vem com o tipo de quem chamou: o handback leva o que o esperado disse.
   const d = falso();
-  ponte.rodar('codex', 'gravar-veredito', { hook_event_name: 'PostToolUse', session_id: 'codex-4b', agent_id: 'pai',
+  ponte.rodar('codex', 'ganchos-do-agente', { hook_event_name: 'PostToolUse', session_id: 'codex-4b', agent_id: 'pai',
     agent_type: 'sworn-reader', tool_name: 'multi_agent_v1wait_agent',
     tool_response: '{"status":{"id-1":{"completed":"v"},"toString":{"completed":"w"}}}' }, { executar: d.executar });
   assert.deepStrictEqual(d.chamadas.map((c) => [c.entrada.agent_id, c.entrada.agent_type]),
@@ -879,7 +880,7 @@ test('ponte: no dsh sem SWORN_TMP o estado mora na pasta de ligado do projeto; n
 
 // Ponta a ponta: o processo de verdade, com o portao de verdade, sem mudar nada no portao.
 function chamarPonte(args, entrada, extraEnv) {
-  return spawnSync(process.execPath, [PONTE].concat(args), {
+  return comum.nodeSync(process.execPath, [PONTE].concat(args), {
     input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada),
     encoding: 'utf8',
     env: Object.assign({}, process.env, { SWORN_TMP: TMP }, extraEnv || {})

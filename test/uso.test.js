@@ -4,14 +4,14 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'uso.js');
 
 test('uso: projeto sem contadores diz que ainda nao ha dado', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-uso-'));
   try {
-    const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(r.status, 0);
     assert.ok(r.stdout.toLowerCase().includes('nenhum'));
     // A6 (s220, microcopy :15): o vazio diz o que faz o numero subir.
@@ -32,7 +32,7 @@ test('A6: contadores.json ilegivel diz a causa e sai 1, nunca "nenhum disparo"',
     try {
       fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
       fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'), conteudo, 'utf8');
-      const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+      const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
       assert.strictEqual(r.status, 1, conteudo + ': ' + r.stdout);
       assert.match(r.stderr, /contadores\.json ilegivel \(/, conteudo);
       assert.match(r.stderr, causa, conteudo + ': ' + r.stderr);
@@ -51,12 +51,12 @@ test('A6: contadores.json que e pasta sai ilegivel com a causa; com BOM se le', 
   try {
     const alvo = path.join(dir, '.claude', 'sworn', 'contadores.json');
     fs.mkdirSync(alvo, { recursive: true });
-    let r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    let r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(r.status, 1, r.stdout);
     assert.match(r.stderr, /contadores\.json ilegivel \(e uma pasta \(EISDIR\)\)/, r.stderr);
     fs.rmdirSync(alvo);
     fs.writeFileSync(alvo, '﻿' + JSON.stringify({ fora_do_escopo: 3 }), 'utf8');
-    r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /3 \| fora_do_escopo/, r.stdout);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -70,7 +70,7 @@ test('083 T6 (p4-30): valor que nao e numero fica fora da soma e da ordem, e a l
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'),
       JSON.stringify({ texto: '3', nulo: null, bom: 5, outro: 2 }), 'utf8');
-    const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(r.status, 0, r.stderr);
     const linhas = r.stdout.split('\n').filter((l) => l.includes('|'));
     assert.deepStrictEqual(linhas.map((l) => l.split('|')[1].trim().split(' ')[0]), ['bom', 'outro', 'texto', 'nulo', 'TOTAL']);
@@ -90,7 +90,7 @@ test('uso: lista os disparos em ordem decrescente', () => {
       JSON.stringify({ fora_do_escopo: 40, fecho_sem_evidencia: 7, comando_destrutivo: 2 }),
       'utf8'
     );
-    const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     const linhas = r.stdout.split('\n').filter((l) => l.includes('|'));
     assert.ok(linhas[0].includes('fora_do_escopo'), r.stdout);
     assert.ok(r.stdout.includes('49'), 'devia somar o total');
@@ -120,7 +120,7 @@ test('091 T6: as chaves de ordem ficam fora da lista e do total das travas', () 
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'),
       JSON.stringify({ fora_do_escopo: 4, ordem_revisar_dada: 30, ordem_aprender_cumprida: 2, uso_skill_review: 7,
         aviso_pacote_novo_dado: 5 }), 'utf8');
-    const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(r.status, 0, r.stderr);
     const linhas = r.stdout.split('\n').filter((l) => l.includes('|'));
     // G4d: o uso da skill tambem fica fora da lista e do total; D960: e o acerto dos avisos
@@ -138,19 +138,19 @@ test('A6-01: o arquivo so com contadores de ordem diz que eles saem na auditoria
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'),
       JSON.stringify({ ordem_revisar_dada: 3, ordem_aprender_cumprida: 1 }), 'utf8');
-    const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(r.status, 0, r.stderr + (r.error ? ' [' + r.error.code + ']' : ''));
     assert.match(r.stdout, /^sworn: nenhum disparo registrado ainda em /, r.stdout);
     assert.ok(r.stdout.endsWith('trabalho.\nO arquivo so tem contadores de ordem (dadas, cumpridas, recusadas), de ' +
       'uso das skills e de acerto dos avisos, que nao sao disparo de trava; eles saem na auditoria automatica.\n'), r.stdout);
     // G4d: so com o uso de uma skill, a mesma frase
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'), JSON.stringify({ uso_skill_review: 2 }), 'utf8');
-    const soUso = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const soUso = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(soUso.status, 0, soUso.stderr);
     assert.ok(soUso.stdout.endsWith('que nao sao disparo de trava; eles saem na auditoria automatica.\n'), soUso.stdout);
     // sem ordem nenhuma, a frase das ordens nao sai
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'), '{}', 'utf8');
-    const vazio = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const vazio = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(vazio.status, 0, vazio.stderr);
     assert.match(vazio.stdout, /^sworn: nenhum disparo registrado ainda em /, vazio.stdout);
     // a frase, nao a palavra: o caminho da pasta temporaria pode ter "ordem"
@@ -229,7 +229,7 @@ test('A6-111: contador com nome herdado do objeto ("constructor", "__proto__") s
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'contadores.json'),
       '{"constructor": 3, "__proto__": 2, "toString": 1}', 'utf8');
-    const r = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 30000 });
     assert.strictEqual(r.status, 0, r.stderr + (r.error ? ' [' + r.error.code + ']' : ''));
     const linhas = r.stdout.split('\n').filter((l) => l.includes('|'));
     assert.deepStrictEqual(linhas.map((l) => l.split('|')[1].trim()), ['constructor', '__proto__', 'toString', 'TOTAL']);

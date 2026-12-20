@@ -722,7 +722,7 @@ test('E2: o preparar-revisao.js leva o design.md ao pacote do arquivo de estilo,
     g(['add', '-A']); g(['commit', '-qm', 'base']);
     fs.writeFileSync(path.join(dir, 'src', 'promo.css'), '.a { color: #c00000; }\n');
     fs.writeFileSync(path.join(dir, 'src', 'app.js'), 'module.exports = 2;\n');
-    const preparar = (arquivo) => spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'preparar-revisao.js'),
+    const preparar = (arquivo) => comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'preparar-revisao.js'),
       '--arquivo', arquivo, '--semente', 'fixa'], { cwd: dir, encoding: 'utf8', shell: false, timeout: 60000 });
     const css = preparar('src/promo.css');
     assert.strictEqual(css.status, 0, css.stdout + css.stderr);

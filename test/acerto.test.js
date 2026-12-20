@@ -103,7 +103,7 @@ test('D960: alvo vazio ou so de espaco nao entra, e o prefixo vazio nao trava a 
   assert.deepStrictEqual(acerto.avisado({}, 'pacote_novo', []), []);
   assert.deepStrictEqual(acerto.observar({}, { comando: '' }), []);
   // o laco de indexOf com prefixo vazio nunca termina: roda num filho com teto de tempo
-  const r = require('node:child_process').spawnSync(process.execPath, ['-e',
+  const r = comum.nodeSync(process.execPath, ['-e',
     'const a=require(' + JSON.stringify(path.resolve(__dirname, '../scripts/lib/acerto.js')) + ');' +
     'process.stdout.write(String(a.contemConferencia("npm view zod"," "))+String(a.contemConferencia("npm view zod","")))'],
     { encoding: 'utf8', timeout: 5000 });

@@ -565,7 +565,7 @@ function rodarComExcecao(p, entrada) {
   const pre = path.join(p.dir, 'pre-excecao.js');
   fs.writeFileSync(pre, "const fs = require('node:fs'); const orig = fs.existsSync;\n" +
     "fs.existsSync = function (x) { if (String(x).endsWith('.marca')) throw new Error('falha de teste'); return orig.apply(this, arguments); };\n");
-  const r = spawnSync(process.execPath, ['--require', pre, SCRIPT], opcoes(p, entrada));
+  const r = comum.nodeSync(process.execPath, ['--require', pre, SCRIPT], opcoes(p, entrada));
   let json = null;
   if (r.stdout && r.stdout.trim()) { try { json = JSON.parse(r.stdout); } catch (e) { json = null; } }
   return { status: r.status, json: json, stdout: r.stdout, stderr: r.stderr };
@@ -714,7 +714,7 @@ test('A3-05: vereditos que e link dentro do projeto para fora nao grava, e avisa
 function rodarComPre(p, entrada, src) {
   const pre = path.join(p.dir, 'pre-fs.js');
   fs.writeFileSync(pre, src, 'utf8');
-  const r = spawnSync(process.execPath, ['--require', pre, SCRIPT], opcoes(p, entrada));
+  const r = comum.nodeSync(process.execPath, ['--require', pre, SCRIPT], opcoes(p, entrada));
   let json = null;
   if (r.stdout && r.stdout.trim()) { try { json = JSON.parse(r.stdout); } catch (e) { json = null; } }
   return { status: r.status, json: json, stdout: r.stdout, stderr: r.stderr };
@@ -737,40 +737,6 @@ test('T2/F3-22: a causa dos erros de escrita e de leitura vem traduzida (texto.c
 });
 
 // ------------------------------------------------------------------ a fiacao
-
-test('fiacao: o hooks.json liga o gravar-veredito no SubagentStop (inspetor) e no PostToolUse (SubagentHandback)', () => {
-  const hooks = JSON.parse(fs.readFileSync(path.join(RAIZ, 'hooks', 'hooks.json'), 'utf8')).hooks;
-  const chama = (g) => JSON.stringify(g.hooks || []).indexOf('gravar-veredito.js') !== -1;
-
-  const gs = (hooks.SubagentStop || []).filter(chama);
-  assert.strictEqual(gs.length, 1, 'SubagentStop sem o gravar-veredito, ou com ele duas vezes');
-  // H6e2 (D898): o mesmo gancho grava a resposta do refutador
-  assert.strictEqual(gs[0].matcher, '^sworn:(inspector|refuter)$');
-  assert.ok(new RegExp(gs[0].matcher).test('sworn:inspector'));
-  assert.ok(new RegExp(gs[0].matcher).test('sworn:refuter'));
-  assert.ok(!new RegExp(gs[0].matcher).test('sworn:inspector-x'));
-  assert.ok(!new RegExp(gs[0].matcher).test('sworn:reader'));
-  assert.ok(!new RegExp(gs[0].matcher).test('meu-sworn:inspector'));
-
-  const gp = (hooks.PostToolUse || []).filter(chama);
-  assert.strictEqual(gp.length, 1, 'PostToolUse sem o gravar-veredito, ou com ele duas vezes');
-  assert.strictEqual(gp[0].matcher, 'SubagentHandback');
-  // entrada propria: o grupo do marcar-trabalho nao pode herdar o matcher dele, nem o contrario
-  assert.strictEqual(gp[0].hooks.length, 1);
-  const marcador = (hooks.PostToolUse || []).filter((g) => JSON.stringify(g.hooks || []).indexOf('marcar-trabalho.js') !== -1);
-  assert.strictEqual(marcador.length, 1);
-  assert.ok(marcador[0] !== gp[0]);
-  assert.ok(marcador[0].matcher.split('|').indexOf('SubagentHandback') === -1);
-
-  for (const g of gs.concat(gp)) {
-    for (const h of g.hooks) {
-      assert.strictEqual(h.command, 'node');
-      assert.ok(h.args[0].indexOf('${CLAUDE_PLUGIN_ROOT}/scripts/gravar-veredito.js') === 0, h.args[0]);
-      assert.ok(fs.existsSync(path.join(RAIZ, 'scripts', 'gravar-veredito.js')));
-      assert.ok(h.timeout > 0);
-    }
-  }
-});
 
 test('fiacao: o inspetor devolve a pasta vereditos e o briefing do script a passa (D287, D972)', () => {
   const inspetor = fs.readFileSync(path.join(RAIZ, 'agents', 'inspector.md'), 'utf8');

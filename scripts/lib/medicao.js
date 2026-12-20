@@ -301,10 +301,6 @@ function lerTranscricao(linhas) {
   return { legivel: eventos.length > 0, cavemanExpandido: cavemanExpandido };
 }
 
-function cavemanNaTranscricao(linhas) {
-  return lerTranscricao(linhas).cavemanExpandido;
-}
-
 /** O session_id do stream (o 1o evento que o traz): com ele se acha a transcricao. */
 function sessionIdDe(linhas) {
   const achado = eventosDe(linhas).filter(function (ev) { return typeof ev.session_id === 'string' && ev.session_id !== ''; })[0];
@@ -479,5 +475,5 @@ function lerExecucao(linhas, opcoes) {
 
 module.exports = {
   ACAO_DE_JULGAR, ACAO_DA_RODADA_INVALIDA, CONDICOES, RIVAIS, ORDENS, LENTE, MARCADOR_DO_BLOCO, perguntaDaCondicao, votoDoJuiz, resultadoDoPar,
-  nomeDoPar, apurar, lerExecucao, lerTranscricao, cavemanNaTranscricao, sessionIdDe, eventosDe, blocosDe
+  nomeDoPar, apurar, lerExecucao, lerTranscricao, sessionIdDe, eventosDe, blocosDe
 };

@@ -27,6 +27,7 @@ const gitLib = require('./lib/git.js');
 const vigia = require('./lib/vigia-local.js');
 const escopoLib = require('./lib/escopo.js');
 const textoLib = require('./lib/texto.js');
+const { apagarArquivo } = require('./lib/caminho.js');
 
 const USO = 'uso: node vigia-puxar.js --repo <pasta do clone> [--remote backup] [--ramo claude/vigia] ' +
   '[--arquivo vigia/novidades.md] [--destino <pasta>] [--espera 30]';
@@ -112,7 +113,7 @@ try {
   fs.writeFileSync(alvo + '.tmp', lido.saida, 'utf8');
   fs.renameSync(alvo + '.tmp', alvo);
 } catch (e) {
-  try { fs.rmSync(alvo + '.tmp', { force: true }); } catch (e2) { /* nada a limpar */ }
+  try { apagarArquivo(alvo + '.tmp'); } catch (e2) { /* nada a limpar */ }
   falhar(destino, 'nao consegui gravar ' + alvo + ': ' + textoLib.causaDoErro(e));
 }
 registrar(destino, true, null, semana);

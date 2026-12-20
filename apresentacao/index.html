@@ -163,11 +163,11 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.102.0</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.103.0</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
-  <aside>Abertura. O nome sworn vem do inglês “sob juramento”: a IA só pode dizer que terminou se mostrar a prova, como uma testemunha que jurou dizer a verdade. A apresentação explica, para quem não programa, tudo o que o plugin faz, do começo ao fim de uma sessão de trabalho.</aside>
+  <aside>Abertura. O nome sworn vem do inglês “sob juramento”: a IA é cobrada a mostrar a prova quando diz que terminou, como uma testemunha que jurou dizer a verdade. A apresentação explica, para quem não programa, tudo o que o plugin faz, do começo ao fim de uma sessão de trabalho.</aside>
 </section>
 <section id="uma-frase" style="gap:48px">
   <p class="eyebrow">Em uma frase</p>
@@ -187,10 +187,10 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card grow rise" style="--i:3">
       <p class="k">O que muda</p>
       <h3>“Pronto” só vale com prova</h3>
-      <p>Sem o resultado do teste à vista, a IA volta ao trabalho. Não basta dizer: tem de mostrar.</p>
+      <p>O sworn cobra o resultado do teste à vista. Não basta dizer: tem de mostrar.</p>
     </div>
   </div>
-  <aside>A metáfora que guia a apresentação: a IA é um estagiário muito rápido e muito confiante, que às vezes diz que terminou sem ter conferido. O sworn é o supervisor: não trava o trabalho, mas confere nos momentos em que o erro custa caro, e só aceita o “pronto” com a prova na mesa.</aside>
+  <aside>A metáfora que guia a apresentação: a IA é um estagiário muito rápido e muito confiante, que às vezes diz que terminou sem ter conferido. O sworn é o supervisor: não trava o trabalho, mas confere nos momentos em que o erro custa caro, e cobra a prova na mesa antes de aceitar o “pronto”.</aside>
 </section>
 <section id="agenda" class="alt" style="gap:28px">
   <p class="eyebrow">O roteiro</p>
@@ -226,7 +226,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="row" style="gap:18px; align-items:flex-start"><p class="pill blq">8</p><div class="col" style="gap:2px"><p style="font-size:24px; font-weight:700">Usa o modelo mais caro para um erro de digitação</p><p class="small">→ barra o gasto desproporcional</p></div></div>
     <div class="row" style="gap:18px; align-items:flex-start"><p class="pill blq">9</p><div class="col" style="gap:2px"><p style="font-size:24px; font-weight:700">Grava no histórico código que ninguém revisou</p><p class="small">→ exige revisão cega aprovada antes</p></div></div>
     <div class="row" style="gap:18px; align-items:flex-start"><p class="pill blq">10</p><div class="col" style="gap:2px"><p style="font-size:24px; font-weight:700">Pede sua decisão no meio de uma muralha de texto</p><p class="small">→ exige 3 opções, a recomendada primeiro</p></div></div>
-    <div class="row" style="gap:18px; align-items:flex-start"><p class="pill blq">11</p><div class="col" style="gap:2px"><p style="font-size:24px; font-weight:700">Perde o fio quando a conversa fica longa</p><p class="small">→ avisa a hora de trocar e entrega a continuação</p></div></div>
+    <div class="row" style="gap:18px; align-items:flex-start"><p class="pill blq">11</p><div class="col" style="gap:2px"><p style="font-size:24px; font-weight:700">Perde o fio quando a conversa fica longa</p><p class="small">→ manda gravar a continuação e relê-la depois do resumo</p></div></div>
   </div>
   <aside>Nenhum desses vícios aparece no primeiro dia. Eles surgem com o uso, e cada um custa tempo ou dinheiro: um “pronto” falso vira retrabalho, um comando que apaga vira perda, um modelo caro mal usado vira conta alta. Em cada linha, à esquerda o vício e, depois da seta, a resposta do sworn.</aside>
 </section>
@@ -326,16 +326,16 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="eyebrow">Portões extras · 1 de 2</p>
   <p class="title" style="font-size:56px">Antes de gravar, publicar e te perguntar</p>
   <div class="grid4" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><h3>Commit sem revisão</h3><p>Nada entra no histórico do projeto sem revisão cega aprovada.</p><p class="pill blq">bloqueia</p></div>
+    <div class="card tight rise" style="--i:0"><h3>Commit sem revisão</h3><p>Código mudado só entra no histórico com revisão cega aprovada.</p><p class="pill blq">bloqueia</p></div>
     <div class="card tight rise" style="--i:1"><h3>Aprovação presa ao conteúdo</h3><p>Aprovou e depois mudou? A aprovação se perde.</p><p class="pill blq">bloqueia</p></div>
     <div class="card tight rise" style="--i:2"><h3>Senha no commit</h3><p>Uma chave ou senha no código barra a gravação.</p><p class="pill blq">bloqueia</p></div>
-    <div class="card tight rise" style="--i:3"><h3>Senha no handoff</h3><p>O texto de continuação vai a outro chat: senha não entra nele.</p><p class="pill blq">bloqueia</p></div>
+    <div class="card tight rise" style="--i:3"><h3>Senha no handoff</h3><p>O texto de continuação fica gravado em arquivo: senha não entra nele.</p><p class="pill blq">bloqueia</p></div>
     <div class="card tight rise" style="--i:4"><h3>Cartão do envio</h3><p>Antes de publicar, mostra o resumo do que vai subir.</p><p class="pill blq">até ver</p></div>
     <div class="card tight rise" style="--i:5"><h3>Decisão em 3 opções</h3><p>Pergunta a você com 3 opções, a recomendada primeiro.</p><p class="pill blq">bloqueia</p></div>
     <div class="card tight rise" style="--i:6"><h3>Pacote inventado</h3><p>Avisa ao instalar algo que o projeto nunca declarou.</p><p class="pill avi">avisa</p></div>
     <div class="card tight rise" style="--i:7"><h3>Estilo fora do padrão</h3><p>Com design system declarado, estilo gravado por comando é barrado.</p><p class="pill blq">bloqueia</p></div>
   </div>
-  <aside>Além das oito travas, há 32 portões menores. Este slide mostra os que agem antes de gravar e publicar o trabalho, e antes de a IA te fazer uma pergunta. O “commit” é a gravação de uma versão no histórico do projeto; o “handoff” é o texto que permite continuar o trabalho em outra conversa. Os portões que só fazem coisas sozinhos aparecem na seção do automático.</aside>
+  <aside>Além das oito travas, há 32 portões menores. Este slide mostra os que agem antes de gravar e publicar o trabalho, e antes de a IA te fazer uma pergunta. O “commit” é a gravação de uma versão no histórico do projeto; o “handoff” é o texto que permite continuar o trabalho depois que a conversa é resumida. Os portões que só fazem coisas sozinhos aparecem na seção do automático.</aside>
 </section>
 <section id="portoes-b" style="gap:28px">
   <p class="eyebrow">Portões extras · 2 de 2</p>
@@ -359,7 +359,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Ele cuida do tamanho da conversa</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Regras de volta</p><p>Ao abrir e após resumir, relembra o combinado.</p></div>
-    <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79"><p class="k">Hora de trocar</p><p>Aos 175 mil tokens, avisa que trocar compensa.</p></div>
+    <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79"><p class="k">Conversa longa</p><p>Manda gravar a continuação e segue no mesmo chat.</p></div>
     <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E"><p class="k">Volta a chat parado</p><p>Chat grande parado 1 hora? Grava um resumo.</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Arquivo enorme</p><p>Avisa antes de ler texto acima de 64 KB.</p></div>
     <div class="card tight rise" style="--i:4; border-top:6px solid #2F6F4E"><p class="k">Antes de resumir</p><p>Salva o estado real antes da compactação.</p></div>
@@ -372,7 +372,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <p class="num mid" style="font-size:80px">US$ 119</p>
     <p class="lead" style="font-size:28px">foi o custo de voltar a chats grandes parados em 44 dias. Como chat novo, seriam cerca de <b>US$ 23</b>. Nas 64 voltas com mais de 1 hora, o cache tinha esfriado em todas.</p>
   </div>
-  <aside>Conversa longa custa caro: cada mensagem reenvia tudo o que veio antes. O sworn mede o tamanho e avisa na hora certa de começar outro chat, levando um resumo. O limite de 175 mil tokens não foi chutado: é o menor ponto em que trocar não sai mais caro que continuar, medido em 444 sessões. O número de baixo vem das conversas do próprio autor: voltar a um chat grande depois de uma hora custa caro porque o cache, a memória barata do provedor, já expirou.</aside>
+  <aside>Conversa longa custa caro: cada mensagem reenvia tudo o que veio antes. O sworn mede o tamanho e, na hora certa, manda a IA gravar a continuação; o trabalho segue no mesmo chat, e ela relê esse texto depois que a conversa é resumida. O aviso vem aos 250 mil tokens no modo contínuo, que já vem ligado, e aos 175 mil sem ele: esse é o menor ponto em que recomeçar não sai mais caro que continuar, medido em 444 sessões. O número de baixo vem das conversas do próprio autor: voltar a um chat grande depois de uma hora custa caro porque o cache, a memória barata do provedor, já expirou.</aside>
 </section>
 <section id="auto-qualidade" style="gap:28px">
   <p class="eyebrow">O automático · 2 de 3 · jeito de trabalhar</p>
@@ -392,7 +392,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card rise" style="--i:8; flex-direction:row; align-items:center; gap:28px; padding:28px 36px"><p class="num mid">12 a 0</p><p class="cap">as regras de resposta contra o modo ultrarresumido, em 12 perguntas congeladas</p></div>
     <div class="card rise" style="--i:9; flex-direction:row; align-items:center; gap:28px; padding:28px 36px"><p class="num mid">−25%</p><p class="cap">de texto nas respostas, com a mesma qualidade da resposta padrão</p></div>
   </div>
-  <aside>Estas peças não barram nada: elas lembram a IA de como trabalhar bem. A “escada de 7 degraus” é uma sequência de perguntas antes de escrever código novo, começando por “isso precisa existir?”. A lista de pedidos garante que nenhum pedido seu se perde numa conversa longa. Os números de baixo são de um teste com 12 perguntas fixas, só no modelo Sonnet: as respostas ficaram com cerca de um quarto a menos de texto (22.888 tokens contra 30.462), com a mesma qualidade da resposta padrão, e as regras do sworn venceram as 12 comparações contra o modo ultrarresumido.</aside>
+  <aside>Estas peças não barram nada: elas lembram a IA de como trabalhar bem. A “escada de 7 degraus” é uma sequência de perguntas antes de escrever código novo, começando por “isso precisa existir?”. A lista de pedidos anota cada pedido seu, para ele não se perder numa conversa longa. Os números de baixo são de um teste com 12 perguntas fixas, só no modelo Sonnet: as respostas ficaram com cerca de um quarto a menos de texto (22.888 tokens contra 30.462), com a mesma qualidade da resposta padrão, e as regras do sworn venceram as 12 comparações contra o modo ultrarresumido.</aside>
 </section>
 <section id="auto-rotina" class="alt" style="gap:18px">
   <p class="eyebrow">O automático · 3 de 3 · rotina e saúde</p>
@@ -466,7 +466,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:0; padding:20px 26px; gap:6px"><p class="k">/sworn:init</p><p>Entrevista o projeto e grava as regras.</p><p class="pill blq" style="padding:2px 14px">trava 1</p></div>
     <div class="card tight rise" style="--i:1; padding:20px 26px; gap:6px"><p class="k">/sworn:review</p><p>Revisão cega do trabalho, até 3 rodadas.</p><p class="pill blq" style="padding:2px 14px">trava 2</p></div>
     <div class="card tight rise" style="--i:2; padding:20px 26px; gap:6px"><p class="k">/sworn:learn</p><p>Sua correção vira regra, com o seu sim.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
-    <div class="card tight rise" style="--i:3; padding:20px 26px; gap:6px"><p class="k">/sworn:handoff</p><p>Texto pronto para continuar em outro chat.</p><p class="pill aut" style="padding:2px 14px">grava arquivo</p></div>
+    <div class="card tight rise" style="--i:3; padding:20px 26px; gap:6px"><p class="k">/sworn:handoff</p><p>Texto pronto para continuar de onde parou.</p><p class="pill aut" style="padding:2px 14px">grava arquivo</p></div>
     <div class="card tight rise" style="--i:4; padding:20px 26px; gap:6px"><p class="k">/sworn:audit</p><p>Mostra o que cortar nas regras e skills.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
     <div class="card tight rise" style="--i:5; padding:20px 26px; gap:6px"><p class="k">/sworn:calibrate</p><p>Mede quando trocar de chat compensa.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
     <div class="card tight rise" style="--i:6; padding:20px 26px; gap:6px"><p class="k">/sworn:shortcuts</p><p>Lista simplificações sem prazo de troca.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
@@ -519,12 +519,12 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="eyebrow">Na prática · 1 de 2</p>
   <p class="title" style="font-size:56px">Você pede, o sworn cuida, você recebe</p>
   <div class="grid2" style="gap:24px; flex:1">
-    <div class="card tight rise" style="--i:0; border-top:6px solid #B45309; gap:10px"><p class="k">Corrigir um erro</p><p><b>Você pede:</b> “O cálculo do frete está errado.”</p><p><b>O sworn faz:</b> só aceita “achei a causa” com o erro reproduzido, e só aceita “pronto” com o teste rodado.</p><p><b>Você recebe:</b> a correção e a saída do teste na própria resposta.</p></div>
+    <div class="card tight rise" style="--i:0; border-top:6px solid #B45309; gap:10px"><p class="k">Corrigir um erro</p><p><b>Você pede:</b> “O cálculo do frete está errado.”</p><p><b>O sworn faz:</b> cobra o erro reproduzido antes do “achei a causa”, e o teste rodado antes do “pronto”.</p><p><b>Você recebe:</b> a correção, com a saída do teste cobrada na própria resposta.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79; gap:10px"><p class="k">Criar ou mudar uma tela</p><p><b>Você pede:</b> “Refaça a página de preços.”</p><p><b>O sworn faz:</b> fotografa antes e depois, confere em 3 larguras de tela e chama juízes cegos de visual.</p><p><b>Você recebe:</b> a tela conferida, e o que não deu para comparar dito por escrito.</p></div>
     <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E; gap:10px"><p class="k">Começar num projeto</p><p><b>Você pede:</b> /sworn:init</p><p><b>O sworn faz:</b> lê o projeto, mostra o que entendeu e faz 6 perguntas que só você responde.</p><p><b>Você recebe:</b> regras gravadas que valem em toda conversa dali em diante.</p></div>
-    <div class="card tight rise" style="--i:3; border-top:6px solid #6B7280; gap:10px"><p class="k">Trabalho longo, de vários dias</p><p><b>Você pede:</b> “Siga o plano até o fim.”</p><p><b>O sworn faz:</b> confere o plano antes de editar, marca o andamento e grava o texto de continuação.</p><p><b>Você recebe:</b> o trabalho retomado do ponto exato, sem refazer nada.</p></div>
+    <div class="card tight rise" style="--i:3; border-top:6px solid #6B7280; gap:10px"><p class="k">Trabalho longo, de vários dias</p><p><b>Você pede:</b> “Siga o plano até o fim.”</p><p><b>O sworn faz:</b> confere o plano antes de editar, marca o andamento e grava o texto de continuação.</p><p><b>Você recebe:</b> o trabalho retomado de onde parou, com o andamento marcado no plano.</p></div>
   </div>
-  <aside>Quatro situações do dia a dia, sempre no mesmo formato: o que você pede, o que o sworn faz por baixo e o que chega para você. No erro, ele não deixa a IA dizer que achou a causa sem reproduzir o problema. Na tela, ele compara fotos em larguras diferentes. No começo, faz a entrevista. No trabalho longo, guarda o ponto exato para continuar.</aside>
+  <aside>Quatro situações do dia a dia, sempre no mesmo formato: o que você pede, o que o sworn faz por baixo e o que chega para você. No erro, ele cobra da IA o problema reproduzido quando ela diz que achou a causa. Na tela, ele compara fotos em larguras diferentes. No começo, faz a entrevista. No trabalho longo, guarda de onde continuar.</aside>
 </section>
 <section id="casos-2" class="alt" style="gap:24px">
   <p class="eyebrow">Na prática · 2 de 2</p>
@@ -535,7 +535,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E; gap:10px"><p class="k">Pedir uma melhoria</p><p><b>Você pede:</b> “Quero exportar o relatório em PDF.”</p><p><b>O sworn faz:</b> oferece o radar: procura projetos parecidos e o que vale trazer deles.</p><p><b>Você recebe:</b> 3 opções com custo, e a escolha continua sua.</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #6B7280; gap:10px"><p class="k">Entender o que deu errado</p><p><b>Você pede:</b> “Por que essa sessão demorou tanto?”</p><p><b>O sworn faz:</b> lê os registros da sessão e só relata o que um script confirma.</p><p><b>Você recebe:</b> as causas, cada uma com o ponto exato de onde veio.</p></div>
   </div>
-  <aside>Mais quatro casos. Duas conversas ao mesmo tempo no mesmo projeto: cada uma tem a sua frente, e o sworn avisa se uma for mexer no plano da outra. Publicar: nada sai sem os testes e a revisão, e o envio espera o seu sim. Pedir melhoria: o radar mostra o que projetos parecidos já resolveram. E, quando algo dá errado, o diagnóstico explica por quê, com prova.</aside>
+  <aside>Mais quatro casos. Duas conversas ao mesmo tempo no mesmo projeto: cada uma tem a sua frente, e o sworn avisa se uma for mexer no plano da outra. Publicar: o sworn cobra os testes e a revisão antes, e o envio espera o seu sim. Pedir melhoria: o radar mostra o que projetos parecidos já resolveram. E, quando algo dá errado, o diagnóstico explica por quê, com prova.</aside>
 </section>
 <section id="custo" class="alt" style="gap:24px">
   <p class="eyebrow">Custo e desempenho · 1 de 2</p>
@@ -556,12 +556,12 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="grid3" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Leitor leve</p><p class="num mid">9× menos</p><p class="cap">o ajudante de leitura abre com 6.347 tokens, contra cerca de 56 mil do padrão</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #2F6F4E"><p class="k">Revisão cega</p><p class="num mid">8× menos</p><p class="cap">arquivo novo: US$ 0,18 por rodada, contra cerca de US$ 1,44 com um juiz por lente</p></div>
-    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E"><p class="k">Hora de trocar de chat</p><p class="num mid">175 mil</p><p class="cap">tokens: o ponto em que trocar compensa; cada troca custa US$ 1,56 (444 sessões)</p></div>
-    <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Conversa gigante</p><p class="num mid">4×</p><p class="cap">o preço de cada chamada acima de 500 mil tokens: por isso ele avisa antes</p></div>
+    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E"><p class="k">Conversa longa</p><p class="num mid">175 mil</p><p class="cap">tokens: daqui em diante, trocar de chat não sai mais caro que seguir; cada troca custou US$ 1,56 (444 sessões)</p></div>
+    <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Conversa gigante</p><p class="num mid">4×</p><p class="cap">em média, o preço da chamada acima de 500 mil tokens, contra a de 200 a 300 mil</p></div>
     <div class="card tight rise" style="--i:4; border-top:6px solid #1F4E79"><p class="k">Voltar a um chat parado</p><p class="num mid">US$ 119</p><p class="cap">em 44 dias, contra cerca de US$ 23 num chat novo: agora ele grava um resumo para retomar</p></div>
     <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79"><p class="k">Plano por fatia</p><p class="num mid">65× menos</p><p class="cap">lê 5 KB do plano, só a tarefa de agora, em vez dos 327 KB inteiros</p></div>
   </div>
-  <aside>Onde o sworn faz economizar, cada número medido nas próprias sessões. O leitor leve custa nove vezes menos para abrir. A revisão cega de um arquivo novo custa oito vezes menos desde que um juiz só responde por todas as lentes; o número vem de 14 arquivos revisados dos dois jeitos. A troca de chat é sugerida no ponto em que passa a compensar, porque conversas gigantes custam até quatro vezes mais por chamada. E o plano longo é lido por fatias: só a parte da tarefa de agora, em vez do arquivo inteiro.</aside>
+  <aside>Onde o sworn faz economizar, cada número medido nas próprias sessões. O leitor leve custa nove vezes menos para abrir. A revisão cega de um arquivo novo custa oito vezes menos desde que um juiz só responde por todas as lentes; o número vem de 14 arquivos revisados dos dois jeitos. Numa conversa longa, medimos que, a partir de 175 mil tokens, trocar de chat não sai mais caro que seguir. Hoje nem é preciso trocar: o sworn manda gravar a continuação, a conversa é resumida e o trabalho segue ali mesmo. Isso evita a conversa gigante, em que cada chamada custa cerca de quatro vezes a de uma conversa de 200 a 300 mil tokens. E o plano longo é lido por fatias: só a parte da tarefa de agora, em vez do arquivo inteiro.</aside>
 </section>
 <section id="evidencia-medicao" style="gap:28px">
   <p class="eyebrow">Evidência · 1 de 4 · o experimento</p>
@@ -587,17 +587,17 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <section id="evidencia-suite" class="dark">
   <p class="eyebrow">Evidência · 2 de 4 · os testes do próprio sworn</p>
   <div class="row" style="align-items:baseline; gap:36px">
-    <p class="hero" style="color:#F59E0B">4.241</p>
+    <p class="hero" style="color:#F59E0B">4.606</p>
     <p class="statement" style="font-size:64px">testes automáticos. <span class="hl">0 falham.</span></p>
   </div>
   <div style="flex:1"></div>
   <div class="grid4" style="gap:20px">
     <div class="card rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">17/17</p><p class="cap" style="color:#B8C0CC">testes de ponta a ponta, com o Claude Code de verdade</p></div>
-    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">165</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 74 programas e 116 módulos</p></div>
-    <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">48</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 30 negam, 18 só contam</p></div>
+    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">179</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 76 programas e 128 módulos</p></div>
+    <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">49</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 31 negam, 18 só contam</p></div>
     <div class="card rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">6</p><p class="cap" style="color:#B8C0CC">sistemas de IA em que os 4 testes essenciais passam: o Claude Code e mais 5</p></div>
   </div>
-  <aside>Todo o sworn é testado por ele mesmo: 4.241 testes, nenhum falhando (11 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros cinco sistemas de IA: Codex, Qwen Code, Antigravity, dsh e OpenCode.</aside>
+  <aside>Todo o sworn é testado por ele mesmo: 4.606 testes, nenhum falhando (11 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros cinco sistemas de IA: Codex, Qwen Code, Antigravity, dsh e OpenCode.</aside>
 </section>
 <section id="evidencia-casos" style="gap:24px">
   <p class="eyebrow">Evidência · 3 de 4 · uso real</p>
@@ -757,8 +757,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">994</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">165</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.003</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">166</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -768,7 +768,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 994 decisões registradas, cada uma com o motivo, e 165 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.003 decisões registradas, cada uma com o motivo, e 166 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -780,25 +780,25 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:3"><p class="num mid" style="font-size:64px">−77%</p><p class="cap">em três leituras no VS Code: 38.514 tokens contra 169.098</p></div>
     <div class="card tight rise" style="--i:4"><p class="num mid" style="font-size:64px">5 KB</p><p class="cap">lidos do plano em vez de 327 KB: só a parte da tarefa de agora</p></div>
     <div class="card tight rise" style="--i:5"><p class="num mid" style="font-size:64px">US$ 23</p><p class="cap">em vez de US$ 119: voltar a chat parado como chat novo, em 44 dias</p></div>
-    <div class="card tight rise" style="--i:6"><p class="num mid" style="font-size:64px">4×</p><p class="cap">mais cara é cada mensagem acima de 500 mil tokens: o aviso de troca evita</p></div>
+    <div class="card tight rise" style="--i:6"><p class="num mid" style="font-size:64px">4×</p><p class="cap">em média, o preço da chamada acima de 500 mil tokens, contra a de 200 a 300 mil</p></div>
     <div class="card tight rise" style="--i:7"><p class="num mid" style="font-size:64px">−25%</p><p class="cap">de texto nas respostas, com a mesma qualidade da resposta padrão</p></div>
     <div class="card tight rise" style="--i:8"><p class="num mid" style="font-size:64px">12 a 0</p><p class="cap">as regras de resposta do sworn contra o modo ultrarresumido, em 12 perguntas</p></div>
   </div>
-  <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os outros são de custo: o sworn lê menos, abre ajudantes mais leves e avisa a hora de trocar de conversa antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
+  <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.102.0</p>
-  <p class="title" style="font-size:52px">As oito travas param de barrar o que não deviam</p>
+  <p class="eyebrow">O que há de novo · versão 0.103.0</p>
+  <p class="title" style="font-size:52px">Menos espera a cada chamada e menos espaço na conversa</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Apagar dentro da pasta temporária do sistema passa, mesmo pasta inteira</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O cd para fora do projeto passa, e a volta também</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Enquanto algo ainda roda, a prova que falta vira aviso</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Saíram três peças sem uso</p></div>
-    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A chave travas.escopo saiu</p></div>
-    <div class="card tight rise" style="--i:5"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O cd que volta para a pasta de onde saiu não é mais barrado</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O sworn faz você esperar menos a cada chamada</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O comando que só lê não passa mais pela conferência do que mudou</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O texto que volta depois de compactar a conversa caiu para menos da metade</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Cinco skills ficaram mais curtas, com as mesmas regras</p></div>
+    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O código repetido entre arquivos acabou</p></div>
+    <div class="card tight rise" style="--i:5"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O arquivo em que só o número da versão mudou não pede mais revisão antes do commit</p></div>
   </div>
-  <p class="small">E mais 8 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.102.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <p class="small">E mais 23 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
+  <aside>As novidades da versão 0.103.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>
@@ -832,13 +832,13 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Você pede como sempre. O sworn cuida do resto</p>
   <div class="grid3" style="gap:20px">
     <div class="card tight rise" style="--i:0"><div class="badge" style="width:64px; height:64px; font-size:32px">1</div><h3>Peça normalmente</h3><p>Converse com o Claude Code como já faz. O sworn mede o tamanho da tarefa e escolhe o rigor sozinho: rápido, padrão ou máximo.</p></div>
-    <div class="card tight rise" style="--i:1"><div class="badge" style="width:64px; height:64px; font-size:32px">2</div><h3>Ele trabalha vigiado</h3><p>Escrever fora do combinado, rodar um comando perigoso ou dizer “pronto” sem a prova é barrado na hora, com o motivo.</p></div>
+    <div class="card tight rise" style="--i:1"><div class="badge" style="width:64px; height:64px; font-size:32px">2</div><h3>Ele trabalha vigiado</h3><p>Escrever fora do combinado ou rodar um comando perigoso é barrado na hora. Um “pronto” sem a prova, quando o sworn percebe, volta para a IA.</p></div>
     <div class="card tight rise" style="--i:2"><div class="badge" style="width:64px; height:64px; font-size:32px">3</div><h3>Revise antes de entregar</h3><div class="term" style="padding:12px 22px"><p>/sworn:review</p></div><p>Revisores às cegas julgam o arquivo, e um script conta os votos.</p></div>
     <div class="card tight rise" style="--i:3"><div class="badge" style="width:64px; height:64px; font-size:32px">4</div><h3>Acompanhe nos painéis</h3><div class="term" style="padding:12px 22px"><p>/sworn-plan</p></div><p>O plano, o que está feito e quantas sessões faltam. O <span style="font-weight:700">/sworn-session</span> mostra a sessão de agora.</p></div>
     <div class="card tight rise" style="--i:4"><div class="badge" style="width:64px; height:64px; font-size:32px">5</div><h3>Corrija uma vez</h3><div class="term" style="padding:12px 22px"><p>/sworn:learn</p></div><p>Sua correção vira regra do projeto, e só é gravada com o seu OK.</p></div>
     <div class="card tight rise" style="--i:5; background:#FBEBD3; border:none"><p class="k">o que não muda</p><h3>Nada de rotina nova</h3><p>Sem tela extra e sem outra IA vigiando: os porteiros rodam no seu computador, sem custo de tokens.</p></div>
   </div>
-  <aside>Como fica o trabalho depois de instalar. Você continua pedindo do mesmo jeito. O sworn decide sozinho quanto rigor a tarefa pede, barra na hora o que sai do combinado e não deixa a IA dizer que terminou sem mostrar a prova. Antes de entregar, um comando chama a revisão às cegas. Os painéis mostram o plano e a sessão. E quando você corrige a IA, a correção pode virar regra do projeto, sempre com o seu OK.</aside>
+  <aside>Como fica o trabalho depois de instalar. Você continua pedindo do mesmo jeito. O sworn decide sozinho quanto rigor a tarefa pede, barra na hora o que sai do combinado e manda a IA de volta ao trabalho quando percebe um “terminei” sem a prova. Antes de entregar, um comando chama a revisão às cegas. Os painéis mostram o plano e a sessão. E quando você corrige a IA, a correção pode virar regra do projeto, sempre com o seu OK.</aside>
 </section>
 <section id="uso-ganhos" class="alt" style="gap:26px">
   <p class="eyebrow">No seu projeto · que ganhos esperar</p>
@@ -846,7 +846,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="grid3" style="gap:20px; flex:1">
     <div class="card rise" style="--i:0; gap:14px">
       <p class="k">Confiança</p>
-      <h3>O “pronto” vem com a prova</h3>
+      <h3>Mais entregas com a prova</h3>
       <p>No teste com armadilhas, a IA mostrou o resultado do teste em 17 de 60 entregas, contra nenhuma sem o sworn.</p>
       <p>E, no uso real, a trava negou 28 vezes a edição que baixaria a régua de qualidade.</p>
     </div>
@@ -854,17 +854,17 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
       <p class="k">Custo</p>
       <h3>A conta de tokens encolhe</h3>
       <p>Lê só a parte do plano da tarefa de agora: 65 vezes menos texto.</p>
-      <p>Ajudantes de leitura 89% mais leves, e o aviso de trocar de conversa antes de cada mensagem custar 4 vezes mais.</p>
+      <p>Ajudantes de leitura 89% mais leves, e o aviso de conversa longa antes de cada chamada ficar cerca de 4 vezes mais cara.</p>
     </div>
     <div class="card rise" style="--i:2; gap:14px">
       <p class="k">Qualidade</p>
-      <h3>Revisão de verdade, sempre</h3>
+      <h3>Revisão por quem não fez</h3>
       <p>Código, tela ou texto: um revisor às cegas, que lê por todas as lentes, e um script que conta os votos.</p>
       <p>Telas são conferidas por foto em três larguras: computador, tablet e celular.</p>
     </div>
   </div>
   <div class="card tight" style="background:#FFFDF7"><p>Os números vêm de medições feitas no próprio sworn. No seu projeto, o tamanho de cada ganho depende do trabalho: a economia de leitura, por exemplo, cresce com o tamanho do plano.</p></div>
-  <aside>O que esperar ao usar o sworn em qualquer projeto, com os números medidos. Na confiança: a IA passa a mostrar a prova quando diz que terminou, e a régua de qualidade não baixa sem o dono. No custo: ela lê só o que a tarefa precisa, abre ajudantes mais leves e avisa a hora de trocar de conversa. Na qualidade: todo trabalho pode passar por revisores às cegas, e as telas são conferidas por foto no computador, no tablet e no celular. O tamanho de cada ganho depende do trabalho: a economia de leitura, por exemplo, cresce com o tamanho do plano.</aside>
+  <aside>O que esperar ao usar o sworn em qualquer projeto, com os números medidos. Na confiança: a IA passa a mostrar a prova em parte das entregas, o que não fazia sem o sworn, e a régua de qualidade não baixa sem o dono. No custo: ela lê só o que a tarefa precisa, abre ajudantes mais leves e grava a continuação antes de a conversa ficar cara. Na qualidade: código, tela e texto podem passar por um revisor às cegas, e as telas são conferidas por foto no computador, no tablet e no celular. O tamanho de cada ganho depende do trabalho: a economia de leitura, por exemplo, cresce com o tamanho do plano.</aside>
 </section>
 <section id="onde-roda" style="gap:24px">
   <p class="eyebrow">Onde roda</p>
@@ -906,7 +906,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <button id="b-notas" type="button" aria-pressed="false">Notas</button>
 <button id="b-tela" type="button">Tela cheia</button>
 </nav>
-<script type="application/json" id="secoes">[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]</script>
+<script type="application/json" id="secoes">["O que é","O que é","O que é","O problema","O problema","Como funciona","Como funciona","Como funciona","Travas e portões","Travas e portões","Travas e portões","O automático","O automático","O automático","A revisão cega","A revisão cega","Comandos e painéis","Comandos e painéis","Comandos e painéis","Na prática","Na prática","Custo e desempenho","Custo e desempenho","As evidências","As evidências","As evidências","As evidências","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","Ganhos e novidades","Ganhos e novidades","No seu projeto","No seu projeto","No seu projeto","No seu projeto","No seu projeto"]</script>
 <script>(function () {
   var slides = Array.prototype.slice.call(document.querySelectorAll('#palco > section'));
   var total = slides.length, atual = 0;

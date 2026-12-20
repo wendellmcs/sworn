@@ -19,8 +19,8 @@ node "<plugin>/scripts/instalar.js" --conferir <harness>
 ```
 
 O primeiro grava os ganchos onde o harness lê, cada um chamando a ponte, e um bloco no arquivo de instruções que o
-harness carrega sem aprovação (`AGENTS.md`, ou `QWEN.md` no Qwen). O bloco diz ao modelo: sem o "sworn - regras" na
-abertura da sessão, os ganchos estão desligados, e ele roda o `--conferir`. O `--conferir` diz quais eventos já
+harness carrega sem aprovação (`AGENTS.md`, ou `QWEN.md` no Qwen). O bloco diz ao modelo: sem nenhum texto
+"# sworn - " na abertura da sessão, os ganchos estão desligados, e ele roda o `--conferir`. O `--conferir` diz quais eventos já
 rodaram e o passo que falta; só sai com 0 depois de um gancho rodar. O `/sworn:init` detecta o harness, roda os dois
 e não declara pronto sem o `--conferir` verde.
 
@@ -64,7 +64,7 @@ O Qwen solta versão quase todo dia: versão mais nova que a da tabela não foi 
 | Contexto e cobrança do teste vermelho (pela transcrição) | sim [T] | sim [T] | sim [T] | sim, com zstd no Node [T] | sim, com `node:sqlite` [T] |
 | Catraca (nega a edição que baixa um piso, como a cobertura mínima) | sim [T] | sim [T] | sim [T] | sim [T] | sim [T] |
 | Skill carregada (o manual que o arquivo AAA pede, a rota da tarefa e o uso na auditoria; sem marca: provado só no teste de unidade, com o evento gravado de cada harness, ainda sem a prova ao vivo) | lendo o `SKILL.md` pelo shell (o Codex não tem ferramenta de leitura) | lendo o `SKILL.md` | lendo o `SKILL.md` | lendo o `SKILL.md` | lendo o `SKILL.md` |
-| Portão do handoff (devolve o turno quando o modelo gravou o arquivo de continuação, mas não colou na resposta o texto que abre o chat seguinte) | sim [T] | sim [T] | sim [T] | sim [T] | 1.x: só com o servidor vivo [T]; 2.x: no mesmo fim de turno do fecho, também no `run` sozinho |
+| Portão do handoff (devolve o turno quando o modelo gravou o arquivo de continuação, mas não colou na resposta o prompt que retoma o trabalho) | sim [T] | sim [T] | sim [T] | sim [T] | 1.x: só com o servidor vivo [T]; 2.x: no mesmo fim de turno do fecho, também no `run` sozinho |
 | Pergunta ao dono em 3 opções | só no modo Plan [T] | só com interface [T] | a ponte lê a resposta da transcrição [T] | só no perfil `web` [T] | só com interface [T] |
 | Subagentes do `/sworn:review`, com o veredito gravado pelo gancho | `spawn_agent`, no app-server [T] e na TUI | `agent` [T] | veredito pelo `send_message` [T] | veredito pelo `send_message` [T] | `task` [T]; na 2.x, `subagent`, com o veredito lido do resultado que chega depois (`<background-result>`) [T] |
 | Portão por papel (o subagente só usa o `tools:` do papel) | sim [T] | sim, pela ponte e pela lista nativa do papel [T] | o papel não tem nome | o papel não tem nome | sim, pela ponte e pela lista nativa do papel [T] |
@@ -142,11 +142,10 @@ Os limites, um a um:
     máximo três vezes; depois a edição passa, para a sessão não travar. Editar pelo shell não é cobrado.
   - O handoff em si não pede nada do usuário. Só duas ações continuam com ele, nos itens abaixo: no `dsh`, reenviar
     a mensagem segurada depois de uma pausa, como sempre; e, se quiser, recomeçar com a conversa vazia.
-  - Teste de ponta a ponta (rodar o harness de verdade até compactar, reler o handoff e seguir o trabalho): passou no
-    Codex, no Qwen Code e no agy, com um modelo em cada; no OpenCode o ciclo rodou inteiro (gravar, compactar e
-    reler, seis vezes), mas o teste acabou antes do fim do trabalho; no `dsh`, ainda não. Na tabela, [L] marca o que
-    está na documentação do harness; agy e `dsh` ficam sem marca, porque o caminho deles é só do sworn (nenhum
-    evento de compactação conhecido).
+  - Teste de ponta a ponta (rodar o harness de verdade até compactar, reler o handoff e seguir o trabalho): passou nos
+    cinco: Codex, Qwen Code, agy, OpenCode e `dsh`, com um modelo em cada. No OpenCode e no `dsh` o trabalho chegou
+    ao fim depois de três compactações. Na tabela, [L] marca o que está na documentação do harness; agy e `dsh` ficam
+    sem marca, porque o caminho deles é só do sworn (nenhum evento de compactação conhecido).
   - Codex, Qwen e OpenCode avisam a compactação ao sworn, e a ordem (reler ou gravar primeiro) vai junto desse
     aviso; no OpenCode, ela entra no resumo que a compactação escreve. No Codex, o instalador do sworn grava no
     `.codex/config.toml` do projeto o tamanho de conversa em que o Codex compacta, um pouco acima do tamanho em que

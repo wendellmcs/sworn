@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'autorizar-paralelo.js');
 const REGRA = 'Workflow(sworn:parallel)';
@@ -16,7 +16,7 @@ function comDir(fn) {
   try { fn(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 function rodar(dir, ...args) {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8' });
+  const r = comum.nodeSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8' });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch (e) { json = null; }
   return { status: r.status, stdout: r.stdout, json };
@@ -155,7 +155,7 @@ test('autorizar: .git na pasta pessoal (dotfiles) nao vira raiz do projeto (conf
     fs.mkdirSync(path.join(casa, '.git'));
     const proj = path.join(casa, 'projetos', 'novo');
     fs.mkdirSync(proj, { recursive: true });
-    const r = spawnSync(process.execPath, [SCRIPT], { cwd: proj, encoding: 'utf8',
+    const r = comum.nodeSync(process.execPath, [SCRIPT], { cwd: proj, encoding: 'utf8',
       env: Object.assign({}, process.env, { HOME: casa, USERPROFILE: casa }) });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     assert.ok(!fs.existsSync(path.join(casa, '.claude')), 'gravou na pasta pessoal');
@@ -182,7 +182,7 @@ test('A2-22: a escrita que falha no meio deixa o settings.local.json do dono int
       '  return original.call(fs, alvo, dados, ...resto);',
       '};'
     ].join('\n'));
-    const r = spawnSync(process.execPath, ['-r', preload, SCRIPT], { cwd: dir, encoding: 'utf8' });
+    const r = comum.nodeSync(process.execPath, ['-r', preload, SCRIPT], { cwd: dir, encoding: 'utf8' });
     assert.strictEqual(r.status, 1, r.stdout + r.stderr);
     let json = null;
     try { json = JSON.parse(r.stdout); } catch (e) { json = null; }

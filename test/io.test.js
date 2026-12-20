@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 // T2 (D623): sem cwd na entrada a abertura usa a pasta do processo. Na do repositorio ela subia ate o projeto real
@@ -13,7 +13,7 @@ const VAZIA = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-io-'));
 test.after(() => fs.rmSync(VAZIA, { recursive: true, force: true }));
 
 function rodar(script, entrada) {
-  return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
     cwd: VAZIA,
     input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada),
     encoding: 'utf8',
@@ -22,7 +22,7 @@ function rodar(script, entrada) {
 }
 
 function rodarArquivo(caminhoRelativo, entrada) {
-  return spawnSync(process.execPath, [path.join(RAIZ, caminhoRelativo)], {
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, caminhoRelativo)], {
     input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada),
     encoding: 'utf8'
   });
@@ -64,7 +64,7 @@ test('A5-29: blindar poe no stderr a causa de qualquer valor lancado, com quebra
   for (const [lancado, causa] of [["'texto solto'", 'texto solto'], ['null', 'null'],
     ["new Error('de proposito')", 'Error: de proposito'],
     ['Object.create(null)', semTexto(path.join(__dirname, '..', 'scripts', 'lib', 'texto.js'))]]) {
-    const r = spawnSync(process.execPath, ['-e', 'require(' + JSON.stringify(io) + ').blindar(() => { throw ' +
+    const r = comum.nodeSync(process.execPath, ['-e', 'require(' + JSON.stringify(io) + ').blindar(() => { throw ' +
       lancado + '; });'], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stderr, 'sworn: portao falhou e liberou por seguranca: ' + causa + '\n', lancado);
@@ -77,7 +77,7 @@ test('A5-63: com o texto.js quebrado, um Error comum sai pela reserva, que apont
   try {
     fs.copyFileSync(path.join(RAIZ, 'scripts', 'lib', 'io.js'), path.join(dir, 'io.js'));
     fs.writeFileSync(path.join(dir, 'texto.js'), "throw new Error('texto.js quebrado');\n");
-    const r = spawnSync(process.execPath, ['-e', 'require(' + JSON.stringify(path.join(dir, 'io.js')) +
+    const r = comum.nodeSync(process.execPath, ['-e', 'require(' + JSON.stringify(path.join(dir, 'io.js')) +
       ").blindar(() => { throw new Error('de proposito'); });"], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stderr, 'sworn: portao falhou e liberou por seguranca: ' +

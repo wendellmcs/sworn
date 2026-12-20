@@ -278,7 +278,7 @@ test('portao-destrutivo: nega rm -rf e libera npm test', () => {
   try {
     const chamar = (comando) => {
       // por processo de proposito: e o teste do processo real que os comentarios do chamarPortaoDestrutivo e do s24 citam
-      const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-destrutivo.js')], {
+      const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-destrutivo.js')], {
         input: JSON.stringify({ session_id: 's1', cwd: tmp, tool_name: 'Bash', tool_input: { command: comando } }),
         encoding: 'utf8',
         env: Object.assign({}, process.env, { SWORN_TMP: tmp })
@@ -3391,6 +3391,16 @@ test('D785/2.4: portao-destrutivo deixa apagar arquivo nomeado no escopo e barra
       assert.match(t, /siga por outro caminho/, c + ': ' + t);
       assert.ok(!/3 opcoes|peca ao dono/.test(t), c + ': ' + t);
     }
+    // D1011 (T3 do Codex, 3 de 3 rodadas): com um arquivo so fora do escopo, o aviso diz qual; sem isso o modelo
+    // desistia tambem dos que passam
+    const misto = chamar('rm -f src/a.js fora.txt src/vendor/v.js');
+    assert.match(misto, /fora do escopo ou dos permitidos: fora\.txt, src\/vendor\/v\.js \(sem eles, o resto passa\)/, misto);
+    assert.match(chamar('rm -f src/a.js f1 f2 f3 f4 f5 f6 f7'), /permitidos: f1, f2, f3, f4, f5 e mais 2 \(sem eles/);
+    assert.match(chamar('rm -f src/a.js f1'), /permitidos: f1 \(sem ele, o resto passa\)/);
+    assert.doesNotMatch(chamar('rm -f fora.txt'), /o resto passa/, 'so o recusado: nao ha resto');
+    assert.doesNotMatch(chamar('rm -f fora.txt notas/n.md'), /o resto passa/, 'todos recusados: nao ha resto');
+    // a forma que o aviso ensina passa de fato em cada shell: a lista com virgula do PowerShell nao se le
+    assert.match(misto, /sozinho no comando, sem `;`, `\|` nem `&&`: rm -f a\.txt b\.txt no bash; no PowerShell, um arquivo por comando/);
     const absoluto = path.join(dir, 'src', 'a.js').replace(/\\/g, '/');
     assert.strictEqual(chamar('rm -f ' + absoluto), 'passa', 'absoluto dentro');
     // o nome escrito difere do real: ponto/espaco no fim (Windows) e o nome curto 8.3 seguem barrados pelo nome real
@@ -3559,7 +3569,7 @@ test('F5b: o apagar simples cuja conferencia quebra, com escopo declarado, e neg
     fs.writeFileSync(gancho, 'const d = require(' + JSON.stringify(path.join(RAIZ, 'scripts', 'lib', 'destrutivo.js')) +
       ');\nd.arquivosNomeados = function () { throw new Error("quebrou de proposito"); };\n');
     const chamar = (comando) => {
-      const r = spawnSync(process.execPath, ['--require', gancho, path.join(RAIZ, 'scripts', 'portao-destrutivo.js')], {
+      const r = comum.nodeSync(process.execPath, ['--require', gancho, path.join(RAIZ, 'scripts', 'portao-destrutivo.js')], {
         input: JSON.stringify({ session_id: 'sf5b', cwd: dir, tool_name: 'Bash', tool_input: { command: comando } }),
         encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_TMP: tmp })
       });

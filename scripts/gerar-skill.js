@@ -3,40 +3,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const molde = require('./lib/molde.js');
-const config = require('./lib/config.js');
-const texto = require('./lib/texto.js');
-const flags = require('./lib/flags.js');
-
-const USO = 'uso: gerar-skill.js [--fatias] [--respostas <arquivo.json>] [--gravar]\n';
-const FLAGS_DO_USO = ['--respostas', '--gravar', '--fatias'];
-
-// A4-gsk-1 (pedido 12), borda: flag sem valor (ultima da linha, vazia ou seguida de outra flag do USO) caia calada no
-// "sem respostas". O molde e o arg() do preparar-revisao.js.
-function arg(nome) {
-  return flags.valor(process.argv, '--' + nome, FLAGS_DO_USO, function (msg) {
-    process.stdout.write('ERRO: ' + msg + '\n' + USO);
-    process.exit(1);
-  });
-}
+const gerador = require('./lib/gerador.js').criar(process.exit);
 
 const cwd = process.cwd();
-const arquivoRespostas = arg('respostas');
+const arquivoRespostas = gerador.arquivoDeRespostas('gerar-skill.js');
 const gravar = process.argv.indexOf('--gravar') !== -1;
 
-const projeto = config.carregarProjeto(cwd);
-if (!projeto) {
-  process.stdout.write('ERRO: rode /sworn:init primeiro; nao achei .claude/sworn/projeto.json\n');
-  process.exit(1);
-}
+const projeto = gerador.projetoOuSai(cwd);
+const valores = gerador.respostasOuSai(arquivoRespostas);
 
-let valores = {};
-if (arquivoRespostas) {
-  const lidas = molde.lerRespostas(arquivoRespostas);
-  if (!lidas.ok) { process.stdout.write('ERRO: ' + lidas.erro + '\n'); process.exit(1); }
-  valores = lidas.valores;
-}
-
-const moldeTexto = fs.readFileSync(path.join(__dirname, '..', 'modelos', 'skill-projeto.md'), 'utf8');
+const moldeTexto = gerador.lerMolde('skill-projeto.md');
 
 if (process.argv.indexOf('--fatias') !== -1) {
   const pedidas = molde.slots(moldeTexto).filter(function (s) { return s.tipo === 'texto'; });
@@ -105,19 +81,7 @@ if (fs.existsSync(alvo)) {
   process.exit(1);
 }
 
-// A4-gsk-2 (pedido 12), estados: mkdir e write sem try saiam em excecao crua, sem GRAVADA nem ERRO.
-// A4-gsk-3 (R2): 'wx' fecha a janela entre o existsSync e o write - a skill que aparece nela sai EEXIST, sem
-// ser sobrescrita.
-try {
-  fs.mkdirSync(path.dirname(alvo), { recursive: true });
-  fs.writeFileSync(alvo, cheio, { encoding: 'utf8', flag: 'wx' });
-} catch (e) {
-  process.stdout.write('ERRO: nao consegui gravar ' + alvo + ' (' + texto.causaDoErro(e) + ').\n');
-  // A4-121 (a mesma frase do gerar-agents-md.js): o passo diz qual pasta
-  process.stdout.write('Nada foi gravado: resolva a causa entre parenteses, na pasta ' + path.dirname(alvo) +
-    ' ou numa acima dela, e rode de novo.\n');
-  process.exit(1);
-}
+gerador.gravarOuSai(alvo, cheio);
 process.stdout.write('GRAVADA em ' + alvo + '\n');
 // A4-11/A4-123: sem a regencia errada do "enxerga-la"
 process.stdout.write('Rode /reload-plugins ou reabra a sessao para o Claude Code carregar a skill nova.\n');

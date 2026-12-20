@@ -5,28 +5,24 @@ description: Searches for public projects similar to yours and returns a card pe
 
 # `/sworn:radar` — what similar projects bring to this project
 
-The radar looks for public projects **similar to what you are building** (or to the theme of the
-request you just made), understands each one from what is public and crosses it with your project: what
-is worth bringing in, **how it fits** and **how it ends up better than the original**. It only reads and proposes. What you
-choose goes in like any task — red test first, the minimum of code, blind review —, and only
-with your yes.
+The radar looks for public projects **similar to what you are building** (or to the theme of the request you just
+made) and crosses each one with your project: what is worth bringing in, **how it fits** and **how it ends up better
+than the original**. It only reads and proposes: what you choose goes in like any task, only with your yes.
 
 The list of the projects **trending this week** on GitHub belongs to the plugin **maintainer** (the repository of
-sworn itself), to improve sworn: in your project, the list is the search by theme.
-
-The card has the same form as that of `/sworn:reference` (each finding with origin, grade and who acted, and
-what was left unknown), plus the table of candidates.
+sworn itself); in your project, the list is the search by theme.
 
 Everything in the chat, in the user's language.
 
 ## Step 1 — the mode and the project
 
-1. **Maintainer mode** — at the root of the plugin's own repository (`.claude-plugin/plugin.json` with
+1. **Maintainer mode** (the plugin's maintainer) — at the root of the plugin's own repository (`.claude-plugin/plugin.json` with
    `"name": "sworn"`). A cloud routine writes the week's card every Monday, and the scheduled
    task brings it to `~/.claude/sworn/vigia/radar/novidades.md`. Read that file: the 1st line is
    `semana: AAAA-MM-DD`. Check it with the script of Step 5 and go to Step 6. File missing, without the
    `semana:` line or 7 days old or more: tell the owner and offer to run the search here
-   (Steps 2 to 5), crossing with the plugin itself.
+   (Steps 2 to 5), crossing with the plugin itself. In this mode, read
+   [`references/mantenedor.md`](references/mantenedor.md) with the `Read` tool first; in user mode, never.
 2. **User mode** — in any other project. What the project is comes from `projeto.json` (type,
    canonical sources, what the project does) and from the README; say in one line what you understood. Without
    `projeto.json`, the radar runs with the README. Without either, ask the owner what the project
@@ -35,32 +31,20 @@ Everything in the chat, in the user's language.
    similar to the theme. When the radar comes from the hook's offer (the owner just asked for an improvement
    or a new feature), the theme is that of the request; when they call the command directly, it is what the project
    does. Say the theme in one line. The search is by WebSearch (`site:github.com <theme>`) or by the GitHub
-   search, `https://github.com/search?q=<theme>&type=repositories`, read by WebFetch. The rules
-   are the usual ones: what didn't open becomes "não consegui ler"; an already studied repository appears, but is not
-   deepened again; the license rules what can be brought in; the radar clones only to read (Step 3). If the owner passes their own
-   list of repositories, only it is read, with the same rules. The list of the week trending is
-   only for maintainer mode (Step 2).
+   search, `https://github.com/search?q=<theme>&type=repositories`, read by WebFetch. If the owner passes their own
+   list of repositories, only it is read. The rules of Steps 2 and 3 hold for any list: what didn't open,
+   what was already studied, the license, and that the radar clones only to read.
 
 ## Step 2 — the list: the week (maintainer) or the search by theme (user)
 
-**Maintainer mode** (without the novelties card of Step 1.1, or with an old one): the trending is valid **only
-for the maintainer**.
+**Maintainer mode** (without the novelties card of Step 1.1, or with an old one): `https://github.com/trending?since=weekly`,
+as the maintainer reference says. The trending is valid **only for the maintainer**.
 
-1. Read `https://github.com/trending?since=weekly` by WebFetch, asking for the literal and complete list,
-   in the order of the page (`dono/repo`, total stars, stars this week), and note the time of the
-   reading. Count how many came.
-2. Page that doesn't open, returns an error or comes empty: write "não consegui ler: trending — <reason>" and
-   stop the search; never "nothing new" for a source that failed. Then tell the maintainer the next step: run the
-   radar again later, or pass their own list of repositories, which is read with the same rules.
-
-**User mode**: the step is the search by theme.
-
-1. Search by WebSearch (`site:github.com <theme>`) or read `https://github.com/search?q=<theme>&type=repositories`
-   by WebFetch, asking for the literal list (`dono/repo`, description, total stars), and note the time of the
-   reading. Keep up to 10 public repositories similar to the theme, without repeating the project itself,
-   and count how many came. Owner's own list: only it.
-2. Search that doesn't open, returns an error or comes empty: write "não consegui ler: busca por tema — <reason>"
-   and stop the search; never "nothing similar" for a source that failed.
+**User mode**: the step is the search by theme, with the sources of Step 1.3. Ask for the literal list (`dono/repo`,
+description, total stars) and note the time of the reading. Keep up to 10, without repeating the project itself, and
+count how many came. A search that doesn't open, returns an error or comes empty: write
+"não consegui ler: busca por tema — <reason>", stop the search and say the next step: run it again later, or pass your own
+list of repositories. In both modes, never "nothing new" or "nothing similar" for a source that failed.
 
 **In both modes**, what was already studied appears, but is not deepened again. Already studied is a repository
 that has a line in `.claude/sworn/radar/estudados.md` (`dono/repo | AAAA-MM-DD | <veredito>`), a card
@@ -92,9 +76,9 @@ agent you call.
    `completa`: `40 de 40`) and which were left out; the script refuses the card without it. When the clone fails
    (below), the layer is `desconhecida` and says why. A piece that was not read is never `descartar` nor "we already have
    it": it goes to `Não li:`. Read them from a study copy: `node "${CLAUDE_PLUGIN_ROOT}/scripts/pastas.js" --estudar https://github.com/<dono>/<repo>`
-   clones a shallow copy into a new folder of the system temp and returns the folder and the commit read; search the
-   whole base there (grep, Read), cite `arquivo:linha` of that commit, and never run anything from it: third-party
-   code doesn't run here, and sworn's lock 5 refuses installing, building, testing or calling a script of the copy.
+   clones a shallow copy into a new temporary folder and returns the folder and the commit read; search the whole base
+   there (grep, Read), cite `arquivo:linha` of that commit, and never run anything from it: sworn's lock 5 refuses
+   installing, building, testing or calling a script of the copy.
    sworn deletes the copy at the end of the session. You clone, before dispatching (Step 3.3), and pass each reader
    agent the folder; the reader only reads it. A clone that fails (private repository, network, timeout): read that
    repository from the public page, and the `Não li:` line says the clone failed, why, and that the whole base was
@@ -109,18 +93,8 @@ agent you call.
 code. Open and compatible license: code only with attribution, and only if it is less code than
 rewriting.
 
-**When the radar runs in maintainer mode (Step 1), sworn makes its own version and never takes a
-dependency** (owner's decision). The license rule above still holds, and this one is stricter: whatever the
-license, an adopted candidate is rewritten inside the plugin, with the gaps the study found closed — no code copied, and no package,
-binary or backend of the third party that sworn installs or calls. What the user already runs (Node, git, their
-browser) is the environment, not a dependency. The third-party product is installed only to test it
-against sworn's version, with the owner's yes, in a temporary folder outside the repository, and removed
-afterwards. `test/sem-terceiros.test.js`
-fails when the plugin imports a third-party module or `package.json` declares a dependency: remove the import or
-the dependency, and rewrite what it did inside the plugin. Each adopted idea gets a row in `ORIGENS.md`, at the
-repository root (the source, what came, the file that carries it, its trigger and the mark), and the file's origin
-comment cites that mark; `test/origens.test.js` fails when a listed file is gone or when none of the row's files
-still carries its mark.
+**In maintainer mode, sworn makes its own version and never takes a dependency** (owner's decision), whatever the
+license: the rule, the two tests that guard it and the row in `ORIGENS.md` are in the maintainer reference.
 
 ## Step 4 — the interview (user mode)
 
@@ -131,11 +105,9 @@ once, through `AskUserQuestion`, each with 3 options and the recommended one fir
 2. **What for?** — which part of the project would gain from it.
 3. **What weighs most?** — cost, time, risk or quality.
 
-Example: a customer-service project that generates phone menu audio (IVR) and, this week, an open
-project that generates and clones voice (`debpalash/VoiceStudio`). The interview confirms whether audio is part of the
-work and what weighs most; the answer decides how it fits (the idea, a separate service or nothing) and
-how it improves (what the project already has and the original doesn't). A copyleft license applies here too: only the
-idea.
+Example: a customer-service project that generates phone menu audio (IVR) and an open project that generates and clones
+voice (`debpalash/VoiceStudio`). The interview confirms whether audio is part of the work and what weighs most; the
+answer decides how it fits (the idea, a separate service or nothing).
 
 No answer, or "I don't know": the verdict stays `inspiração` — never `adotar`. Maintainer mode doesn't
 interview: the owner chooses in Step 6.
@@ -220,14 +192,13 @@ Não li: <what the triage and deepening left out, and the sources that failed>.
 - **Descartar** may leave alcance, gatilho and "como melhora" empty, never the reason: "como entra" says why it does not
   go in (`não entra: <motivo>`), or the equivalente cites the `arquivo:linha` the project already has.
 
-- **Cobertura, achados, o que ficou sem saber and `Não li:`** follow the rules of `/sworn:reference`: each layer
-  read says if it was `completa` (the last cell may stay empty), `parcial` (it says what was read) or `desconhecida`
-  (it says why it could not be measured), a `resolvido` question
-  cites its evidence, what
-  was read is `observado`, the lesson is `inferido` with the origin in the findings it came from, a source that
-  didn't open becomes a `bloqueado` question. "I didn't find it" only holds for what was read.
+- **Cobertura, achados, o que ficou sem saber and `Não li:`**: the rules of `/sworn:reference`. A layer is `completa`
+  (the last cell may stay empty), `parcial` (it says what was read) or `desconhecida` (it says why). What was read is
+  `observado`; the lesson is `inferido`, with the origin in the findings it came from; a `resolvido` question cites its
+  evidence; a source that didn't open becomes a `bloqueado` question. "I didn't find it" only holds for what was read.
 
-Once the card is written (or, in maintainer mode, the one that arrived), check:
+Once the card is written, check it (in maintainer mode, the one that arrived: the same command with the path of
+`novidades.md` from Step 1.1):
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/referencia.js" .claude/sworn/radar/<AAAA-MM-DD>.md --tipo radar
 
@@ -240,24 +211,17 @@ choose goes in through Step 6.
 ## Step 6 — the close-out
 
 Show the candidates from highest value to lowest, one line each (repo, verdict, how it fits), and
-ask through `AskUserQuestion`:
+ask through `AskUserQuestion` (with every candidate in `descartar` there is nothing to take: leave option 1 out and
+recommend option 2):
 
 1. **Take the best candidate (recommended)** — "I assemble the proposal for `<repo>` and it becomes a task."
 2. **Keep the card without applying** — "The card stays; nothing changes in the project."
 3. **Deepen another** — "I read one from the triage that was left out in depth." Go back to Step 3 with it.
 
-**In maintainer mode, record the triage once the owner has chosen option 1 or 2** (option 3 goes back to Step 3, and
-the mark waits for the next pass through this step). Until the mark, the session opening repeats, once a day, that the
-week's card arrived and was not triaged. Run, with the `semana:` of the card on disk:
+**In maintainer mode, once the owner has chosen option 1 or 2, record the triage** (the fields and the exit codes are in
+the maintainer reference):
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/vigia-triar.js" --radar --semana <AAAA-MM-DD> --como "<opção N: repo or nada a adotar; D### if a decision was recorded>"
-
-The `--como` is one line in the owner's language: the option number, the repo taken (or "nada a adotar") and the
-decision number when there is one, e.g. `opção 2: nada a adotar` or `opção 1: dono/repo, D###`. Exit 0 means the
-mark is written. Exit 1 says why nothing was written (no card, a week that is not the card's on disk, a `--como`
-without letters): fix what it names and run once more; a second exit 1, or "no card", stops here: tell the owner the
-reason and that the reminder goes on. Exit 2 is a command typed wrong: fix the command. This step marks only the
-radar card; the vigia's weekly news is triaged on its own, when the owner reads it (`--vigia` with that news's week).
 
 Once a candidate is chosen, **study it through `/sworn:reference` before the proposal** — only it, not the
 others on the card: its layers (what is seen, texts with `arquivo:linha` of the commit read) give the

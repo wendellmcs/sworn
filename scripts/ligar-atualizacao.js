@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const textoLib = require('./lib/texto.js');
+const { apagarArquivo } = require('./lib/caminho.js');
 const { ehObjeto } = textoLib;
 
 /**
@@ -196,17 +197,22 @@ let tempMeu = false;
 try {
   // a pasta do destino: a pastaConfig, ou a do arquivo apontado pelo link quebrado, que pode ainda nao existir
   fs.mkdirSync(path.dirname(destino), { recursive: true });
+  // D1006: o arquivo novo nasce com a permissao do que ele troca: o settings.json pode guardar segredo nas variaveis
+  let modo;
+  try { modo = fs.statSync(destino).mode & 0o777; } catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
   // wx: um temporario com esse nome que ja exista nao e deste comando, e nem se escreve nele nem se apaga
-  fs.writeFileSync(temp, JSON.stringify(settings, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
+  fs.writeFileSync(temp, JSON.stringify(settings, null, 2) + '\n', { encoding: 'utf8', flag: 'wx', mode: modo });
   tempMeu = true;
+  if (modo !== undefined) fs.chmodSync(temp, modo); // o umask tira permissao na criacao
   fs.renameSync(temp, destino);
 } catch (e) {
   if (!tempMeu && e && e.code === 'EEXIST' && e.path === temp) {
     recusarSemOPlugin('ja existe o ' + temp + ', que nao e deste comando',
       'confira se outro programa esta gravando o settings.json; se nao, apague esse arquivo e rode de novo');
   }
-  try { fs.rmSync(temp, { force: true }); } catch (e2) { /* ja foi */ }
-  recusarSemOPlugin('nao consegui gravar o ' + destino + ': ' + textoLib.causaDoErro(e));
+  let sobrou = '';
+  try { apagarArquivo(temp); } catch (e2) { if (fs.existsSync(temp)) sobrou = '; sobrou o ' + temp + ': apague-o'; }
+  recusarSemOPlugin('nao consegui gravar o ' + destino + ': ' + textoLib.causaDoErro(e) + sobrou);
 }
 process.stdout.write('LIGADA em ' + alvo + ': extraKnownMarketplaces.' + MARKETPLACE + '.autoUpdate = true.\n');
 process.stdout.write('Vale a partir da proxima sessao; a versao nova chega alguns minutos depois de a sessao abrir.\n');

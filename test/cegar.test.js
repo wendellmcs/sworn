@@ -588,7 +588,7 @@ function rodarComGancho(cwd, rel, ganchoSrc, extras) {
   try {
     const gancho = path.join(pasta, 'gancho.js');
     fs.writeFileSync(gancho, ganchoSrc, 'utf8');
-    return spawnSync(process.execPath, ['--require', gancho, CLI, '--arquivo', rel, '--semente', 'fixa'].concat(extras || []), {
+    return comum.nodeSync(process.execPath, ['--require', gancho, CLI, '--arquivo', rel, '--semente', 'fixa'].concat(extras || []), {
       cwd: cwd, encoding: 'utf8', shell: false
     });
   } finally { fs.rmSync(pasta, { recursive: true, force: true }); }
@@ -678,7 +678,7 @@ test('0.3.2/item 10: flag sem valor, ou seguida de outra flag, e ERRO de uso que
       { args: ['--semente', '--arquivo', 'raiz.txt'], flag: '--semente' }
     ];
     for (const c of casos) {
-      const r = spawnSync(process.execPath, [CLI].concat(c.args), { cwd: dir, encoding: 'utf8', shell: false });
+      const r = comum.nodeSync(process.execPath, [CLI].concat(c.args), { cwd: dir, encoding: 'utf8', shell: false });
       const quem = c.args.join(' ');
       assert.strictEqual(r.status, 1, quem + ' => ' + r.stdout + r.stderr);
       assert.strictEqual(r.stderr, '', quem + ': sem stack trace: ' + r.stderr);
@@ -1685,7 +1685,7 @@ test('0.3.3/item 14: valor vazio (--semente "" ou --arquivo "") e valor que falt
       { args: ['--arquivo', ''], flag: '--arquivo' }
     ];
     for (const c of casos) {
-      const r = spawnSync(process.execPath, [CLI].concat(c.args), { cwd: dir, encoding: 'utf8', shell: false });
+      const r = comum.nodeSync(process.execPath, [CLI].concat(c.args), { cwd: dir, encoding: 'utf8', shell: false });
       const quem = JSON.stringify(c.args);
       assert.strictEqual(r.status, 1, quem + ' => ' + r.stdout + r.stderr);
       assert.strictEqual(r.stderr, '', quem + ': sem stack trace: ' + r.stderr);
@@ -1721,7 +1721,7 @@ test('0.3.3/item 16: fora de um repositorio git a mensagem diz o que fazer', () 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-sem-git-'));
   try {
     fs.writeFileSync(path.join(dir, 'raiz.txt'), 'sem repositorio\n', 'utf8');
-    const r = spawnSync(process.execPath, [CLI, '--arquivo', 'raiz.txt', '--semente', 'fixa'], {
+    const r = comum.nodeSync(process.execPath, [CLI, '--arquivo', 'raiz.txt', '--semente', 'fixa'], {
       cwd: dir, encoding: 'utf8', shell: false, env: Object.assign({}, process.env, { GIT_CEILING_DIRECTORIES: os.tmpdir() })
     });
     assert.strictEqual(r.stderr, '', r.stderr);
@@ -2214,7 +2214,7 @@ test('D485: arquivo novo, de estilo ou igual ao HEAD vai a completa, com as lent
     spawnSync('git', ['add', 'tira.js'], { cwd: dir });
     spawnSync('git', ['commit', '-qm', 'tira'], { cwd: dir });
     fs.writeFileSync(path.join(dir, 'tira.js'), 'const a = 1;\nconst t = null;\nconst b = 2;\n', 'utf8');
-    const t = spawnSync(process.execPath, [CLI, '--arquivo', 'tira.js', '--completa', '--semente', 'fixa'],
+    const t = comum.nodeSync(process.execPath, [CLI, '--arquivo', 'tira.js', '--completa', '--semente', 'fixa'],
       { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(t.status, 0, t.stdout + t.stderr);
     assert.deepStrictEqual(JSON.parse(t.stdout).lentes, TODAS_DE_LOGICA.filter((l) => l !== 'enxuto'),
@@ -2331,7 +2331,7 @@ test('L3 A3-04: --completa entrega o arquivo inteiro na faixa completa; o mapa.j
     assert.strictEqual(s.faixa, 'uma');
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(path.dirname(s.a), 'mapa.json'), 'utf8')).faixa, 'uma');
     votarNaUltima(path.join(baseDeRevisao(dir), 'logica.js'));
-    r = spawnSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--completa', '--semente', 'fixa'],
+    r = comum.nodeSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--completa', '--semente', 'fixa'],
       { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     s = JSON.parse(r.stdout);
@@ -2344,7 +2344,7 @@ test('L3 A3-04: --completa entrega o arquivo inteiro na faixa completa; o mapa.j
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(path.dirname(s.a), 'mapa.json'), 'utf8')).faixa, 'completa');
     assert.match(s.aviso, /--completa/);
     // --completa como valor de outra flag segue erro de uso
-    r = spawnSync(process.execPath, [CLI, '--arquivo', '--completa'], { cwd: dir, encoding: 'utf8', shell: false });
+    r = comum.nodeSync(process.execPath, [CLI, '--arquivo', '--completa'], { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 1, r.stdout);
     assert.match(r.stdout, /--arquivo pede um valor/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -2357,7 +2357,7 @@ test('B2: --degradado grava o motivo no mapa.json e na saida; sem valor e erro d
   try {
     const js = fs.readFileSync(path.join(dir, 'logica.js'), 'utf8');
     fs.writeFileSync(path.join(dir, 'logica.js'), trocar(js, 1, 99), 'utf8');
-    let r = spawnSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--degradado', 'sem navegador', '--semente', 'f'],
+    let r = comum.nodeSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--degradado', 'sem navegador', '--semente', 'f'],
       { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const s = JSON.parse(r.stdout);
@@ -2365,14 +2365,14 @@ test('B2: --degradado grava o motivo no mapa.json e na saida; sem valor e erro d
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(path.dirname(s.a), 'mapa.json'), 'utf8')).degradado,
       'sem navegador');
     assert.match(s.aviso, /DEGRADADO: sem navegador/);
-    r = spawnSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--degradado'], { cwd: dir, encoding: 'utf8', shell: false });
+    r = comum.nodeSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--degradado'], { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 1, r.stdout);
     assert.match(r.stdout, /--degradado pede um valor/);
-    r = spawnSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--degradado', '   '], { cwd: dir, encoding: 'utf8', shell: false });
+    r = comum.nodeSync(process.execPath, [CLI, '--arquivo', 'logica.js', '--degradado', '   '], { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 1, r.stdout);
     // A4-71: so espaco e valor que falta, pela regra da lib/flags.js, como em toda flag
     assert.match(r.stdout, /--degradado pede um valor/, 'so espaco nao e motivo');
-    r = spawnSync(process.execPath, [CLI, '--arquivo', '--degradado', 'x'], { cwd: dir, encoding: 'utf8', shell: false });
+    r = comum.nodeSync(process.execPath, [CLI, '--arquivo', '--degradado', 'x'], { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 1, r.stdout);
     assert.match(r.stdout, /--arquivo pede um valor/, '--degradado nao vira o arquivo');
     // sem a flag, nada no mapa
@@ -2938,7 +2938,7 @@ test('F1g: o CLI em processo sai igual ao processo de verdade, no aceito e no re
     const b = repoDeEnsaio();
     try {
       const emProcesso = rodarCli(a, caso[0]);
-      const p = spawnSync(process.execPath, [CLI, '--arquivo', caso[0], '--semente', 'fixa'],
+      const p = comum.nodeSync(process.execPath, [CLI, '--arquivo', caso[0], '--semente', 'fixa'],
         { cwd: b, encoding: 'utf8', shell: false });
       const limpo = function (s, dir) { return s.split(barra(dir)).join('<dir>').split(dir).join('<dir>').split(JSON.stringify(dir).slice(1, -1)).join('<dir>'); };
       assert.strictEqual(emProcesso.status, caso[1], caso[0] + ': ' + emProcesso.stdout);

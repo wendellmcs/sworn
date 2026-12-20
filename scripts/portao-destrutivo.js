@@ -88,7 +88,8 @@ function pastaConhecida(e, nomes) {
   return !!e.cwd || nomes.every(function (nome) { return require('node:path').isAbsolute(nome); });
 }
 
-function apagaSoNoEscopo(e, comando, raiz, projeto) {
+/** `recusados` (opcional) recebe os nomes que barraram o comando, para o motivo (D1011). */
+function apagaSoNoEscopo(e, comando, raiz, projeto, recusados) {
   try {
     if (!projeto) return false;
     const nomes = destrutivo.arquivosNomeados(comando, e.tool_name);
@@ -117,7 +118,7 @@ function apagaSoNoEscopo(e, comando, raiz, projeto) {
       // a foto da abertura e o git do projeto principal; a worktree e outra copia, que ela nao descreve
       return !!naWorktree || deOutraFrente.indexOf(alvo.toLowerCase()) === -1;
     };
-    return nomes.every(function (nome) {
+    const apagavel = function (nome) {
       const abs = path.resolve(base, nome);
       let st = null;
       // fail-closed: o erro que nao e ENOENT sobe e o catch de fora nao libera
@@ -136,7 +137,10 @@ function apagaSoNoEscopo(e, comando, raiz, projeto) {
       /* confere o nome REAL, que e o que o shell apaga: o nome curto 8.3 (`SEGRED~1.TXT`) e a juncao numa pasta-mae
          (para fora do projeto, ou para .claude/) dao um texto escrito que nao e o do arquivo */
       return passa(caminho.relativoAoProjeto(fs.realpathSync.native(abs), raizReal));
-    });
+    };
+    const fora = nomes.filter(function (nome) { return !apagavel(nome); });
+    if (recusados) recusados.push.apply(recusados, fora);
+    return fora.length === 0;
   } catch (err) { return false; } // fail-closed: o que nao se conferiu nao se libera
 }
 
@@ -156,8 +160,15 @@ function apagarForaDoEscopo(e, comando, raiz, projeto) {
     comEscopo = true;
     // A5d (s369): o apagar por API do sistema nao tem nome que se confira; o motivo diz como apagar pelo nome
     if (destrutivo.apagaPorApi(comando, e.tool_name)) return destrutivo.MOTIVO_APAGA_POR_API;
-    if (destrutivo.arquivosNomeados(comando, e.tool_name)) {
-      return apagaSoNoEscopo(e, comando, raiz, projeto) ? null : 'rm de arquivo fora do escopo ou dos permitidos';
+    const nomes = destrutivo.arquivosNomeados(comando, e.tool_name);
+    if (nomes) {
+      const fora = [];
+      if (apagaSoNoEscopo(e, comando, raiz, projeto, fora)) return null;
+      // D1011: sem dizer qual, o Codex desistia tambem dos que passam
+      const quais = fora.length && fora.length < nomes.length
+        ? ': ' + fora.slice(0, 5).join(', ') + (fora.length > 5 ? ' e mais ' + (fora.length - 5) : '') +
+          (fora.length > 1 ? ' (sem eles, o resto passa)' : ' (sem ele, o resto passa)') : '';
+      return 'rm de arquivo fora do escopo ou dos permitidos' + quais;
     }
     return destrutivo.temApagar(comando) ? 'rm dentro de comando composto (apague arquivo por arquivo, num comando so)'
       : null;
@@ -217,12 +228,14 @@ io.blindar(function () {
     let motivoDaOrdem = null;
     try {
       const ordem = estado.ler(e.session_id).ordemDoCompact;
-      const reinjecao = require('./lib/reinjecao.js');
       if (!e.agent_id && ordem && typeof ordem === 'object' && ordem.tipo === 'reler' &&
-          typeof ordem.arquivo === 'string' && require('node:fs').existsSync(ordem.arquivo) &&
-          !reinjecao.comandoCitaHandoff(comando, ordem.arquivo) && reinjecao.cobrarOrdem(e.session_id)) {
-        try { estado.incrementar(e.session_id, 'ordem_do_compact'); } catch (err) { /* idem: o balde vale menos */ }
-        motivoDaOrdem = reinjecao.motivoDaOrdem(ordem, raiz);
+          typeof ordem.arquivo === 'string' && require('node:fs').existsSync(ordem.arquivo)) {
+        // tardio: puxa a reabertura inteira (plano, saude, transcricoes), e so a ordem pendente precisa dela
+        const reinjecao = require('./lib/reinjecao.js');
+        if (!reinjecao.comandoCitaHandoff(comando, ordem.arquivo) && reinjecao.cobrarOrdem(e.session_id)) {
+          try { estado.incrementar(e.session_id, 'ordem_do_compact'); } catch (err) { /* idem: o balde vale menos */ }
+          motivoDaOrdem = reinjecao.motivoDaOrdem(ordem, raiz);
+        }
       }
     } catch (err) { motivoDaOrdem = null; } // fail-open: sem a cobranca da ordem do compact, os portoes abaixo seguem
     if (motivoDaOrdem) return io.negarFerramenta(motivoDaOrdem);
@@ -241,7 +254,7 @@ io.blindar(function () {
     // "rm -rf /" calado nao tem desfazer. O lado bloqueado e o contrario, e
     // por isso nao muda nesta rodada (D105).
     // D958 P1: so os padroes em vigor hoje (o texto, e o objeto ou a dispensa do destrutivo ate o fim do dia do `ate`).
-    const liberados = projetoLib.padroesEmVigor(projeto, 'destrutivo', require('./lib/guias-modelo.js').diaLocal(new Date()));
+    const liberados = projetoLib.padroesEmVigor(projeto, 'destrutivo', require('./lib/texto.js').diaLocal(new Date()));
     for (const padrao of liberados) {
       // X1 um nivel abaixo: new RegExp faz ToString. [".*"] vira ".*", [] vira
       // "" (universal) e {} vira "[object Object]" - classe de caracteres COM

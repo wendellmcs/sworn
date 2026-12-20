@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const migracao = require('../scripts/lib/migracao.js');
@@ -27,11 +27,16 @@ function escrever(dir, rel, conteudo) {
 function ler(dir, rel) { return fs.readFileSync(path.join(dir, rel), 'utf8'); }
 function existe(dir, rel) { return fs.existsSync(path.join(dir, rel)); }
 
-/** Abre a sessao em `cwd`, com a home em `casa` e sem SWORN_VIGIA (a migracao da home so roda sem ela). */
+/**
+ * Abre a sessao em `cwd`, com a home em `casa` e sem SWORN_VIGIA (a migracao da home so roda sem ela). A janela de
+ * compactacao vai posta: sem ela a abertura grava a lista dos projetos em `casa`/.claude/sworn antes de a migracao olhar,
+ * e o teste so passava na maquina que ja a tinha no ambiente (P4.2).
+ */
 function abrir(cwd, casa, id) {
-  const env = Object.assign({}, process.env, { SWORN_TMP: path.join(casa, '_sessoes'), USERPROFILE: casa, HOME: casa });
+  const env = Object.assign({}, process.env, { SWORN_TMP: path.join(casa, '_sessoes'), USERPROFILE: casa, HOME: casa,
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000' });
   delete env.SWORN_VIGIA;
-  return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
     cwd, encoding: 'utf8', input: JSON.stringify({ session_id: id, cwd, source: 'startup' }), env
   });
 }

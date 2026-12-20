@@ -7,7 +7,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
@@ -575,7 +574,7 @@ test('T11-1: negar nao depende das travas do destrutivo - travas.destrutivo:fals
 test('T11-1: o portao-destrutivo continua igual - nao nega a escrita de .css (quem nega e o portao novo)', () => {
   const dir = montar({ extra: { plataforma: { so: 'linux', shell: 'bash' } } });
   try {
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-destrutivo.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-destrutivo.js')], {
       cwd: dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'pd', cwd: dir, tool_name: 'Bash', tool_input: { command: 'echo x > src/a.css' } }),
       env: Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_sessoes') })
@@ -599,7 +598,7 @@ test('T11-1: entrada quebrada, vazia ou sem comando sai 0, calado e sem estado',
       JSON.stringify({ session_id: 'q', cwd: dir, tool_name: 'Bash', tool_input: { command: ['echo x > a.css'] } }),
       JSON.stringify({ session_id: 'q', cwd: 12345, tool_name: 'Bash', tool_input: { command: 'echo x > a.css' } })];
     for (const bruto of brutos) {
-      const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-estilo.js')], {
+      const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-estilo.js')], {
         cwd: dir, encoding: 'utf8', input: bruto,
         env: Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_sessoes') })
       });
@@ -690,7 +689,7 @@ test('D420/SH-02: estado nao gravavel nao libera a escrita de estilo por shell',
   const arquivo = path.join(dir, 'e-um-arquivo');
   fs.writeFileSync(arquivo, 'x');
   try {
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-estilo.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-estilo.js')], {
       cwd: dir,
       encoding: 'utf8',
       input: JSON.stringify({ session_id: 'pe-sh02', cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Bash',

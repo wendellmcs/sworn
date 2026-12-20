@@ -58,6 +58,17 @@ test('#10 apagarPasta: o rmSync que volta sem apagar nada cai no item por item, 
   assert.strictEqual(fs.readFileSync(guardado, 'utf8'), 'nao apague\n');
 });
 
+test('#10 apagarPasta: o link cujo alvo sumiu tambem sai', () => {
+  const base = comum.temporaria('sworn caminho link quebrado-');
+  const alvo = path.join(base, 'alvo');
+  const link = path.join(base, 'link');
+  fs.mkdirSync(alvo);
+  fs.symlinkSync(alvo, link, 'junction');
+  fs.rmdirSync(alvo);
+  caminho.apagarPasta(link);
+  assert.deepStrictEqual(fs.readdirSync(base), [], 'o link ficou, sem erro');
+});
+
 test('#10 apagarPasta: o item que some no meio do item por item conta como apagado', (t) => {
   const dir = arvore(comum.temporaria('sworn caminho sumiu-'));
   rmSyncQueNaoApaga(t);
@@ -97,88 +108,6 @@ test('#10 apagarPasta: o rmSync recebe as opcoes de quem chama, sempre com recur
   ]);
 });
 
-/** Os argumentos de cada chamada `rmSync(` do texto, ate o parentese que fecha (a chamada pode ter varias linhas). O
- *  parentese de dentro de um texto entre aspas nao conta. */
-function chamadasDoRmSync(texto) {
-  const achadas = [];
-  const re = /\brmSync\s*\(/g;
-  let m;
-  while ((m = re.exec(texto))) {
-    let fundo = 1;
-    let aspa = null;
-    let i = re.lastIndex;
-    while (i < texto.length && fundo > 0) {
-      const c = texto[i];
-      if (aspa) {
-        if (c === '\\') i++;
-        else if (c === aspa) aspa = null;
-      } else if (c === '\'' || c === '"' || c === '`') aspa = c;
-      else if (c === '(') fundo++;
-      else if (c === ')') fundo--;
-      i++;
-    }
-    achadas.push({ linha: texto.slice(0, m.index).split('\n').length, args: texto.slice(re.lastIndex, i - 1) });
-  }
-  return achadas;
-}
-
-/** A posicao da primeira virgula de cima dos argumentos (a de dentro do path.join(a, b) ou de um texto nao conta). */
-function virgulaDeCima(args) {
-  let fundo = 0;
-  let aspa = null;
-  for (let i = 0; i < args.length; i++) {
-    const c = args[i];
-    if (aspa) {
-      if (c === '\\') i++;
-      else if (c === aspa) aspa = null;
-    } else if (c === '\'' || c === '"' || c === '`') aspa = c;
-    else if ('([{'.includes(c)) fundo++;
-    else if (')]}'.includes(c)) fundo--;
-    else if (c === ',' && fundo === 0) return i;
-  }
-  return -1;
-}
-
-/** O rmSync de pasta: o que tem `recursive` nos argumentos, ou opcoes que nao sao um objeto escrito inteiro ali. */
-function apagaPasta(args) {
-  const virgula = virgulaDeCima(args);
-  if (virgula < 0) return false;
-  const opcoes = args.slice(virgula + 1).trim();
-  return /\brecursive\b|\.\.\./.test(opcoes) || !/^\{[^}]*\}$/.test(opcoes);
-}
-
-test('#10 apagarPasta: a guarda acha o rmSync de pasta em varias linhas e com as opcoes numa variavel', () => {
-  const casos = chamadasDoRmSync([
-    'fs.rmSync(a, { force: true });',
-    'fs.rmSync(trava);',
-    'fs.rmSync(b, {\n  recursive: true, force: true });',
-    'const o = { recursive: true }; fs.rmSync(c, o);',
-    'fs.rmSync(path.join(d, e));',
-    'fs.rmSync(path.join(f, \'g,h\'), { force: true });',
-    'fs.rmSync(path.join(i, j), o);',
-    'fs.rmSync(\'nome, com virgula.tmp\');',
-    'fs.rmSync(\'a)b\', { recursive: true });',
-    'fs.rmSync(\'a\\\')b\', { recursive: true });',
-    'fs.rmSync(c, { ...o });'
-  ].join('\n'));
-  assert.deepStrictEqual(casos.map(function (c) { return apagaPasta(c.args); }),
-    [false, false, true, true, false, false, true, false, true, true, true]);
-  assert.deepStrictEqual(casos.map(function (c) { return c.linha; }), [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]);
-});
-
-test('#10 apagarPasta: nenhum script apaga pasta pelo rmSync direto, so pelo caminho.apagarPasta', () => {
-  const scripts = path.join(comum.RAIZ, 'scripts');
-  const dele = path.join('lib', 'caminho.js');
-  const achados = [];
-  fs.readdirSync(scripts, { recursive: true }).forEach(function (rel) {
-    if (!/\.js$/.test(rel) || rel === dele) return;
-    chamadasDoRmSync(fs.readFileSync(path.join(scripts, rel), 'utf8')).forEach(function (c) {
-      if (apagaPasta(c.args)) achados.push(path.join('scripts', rel) + ':' + c.linha);
-    });
-  });
-  assert.deepStrictEqual(achados, [], 'rmSync de pasta fora do caminho.apagarPasta (deixa a pasta com acento no Windows)');
-});
-
 // A2-07: o caminho da worktree do subagente isolado vira o caminho de dentro dela; o .claude/ dela, a pasta sozinha, a
 // caixa trocada (a pasta do usuario no Linux) e o que nao e worktree nao se trocam
 test('caminho A2-07: naWorktreeDoClaude separa a pasta da worktree do caminho de dentro', () => {
@@ -196,14 +125,20 @@ test('caminho A2-07: naWorktreeDoClaude separa a pasta da worktree do caminho de
 // P3.2 (seguranca): o repositorio clonado que traz um link no lugar de .sworn/ ou .claude/sworn/
 const { execFileSync } = require('node:child_process');
 
+let blobDoLink = null;
+/** O repositorio sem commit que cada teste copia, ja com o texto do link guardado (P4.2: dois processos a menos por teste). */
+function moldeDoLink(dir) {
+  comum.repo(dir);
+  blobDoLink = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: dir, windowsHide: true, encoding: 'utf8', input: '../fora' }).trim();
+}
+
 /** Um repositorio e uma pasta de fora; `ligar(rel, alvo)` cria o link (juncao no Windows, que nao pede privilegio). */
 function comLink(t) {
-  const raiz = comum.temporaria('sworn-link-');
+  const raiz = comum.doMolde('link', moldeDoLink);
   const fora = comum.temporaria('sworn-link-fora-');
   const git = function (args, entrada) {
     return execFileSync('git', args, { cwd: raiz, windowsHide: true, encoding: 'utf8', input: entrada || '' }).trim();
   };
-  git(['init', '-q']);
   return { raiz, fora, git,
     ligar(rel, alvo) {
       fs.mkdirSync(path.dirname(path.join(raiz, rel)), { recursive: true });
@@ -214,7 +149,7 @@ function comLink(t) {
     },
     /** Poe no indice o link em `rel`, como o que vem num clone (o `git add` do Windows nao guarda a juncao). */
     versionar(rel) {
-      git(['update-index', '--add', '--cacheinfo', '120000,' + git(['hash-object', '-w', '--stdin'], '../fora') + ',' + rel]);
+      git(['update-index', '--add', '--cacheinfo', '120000,' + blobDoLink + ',' + rel]);
     }
   };
 }
@@ -536,3 +471,68 @@ for (const nome of Object.keys(GANCHOS)) {
     }
   });
 }
+
+// D1006: no Windows (Node 24) o fs.rmSync de ARQUIVO com acento no caminho volta sem erro e o arquivo fica.
+test('D1006 apagarArquivo: com acento o arquivo sai, o que nao existe volta sem erro, e o erro de verdade sobe', () => {
+  const dir = comum.temporaria('sworn caminho ação-');
+  const arquivo = path.join(dir, 'trava');
+  fs.writeFileSync(arquivo, '');
+  caminho.apagarArquivo(arquivo);
+  assert.strictEqual(fs.existsSync(arquivo), false, 'o arquivo com acento no caminho ficou no disco');
+  assert.doesNotThrow(function () { caminho.apagarArquivo(arquivo); }, 'o que ja nao existe conta como apagado');
+  assert.throws(function () { caminho.apagarArquivo(dir); }, 'a pasta nao e arquivo: o erro tem de subir');
+  assert.strictEqual(fs.existsSync(dir), true);
+});
+
+test('D1006: apagarOsQueDer apaga os outros quando um nao se apaga', () => {
+  const dir = comum.temporaria('sworn caminho ação-');
+  const lista = ['a', 'preso', 'b'].map((n) => path.join(dir, n));
+  fs.writeFileSync(lista[0], '');
+  fs.mkdirSync(lista[1]); // a pasta no lugar do arquivo faz o unlink falhar, como o arquivo preso por outro programa
+  fs.writeFileSync(lista[2], '');
+  caminho.apagarOsQueDer(lista);
+  assert.deepStrictEqual(fs.readdirSync(dir), ['preso']);
+});
+
+/** As linhas do texto (o comentario fica fora) que chegam ao rm do fs: pelo modulo, por require direto ou por nome solto. */
+function usosDoRmDoFs(texto) {
+  const linhas = texto.split(/\r?\n/).map((l) => l.replace(/^\s*(?:\*|\/\*).*$/, '').replace(/(^|\s)\/\/.*$/, ''));
+  const FS = /['"](?:node:)?fs(?:\/promises)?['"]/.source;
+  // a ultima alternativa pega a chamada com o fs guardado em outro nome (disco.rm(x))
+  const naLinha = new RegExp('(?<![\\w|:])rmSync\\b(?!\\|)|\\bfs(?:p|\\.promises)?\\.rm\\b|\\(' + FS + '\\)(?:\\.promises)?\\.rm\\b|\\w\\.rm\\s*\\(');
+  // o nome solto, por require, por import ou do fs ja carregado: a lista entre chaves pode ocupar varias linhas
+  const solto = new RegExp('\\{[^{}]*\\brm\\b[^{}]*\\}\\s*(?:=\\s*fsp?\\b|(?:=\\s*(?:require|await import)\\(|from\\s*)' + FS + ')', 'g');
+  return linhas.filter((l) => naLinha.test(l)).concat(linhas.join('\n').match(solto) || []).map((l) => l.trim());
+}
+
+test('D1006: a busca pelo rm do fs ve as formas sem o "fs." e ignora o comentario', () => {
+  for (const l of ["fs.rmSync(a, { force: true });", "fs.promises.rm(a)", "fsp.rm(a)", "require('node:fs').rmSync(a);",
+    "const { rmSync } = require('node:fs');", "const { readFile, rm } = require('fs/promises');", "rmSync(a);",
+    "require('fs').promises.rm(a)", "import { rm } from 'node:fs/promises';", "import { readFile, rm as apaga } from 'fs/promises'",
+    "const {\n  readFile,\n  rm\n} = require('fs/promises');", "const { rm } = await import('fs/promises');",
+    "const { rm } = fs.promises;", "const { readFile, rm: apaga } = fsp;",
+    "disco.rm(a, feito);", "await disco.promises.rm(a);"]) {
+    assert.strictEqual(usosDoRmDoFs(l).length, 1, l);
+  }
+  for (const l of ['// o rmSync deixava', ' * o `fs.rmSync` recursivo', "const a = 1; // o rmSync deixava a pasta",
+    'apagarArquivo(a);', "const { form } = require('fs');", "const { rm } = require('./x.js');", "const { rm } = fsFalso;",
+    "import { form } from 'node:fs';"]) assert.deepStrictEqual(usosDoRmDoFs(l), [], l);
+});
+
+test('D1006: nenhum script chama o fs.rmSync fora do apagarPasta', () => {
+  const raiz = path.join(__dirname, '..');
+  const achados = [];
+  let lidos = 0;
+  for (const pasta of ['scripts', 'hooks', 'opencode']) {
+    for (const nome of fs.readdirSync(path.join(raiz, pasta), { recursive: true })) {
+      if (!/\.(js|mjs|cjs|ts|tsx)$/.test(nome)) continue;
+      lidos++;
+      for (const uso of usosDoRmDoFs(fs.readFileSync(path.join(raiz, pasta, nome), 'utf8'))) {
+        achados.push(pasta + '/' + nome.split(path.sep).join('/') + ': ' + uso);
+      }
+    }
+  }
+  assert.ok(lidos > 100, 'a busca nao leu os scripts: ' + lidos);
+  assert.deepStrictEqual(achados, ['scripts/lib/caminho.js: fs.rmSync(dir, Object.assign({}, opcoes, { recursive: true, force: true }));'],
+    'arquivo se apaga com caminho.apagarArquivo, pasta com caminho.apagarPasta');
+});

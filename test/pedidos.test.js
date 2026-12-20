@@ -6,7 +6,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 
 const pedidos = require('../scripts/lib/pedidos.js');
@@ -207,15 +206,22 @@ test('R3b (D833): o prompt de handoff colado entra marcado, sem numero, e nao co
     assert.match(lista(t.dir, 'f'), /\[prompt de handoff colado: handoff\/\[segredo omitido\]\.md, /);
     // o limite e "mais de 300": 300 caracteres que citam um handoff ainda sao pedido; 301 ja e prompt colado
     const base = 'Leia .sworn/handoff/x-handoff.md ';
-    assert.strictEqual(pedidos.ehPromptDeHandoff(base + 'a'.repeat(300 - base.length)), false);
-    assert.strictEqual(pedidos.ehPromptDeHandoff(base + 'a'.repeat(301 - base.length)), true);
+    assert.strictEqual(pedidos.handoffColado(base + 'a'.repeat(300 - base.length)) !== null, false);
+    assert.strictEqual(pedidos.handoffColado(base + 'a'.repeat(301 - base.length)) !== null, true);
     // curto que cita um handoff, ou longo sem handoff, segue sendo pedido; o que nao e texto, nao e prompt colado
-    assert.strictEqual(pedidos.ehPromptDeHandoff('grave o handoff.md agora'), false);
-    assert.strictEqual(pedidos.ehPromptDeHandoff('x '.repeat(200)), false);
-    assert.strictEqual(pedidos.ehPromptDeHandoff(colado), true);
-    assert.strictEqual(pedidos.ehPromptDeHandoff('Leia C:\\proj\\.context\\plans\\2026-11-10-esquadro-s485-handoff.md. ' + 'a'.repeat(300)), true);
-    assert.strictEqual(pedidos.ehPromptDeHandoff(undefined), false);
-    assert.strictEqual(pedidos.ehPromptDeHandoff(42), false);
+    assert.strictEqual(pedidos.handoffColado('grave o handoff.md agora') !== null, false);
+    assert.strictEqual(pedidos.handoffColado('x '.repeat(200)) !== null, false);
+    assert.strictEqual(pedidos.handoffColado(colado) !== null, true);
+    assert.strictEqual(pedidos.handoffColado('Leia C:\\proj\\.context\\plans\\2026-11-10-esquadro-s485-handoff.md. ' + 'a'.repeat(300)) !== null, true);
+    assert.strictEqual(pedidos.handoffColado(undefined) !== null, false);
+    assert.strictEqual(pedidos.handoffColado(42) !== null, false);
+    // texto comprido sem espaco (um base64 colado): a busca crescia com o quadrado do tamanho e travava o gancho
+    for (const longo of ['a'.repeat(200000), 'handoff'.repeat(30000)]) {
+      const inicio = process.hrtime.bigint();
+      assert.strictEqual(pedidos.handoffColado(longo), null);
+      const ms = Number(process.hrtime.bigint() - inicio) / 1e6;
+      assert.ok(ms < 2000, 'levou ' + Math.round(ms) + ' ms');
+    }
   } finally { t.fim(); }
 });
 
@@ -243,7 +249,7 @@ test('item 10: o retomar.js exporta o limpar e o mascarar que a lista reusa', ()
 });
 
 function abrir(dir, sessoes, id, prompt) {
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
     cwd: dir, encoding: 'utf8',
     input: JSON.stringify({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt }),
     env: Object.assign({}, process.env, { SWORN_TMP: sessoes })
@@ -470,5 +476,19 @@ test('R3c (D833): o script pedidos.js lista os abertos e marca, com saida em JSO
     const fora = rodar(['--abertos', '--frente', '../fora']);
     assert.strictEqual(fora.status, 0, fora.stdout);
     assert.deepStrictEqual(JSON.parse(fora.stdout).pedidos.map((p) => p.linha.replace(/^.* - /, '')), ['quatro']);
+  } finally { t.fim(); }
+});
+
+test('D1006: a lista gravada com CRLF (um editor do Windows) le e marca como a de LF, e guarda o fim de linha', () => {
+  const t = pasta(true);
+  try {
+    for (const p of ['um', 'dois', 'tres']) pedidos.registrar(t.dir, 'f', p, AGORA);
+    pedidos.marcar(t.dir, 'f', '1', 'feito', 'abc1234');
+    const arquivo = path.join(t.dir, '.claude', 'sworn', 'pedidos', 'f.md');
+    fs.writeFileSync(arquivo, lista(t.dir, 'f').replace(/\n/g, '\r\n'));
+    assert.deepStrictEqual(pedidos.abertos(t.dir, 'f').map((a) => a.linha.slice(-4)), ['dois', 'tres'], 'o 1 ja tem marca');
+    pedidos.marcar(t.dir, 'f', '1,2', 'recusado', 'D999');
+    assert.strictEqual(lista(t.dir, 'f'), '# Pedidos do dono - f\r\n\r\n1. 2026-10-25 13:05 - um [recusado: D999]\r\n' +
+      '2. 2026-10-25 13:05 - dois [recusado: D999]\r\n3. 2026-10-25 13:05 - tres\r\n');
   } finally { t.fim(); }
 });

@@ -13,16 +13,11 @@ const path = require('node:path');
 const hc = require('./lib/handoff-curto.js');
 const estado = require('./lib/estado.js');
 const textoLib = require('./lib/texto.js');
+const flags = require('./lib/flags.js');
 
 const OPCOES = ['--slug', '--frente', '--hoje', '--sessao', '--conferir'];
 const args = process.argv.slice(2);
-/** O valor depois de `nome`: undefined sem a opcao; '' quando falta o valor (fim da linha ou outra opcao do comando). */
-function valor(nome) {
-  const i = args.indexOf(nome);
-  if (i === -1) return undefined;
-  const v = args[i + 1];
-  return v === undefined || OPCOES.indexOf(v) !== -1 ? '' : v;
-}
+function valor(nome) { return flags.opcional(args, nome, OPCOES); }
 function sair(msg, codigo) { process.stderr.write(msg + '\n'); process.exit(codigo); }
 
 const cwd = process.cwd();

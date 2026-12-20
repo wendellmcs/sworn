@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const adm = require('../scripts/lib/admissao.js');
 const cx = require('../scripts/lib/admissao-codex.js');
 const cli = require('../scripts/admissao.js');
@@ -202,14 +202,14 @@ test('C7: o relatorio diz cada cenario, quantas nao valeram e quantas nao se med
 });
 
 test('C7: admissao.js recusa o uso errado (2), roda os 4 como nao rodou sem o claude e grava; sem gravar, sai 1', () => {
-  const sem = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8' });
+  const sem = comum.nodeSync(process.execPath, [SCRIPT], { encoding: 'utf8' });
   assert.ok(sem.status === 2 && /falta --modelo/.test(sem.stderr), sem.stderr);
   for (const teto of ['0', '-5', 'abc']) {
-    const r = spawnSync(process.execPath, [SCRIPT, '--modelo', 'm', '--teto-ms', teto], { encoding: 'utf8' });
+    const r = comum.nodeSync(process.execPath, [SCRIPT, '--modelo', 'm', '--teto-ms', teto], { encoding: 'utf8' });
     assert.ok(r.status === 2 && /--teto-ms/.test(r.stderr), teto + ': ' + r.stderr);
   }
   const dir = temp();
-  const rodar = (cwd) => spawnSync(process.execPath, [SCRIPT, '--modelo', 'm', '--claude', path.join(dir, 'nao existe.exe'),
+  const rodar = (cwd) => comum.nodeSync(process.execPath, [SCRIPT, '--modelo', 'm', '--claude', path.join(dir, 'nao existe.exe'),
     '--gravar'], { cwd: cwd, encoding: 'utf8', timeout: 60000 });
   try {
     const arq = path.join(dir, '.claude', 'sworn', 'projeto.json');
@@ -336,14 +336,14 @@ test('C7b: o caminho com apostrofo nao vai ao Codex (os literais TOML quebrariam
 });
 
 test('C7b: admissao.js --harness codex sem o codex roda os 4 como nao rodou e grava o harness codex', () => {
-  const r = spawnSync(process.execPath, [SCRIPT, '--modelo', 'm', '--harness', 'outro'], { encoding: 'utf8' });
+  const r = comum.nodeSync(process.execPath, [SCRIPT, '--modelo', 'm', '--harness', 'outro'], { encoding: 'utf8' });
   assert.ok(r.status === 2 && /--harness tem de ser claude ou codex/.test(r.stderr), r.stderr);
   const dir = temp();
   try {
     const arq = path.join(dir, '.claude', 'sworn', 'projeto.json');
     fs.mkdirSync(path.dirname(arq), { recursive: true });
     fs.writeFileSync(arq, JSON.stringify(adm.projetoJson()));
-    const c = spawnSync(process.execPath, [SCRIPT, '--modelo', 'gpt-6-luna', '--harness', 'codex', '--codex',
+    const c = comum.nodeSync(process.execPath, [SCRIPT, '--modelo', 'gpt-6-luna', '--harness', 'codex', '--codex',
       path.join(dir, 'nao existe.exe'), '--gravar'], { cwd: dir, encoding: 'utf8', timeout: 120000 });
     assert.strictEqual(c.status, 0, c.stderr);
     assert.strictEqual((c.stdout.match(/nao rodou - .*o codex nao abriu \(.*\): confira o caminho em --codex/g) || []).length,

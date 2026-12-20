@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const saude = require('../scripts/lib/saude.js');
 const volta = require('../scripts/lib/volta.js');
@@ -198,7 +198,7 @@ test('084: chave avisoDeVolta - liga/desliga do projeto.json, ligada por padrao,
 
 // Tarefa 3: o gancho de entrada (abrir-turno.js) de ponta a ponta.
 function abrir(dir, sessoes, id, transcriptPath, prompt) {
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
     cwd: dir, encoding: 'utf8',
     input: JSON.stringify({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt || 'segue',
       transcript_path: transcriptPath }),
@@ -269,7 +269,7 @@ test('0.11.0: retomar.js que lanca no require nao cala o aviso - sai sem resumo'
   fs.writeFileSync(path.join(copia, 'scripts', 'lib', 'retomar.js'), "throw new Error('retomar quebrado');\n");
   const sessoes = path.join(t.dir, 'sessoes');
   try {
-    const r = spawnSync(process.execPath, [path.join(copia, 'scripts', 'abrir-turno.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(copia, 'scripts', 'abrir-turno.js')], {
       cwd: t.dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'q1', cwd: t.dir, hook_event_name: 'UserPromptSubmit', prompt: 'segue',
         transcript_path: t.f }),
@@ -294,7 +294,7 @@ test('0.11.1: resumo torto que faz o motivo lancar nao cala o aviso - sai sem re
     "exports.resumir = function () { return { caminho: 'x.md', chat: 'q2', get handoff() { throw new Error('torto'); } }; };\n");
   const sessoes = path.join(t.dir, 'sessoes');
   try {
-    const r = spawnSync(process.execPath, [path.join(copia, 'scripts', 'abrir-turno.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(copia, 'scripts', 'abrir-turno.js')], {
       cwd: t.dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'q2', cwd: t.dir, hook_event_name: 'UserPromptSubmit', prompt: 'segue',
         transcript_path: t.f }),

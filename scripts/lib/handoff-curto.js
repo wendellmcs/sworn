@@ -28,6 +28,8 @@ const LINHAS_INVALIDAS_NO_HANDOFF = 20;
 const ORCAMENTO = TETO - 1024;
 const LIMITES = [{ pend: PENDENCIAS_NO_HANDOFF, caixa: CORTE_DA_CAIXA }, { pend: 5, caixa: CORTE_DA_CAIXA },
   { pend: 5, caixa: 400 }, { pend: 0, caixa: 400 }];
+// So o refazer: no rascunho, a marca TERCEIROS precisa da lista do git status.
+const LIMITES_DO_REFAZER = LIMITES.concat({ pend: 0, caixa: 400, semLista: true });
 const PROMPT_MINIMO = 300; // o pedidos.js so trata o colado como retomada acima disto (PROMPT_LONGO)
 const RE_SLUG = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const REGRA_DO_SLUG = 'minusculas sem acento, numeros e "-", comecando por letra ou numero, ate 60 caracteres, sem "retomar"';
@@ -85,6 +87,7 @@ function caixaAberta(texto, max) {
   return null;
 }
 
+const LISTA_DO_STATUS = '  git status --short:';
 const STATUS_NAO_RESPONDEU = '  git status: nao respondeu; rode git status --short e cole aqui.';
 function topologia(raiz) {
   const head = gitLib.correr(raiz, ['rev-parse', 'HEAD']);
@@ -97,11 +100,18 @@ function topologia(raiz) {
   const status = bruto.split('\n').filter(function (l) { return l.trim(); });
   if (!status.length) out.push('  git status: limpo.');
   else {
-    out.push('  git status --short:');
+    out.push(LISTA_DO_STATUS);
     status.slice(0, LINHAS_DE_STATUS).forEach(function (l) { out.push('    ' + l.trimEnd()); });
     if (status.length > LINHAS_DE_STATUS) out.push('    e mais ' + (status.length - LINHAS_DE_STATUS) + ' linhas do git status');
   }
   return out;
+}
+
+// D1007: com a lista de arquivos mudados o handoff passava do teto, nada era refeito e ficava gravado um "limpo" velho.
+// No ultimo limite do refazer, a lista vira uma linha so, que ainda diz que ha mudanca sem commit.
+function topologiaNoLimite(topo, lim) {
+  const i = lim.semLista ? topo.indexOf(LISTA_DO_STATUS) : -1;
+  return i === -1 ? topo : topo.slice(0, i).concat('  git status: ha arquivo mudado sem commit; a lista nao coube: rode git status --short.');
 }
 
 /** O handoff anterior: { abs } do mais novo da pasta por data de gravacao, sem os resumos de retomada e sem o proprio destino; { erro } quando a pasta existe e nao se le; null sem nenhum. */
@@ -327,15 +337,16 @@ function refazer(raiz, texto, opcoes) {
   if (pl.abs) { try { textoDoPlano = fs.readFileSync(pl.abs, 'utf8'); } catch (e) { /* o item gravado fica */ } }
   const pend = pendencias.ler(raiz);
 
-  function secao2() {
+  function secao2(lim) {
     const b = corpo(1);
     if (!comGit) return b;
+    const novo = topologiaNoLimite(topo, lim);
     const cabeca = '- ' + barra(raiz) + ':';
     const i = b.findIndex(function (l) { return mesmaRaiz(l.slice(0, cabeca.length), cabeca); });
-    if (i === -1) return topo.concat(b);
+    if (i === -1) return novo.concat(b);
     let f = i + 1;
     while (f < b.length && /^ {2}/.test(b[f])) f++; // o "  git status" e as linhas "    " dele
-    return b.slice(0, i).concat(topo, b.slice(f));
+    return b.slice(0, i).concat(novo, b.slice(f));
   }
   function secao3(corte) {
     const b = corpo(2);
@@ -375,13 +386,13 @@ function refazer(raiz, texto, opcoes) {
     const partes = cabeca;
     for (let k = 0; k < SECOES.length; k++) {
       partes.push(linhas[ini[k]]);
-      const b = k === 1 ? secao2() : k === 2 ? secao3(lim.caixa) : k === 4 ? secao5(lim.pend) : corpo(k);
+      const b = k === 1 ? secao2(lim) : k === 2 ? secao3(lim.caixa) : k === 4 ? secao5(lim.pend) : corpo(k);
       for (const l of b) partes.push(l);
     }
     return partes.join(nl);
   }
   const semRefeito = function (x) { return x.split(/\r?\n/).filter(function (l) { return !RE_REFEITO.test(l); }).join('\n'); };
-  for (const lim of LIMITES) {
+  for (const lim of LIMITES_DO_REFAZER) {
     const novo = montarCom(lim);
     if (Buffer.byteLength(novo, 'utf8') > TETO) continue;
     return semRefeito(novo) === semRefeito(t) ? igual : { texto: novo, mudou: true };

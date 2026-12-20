@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const cp = require('node:child_process');
+const comum = require('./lib/comum.js');
 const rf = require('../scripts/lib/ronda-faixa.js');
 
 // V5 (D847): o andamento da revisao cega na faixa e no /sworn-review.
@@ -174,7 +175,7 @@ test('detalhe: o inspetor parado e o sem custo dizem o que fazer; sem a hora de 
 
 test('ronda.js: JSON com a linha; --texto com o detalhe; entrada torta, linha vazia e saida 0', () => {
   const script = path.join(__dirname, '..', 'scripts', 'ronda.js');
-  const rodar = (stdin, args) => cp.spawnSync(process.execPath, [script].concat(args || []), { input: stdin, encoding: 'utf8' });
+  const rodar = (stdin, args) => comum.nodeSync(process.execPath, [script].concat(args || []), { input: stdin, encoding: 'utf8' });
   const ent = JSON.stringify({ agora: 10 * MIN, inspetores: [inspetor('a.js', 2, 1000, null)] });
   const r = rodar(ent);
   assert.strictEqual(r.status, 0);

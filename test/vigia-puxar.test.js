@@ -38,7 +38,19 @@ function ehRaizDeSi(dir) {
  * backup apontando para o bare). Devolve { base, bare, dono, dest }.
  */
 function cenario(nome, conteudo) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-vigiapx-' + nome + '-'));
+  // P4.2: um molde por conteudo; os 10 processos de git rodam uma vez para cada, nao uma vez por teste
+  if (!montadores.has(conteudo)) montadores.set(conteudo, function (dir) { montarCenario(dir, conteudo); });
+  const base = comum.doMolde('vigiapx-' + nome, montadores.get(conteudo));
+  const bare = path.join(base, 'bare.git');
+  const dono = path.join(base, 'dono');
+  fs.appendFileSync(path.join(dono, '.git', 'config'), '[remote "backup"]\n\turl = ' + paraBarra(bare) +
+    '\n\tfetch = +refs/heads/*:refs/remotes/backup/*\n');
+  return { base: base, bare: bare, dono: dono, dest: path.join(base, 'destino') };
+}
+
+const montadores = new Map();
+
+function montarCenario(base, conteudo) {
   const bare = path.join(base, 'bare.git');
   const trabalho = path.join(base, 'trabalho');
   const dono = path.join(base, 'dono');
@@ -60,8 +72,6 @@ function cenario(nome, conteudo) {
   fs.mkdirSync(dono);
   git(dono, ['init', '-q']);
   ehRaizDeSi(dono);
-  git(dono, ['remote', 'add', 'backup', paraBarra(bare)]);
-  return { base: base, bare: bare, dono: dono, dest: path.join(base, 'destino') };
 }
 
 // F1g (s372): no processo do teste, com o ambiente dele, como o spawnSync herdava

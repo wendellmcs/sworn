@@ -146,7 +146,21 @@ function paraGravar(raiz, rel) {
 function apagarPasta(dir, opcoes) {
   if (typeof dir !== 'string' || dir.trim() === '') throw new TypeError('apagarPasta: caminho vazio ou invalido');
   fs.rmSync(dir, Object.assign({}, opcoes, { recursive: true, force: true }));
-  if (fs.existsSync(dir)) apagarItemPorItem(dir);
+  apagarItemPorItem(dir); // sem existsSync: ele segue o link, e o de alvo sumido ficava
+}
+
+/**
+ * D1006: apaga UM arquivo; o que ja nao existe conta como apagado. No Windows (Node 24) o `fs.rmSync` de arquivo tambem
+ * volta SEM erro e sem apagar nada quando o caminho tem acento: a trava do estado nunca se soltava. O unlink apaga, e o
+ * erro dele (arquivo preso) sobe.
+ */
+function apagarArquivo(arquivo) {
+  try { fs.unlinkSync(arquivo); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
+}
+
+/** A poda: apaga cada arquivo da lista. O que nao se apaga (preso por outro programa) fica, sem segurar os outros. */
+function apagarOsQueDer(arquivos) {
+  for (const a of arquivos) { try { apagarArquivo(a); } catch (e) { /* a poda seguinte tenta de novo */ } }
 }
 
 function apagarItemPorItem(alvo) {
@@ -165,4 +179,4 @@ function apagarItemPorItem(alvo) {
 }
 
 module.exports = { relativoAoProjeto, naWorktreeDoClaude, dentroPeloCaminhoReal, saiDoProjeto, linkLevaParaFora, alvoReal, paraGravar,
-  apagarPasta };
+  apagarPasta, apagarArquivo, apagarOsQueDer };

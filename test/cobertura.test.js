@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const cobertura = require('../scripts/lib/cobertura.js');
 const agentesLib = require('../scripts/lib/agentes.js');
 const catalogoLib = require('../scripts/lib/catalogo.js');
@@ -264,11 +264,11 @@ test('cobertura: o texto lista as duas metades e nomeia a nao verificavel', () =
 test('cobertura: o script roda e o --json sai parseavel', () => {
   const dir = pasta();
   semear(dir);
-  const texto = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
+  const texto = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8' });
   assert.strictEqual(texto.status, 0, texto.stderr);
   assert.ok(/cobertura neste ambiente/.test(texto.stdout), texto.stdout);
 
-  const json = spawnSync(process.execPath, [SCRIPT, '--json'], { cwd: dir, encoding: 'utf8' });
+  const json = comum.nodeSync(process.execPath, [SCRIPT, '--json'], { cwd: dir, encoding: 'utf8' });
   assert.strictEqual(json.status, 0, json.stderr);
   const r = JSON.parse(json.stdout);
   assert.ok(Array.isArray(r.portoes) && r.portoes.length > 0);
@@ -303,7 +303,7 @@ test('cobertura: a CLI le os servidores MCP do .claude.json para o kit', () => {
     semear(dir);
     fs.writeFileSync(path.join(conf, '.claude.json'), JSON.stringify({ mcpServers: { context7: { url: 'x' } } }), 'utf8');
     const c7 = function (env) {
-      const r = spawnSync(process.execPath, [SCRIPT, '--json'], { cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, env) });
+      const r = comum.nodeSync(process.execPath, [SCRIPT, '--json'], { cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, env) });
       assert.strictEqual(r.status, 0, r.stderr);
       return JSON.parse(r.stdout).kit.itens.filter((i) => i.chave === 'context7')[0].visto;
     };

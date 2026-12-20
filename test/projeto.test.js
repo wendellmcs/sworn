@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const projeto = require('../scripts/lib/projeto.js');
 
 const VALIDO = {
@@ -380,7 +380,7 @@ test('projeto: a CLI le o mesmo arquivo que os portoes leem, BOM inclusive', () 
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-cli-'));
   fs.mkdirSync(path.join(base, '.claude', 'sworn'), { recursive: true });
   const arq = path.join(base, '.claude', 'sworn', 'projeto.json');
-  const roda = () => spawnSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
+  const roda = () => comum.nodeSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
 
   fs.writeFileSync(arq, '\uFEFF' + JSON.stringify(VALIDO), 'utf8');
   let r = roda();
@@ -715,7 +715,7 @@ test('A4-des-2: a CLI valida o design.json quando ele existe', () => {
   fs.mkdirSync(path.join(base, '.claude', 'sworn'), { recursive: true });
   fs.writeFileSync(path.join(base, '.claude', 'sworn', 'projeto.json'), JSON.stringify(VALIDO), 'utf8');
   const arq = path.join(base, '.claude', 'sworn', 'design.json');
-  const roda = () => spawnSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
+  const roda = () => comum.nodeSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
 
   let r = roda();
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
@@ -751,7 +751,7 @@ test('A4-23: todo ERRO do validar.js termina com o passo seguinte', () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-cli-'));
   const dir = path.join(base, '.claude', 'sworn');
   const passo = '\nCorrija o que esta acima e rode a validacao de novo.\n';
-  const roda = () => spawnSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
+  const roda = () => comum.nodeSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
   try {
     let r = roda();
     assert.ok(r.status === 1 && r.stdout.endsWith(passo) &&
@@ -787,7 +787,7 @@ test('A4-76: validar.js confere regras.md e design.json mesmo com o projeto.json
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-cli-'));
   const dir = path.join(base, '.claude', 'sworn');
   const passoCorrigir = 'Corrija o que esta acima e rode a validacao de novo.\n';
-  const roda = () => spawnSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
+  const roda = () => comum.nodeSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
   const saida = (r) => r.stdout + r.stderr + (r.error ? ' ' + r.error.message : '');
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -821,7 +821,7 @@ test('A4-76 (F5a): projeto.json que nao se le diz a causa, e os outros arquivos 
   try {
     fs.mkdirSync(path.join(dir, 'projeto.json'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'regras.md'), '', 'utf8');
-    const r = spawnSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
+    const r = comum.nodeSync(process.execPath, [cli, base], { encoding: 'utf8', shell: false, timeout: 60000 });
     const saida = r.stdout + r.stderr + (r.error ? ' ' + r.error.message : '');
     assert.strictEqual(r.status, 1, saida);
     assert.ok(r.stdout.startsWith('ERRO: nao consegui ler ' + path.join(dir, 'projeto.json') + ': EISDIR'), saida);
@@ -848,7 +848,7 @@ test('A4-76: o validador que lanca sai como defeito do sworn, e o passo manda av
       'require(' + lib('projeto.js') + ').validar = function () { throw new Error("quebra de proposito"); };\n' +
       'require(' + lib('regra.js') + ').validarArquivo = function () { throw null; };\n' +
       'require(' + lib('design.js') + ').validar = function () { throw "texto lancado"; };\n', 'utf8');
-    const roda = () => spawnSync(process.execPath, ['--require', injeta, cli, base],
+    const roda = () => comum.nodeSync(process.execPath, ['--require', injeta, cli, base],
       { encoding: 'utf8', shell: false, timeout: 60000 });
     const saida = (x) => x.stdout + x.stderr + (x.error ? ' ' + x.error.message : '');
     const avisar = 'Registre as linhas "defeito do sworn" acima em https://github.com/wendellmcs/sworn/issues; ' +

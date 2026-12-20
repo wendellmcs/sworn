@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const texto = require('./texto.js');
+const { apagarArquivo } = require('./caminho.js');
 const continuo = require('./continuo.js');
 const { LIMIARES_PADRAO, limiaresValidos } = require('./saude.js');
 const git = require('./git.js');
@@ -46,14 +47,17 @@ function gravarNoClaude(raiz, limiar, opcoes) {
   const falha = (erro) => Object.assign(r, { gravou: false, erro: erro });
   const arq = path.join(raiz, '.claude', 'settings.local.json');
   if (temLink(raiz)) {
-    return falha('a pasta .claude ou o ' + SETTINGS + ' e um link (atalho) que leva para fora do projeto, e o sworn nao ' +
+    return falha('a pasta .claude ou o ' + SETTINGS + ' e um link (atalho), que pode levar para fora do projeto, e o sworn nao ' +
       'grava por ele; troque o link por um arquivo comum e rode de novo');
   }
   let obj = {};
   if (fs.existsSync(arq)) {
+    let bruto;
+    try { bruto = texto.semBom(fs.readFileSync(arq, 'utf8')); } catch (e) {
+      return falha(SETTINGS + ' nao se le (' + texto.causaDoErro(e) + '); corrija e rode de novo');
+    }
     // D460: o PowerShell 5.1 grava BOM; arquivo vazio vale como {}
     try {
-      const bruto = texto.semBom(fs.readFileSync(arq, 'utf8'));
       obj = bruto.trim() ? JSON.parse(bruto) : {};
     } catch (e) {
       return falha(SETTINGS + ' nao e JSON valido (' + texto.causaDoErro(e) + '); corrija e rode de novo');
@@ -211,7 +215,7 @@ function gravarInteiro(arquivo, conteudo) {
     fs.writeFileSync(novo, conteudo, 'utf8');
     fs.renameSync(novo, arquivo);
   } catch (erro) {
-    try { fs.rmSync(novo, { force: true }); } catch (x) { /* ja foi */ }
+    try { apagarArquivo(novo); } catch (x) { /* ja foi */ }
     throw erro;
   }
 }
@@ -244,7 +248,7 @@ function naLista(arquivo, chave, cwd, projeto) {
   // vez so (o projeto ja entrou na lista), para quem liga a pasta .claude de proposito nao ouvi-lo a cada abertura
   if (temLink(cwd)) {
     return 'sworn: o ponto da compactacao automatica nao foi gravado neste projeto: a pasta .claude ou o ' + SETTINGS +
-      ' e um link (atalho) que leva para fora do projeto, e o sworn nao grava por ele. Este aviso sai uma vez: para ' +
+      ' e um link (atalho), que pode levar para fora do projeto, e o sworn nao grava por ele. Este aviso sai uma vez: para ' +
       'gravar, troque o link por um arquivo comum e tire ' + chave + ' da lista ' + arquivo + '.';
   }
   const limiar = limiarEmVigor(projeto).n;
@@ -252,7 +256,7 @@ function naLista(arquivo, chave, cwd, projeto) {
   if (p.erro) {
     let depois = tenta;
     try {
-      if (antes === null) fs.rmSync(arquivo, { force: true }); else gravarInteiro(arquivo, antes);
+      if (antes === null) apagarArquivo(arquivo); else gravarInteiro(arquivo, antes);
     } catch (erro) {
       // a lista ficou com o projeto: a abertura seguinte nao tenta sozinha, e a linha diz como fazer
       depois = ' A lista ' + arquivo + ' ficou com este projeto (' + texto.causaDoErro(erro) + '): tire ' + chave +

@@ -9,7 +9,7 @@ const { parseArgs } = require('util');
 const adm = require('./lib/admissao.js');
 const codexLib = require('./lib/admissao-codex.js');
 const instalador = require('./instalar.js');
-const { apagarPasta } = require('./lib/caminho.js'); // pendencia #10: o rmSync deixava a pasta com acento
+const { apagarPasta, apagarArquivo } = require('./lib/caminho.js'); // pendencia #10: o rmSync deixava a pasta com acento
 
 /**
  * C7 (s369, D769 a, D816): o teste de admissao do modelo, que o /sworn:init oferece e so roda com o sim do usuario.
@@ -123,7 +123,7 @@ function gravar(cwd, admissao) {
     fs.renameSync(tmp, arq);
   } catch (e) {
     let sobrou = '';
-    try { fs.rmSync(tmp, { force: true }); } catch (x) { sobrou = '; apague tambem ' + tmp; }
+    try { apagarArquivo(tmp); } catch (x) { sobrou = '; apague tambem ' + tmp; }
     return { ok: false, msg: 'nao gravei: a escrita em ' + arq + ' falhou (' + ((e && e.code) || e) + '); o arquivo ' +
       'segue como estava' + sobrou };
   }

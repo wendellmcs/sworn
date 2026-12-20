@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const cal = require('../scripts/lib/calibracao.js');
@@ -212,7 +212,7 @@ test('calibracao: acha a pasta das transcricoes sem diferenciar maiuscula (o VS 
 // ── o comando ────────────────────────────────────────────────────────────
 
 function rodar(args, cwd) {
-  return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'calibrar.js')].concat(args),
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'calibrar.js')].concat(args),
     { cwd: cwd, encoding: 'utf8', env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: path.join(cwd, 'sem-config') }) });
 }
 
@@ -255,7 +255,7 @@ test('A6: transcricao que nao se le conta em ilegiveis, e o calibrar.js a mostra
     const preload = path.join(dir, 'falhar.js');
     fs.writeFileSync(preload, "const fs = require('fs'); const o = fs.readFileSync; fs.readFileSync = function (p) { " +
       "if (require('path').basename(String(p)) === 'ruim.jsonl') throw new Error('EBUSY'); return o.apply(fs, arguments); };");
-    const r = spawnSync(process.execPath, ['--require', preload, path.join(RAIZ, 'scripts', 'calibrar.js'), '--pasta', trans],
+    const r = comum.nodeSync(process.execPath, ['--require', preload, path.join(RAIZ, 'scripts', 'calibrar.js'), '--pasta', trans],
       { cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: path.join(dir, 'sem-config') }) });
     assert.strictEqual(r.status, 0, r.stderr);
     const j = JSON.parse(r.stdout);

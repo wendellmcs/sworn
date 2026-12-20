@@ -252,6 +252,25 @@ test('custo: o registro que some entre a lista e o stat sai da poda, sem parar o
   });
 });
 
+test('custo: o registro que nao se apaga (preso por outro programa) fica, e a poda leva os outros', () => {
+  comEstado(function () {
+    const raiz = pasta('custo-poda-preso');
+    const p = path.join(raiz, '.sworn', 'custo');
+    fs.mkdirSync(p, { recursive: true });
+    for (let i = 0; i < custo.TETO + 2; i++) {
+      const f = path.join(p, 'v' + i + '.json');
+      if (i === 0) fs.mkdirSync(f); else fs.writeFileSync(f, '{}'); // a pasta faz o unlink falhar
+      fs.utimesSync(f, new Date(i * 1000), new Date(i * 1000));
+    }
+    const t = path.join(pasta('custo-poda-preso-t'), 'n.jsonl');
+    fs.writeFileSync(t, '');
+    custo.gravar(raiz, 'nova', t, Date.parse('2030-01-01T00:00:00Z'));
+    const nomes = fs.readdirSync(p);
+    assert.ok(nomes.includes('v0.json'), 'controle: o preso ficou');
+    assert.ok(!nomes.includes('v1.json') && !nomes.includes('v2.json') && nomes.includes('v3.json'), 'a poda parou no preso');
+  });
+});
+
 test('custo-das-sessoes.js: --gravar grava; sem argumento lista as ultimas e o total, dizendo que e estimativa', () => {
   const dir = transcripts('cli');
   const raiz = pasta('custo-cli');

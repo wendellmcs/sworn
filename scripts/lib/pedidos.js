@@ -15,7 +15,9 @@ const CORTE = 600;
 const NUMERADA = /^\d+\. /;
 // R3b (D833): o prompt de handoff colado (a retomada de um chat) cita o arquivo do handoff e e longo; nao e pedido.
 // 182 dos 196 itens do sem-frente.md desta frente eram isso. O caminho citado vai inteiro (pasta e nome).
-const HANDOFF_CITADO = /[\w./\\:-]*handoff[\w./\\-]*\.md/i;
+// A busca so comeca no comeco de um caminho e com tamanho limitado: sem isso, um texto colado de 200 mil caracteres sem
+// espaco travava o gancho por dezenas de segundos.
+const HANDOFF_CITADO = /(?<![\w./\\:-])[\w./\\:-]{0,400}handoff[\w./\\-]{0,400}\.md/i;
 const PROMPT_LONGO = 300;
 // R3c (D833): o estado de cada pedido, na propria linha: `[feito: <evidencia>]`, `[recusado: <decisao>]` ou
 // `[respondido: <o que>]` (a pergunta que nao pedia mudanca). Sem marca, o pedido esta aberto: o /sworn:handoff e o
@@ -76,7 +78,7 @@ function travar(trava) {
       let velha = false;
       try { velha = Date.now() - fs.statSync(trava).mtimeMs > TRAVA_VELHA_MS; } catch (x) { velha = false; }
       if (velha) {
-        try { fs.rmSync(trava); continue; } catch (x) { /* nao se apaga: espera o prazo */ }
+        try { noProjeto.apagarArquivo(trava); continue; } catch (x) { /* nao se apaga: espera o prazo */ }
       }
       if (Date.now() > limite) return false;
       dormir(3 + Math.floor(Math.random() * 7));
@@ -84,7 +86,7 @@ function travar(trava) {
   }
 }
 
-function soltar(trava) { try { fs.rmSync(trava, { force: true }); } catch (e) { /* ja foi */ } }
+function soltar(trava) { try { noProjeto.apagarArquivo(trava); } catch (e) { /* ja foi */ } }
 
 /** O numero da linha numerada da lista ("12. ..." -> 12). */
 function numeroDaLinha(linha) { return parseInt(linha, 10); }
@@ -95,8 +97,6 @@ function handoffColado(texto) {
   const m = HANDOFF_CITADO.exec(texto);
   return m ? m[0] : null;
 }
-
-function ehPromptDeHandoff(texto) { return handoffColado(texto) !== null; }
 
 /** Grava `conteudo` em `<pasta>/<nome>.md` (relativo a raiz), criando a pasta, e devolve o caminho gravado. Nunca
  *  escreve por cima: com a lista apagada a mao e a pasta ao lado mantida, a numeracao recomeca e o nome ja existe;
@@ -194,16 +194,18 @@ function numeros(texto) {
 function abertos(raiz, frente) {
   const texto = ler(raiz, frente);
   if (texto === null) return [];
-  return texto.split('\n').filter(function (l) { return NUMERADA.test(l) && !MARCA.test(l); })
+  return texto.split(/\r?\n/).filter(function (l) { return NUMERADA.test(l) && !MARCA.test(l); })
     .map(function (l) { return { n: numeroDaLinha(l), linha: l }; });
 }
 
-/** As linhas de `texto` com a marca nos numeros de `quer`; anota em `achados` os que existem. */
+/** As linhas de `texto` com a marca nos numeros de `quer`, cada uma com o fim de linha que tinha (D1006: um editor do
+ *  Windows grava CRLF, e a marca entra antes dele); anota em `achados` os que existem. */
 function comMarcas(texto, quer, marca, achados) {
   return texto.split('\n').map(function (l) {
     if (!NUMERADA.test(l) || !quer.has(numeroDaLinha(l))) return l;
     achados.add(numeroDaLinha(l));
-    return l.replace(MARCA, '') + marca;
+    const semCr = l.replace(/\r$/, '');
+    return semCr.replace(MARCA, '') + marca + l.slice(semCr.length);
   }).join('\n');
 }
 
@@ -239,5 +241,5 @@ function marcar(raiz, frente, lista, estado, evidencia) {
   return { marcados: ns.filter(function (n) { return achados.has(n); }), faltaram: ns.filter(function (n) { return !achados.has(n); }) };
 }
 
-module.exports = { CHAVE, PASTA, ESTADOS, ligada, registrar, ler, ehPromptDeHandoff, numeros, abertos, marcar,
+module.exports = { CHAVE, PASTA, ESTADOS, ligada, registrar, ler, handoffColado, numeros, abertos, marcar,
   travar, soltar };

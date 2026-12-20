@@ -21,19 +21,10 @@ function git(dir, args) {
 function montar(extraProjeto) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-a5e-'));
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-a5e-tmp-'));
-  git(dir, ['init', '-q']);
-  git(dir, ['config', 'user.email', 'a5e@teste']);
-  git(dir, ['config', 'user.name', 'a5e']);
-  git(dir, ['config', 'core.autocrlf', 'false']);
-  git(dir, ['config', 'core.hooksPath', '.git/hooks']); // o gancho de git da maquina nao entra no ensaio
-  const arquivos = { 'saida/app.js': 'x\n', 'saida/LICENCAS.txt': LICENCAS, 'src/a.js': 'a\n', 'outra/sujo.md': 's\n',
-    'docs/intocavel.md': 'i\n' };
-  for (const [f, c] of Object.entries(arquivos)) {
-    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
-    fs.writeFileSync(path.join(dir, f), c, 'utf8');
-  }
-  git(dir, ['add', '-A']);
-  git(dir, ['commit', '-q', '-m', 'base']);
+  comum.repo(dir, { 'saida/app.js': 'x\n', 'saida/LICENCAS.txt': LICENCAS, 'src/a.js': 'a\n', 'outra/sujo.md': 's\n',
+    'docs/intocavel.md': 'i\n' });
+  // o gancho de git da maquina nao entra no ensaio
+  fs.appendFileSync(path.join(dir, '.git', 'config'), '[core]\n\thooksPath = .git/hooks\n');
   const sworn = path.join(dir, '.claude', 'sworn');
   fs.mkdirSync(sworn, { recursive: true });
   fs.writeFileSync(path.join(sworn, 'projeto.json'), JSON.stringify(Object.assign({ versaoConfig: 1,
@@ -250,6 +241,60 @@ test('#30: com uma foto aberta, o que ja estava nela segue valendo no comando se
     m.antes('caiu');
     assert.strictEqual(m.comando(() => {}), null);
     assert.strictEqual(m.ler('outra/sujo.md'), 'a mao, pelo dono\n');
+  } finally { m.limpar(); }
+});
+
+// P4.1 (D1001): o comando do Bash que so le pula os dois `git status`. A mudanca feita durante ele e de outra mao (o dono
+// no editor) e fica; com a foto de um comando que falhou ainda aberta, a conferencia roda como antes.
+const LE = { tool_input: { command: 'ls src | head -3' } };
+
+test('P4.1: durante o comando que so le, o que o dono muda a mao fica; no PowerShell a conferencia segue', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    assert.strictEqual(m.comando(() => escrever(m, 'outra/sujo.md', 'a mao, pelo dono\n'), LE), null);
+    assert.strictEqual(m.ler('outra/sujo.md'), 'a mao, pelo dono\n');
+    const o = m.comando(() => escrever(m, 'saida/LICENCAS.txt', ''), Object.assign({ tool_name: 'PowerShell' }, LE));
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), LICENCAS);
+    assert.strictEqual(m.ler('outra/sujo.md'), 'a mao, pelo dono\n', 'o que veio de antes deste comando fica');
+  } finally { m.limpar(); }
+});
+
+test('P4.1: com a foto de um comando que falhou aberta, o comando que so le confere e restaura a obra dele', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    m.antes('caiu');
+    escrever(m, 'saida/LICENCAS.txt', '');
+    const o = m.comando(() => {}, LE);
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), LICENCAS);
+  } finally { m.limpar(); }
+});
+
+test('P4.1: a foto que outro comando abriu durante a leitura nao faz a leitura restaurar a edicao de antes', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    m.antes('leitura', LE);
+    m.antes('outro');
+    assert.strictEqual(m.fim('leitura', LE), null);
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
+    assert.strictEqual(m.fim('outro'), null);
+  } finally { m.limpar(); }
+});
+
+test('P4.1: o comando que so le nao tira foto antes dele', () => {
+  const m = montar();
+  try {
+    abrir(m);
+    editar(m, 'saida/LICENCAS.txt', 'pelo Edit\n');
+    m.antes('leitura', LE);
+    // sem a foto, um depois que nao so le confere tudo contra o commit: a prova de que o antes nao rodou
+    assert.ok(m.fim('leitura'));
+    assert.strictEqual(m.ler('saida/LICENCAS.txt'), LICENCAS);
   } finally { m.limpar(); }
 });
 

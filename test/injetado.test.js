@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const SCRIPT = path.join(RAIZ, 'scripts', 'auditar.js');
@@ -241,7 +241,7 @@ test('injetado: auditar.js traz a chave injetado, pela sessao do ambiente e por 
   const proj = pasta('cli-proj');
   try {
     const rodar = function (args, env) {
-      const r = spawnSync(process.execPath, [SCRIPT].concat(args), { cwd: proj, encoding: 'utf8', env: Object.assign({}, process.env, env) });
+      const r = comum.nodeSync(process.execPath, [SCRIPT].concat(args), { cwd: proj, encoding: 'utf8', env: Object.assign({}, process.env, env) });
       assert.strictEqual(r.status, 0, r.stderr);
       return JSON.parse(r.stdout).injetado;
     };

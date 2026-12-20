@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const SCRIPTS = path.join(__dirname, '..', 'scripts');
 
@@ -16,7 +16,7 @@ const AMBIENTE = Object.assign({}, process.env);
 delete AMBIENTE.CLAUDE_CODE_SESSION_ID;
 
 function rodarDe(pasta, script, args) {
-  return spawnSync(process.execPath, [path.join(SCRIPTS, script)].concat(args), { cwd: pasta, encoding: 'utf8',
+  return comum.nodeSync(process.execPath, [path.join(SCRIPTS, script)].concat(args), { cwd: pasta, encoding: 'utf8',
     timeout: 60000, env: AMBIENTE });
 }
 // o prazo estourado e o spawn que falhou saem com a causa, nao com mensagem vazia

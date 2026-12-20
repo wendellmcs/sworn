@@ -14,7 +14,7 @@ const RAIZ = path.join(__dirname, '..');
 function rodar(entrada, tmp, processo) {
   const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
   if (!processo) return comum.ganchoComoProcesso('scripts/portao-escopo.js', entrada, { env: env });
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-escopo.js')], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-escopo.js')], {
     input: JSON.stringify(entrada),
     encoding: 'utf8',
     env: env

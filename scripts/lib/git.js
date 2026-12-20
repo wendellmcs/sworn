@@ -1,5 +1,7 @@
 'use strict';
 const cp = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 require('./busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 
 const PRAZO_PADRAO_MS = 20000;
@@ -82,6 +84,40 @@ function prefixo(cwd) {
 }
 
 /**
+ * P4.1 (D1001): a raiz do repositorio de `pasta` lida do disco, sem abrir processo (cada git custa de 55 a 75 ms so
+ * para abrir, no Windows), ou `null` quando so o git sabe: variavel GIT_* que muda a busca, `.git` de arquivo
+ * (worktree, submodulo), `.git` sem HEAD, objects e refs (o git o pula e sobe), `core.worktree`, `core.bare` ou
+ * `include` no config, pasta dentro de um `.git` ou de um repositorio sem arvore. O caminho e o real do disco, com a barra do
+ * sistema: serve de chave e de comparacao, nao de texto igual ao do git.
+ */
+function raizSemGit(pasta) {
+  if (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'].some(function (n) { return process.env[n]; })) return null;
+  const ehPasta = function (p) { const s = fs.statSync(p, { throwIfNoEntry: false }); return !!s && s.isDirectory(); };
+  try {
+    let d = fs.realpathSync.native(pasta);
+    if (!ehPasta(d)) return null;
+    for (;;) {
+      const g = path.join(d, '.git');
+      if (fs.existsSync(g)) {
+        // o `.git` de arquivo lanca aqui (ENOTDIR) e cai no catch
+        const inteiro = /^(ref: refs\/|[0-9a-f]{40})/.test(fs.readFileSync(path.join(g, 'HEAD'), 'utf8')) &&
+          ehPasta(path.join(g, 'objects')) && ehPasta(path.join(g, 'refs'));
+        return inteiro && !/worktree|include|\bbare\b(?!\s*=\s*false)/i.test(fs.readFileSync(path.join(g, 'config'), 'utf8')) ? d : null;
+      }
+      const acima = path.dirname(d);
+      if (acima === d || fs.existsSync(path.join(d, 'HEAD'))) return null;
+      d = acima;
+    }
+  } catch (e) { return null; } // na duvida, quem chama pergunta ao git
+}
+
+/** O `prefixo` para quem acabou de receber um `git status` de `cwd`: na raiz ele e vazio, sem um git a mais. */
+function prefixoDepoisDoStatus(cwd) {
+  const raiz = raizSemGit(cwd);
+  return raiz !== null && raiz === fs.realpathSync.native(cwd) ? '' : prefixo(cwd);
+}
+
+/**
  * Foto do git status na abertura da sessao (D17).
  * D49: devolve `null` quando NAO conseguiu fotografar (sem cwd, git ausente, fora
  * de repositorio, timeout) e `[]` quando a arvore esta limpa. Sem essa distincao a
@@ -100,7 +136,7 @@ function modificados(cwd) {
   // F1g (s372): arvore limpa nao tem caminho a converter, e o prefixo era um git a mais em toda abertura, todo turno
   // e todo comando destrutivo. A lista vazia sai sem ele.
   if (partes.length === 0) return [];
-  const pre = prefixo(cwd);
+  const pre = prefixoDepoisDoStatus(cwd);
   if (pre === null) return null;
 
   // Caminho da raiz do repositorio -> caminho relativo ao cwd. Fora do cwd
@@ -120,8 +156,9 @@ function modificados(cwd) {
     const xy = entrada.slice(0, 2);
     const caminho = aoCwd(entrada.slice(3).replace(/\\/g, '/'));
     if (caminho) arquivos.push(caminho);
-    // Renomeacao e copia trazem a origem no campo seguinte: os dois lados sao de outra frente.
-    if (xy[0] === 'R' || xy[0] === 'C') {
+    // Renomeacao e copia, no indice ou so na arvore (` R`, depois de um `add -N`), trazem a origem no campo
+    // seguinte: os dois lados sao de outra frente.
+    if (/[RC]/.test(xy)) {
       const origem = partes[++i];
       const origemRel = origem ? aoCwd(origem.replace(/\\/g, '/')) : null;
       if (origemRel) arquivos.push(origemRel);
@@ -146,34 +183,38 @@ function rastreadosMudados(cwd) {
  */
 function mudancasRastreadas(cwd) {
   if (!cwd) return null;
-  const saida = correr(cwd, ['status', '--porcelain', '--untracked-files=no', '-z']);
+  const saida = correr(cwd, ['status', '--porcelain', '--untracked-files=no', '-z'],
+    { maxBuffer: SAIDA_DE_LISTA_BYTES });
   if (saida === null) return null;
-  const pre = prefixo(cwd);
+  const pre = prefixoDepoisDoStatus(cwd);
   if (pre === null) return null;
   const aoCwd = function (c) { return pre === '' ? c : (c.indexOf(pre) === 0 ? c.slice(pre.length) : null); };
   const partes = saida.split('\0').filter(function (p) { return p !== ''; });
   const mudados = [];
   const conflitos = [];
+  const semHead = new Set();
   for (let i = 0; i < partes.length; i++) {
     const entrada = partes[i];
     if (entrada.length < 4) continue;
     const xy = entrada.slice(0, 2);
-    if (xy[0] === 'R' || xy[0] === 'C') {
+    const c = aoCwd(entrada.slice(3).replace(/\\/g, '/'));
+    // adicionado no indice (A, mesmo mudado depois: AM, AD) ou destino de renome e copia la: nao existe no HEAD, e
+    // renomeado so na arvore ele volta como a origem de um ` R`
+    if (/^[ARC]/.test(xy)) semHead.add(c);
+    if (/[RC]/.test(xy)) {
       const origem = partes[++i];
       const o = origem ? aoCwd(origem.replace(/\\/g, '/')) : null;
-      if (o && xy[0] === 'R') mudados.push(o);
+      if (o && /R/.test(xy)) mudados.push(o);
       continue;
     }
-    const c = aoCwd(entrada.slice(3).replace(/\\/g, '/'));
     if (/U/.test(xy) || xy === 'AA' || xy === 'DD') {
       if (c) conflitos.push(c);
       continue;
     }
-    // adicionado no indice (A, mesmo mudado depois: AM, AD) nao existe no HEAD
     if (xy[0] === 'A' || !/[MDT]/.test(xy)) continue;
     if (c) mudados.push(c);
   }
-  return { mudados: mudados, conflitos: conflitos };
+  return { mudados: mudados.filter(function (c) { return !semHead.has(c); }), conflitos: conflitos };
 }
 
 // D118: `prefixo` passa a ser publico. O `preparar-revisao.js` (T12) precisa da mesma
@@ -181,15 +222,16 @@ function mudancasRastreadas(cwd) {
 // D41 resolveu aqui: sem ela, `git show HEAD:<caminho>` rodado de uma subpasta nega
 // arquivo que esta em HEAD. Exportar e aditivo - `modificados` nao muda.
 /**
- * Os arquivos que o repositorio rastreia, relativos a RAIZ do repositorio.
+ * Os arquivos que o repositorio rastreia de `cwd` para baixo, relativos a ele, com o nome como esta no disco (`-z`:
+ * sem ele o git cita e escapa o acento).
  * `null` quando o git nao respondeu - e quem chama tem de tratar isso como
  * "nao sei", nunca como "nao ha nada".
  */
 function rastreados(cwd) {
   if (!cwd) return null;
-  const bruto = correr(cwd, ['ls-files'], { maxBuffer: SAIDA_DE_LISTA_BYTES });
+  const bruto = correr(cwd, ['ls-files', '-z'], { maxBuffer: SAIDA_DE_LISTA_BYTES });
   if (bruto === null) return null;
-  return bruto.split(/\r?\n/).filter(function (a) { return !!a; });
+  return bruto.split('\0').filter(function (a) { return !!a; });
 }
 
 /**
@@ -269,4 +311,4 @@ function diffContraHead(cwd, rel, antigo) {
   return { removidas: soma('antigoQtd'), acrescentadas: soma('novoQtd'), blocos: blocos };
 }
 
-module.exports = { rodar, ok, SAIDA_PADRAO_BYTES, modificados, rastreadosMudados, mudancasRastreadas, prefixo, rastreados, ultimasMudancas, correr, prazoDoCorrer, diffContraHead };
+module.exports = { rodar, ok, SAIDA_PADRAO_BYTES, modificados, rastreadosMudados, mudancasRastreadas, prefixo, raizSemGit, rastreados, ultimasMudancas, correr, prazoDoCorrer, diffContraHead };

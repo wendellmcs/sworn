@@ -1,34 +1,15 @@
 #!/usr/bin/env node
 'use strict';
 const fs = require('node:fs');
-const path = require('node:path');
 const molde = require('./lib/molde.js');
-const config = require('./lib/config.js');
 const agentes = require('./lib/agentes.js');
 const degrausLib = require('./lib/degraus.js');
 const texto = require('./lib/texto.js');
-const flags = require('./lib/flags.js');
-
-const USO = 'uso: gerar-agentes.js [--fatias] [--respostas <arquivo.json>] [--gravar]\n';
-const FLAGS_DO_USO = ['--respostas', '--gravar', '--fatias'];
-
-// A4-gag-1 (pedido 12), borda: flag sem valor (ultima da linha, vazia ou seguida de outra flag do USO) caia calada -
-// `--respostas --gravar` lia um arquivo chamado "--gravar". O molde e o arg() do preparar-revisao.js.
-function arg(nome) {
-  return flags.valor(process.argv, '--' + nome, FLAGS_DO_USO, function (msg) {
-    process.stdout.write('ERRO: ' + msg + '\n' + USO);
-    process.exit(1);
-  });
-}
+const gerador = require('./lib/gerador.js').criar(process.exit);
 
 const cwd = process.cwd();
 const gravar = process.argv.indexOf('--gravar') !== -1;
-const projeto = config.carregarProjeto(cwd);
-
-if (!projeto) {
-  process.stdout.write('ERRO: rode /sworn:init primeiro; nao achei .claude/sworn/projeto.json\n');
-  process.exit(1);
-}
+const projeto = gerador.projetoOuSai(cwd);
 
 const lista = degrausLib.normalizar((projeto.agentes || {}).degraus);
 if (lista.length === 0) {
@@ -46,31 +27,22 @@ if (desalinho.length > 0) {
   process.exit(1);
 }
 
-const moldeTexto = fs.readFileSync(path.join(__dirname, '..', 'modelos', 'agente.md'), 'utf8');
+const moldeTexto = gerador.lerMolde('agente.md');
 
 if (process.argv.indexOf('--fatias') !== -1) {
-  const nomes = [];
-  for (const s of molde.slots(moldeTexto)) {
-    if (s.tipo === 'texto' && nomes.indexOf(s.nome) === -1) nomes.push(s.nome);
-  }
   process.stdout.write(JSON.stringify({
     degraus: lista.map(function (d) { return d.agente; }),
-    fatias: nomes,
+    fatias: gerador.nomesDasFatias(moldeTexto),
     observacao: 'nome, apelido e escalaPara saem do projeto.json, e o esforco tambem quando o degrau o tem; as outras fatias sao por agente'
   }, null, 2) + '\n');
   process.exit(0);
 }
 
-let respostas = {};
-const arquivoRespostas = arg('respostas');
-if (arquivoRespostas) {
-  const lidas = molde.lerRespostas(arquivoRespostas);
-  if (!lidas.ok) {
-    process.stdout.write('ERRO: ' + lidas.erro + '\n');
-    process.exit(1);
-  }
-  respostas = lidas.valores;
-}
+const arquivoRespostas = gerador.arquivoDeRespostas('gerar-agentes.js');
+const respostas = gerador.respostasOuSai(arquivoRespostas);
+
+/** O erro do molde.validar sobre um campo que falta no projeto.json, e nao nas respostas. */
+const CAMPO_DO_PROJETO = /^fatia por preencher: campo \S+ nao existe em projeto\.json/;
 
 let gravados = 0;
 let pulados = 0;
@@ -89,6 +61,15 @@ for (let i = 0; i < lista.length; i++) {
       ' minusculas, digitos e hifen\n');
     continue;
   }
+  // O apelido vem do projeto.json, nunca das respostas: o vazio e o id de modelo param aqui, com o lugar certo.
+  if (degrau.apelido === '' || degrausLib.ehNomeDeModelo(degrau.apelido)) {
+    recusados++;
+    process.stdout.write('RECUSADO ' + degrau.agente + ':\n');
+    process.stdout.write('  - ' + (degrau.apelido === '' ? 'degrau sem apelido' : JSON.stringify(degrau.apelido) +
+      ' e id de modelo, nao apelido') + ': em "agentes" de .claude/sworn/projeto.json, diga o modelo do degrau' +
+      ' pelo apelido (como opus, sonnet ou haiku) e rode de novo\n');
+    continue;
+  }
   // A4-49: a resposta do agente tem de ser objeto; um texto ia ao Object.assign e virava { 0: 'a', 1: 'b', ... }, e o
   // lerRespostas so confere o nivel de cima. O hasOwn fica porque um degrau pode se chamar "constructor", e o
   // respostas["constructor"] acharia a funcao do Object.
@@ -103,7 +84,7 @@ for (let i = 0; i < lista.length; i++) {
   // nome, apelido e escalaPara vem do projeto.json e NAO do arquivo de respostas:
   // os dois primeiros sao a resposta que a entrevista ja validou; o terceiro e a
   // ordem da escada, e nao se reescreve aqui. O esforco (D678 T1) segue o apelido
-  // quando o degrau o tem; sem ele, vale o do arquivo. O normalizar (linha 24) ja
+  // quando o degrau o tem; sem ele, vale o do arquivo. O normalizar ja
   // tirou o esforco vazio ou nulo, e o validarFatias abaixo recusa o fora da lista.
   const valores = Object.assign({}, resposta || {}, {
     nome: degrau.agente,
@@ -125,15 +106,28 @@ for (let i = 0; i < lista.length; i++) {
     recusados++;
     process.stdout.write('RECUSADO ' + degrau.agente + ':\n');
     for (const e of v.erros) process.stdout.write('  - ' + e + '\n');
-    // A4-09 (pedido 12, microcopy): as fatias vem do arquivo de respostas; o RECUSADO diz onde corrigir.
-    process.stdout.write(arquivoRespostas
-      ? '  Corrija a chave ' + JSON.stringify(degrau.agente) + ' de ' + arquivoRespostas + ' e rode de novo.\n'
-      : '  Passe as respostas com --respostas <arquivo.json>, uma chave por agente' +
-        ' (os nomes das fatias saem com --fatias).\n');
+    // A4-09 (pedido 12, microcopy): o RECUSADO diz onde corrigir. As fatias vem do arquivo de respostas; o esforco do
+    // degrau, quando ele o tem, vem do projeto.json.
+    const doEsforco = degrau.esforco === undefined ? 0 : agentes.validarFatias({ esforco: degrau.esforco }).length;
+    if (doEsforco > 0) {
+      process.stdout.write('  Corrija o esforco do degrau ' + JSON.stringify(degrau.agente) +
+        ' em "agentes" de .claude/sworn/projeto.json e rode de novo.\n');
+    }
+    // o campo que falta no projeto.json ja diz na propria linha onde se grava
+    const doCampo = v.erros.filter(function (e) { return CAMPO_DO_PROJETO.test(e); }).length;
+    if (v.erros.length > doEsforco + doCampo) {
+      process.stdout.write(arquivoRespostas
+        ? '  Corrija a chave ' + JSON.stringify(degrau.agente) + ' de ' + arquivoRespostas + ' e rode de novo.\n'
+        : '  Passe as respostas com --respostas <arquivo.json>, uma chave por agente' +
+          ' (os nomes das fatias saem com --fatias).\n');
+    }
     continue;
   }
   if (!gravar) {
     process.stdout.write('PROPOSTA (nao gravei nada). Destino seria: ' + alvo + '\n');
+    if (fs.existsSync(alvo)) {
+      process.stdout.write('Esse arquivo ja existe, e o --gravar nao passa por cima: para trocar, apague ou renomeie antes.\n');
+    }
     process.stdout.write('----- INICIO ' + degrau.agente + ' -----\n');
     process.stdout.write(cheio);
     process.stdout.write('\n----- FIM ' + degrau.agente + ' -----\n');
@@ -144,14 +138,10 @@ for (let i = 0; i < lista.length; i++) {
     process.stdout.write('PULADO (ja existe): ' + alvo + '\n');
     continue;
   }
-  // A4-gag-4 (pedido 12), estados: mkdir e write sem try saiam em excecao crua, sem GRAVADO nem ERRO.
-  // A4-gag-5 (R2): 'wx' fecha a janela entre o existsSync e o write - o agente que aparece nela sai EEXIST.
-  try {
-    fs.mkdirSync(path.dirname(alvo), { recursive: true });
-    fs.writeFileSync(alvo, cheio, { encoding: 'utf8', flag: 'wx' });
-  } catch (e) {
+  try { gerador.gravarNovo(alvo, cheio); } catch (e) {
     naoGravados++;
-    process.stdout.write('NAO GRAVADO: ' + alvo + ' (' + texto.causaDoErro(e) + ')\n');
+    process.stdout.write('NAO GRAVADO: ' + alvo + ' (' + texto.causaDoErro(e) + ')' +
+      (e.sobrou ? '; ficou um pedaco nesse arquivo: apague-o antes de rodar de novo' : '') + '\n');
     continue;
   }
   gravados++;

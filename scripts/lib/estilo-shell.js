@@ -5,7 +5,6 @@
 const glob = require('./glob.js');
 const caminhoLib = require('./caminho.js');
 const { entreAspas } = require('./texto.js');
-const { EXTENSOES_ESTILO, ehArquivoDeEstilo } = require('./design.js');
 
 // ---------------------------------------------------------------------------
 // T11-1 (R-T20-09): o arquivo de estilo escrito por COMANDO DE SHELL tambem passa pelo design.
@@ -647,6 +646,8 @@ function alvosDeEstiloNoShell(comando, projeto, opcoes) {
   const ps = o.ferramenta === 'PowerShell';
   // D396 n. 2: a variavel que o proprio comando define antes (`OUT=x;`, `$out = 'x'`) vira o valor dela,
   // e o caminho passa pela conferencia normal (fora do projeto nao conta). Na ordem dos comandos.
+  // tardio: o portao do commit usa este leitor em todo comando, e o design.js so serve aqui
+  const { EXTENSOES_ESTILO, ehArquivoDeEstilo } = require('./design.js');
   const variaveis = new Map();
   const brutos = [];
   percorrerEscritos(comando, ps, 0, function (p) { brutos.push(trocarVariaveis(p, variaveis, ps)); },

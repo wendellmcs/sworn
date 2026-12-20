@@ -50,7 +50,7 @@ Todo agente de código pega os mesmos vícios, e nenhum deles aparece no primeir
 | manda o modelo mais caro corrigir um erro de digitação | barra os agentes da metade mais cara da escada quando a tarefa só tem trabalho leve |
 | commita código que ninguém revisou | nega o commit até o código mudado ter revisão cega aprovada |
 | pede a sua decisão no meio de uma muralha de texto | nega a pergunta que não tem exatamente 3 opções, a recomendada primeiro |
-| perde o fio quando o chat fica longo | diz quando trocar de chat, por gatilho contado, e entrega o prompt pronto |
+| perde o fio quando o chat fica longo | faz o agente gravar o handoff (o texto que continua o trabalho), por gatilho contado, e relê-lo depois que a conversa é compactada |
 
 Regra no prompt não segura por muito tempo: numa conversa longa, ela se perde. Aqui cada vício fica
 atrás de um **gancho** (hook), um script que o Claude Code roda em momentos fixos, como antes de
@@ -134,9 +134,9 @@ principal fecha dizendo o que segue falhando, com a saída, em vez de perguntar 
 | 2 | **Revisão cega A/B por lentes distintas**<br>Bloqueia: nada; o `/sworn:review` apura por script.<br>Por quê: Quem fez é o pior juiz do próprio trabalho; o inspetor não sabe qual lado é o novo. |
 | 3 | **Fecho sem evidência**<br>Bloqueia: o fim do turno quando a resposta alega sucesso sem colar a saída (ou colando só saída com falha), quando o último teste rodado falhou, quando a prova de pronto do projeto não rodou depois da última edição de código, ou quando uma etapa do plano é dada como pronta com caixa ainda aberta.<br>Por quê: "Pronto" sem nada colado é a alegação falsa mais comum. Dizer o que não rodou sempre libera, e enquanto a resposta diz que espera algo rodar ("Espero: a suíte"), a prova que falta é só um aviso. |
 | 4 | **Arquivo fora do escopo declarado**<br>Bloqueia: a escrita, quando o alvo não está no arquivo de escopo, está declarado fora dele ou é intocável.<br>Por quê: Correção que passeia por arquivo que ninguém pediu é como a regressão chega à produção. |
-| 5 | **Comando destrutivo e sessão concorrente**<br>Bloqueia: o comando que apaga (apagar arquivo nomeado dentro do escopo passa, e apagar na pasta temporária do sistema também), o `cd` solto dentro do projeto, a sintaxe de shell errada para a ferramenta, a armadilha do shell que faria outra coisa (heredoc que come a barra invertida, `grep -c` antes de `&&`, `grep -P` no Git Bash sem locale UTF-8 na frente, como `LC_ALL=C.UTF-8`) e a escrita em arquivo que outra sessão mexeu.<br>Por quê: Trabalho perdido não volta para revisão. |
+| 5 | **Comando destrutivo e sessão concorrente**<br>Bloqueia:<br>• o comando que apaga (apagar arquivo nomeado dentro do escopo passa, e na pasta temporária do sistema passa até uma pasta inteira; um apagar simples barrado lista o que tiraria);<br>• a escrita em arquivo que outra sessão mexeu;<br>• o `cd` solto dentro do projeto;<br>• a sintaxe de shell errada para a ferramenta;<br>• a armadilha do shell que faria outra coisa: heredoc que come a barra invertida, `grep -c` antes de `&&` e crase dentro do código entre aspas duplas do `node -e`; no Git Bash, também `grep -P` sem locale UTF-8 na frente (como `LC_ALL=C.UTF-8`), `sed -i` sem `-b` (regrava CRLF como LF) e caminho `/c/...` ou `/tmp` dentro do código do `node -e`.<br>Por quê: Trabalho perdido não volta para revisão. |
 | 6 | **Agente caro, modelo ou esforço trocado, pedido de subida esquecido**<br>Bloqueia:<br>• o despacho de um agente da metade mais cara da escada, arredondada para baixo (com 2 ou 3 agentes, o topo; com 4 ou 5, os dois de cima; com 6 ou 7, os três de cima) quando o escopo só tem caminhos de marcha rápida;<br>• a chamada de um agente da escada com modelo ou esforço diferente do que a escada grava (menos o segundo despacho do topo, abaixo, que vai com esforço máximo);<br>• o fim do turno com um pedido de subida de um subagente ainda não despachado. Este bloqueio vale uma vez por pedido.<br>Cada bloqueio diz ao agente principal o que fazer no lugar, sem parar para perguntar a você: quando o topo da escada pede um acima, ele é despachado de novo com esforço máximo; se pedir outra vez, o agente principal fecha dizendo o que segue falhando, com a saída.<br>Por quê: Custo não dói em quem escolhe o modelo, então quem escolhe é a escada: nada de agente caro em trabalho leve, o modelo e o esforço que a escada grava, e o degrau seguinte quando o subagente diz que a tarefa passou do papel dele. |
-| 7 | **Criar sem ter procurado**<br>Bloqueia: arquivo novo quando nada foi buscado no turno e o projeto já tem arquivo de mesmo nome (`utils2.js` acha `utils.js`); o sworn procura sozinho e o lista. Sem git, todo arquivo novo, como antes.<br>Por quê: `utils2.js` ao lado do `utils.js` é duplicata que ninguém vai limpar. |
+| 7 | **Criar sem ter procurado**<br>Bloqueia: arquivo novo quando nada foi buscado no turno e o projeto já tem arquivo de mesmo nome (`utils2.js` acha `utils.js`); o sworn procura sozinho e o lista. Sem git, todo arquivo novo.<br>Por quê: `utils2.js` ao lado do `utils.js` é duplicata que ninguém vai limpar. |
 | 8 | **Catraca afrouxada**<br>Bloqueia: a edição que sobe um teto ou desce um piso.<br>Por quê: Baixar a régua é o jeito fácil de o teste passar; afrouxar é decisão humana. |
 <!-- /pagina:travas -->
 
@@ -153,7 +153,7 @@ um `true`/`false` em `.claude/sworn/projeto.json`; o [guia](GUIA.md#o-projetojso
 <!-- pagina:portoes -->
 | Portão | O que faz | Por quê | Desliga com |
 |---|---|---|---|
-| Revisão antes do commit | Nega o `git commit` enquanto o código mudado na sessão não tem revisão cega aprovada, e diz quantos inspetores cada arquivo pede. Também varre as linhas preparadas atrás de chave e token (`sk-`, `ghp_`, `AKIA`, JWT, `Bearer`, chave privada e afins) e nega com o arquivo, a linha e o tipo, nunca o valor; o falso positivo passa com `# sworn: segredo-visto` no fim do comando do commit. No commit que passa, avisa (sem parar) do teste pulado ou isolado, da supressão nova do analisador e das asserções a menos nos testes. Antes do `git push`, mostra o que ele publicaria: destino, commits, arquivos, autores e sanitação. | Revisão depois do commit é revisão que ninguém faz, chave num commit é chave a trocar, e publicar tem de ser decisão vista. | `portaoCommit`; só a varredura de segredo, `segredoNoCommit`; só o aviso, `avisoNoCommit` |
+| Revisão antes do commit | Nega o `git commit` enquanto o código mudado na sessão não tem revisão cega aprovada, e diz quantos inspetores cada arquivo pede. O arquivo em que só mudou comentário ou espaço não pede nenhum, nem o `package.json`, o `plugin.json` ou o `qwen-extension.json` em que só mudou o número da versão. Também varre as linhas preparadas atrás de chave e token (`sk-`, `ghp_`, `AKIA`, JWT, `Bearer`, chave privada e afins) e nega com o arquivo, a linha e o tipo, nunca o valor; o falso positivo passa com `# sworn: segredo-visto` no fim do comando do commit. No commit que passa, avisa (sem parar) do teste pulado ou isolado, da supressão nova do analisador e das asserções a menos nos testes. Antes do `git push`, mostra o que ele publicaria: destino, commits, arquivos, autores e sanitação. | Revisão depois do commit é revisão que ninguém faz, chave num commit é chave a trocar, e publicar tem de ser decisão vista. | `portaoCommit`; só a varredura de segredo, `segredoNoCommit`; só o aviso, `avisoNoCommit` |
 | Revisão antes do "pronto" | Em código `aaa` mudado na sessão, a alegação de entrega pede revisão aprovada, ou o motivo dito de não ter. Com `revisaoTodoCodigo` (desligada por padrão), todo arquivo de código mudado na sessão, de qualquer marcha. | Os arquivos de mais risco são onde a revisão cega compensa. | `portaoRevisao` |
 | Consulta ao advisor | Com o advisor do Claude Code ligado (um modelo mais forte que o agente consulta no meio da tarefa; `advisorModel` num `settings.json` do Claude Code: o do usuário, o do projeto ou o local), a alegação de entrega em código `aaa` mudado na sessão, sem chamada ao advisor na sessão, volta uma vez por sessão com a ordem de consultá-lo e o custo medido. Sem o advisor ligado, nada muda. | Nos testes do próprio sworn (as mesmas tarefas de teste rodadas com e sem o advisor), o advisor ligado e sem pedido foi chamado 0 vezes em 9 execuções; com o pedido, evitou o defeito em 2 de 3 execuções da única tarefa que falhava sem ele, por cerca de 3,9 vezes o custo da mesma execução sem o advisor. | `portaoAdvisor` |
 | Referência de topo | Com referência declarada para o tipo do arquivo, a entrega `aaa` pede revisão contra ela, nas duas ordens. | Julgado contra o melhor do mesmo tipo, não contra o gosto. | `portaoReferencia` |
@@ -167,7 +167,7 @@ um `true`/`false` em `.claude/sworn/projeto.json`; o [guia](GUIA.md#o-projetojso
 
 ### Regras que voltam em toda sessão
 
-A abertura da sessão injeta, nesta ordem: as regras do seu projeto e o escopo em vigor (de novo depois que o contexto é compactado, que é justamente quando a regra se perde), mais o que a sessão já fez; as
+A abertura da sessão injeta, nesta ordem: as regras do seu projeto e o escopo em vigor, mais o que a sessão já fez; as
 regras de **trabalho em paralelo** (agente em segundo plano não é motivo para parar, agentes que editam ao mesmo tempo rodam isolados, relatório de agente é alegação a conferir, até 8 agentes por disparo);
 **menos paradas** (validar antes de pedir ação a você; com o modo contínuo, decidir a escolha técnica
 dentro do escopo e perguntar só o irreversível, o externo e o que custa); **qualidade de resposta** (seis
@@ -176,16 +176,17 @@ ferramentas, evidência reduzida à linha que prova, nada de repetir o que você
 no seu idioma); e **menos código** (7 perguntas em ordem antes de escrever código, parando na primeira que resolve: precisa existir, o
 projeto já tem, a linguagem ou a plataforma já faz). Os subagentes que podem escrever código recebem o
 último bloco também.
-Três blocos têm chave: `paralelismo` (trabalho em paralelo), `qualidadeDeResposta` (qualidade de resposta) e `menosCodigo` (menos código); as regras do projeto e o menos paradas vêm sempre. O guia oficial do modelo (a parte "How to ask", como pedir) entra no pedido de cada subagente, do sworn ou não, e na abertura (desliga com `guiaDoModelo`), e a `aberturaEnxuta` (desligada por padrão) reduz a abertura a uma linha por bloco, perto de 2,3 mil caracteres a menos, para modelo de contexto curto.
+Depois que o contexto é compactado, que é justamente quando a regra se perde, volta uma versão curta: as regras sem o motivo, o escopo e cada um dos quatro blocos em uma linha. Três blocos têm chave: `paralelismo` (trabalho em paralelo), `qualidadeDeResposta` (qualidade de resposta) e `menosCodigo` (menos código); as regras do projeto e o menos paradas vêm sempre. O guia oficial do modelo (a parte "How to ask", como pedir) entra no pedido de cada subagente, do sworn ou não, e na abertura (desliga com `guiaDoModelo`), e a `aberturaEnxuta` (desligada por padrão) reduz a abertura a uma linha por bloco, perto de 2,3 mil caracteres a menos, para modelo de contexto curto.
 
 **A skill certa na hora certa.** Cinco rotas dizem a skill do sworn que a tarefa pede, uma vez por sessão e por tipo:
 a edição de tela, o plano a seguir, a etapa marcada no plano, o "por que a sessão deu errado?" e o arquivo `aaa`. A
 skill que já entrou cala a rota dela; o [guia](GUIA.md) traz cada rota.
 
-### Saber quando trocar de chat
+### Quando o chat fica longo
 
-Chat longo deriva: o plano passa a ser executado de memória. O sworn conta em vez de adivinhar, e avisa
-uma vez, no fim de um turno, com o motivo:
+Chat longo deriva: o plano passa a ser executado de memória. Quando um gatilho contado dispara, no fim de um turno, o
+agente grava o handoff e segue na mesma conversa; depois de compactar, o sworn manda relê-lo. Chat novo só é preciso
+para carregar uma versão nova do sworn; na volta a um chat grande e parado, você escolhe. O que ele conta, grava e avisa:
 
 - **Gatilhos contados:** o tamanho da conversa (aviso a 250 mil tokens com o modo contínuo, `modoContinuo`, ligado por padrão; alarme a
   450 mil), 6 bloqueios de portão, e a sua própria pergunta "o contexto está bom?". Com o modo contínuo
@@ -199,12 +200,12 @@ uma vez, no fim de um turno, com o motivo:
   novos. Desliga com `avisoDeVolta`.
 - **Antes de uma leitura grande:** ler inteiro um arquivo de texto acima de 64 KB, sem `offset` nem `limit`, põe tudo no contexto. O Claude recebe o tamanho e o lembrete de que Grep, depois `offset` e `limit`, trazem só o trecho que ele precisa; a leitura segue.
   Uma vez por arquivo na sessão. Desliga com `avisoDeLeitura`. A saída longa de um teste que passou chega ao Claude só com o resumo do executor de testes e o caminho da saída inteira, em `.sworn/provas/`; a de um teste que falhou chega inteira. Desliga com `saidaEnxuta`.
-- **O `/sworn:calibrate`** mede, nos seus chats, a partir de que tamanho trocar compensa.
+- **O `/sworn:calibrate`** mede, nos seus chats, a partir de que tamanho um chat novo custa menos que seguir no mesmo, e sugere esse número como limite do aviso de tamanho.
 
 ### Painéis
 
 Quatro comandos que vêm com o plugin (Claude Code 2.1.287 ou mais novo): o `/sworn-session` mostra o contexto usado,
-as janelas de 5 horas e da semana, o gasto, a previsão e os sinais de troca; o `/sworn-plan` mostra o plano ativo, as
+as janelas de 5 horas e da semana, o gasto, a previsão e quanto falta para cada gatilho; o `/sworn-plan` mostra o plano ativo, as
 tarefas feitas e abertas e a estimativa de sessões que faltam; o `/sworn-review` mostra cada ronda da revisão cega da
 sessão, por arquivo, com os inspetores e o custo; o `/sworn-replay` lista os arquivos que o último turno com edição
 mudou e, em cada um, as linhas de antes (-) e de depois (+), com as linhas longas cortadas. Para mostrá-las, o sworn
@@ -232,7 +233,7 @@ quantos dos inspetores dela já terminaram, o modelo deles e o custo até agora.
 - **Estudar antes de construir.** O `/sworn:reference` monta uma ficha com fonte de 2-3 produtos líderes
   do mesmo tipo; o `/sworn:radar` acha projetos públicos parecidos e diz o que vale trazer, e se oferece
   uma vez por sessão quando você pede função nova (desliga com `oferecerRadar`). O vigia da semana (`vigia`) é do mantenedor do plugin
-  e vem desligado.
+  e vem desligado; `"vigia": true` no `projeto.json` o liga.
 
 ### A revisão cega, por dentro
 

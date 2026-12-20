@@ -691,3 +691,140 @@ test('F1g scriptComoProcesso: o apurar-ronda.js de verdade sai igual nos dois ca
   assert.strictEqual(r.status, 1, 'sem revisao, o apurador para com erro');
   assert.match(r.stdout, /nao ha revisao/, 'e diz a causa');
 });
+
+test('P4.2 repo: os mesmos arquivos em outra pasta vazia ganham o .git pronto, independente e limpo', () => {
+  const arquivos = { 'a.txt': 'a\n', 'sub/b.txt': 'b\n' };
+  const um = comum.repo(comum.pasta('comum-base'), arquivos);
+  const dois = comum.repo(comum.pasta('comum-base'), arquivos);
+  assert.strictEqual(comum.git(dois, ['rev-parse', 'HEAD']), comum.git(um, ['rev-parse', 'HEAD']), 'o commit e o mesmo, copiado');
+  assert.strictEqual(comum.git(dois, ['status', '--porcelain']), '', 'arvore limpa');
+  assert.strictEqual(fs.readFileSync(path.join(dois, 'sub', 'b.txt'), 'utf8'), 'b\n');
+  fs.writeFileSync(path.join(dois, 'a.txt'), 'outro\n');
+  comum.git(dois, ['commit', '-qam', 'so no segundo']);
+  const tres = comum.repo(comum.pasta('comum-base'), arquivos);
+  for (const dir of [um, tres]) {
+    assert.strictEqual(comum.git(dir, ['rev-list', '--count', 'HEAD']), '1', 'o commit do segundo nao passa para os outros');
+    assert.strictEqual(comum.git(dir, ['status', '--porcelain']), '');
+  }
+});
+
+test('P4.2 repo: conteudo diferente nao reaproveita; a pasta que ja tem arquivo o leva no commit, e nao vira a base', () => {
+  comum.repo(comum.pasta('comum-dif'), { 'x.txt': '1\n' });
+  const outro = comum.repo(comum.pasta('comum-dif'), { 'x.txt': '2\n' });
+  assert.strictEqual(comum.git(outro, ['show', 'HEAD:x.txt']), '2');
+  const cheia = comum.pasta('comum-dif');
+  fs.writeFileSync(path.join(cheia, 'ja-estava.txt'), 'j\n');
+  comum.repo(cheia, { 'x.txt': '1\n' });
+  assert.strictEqual(comum.git(cheia, ['ls-files']), 'ja-estava.txt\nx.txt');
+  const cheia2 = comum.pasta('comum-dif');
+  fs.writeFileSync(path.join(cheia2, 'ja-estava.txt'), 'j\n');
+  comum.repo(cheia2, { 'y.txt': 'y\n' });
+  const vazia = comum.repo(comum.pasta('comum-dif'), { 'y.txt': 'y\n' });
+  assert.strictEqual(comum.git(vazia, ['ls-files']), 'y.txt', 'o arquivo da pasta cheia nao vaza para a vazia');
+});
+
+test('P4.2 repo: sem esperar o disco e sem os exemplos de gancho', () => {
+  const dir = comum.repo(comum.pasta('comum-fsync'));
+  assert.strictEqual(comum.git(dir, ['config', 'core.fsync']), 'none');
+  const ganchos = path.join(dir, '.git', 'hooks');
+  assert.deepStrictEqual(fs.existsSync(ganchos) ? fs.readdirSync(ganchos).filter(function (n) { return n.endsWith('.sample'); }) : [], []);
+});
+
+test('P4.2 scriptComoProcesso: o script e o principal do processo e le a entrada; tudo volta no fim', () => {
+  const alvo = script('principal', [
+    "const fs = require('node:fs');",
+    "if (require.main === module) process.stdout.write('principal:' + fs.readFileSync(0, 'utf8') + ':' + fs.readFileSync(0).length);"
+  ]);
+  const antes = [fs.readFileSync, process.mainModule];
+  assert.strictEqual(comum.scriptComoProcesso(alvo, [], { entrada: 'oi' }).stdout, 'principal:oi:2');
+  assert.strictEqual(comum.scriptComoProcesso(alvo, []).stdout, 'principal::0', 'sem entrada, o stdin e vazio');
+  assert.ok(fs.readFileSync === antes[0] && process.mainModule === antes[1], 'a leitura e o principal voltam');
+});
+
+/** Um script de brinquedo dentro de uma pasta scripts/, que e o que o nodeSync leva para dentro do processo. */
+function emScripts(nome, linhas) {
+  const dir = path.join(comum.pasta('comum-ns'), 'scripts');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, nome + '.js'), linhas.join('\n') + '\n');
+  return path.join(dir, nome + '.js');
+}
+const aqui = function (r) { return r.pid === process.pid; };
+const igual = function (a, b) {
+  assert.deepStrictEqual([b.status, b.signal, b.stdout, b.stderr, b.output], [a.status, a.signal, a.stdout, a.stderr, a.output]);
+};
+
+test('P4.2 nodeSync: a 1a chamada do script abre processo, as outras nao, e o resultado e o mesmo', () => {
+  const alvo = emScripts('ns-eco', [
+    "const entrada = require('node:fs').readFileSync(0, 'utf8');",
+    'process.stdout.write(JSON.stringify([process.argv.slice(2), process.cwd(), process.env.SWORN_EXTRA, entrada]));',
+    "process.stderr.write('aviso');",
+    'process.exitCode = 3;'
+  ]);
+  const opcoes = { encoding: 'utf8', cwd: comum.pasta('comum-ns-cwd'), input: 'texto', env: Object.assign({}, process.env, { SWORN_EXTRA: 'e' }) };
+  const a = comum.nodeSync(process.execPath, [alvo, 'x', 1], opcoes);
+  const b = comum.nodeSync(process.execPath, [alvo, 'x', 1], opcoes);
+  assert.deepStrictEqual([aqui(a), aqui(b)], [false, true]);
+  assert.strictEqual(a.status, 3);
+  const visto = JSON.parse(a.stdout);
+  assert.deepStrictEqual([visto[0], fs.realpathSync.native(visto[1]), visto[2], visto[3]], [['x', '1'], fs.realpathSync.native(opcoes.cwd), 'e', 'texto']);
+  igual(a, b);
+  assert.ok(aqui(comum.nodeSync(process.execPath, [alvo], { encoding: 'utf8' })), 'sem env nem cwd, tambem em processo');
+});
+
+test('P4.2 nodeSync: o que so um processo de verdade faz segue por processo, em toda chamada', () => {
+  const simples = emScripts('ns-simples', ["process.stdout.write('s');"]);
+  const opcoes = { encoding: 'utf8' };
+  comum.nodeSync(process.execPath, [simples], opcoes);
+  assert.ok(aqui(comum.nodeSync(process.execPath, [simples], opcoes)), 'a base: este roda em processo');
+  const porProcesso = function (args, o, oQue) {
+    const r = comum.nodeSync(process.execPath, args, o);
+    assert.ok(!aqui(r), oQue);
+    return r;
+  };
+  porProcesso([simples], {}, 'saida em Buffer');
+  porProcesso([simples], { encoding: 'latin1' }, 'outra codificacao');
+  porProcesso([simples], { encoding: 'utf8', stdio: 'pipe' }, 'opcao que ele nao conhece');
+  porProcesso([simples], { encoding: 'utf8', env: Object.assign({}, process.env, { NODE_OPTIONS: '--no-warnings' }) }, 'NODE_OPTIONS');
+  assert.strictEqual(porProcesso([simples], { encoding: 'utf8', cwd: path.join(comum.pasta('comum-ns'), 'nao-ha') }, 'pasta que nao existe').error.code, 'ENOENT');
+  porProcesso([path.join(path.dirname(simples), 'nao-ha.js')], opcoes, 'script que nao existe');
+  porProcesso([path.relative(process.cwd(), simples)], opcoes, 'caminho relativo');
+  assert.strictEqual(porProcesso(['-e', "process.stdout.write('e')"], opcoes, 'opcao do node').stdout, 'e');
+  const fora = script('ns-fora', ["process.stdout.write('f');"]);
+  porProcesso([fora], opcoes, 'fora de scripts/, 1a');
+  porProcesso([fora], opcoes, 'fora de scripts/, 2a');
+  const esperam = {
+    await: "(async function () { await null; process.stdout.write('fim'); })();",
+    then: "Promise.resolve().then(function () { process.stdout.write('fim'); });",
+    timer: "setTimeout(function () { process.stdout.write('fim'); }, 1);",
+    stdin: "process.stdin.on('end', function () { process.stdout.write('fim'); }).resume();",
+    saida: "process.on('exit', function () { process.stdout.write('fim'); });",
+    filho: "require('node:child_process').spawn(process.execPath, ['-v']).on('exit', function () { process.stdout.write('fim'); });"
+  };
+  for (const nome of Object.keys(esperam)) {
+    const alvo = emScripts('ns-' + nome, [esperam[nome]]);
+    porProcesso([alvo], opcoes, nome + ', 1a');
+    assert.strictEqual(porProcesso([alvo], opcoes, nome + ', 2a').stdout, 'fim', nome);
+  }
+});
+
+test('P4.2 nodeSync: o gancho de verdade decide o mesmo nos dois caminhos; argumento, entrada torta, exit e copia vao por processo', () => {
+  const alvo = path.join(comum.RAIZ, 'scripts', 'portao-destrutivo.js');
+  const entrada = JSON.stringify({ tool_name: 'Bash', tool_input: { command: APAGAR_TUDO }, cwd: comum.pasta('comum-ns') });
+  const opcoes = { encoding: 'utf8', input: entrada, env: comum.ambiente() };
+  const a = comum.nodeSync(process.execPath, [alvo], opcoes);
+  const b = comum.nodeSync(process.execPath, [alvo], opcoes);
+  assert.deepStrictEqual([aqui(a), aqui(b)], [false, true]);
+  assert.match(a.stdout, /"deny"/);
+  assert.deepStrictEqual([b.status, JSON.parse(b.stdout)], [a.status, JSON.parse(a.stdout)]);
+  assert.ok(!aqui(comum.nodeSync(process.execPath, [alvo, '--x'], opcoes)), 'com argumento');
+  const comExit = path.join(comum.RAIZ, 'scripts', 'portao-apelido.js');
+  comum.nodeSync(process.execPath, [comExit], opcoes);
+  assert.ok(!aqui(comum.nodeSync(process.execPath, [comExit], opcoes)), 'gancho com process.exit');
+  for (const torta of ['', '{', '[1]', '3', 'null']) {
+    assert.ok(!aqui(comum.nodeSync(process.execPath, [alvo], Object.assign({}, opcoes, { input: torta }))), 'entrada ' + torta);
+  }
+  // o io.js de uma copia e outro: o embutido deste processo nao a alcanca
+  const copia = emScripts('ns-copia', ['const io = require(' + IO + ');', 'io.lerEntrada();', "process.stdout.write('c');"]);
+  comum.nodeSync(process.execPath, [copia], opcoes);
+  assert.ok(!aqui(comum.nodeSync(process.execPath, [copia], opcoes)), 'gancho de fora do scripts/ deste repositorio');
+});

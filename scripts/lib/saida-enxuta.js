@@ -32,7 +32,7 @@ function tabela() {
 }
 
 /** Os executores que a saida deste comando pode trazer: o que o comando nomeia; sem nome, o npm test (e afins) e a
- *  provaDePronto (`provas`, a lista de saude.provasEquivalentes) tentam todos. Comando que nao e teste: null. */
+ *  provaDePronto (`provas`, a lista de prova-comando.provasEquivalentes) tentam todos. Comando que nao e teste: null. */
 function candidatos(comando, provas) {
   const rodouTeste = require('./medicao-travas.js').rodouTeste;
   const todos = tabela();
@@ -40,9 +40,9 @@ function candidatos(comando, provas) {
     return rodouTeste([comando], x.comandos) || x.padroes.some(function (re) { return re.test(comando); });
   });
   if (proprios.length) return proprios;
-  const saude = require('./saude.js');
-  const casa = saude.casaComAProva(provas);
-  return rodouTeste([comando], saude.RODAR_SCRIPT_TEST) || (casa !== null && casa(comando)) ? todos : null;
+  const prova = require('./prova-comando.js');
+  const casa = prova.casaComAProva(provas);
+  return rodouTeste([comando], prova.RODAR_SCRIPT_TEST) || (casa !== null && casa(comando)) ? todos : null;
 }
 
 /** O comando e de teste (um executor da tabela, o npm test e afins, ou a provaDePronto). */

@@ -39,7 +39,7 @@ test('H6a2 (1): compact grande - o stdout cabe no teto, abre pela ordem e cita o
   const arquivo = path.join(c.dir, '.sworn', 'reabertura', 'r1.md');
   assert.ok(r.stdout.includes(arquivo.replace(/\\/g, '/')), 'o stdout tem de citar o arquivo: ' + r.stdout.slice(0, 1500));
   const inteiro = fs.readFileSync(arquivo, 'utf8');
-  assert.match(inteiro, /qualidade de resposta/, 'o arquivo tem de trazer a reabertura ate o fim');
+  assert.match(inteiro, /# sworn - menos codigo/, 'o arquivo tem de trazer a reabertura ate o fim');
   assert.ok(inteiro.includes('regra 149'), 'o arquivo tem de trazer a ultima regra');
   assert.ok(!r.stdout.includes('regra 149'), 'controle: a ultima regra ficou fora da previa');
   assert.ok(r.stdout.includes('regra 0\n'), 'as regras que travam vem logo depois da ordem: ' + r.stdout.slice(0, 1500));
@@ -61,7 +61,7 @@ test('H6a2 (1): a falha fora do modo embutido solta o que se juntou antes de sai
   const script = path.join(comum.pasta('reab-solo'), 'gancho.js');
   fs.writeFileSync(script, 'const io = require(' + JSON.stringify(require.resolve('../scripts/lib/io.js')) + ');\n' +
     'io.blindar(function () { io.antesDeSair(function () { process.stdout.write("SOLTOU\\n"); }); throw new Error("quebrou"); });\n', 'utf8');
-  const r = require('node:child_process').spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 30000 });
+  const r = comum.nodeSync(process.execPath, [script], { encoding: 'utf8', timeout: 30000 });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, 'SOLTOU\n', 'o gancho que quebra ainda solta o stdout juntado');
 });
@@ -70,7 +70,7 @@ test('H6a2 (1): compact pequeno e abertura de startup grande saem inteiros, sem 
   const pequeno = cenario(2);
   const r = abrir(pequeno, 'compact');
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /qualidade de resposta/);
+  assert.match(r.stdout, /# sworn - menos codigo/);
   assert.ok(!fs.existsSync(path.join(pequeno.dir, '.sworn', 'reabertura')), 'compact pequeno nao grava arquivo');
   const grande = cenario(150);
   const s = abrir(grande, 'startup');
@@ -206,19 +206,29 @@ test('P3.2: a poda leva so a reabertura de sessao, e a nota do dono na pasta fic
   const c = cenario(150);
   const pasta = path.join(c.dir, '.sworn', 'reabertura');
   fs.mkdirSync(pasta, { recursive: true });
-  const velha = new Date('2020-01-01T00:00:00Z');
-  const por = function (nome) {
+  // a data cresce na ordem da lista: cada arquivo e mais novo que o anterior
+  const datar = function (nome, minuto) {
+    const quando = new Date(Date.UTC(2020, 0, 1, 0, minuto));
+    fs.utimesSync(path.join(pasta, nome), quando, quando);
+  };
+  const por = function (nome, i) {
     fs.writeFileSync(path.join(pasta, nome), 'x', 'utf8');
-    fs.utimesSync(path.join(pasta, nome), velha, velha);
+    datar(nome, i * 2);
   };
   const notas = ['minhas-notas.md', 'README.md', 'session-notes-2026-12-19-reuniao-com-a-equipe.md'];
   const sessoes = ['sem-sessao.md', 'ses_4f2aB9c1dffe7QkLmN.md', 'session-0cfa604e-25cc-41ed-a8d4-5ed31a4d59df.md'];
   for (let i = 10; i < 22; i++) sessoes.push('be793d5e-3f60-40b7-8e54-0de26718fb' + i + '.md');
   notas.concat(sessoes).forEach(por);
+  // o que nao se apaga (a pasta faz o unlink falhar, como o arquivo preso por outro programa) nao segura os seguintes:
+  // ele e o primeiro da fila de saida, logo antes das 10 mais novas
+  const preso = 'be793d5e-3f60-40b7-8e54-0de26718fb99.md';
+  fs.mkdirSync(path.join(pasta, preso));
+  datar(preso, (notas.length + sessoes.length - 10) * 2 - 1);
   const r = abrir(c, 'compact');
   assert.strictEqual(r.status, 0, r.stderr);
   const ficaram = fs.readdirSync(pasta);
   for (const n of notas) assert.ok(ficaram.includes(n), 'apagou ' + n);
   assert.ok(ficaram.includes('r1.md'), 'a desta sessao');
-  assert.strictEqual(ficaram.filter(function (n) { return sessoes.includes(n); }).length, 10, 'as 10 mais novas');
+  assert.ok(ficaram.includes(preso), 'controle: o preso ficou');
+  assert.deepStrictEqual(sessoes.filter(function (n) { return ficaram.includes(n); }), sessoes.slice(-10), 'ficam as 10 mais novas');
 });

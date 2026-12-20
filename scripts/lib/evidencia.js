@@ -481,11 +481,6 @@ function frasesQueAlegam(prosa) {
   return frases(prosa).filter(function (f) { return CAUSA.some(function (r) { return r.test(f); }); });
 }
 
-/** P04: a prosa diz que achou a causa do defeito (fora dos blocos, sem as frases negadas). */
-function alegaCausa(texto) {
-  return frasesQueAlegam(semNegadas(semBlocos(texto))).length > 0;
-}
-
 /**
  * P04: barra a causa dada por achada (numa frase sem incerteza) quando a prosa nao diz que o defeito nao foi
  * reproduzido e nenhum bloco de saida mostra o defeito acontecendo.
@@ -574,6 +569,6 @@ const MOTIVO_SEM_RECIBO = montar([
 module.exports = {
   NAO_RODOU, semBlocos, analisar, deveBloquear, deveBloquearSemRecibo, MOTIVO_SEM_RECIBO, MOTIVO, textoMostraFalha, deveBloquearPorFalha, declaraRessalva,
   declaraSemRevisao, MOTIVO_FALHA, motivoTesteVermelho, motivoConferenciaVermelha, motivoProvaNaoRodou,
-  motivoProvaRodando, motivoConferenciaRodando, TETO_DO_LACO, motivoDoLaco, saidaBarradaPeloSandbox, alegaCausa, deveBloquearPorCausa,
+  motivoProvaRodando, motivoConferenciaRodando, TETO_DO_LACO, motivoDoLaco, saidaBarradaPeloSandbox, deveBloquearPorCausa,
   MOTIVO_CAUSA, avisoDeContorno
 };

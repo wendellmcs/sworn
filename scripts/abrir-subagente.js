@@ -43,6 +43,6 @@ io.blindar(function () {
     const guia = guiaGuardado(e);
     if (guia) partes.push(guia);
     const contexto = partes.join('\n\n');
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: contexto } }));
+    io.permitir({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext: contexto } });
   });
 });

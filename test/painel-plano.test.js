@@ -7,7 +7,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 // F1g (s372): o plano.js no processo do teste (comum.scriptComoProcesso); sem env, o do teste, como o spawnSync herdava
 function plano(args, cwd, env) {
@@ -785,7 +784,7 @@ function painelQueLanca(funcao) {
     const pre = path.join(base, 'lanca.js');
     fs.writeFileSync(pre, 'require(' + JSON.stringify(path.join(__dirname, '..', 'scripts', 'lib', 'plano.js')) + ').' +
       funcao + ' = function () { throw new Error("quebrou"); };\n');
-    return spawnSync(process.execPath, ['-r', pre, SCRIPT, '--texto', '--sessao', 'nada'], { cwd: base, encoding: 'utf8', env: env });
+    return comum.nodeSync(process.execPath, ['-r', pre, SCRIPT, '--texto', '--sessao', 'nada'], { cwd: base, encoding: 'utf8', env: env });
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 }
 

@@ -7,7 +7,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const correcao = require('../scripts/lib/correcao.js');
 const comum = require('./lib/comum.js');
 
@@ -156,7 +155,7 @@ function abrirComEstado(dir, id, esperaAprender, prompt) {
   fs.mkdirSync(path.join(sessoes, 'sworn'), { recursive: true });
   const reg = esperaAprender === undefined ? {} : { esperaAprender: esperaAprender };
   fs.writeFileSync(path.join(sessoes, 'sworn', id + '.json'), JSON.stringify(reg), 'utf8');
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
     cwd: dir, encoding: 'utf8',
     input: JSON.stringify({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt }),
     env: Object.assign({}, process.env, { SWORN_TMP: sessoes })
@@ -244,7 +243,7 @@ test('091 T6: a ordem do aprender conta dada no abrir-turno e cumprida quando a 
     const ler = function () { return JSON.parse(fs.readFileSync(path.join(sessoes, 'sworn', 'ord.json'), 'utf8')); };
     assert.strictEqual(ler().contadores.ordem_aprender_dada, 1);
     assert.deepStrictEqual(ler().ordensPendentes, ['aprender']);
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'marcar-trabalho.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'marcar-trabalho.js')], {
       cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_TMP: sessoes }),
       input: JSON.stringify({ session_id: 'ord', cwd: dir, hook_event_name: 'PostToolUse', tool_name: 'Skill',
         tool_input: { skill: 'sworn:learn' } })

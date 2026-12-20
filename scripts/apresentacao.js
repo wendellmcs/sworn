@@ -110,6 +110,9 @@ function slideDeNovidades(modelo, n) {
   return trocar(modelo, { versao: escapar(n.versao), titulo: escapar(n.titulo), itens, mais });
 }
 
+// 1003 vira "1.003", como os outros numeros dos slides
+const milhar = (n) => n.toLocaleString('pt-BR');
+
 /** Le a fonte e devolve o deck, o css e cada slide com as marcas trocadas. */
 function lerFonte(raiz) {
   const fonte = path.join(raiz, FONTE);
@@ -145,7 +148,7 @@ function lerFonte(raiz) {
     if (!fs.existsSync(arq)) throw new Error('deck.json lista "' + id + '" em "order", mas falta ' + FONTE_ROTULO + '/slides/' + id + '.html');
     let html = lerTexto(arq);
     if (id === 'novidades') html = slideDeNovidades(html, novidades(changelog));
-    html = trocar(html, { versao: escapar(versao), versoes, pedidos: deck.pedidos, decisoes: deck.decisoes });
+    html = trocar(html, { versao: escapar(versao), versoes: milhar(versoes), pedidos: milhar(deck.pedidos), decisoes: milhar(deck.decisoes) });
     const sobra = html.match(/\{\{[a-z]+\}\}/);
     if (sobra) {
       throw new Error('slides/' + id + '.html: marca sem valor ' + sobra[0] + ' (valem {{versao}}, {{versoes}}, {{pedidos}} e'
@@ -162,7 +165,7 @@ function secoesPorSlide(deck) {
     .filter((s) => s.i !== -1).sort((a, b) => a.i - b.i);
   return deck.order.map((_, i) => {
     let d = '';
-    for (const s of inicios) if (s.i <= i) d = s.description;
+    for (const s of inicios) if (s.i <= i) d = s.d;
     return d;
   });
 }

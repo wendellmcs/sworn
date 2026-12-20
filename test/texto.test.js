@@ -33,6 +33,18 @@ test('texto: Buffer lido como utf8 com BOM tambem funciona', () => {
   assert.strictEqual(texto.semBom(bruto), '{"a":1}');
 });
 
+// D1008: o Windows nao distingue a caixa, entao `npm.CMD` e `NPM.cmd` rodam o mesmo npm.
+test('D1008: semCmd tira a extensao do npm, pnpm e yarn em qualquer caixa; o resto fica como esta', () => {
+  for (const [de, para] of [['npm.cmd test', 'npm test'], ['npm.CMD test', 'npm test'], ['NPM.cmd test', 'npm test'],
+    ['Pnpm.Cmd run test', 'pnpm run test'], ['YARN.CMD test && npm.cmd test', 'yarn test && npm test']]) {
+    assert.strictEqual(texto.semCmd(de), para);
+  }
+  for (const igual of ['npm test', 'NPM test', 'npm.cmdx test', 'xnpm.cmd test', 'node.cmd test', '']) {
+    assert.strictEqual(texto.semCmd(igual), igual);
+  }
+  assert.strictEqual(texto.semCmd(null), 'null');
+});
+
 // causaDoErro (F3-22, D297 secao 4)
 const TRADUCOES = {
   ENOENT: 'nao existe (ENOENT)',
@@ -121,12 +133,13 @@ test('D484: veioDeSubagente reconhece as formas do retorno de subagente e do avi
   });
 });
 
-test('D484: saude.js e correcao.js usam o filtro de texto.js, sem copia propria da regex', () => {
+test('D484: saude.js, correcao.js e radar-oferta.js usam o filtro de texto.js, sem copia propria da regex', () => {
   const fs = require('node:fs');
   const path = require('node:path');
-  ['saude.js', 'correcao.js'].forEach(function (nome) {
+  [['saude.js', 'veioDeSubagente('], ['correcao.js', 'pedidoCasa('], ['radar-oferta.js', 'pedidoCasa(']].forEach(function (par) {
+    const nome = par[0];
     const fonte = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'lib', nome), 'utf8');
-    assert.ok(fonte.indexOf('veioDeSubagente(') !== -1, nome + ' nao chama texto.veioDeSubagente');
+    assert.ok(fonte.indexOf(par[1]) !== -1, nome + ' nao chama ' + par[1] + ' do texto.js');
     assert.strictEqual(fonte.indexOf('<(?:agent-message'), -1, nome + ' ainda tem a propria copia da regex');
   });
 });

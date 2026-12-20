@@ -1,6 +1,6 @@
 'use strict';
 
-const { veioDeSubagente, ehObjeto } = require('./texto.js');
+const { INI, pedidoCasa, ehObjeto } = require('./texto.js');
 
 /**
  * Bloco A1 (D426): o dono CORRIGIU o comportamento do agente -> o plugin sugere transformar a correcao
@@ -26,9 +26,6 @@ const CHAVE = 'sugerirAprender';
 
 // A sugestao sai no maximo 1 vez a cada 5 turnos por sessao: ao sugerir, os 4 prompts seguintes esperam.
 const ESPERA_ENTRE_SUGESTOES = 4;
-
-// Inicio de clausula: comeco do texto, depois de pontuacao, ou depois de conjuncao curta.
-const INI = '(?:^|[.!?,;:]\\s*|\\b(?:e|mas|ok|entao|ai|and|but|so)\\s+)';
 
 // Inicio de clausula SEM a virgula: depois de virgula, "da proxima vez que ..." so conta fora das oracoes relativas.
 const INI_SEM_VIRGULA = '(?:^|[.!?;:]\\s*|\\b(?:e|mas|ok|entao|ai|and|but|so)\\s+)';
@@ -96,16 +93,9 @@ const PADROES = [
 
 /**
  * O usuario esta corrigindo o jeito como o agente se comporta? So o texto do prompt: sem rede, sem disco.
- * Normaliza como a saude: sem acento, minusculas, espaco unico, apostrofo reto.
  */
 function pareceCorrecao(prompt) {
-  if (typeof prompt !== 'string') return false;
-  const t = prompt.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019\u00b4`]/g, "'")
-    .toLowerCase().replace(/\s+/g, ' ').trim();
-  if (!t) return false;
-  // D477: o relatorio que CITA uma correcao nao e o dono corrigindo (filtro em texto.js, D484).
-  if (veioDeSubagente(prompt)) return false;
-  return PADROES.some(function (re) { return re.test(t); });
+  return pedidoCasa(prompt, PADROES);
 }
 
 /** Ligado por padrao, com ou sem projeto.json. So `false` desliga (como qualidadeDeResposta). */

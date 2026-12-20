@@ -9,7 +9,7 @@ delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'sessao.js');
 
@@ -22,7 +22,7 @@ function cenario(fn) {
 }
 
 function rodar(c, entrada) {
-  const r = spawnSync(process.execPath, [SCRIPT], {
+  const r = comum.nodeSync(process.execPath, [SCRIPT], {
     cwd: c.projeto,
     input: typeof entrada === 'string' ? entrada : JSON.stringify(entrada),
     // Pedido 31: o gasto do mes le as transcricoes de CLAUDE_CONFIG_DIR/projects - a do teste, nunca a real.
@@ -114,7 +114,7 @@ test('A7-19: entrada torta e medida que falha dizem o que houve, o efeito e o pa
     const lanca = path.join(c.base, 'lanca.js');
     fs.writeFileSync(lanca, 'require(' + JSON.stringify(path.join(__dirname, '..', 'scripts', 'lib', 'botoes.js')) +
       ').daSessao = function () { throw new Error("quebrou de proposito"); };');
-    const r = spawnSync(process.execPath, ['-r', lanca, SCRIPT], { cwd: c.projeto, input: JSON.stringify({ uso: USO }),
+    const r = comum.nodeSync(process.execPath, ['-r', lanca, SCRIPT], { cwd: c.projeto, input: JSON.stringify({ uso: USO }),
       env: Object.assign({}, process.env, { SWORN_TMP: c.base, CLAUDE_CONFIG_DIR: path.join(c.base, 'config') }),
       encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);

@@ -842,7 +842,7 @@ test('s380: pendentes conta 1 inspetor para o arquivo de teste novo e 1 para o d
   });
 });
 
-test('A2-12: mais arquivos no mesmo repositorio nao gastam mais git: um de raiz por pasta, o lote e o so-comentario', () => {
+test('A2-12: mais arquivos no mesmo repositorio nao gastam mais git: um de raiz, o lote e o so-comentario', () => {
   comRepo(function (dir) {
     for (let i = 0; i < 6; i++) fs.writeFileSync(path.join(dir, 'src', 'n' + i + '.js'), 'x\n');
     fs.mkdirSync(path.join(dir, 'lib'));
@@ -850,8 +850,8 @@ test('A2-12: mais arquivos no mesmo repositorio nao gastam mais git: um de raiz 
     const rels = ['src/grande.js', 'src/pequeno.js', 'lib/m.js'].concat([0, 1, 2, 3, 4, 5].map(function (i) { return 'src/n' + i + '.js'; }));
     const r = gitsDoPendentes(dir, rels.map(function (x) { return path.join(dir, x); }));
     assert.deepStrictEqual(r.lista.map(function (p) { return p.rel; }), rels, 'na ordem em que foram tocados');
-    assert.strictEqual(quantos(r.vistos, SO_A_RAIZ), 2, 'uma raiz por pasta (src e lib): ' + r.vistos.join(' | '));
-    assert.strictEqual(r.vistos.length, 6, 'as raizes, o lote e o so-comentario: ' + r.vistos.join(' | '));
+    assert.strictEqual(quantos(r.vistos, SO_A_RAIZ), 1, 'uma raiz por repositorio, nao por pasta (src e lib): ' + r.vistos.join(' | '));
+    assert.strictEqual(r.vistos.length, 5, 'a raiz, o lote e o so-comentario: ' + r.vistos.join(' | '));
   });
 });
 
@@ -1563,7 +1563,7 @@ test('H1-custo: o so-comentario deixa fora do grep o nome com quebra, e ele segu
   const contas = new Map([['a.js', { linhas: 1 }], ['x\nHEAD:a.js', { linhas: 1 }]]);
   let fora;
   try {
-    fora = commit.soComentarioNoLote(os.tmpdir(), { blobs: new Map(), vistos: null, contas: contas }, ['a.js', 'x\nHEAD:a.js']);
+    fora = commit.dispensadosNoLote(os.tmpdir(), { blobs: new Map(), vistos: null, contas: contas }, ['a.js', 'x\nHEAD:a.js']);
   } finally { cp.spawnSync = original; }
   assert.strictEqual(pedidos.length, 1, 'um grep');
   assert.ok(pedidos[0].indexOf(':(literal)a.js') !== -1, 'o a.js vai ao grep');
@@ -1586,6 +1586,55 @@ test('H1-custo: se o leitor so-comentario lanca, o arquivo segue pendente', () =
     try { lista = commit.pendentes([path.join(dir, 'src', 'c.js')], [], dir, null, null, []); } finally { sc.soComentario = leitor; }
     assert.deepStrictEqual(lista.map(function (p) { return p.rel; }), ['src/c.js']);
     assert.deepStrictEqual(commit.pendentes([path.join(dir, 'src', 'c.js')], [], dir, null, null, []), [], 'com o leitor, sai');
+  });
+});
+
+// P5.2 (D1005): o manifesto em que so a linha do "version" mudou sai da lista; com qualquer outra diferenca segue nela.
+test('P5.2: pendentes tira o manifesto em que so o numero da versao mudou e segue cobrando os outros', () => {
+  comRepo(function (dir) {
+    const g = function (args) { return spawnSync('git', args, { cwd: dir, encoding: 'utf8', shell: false }); };
+    const base = '{\n  "name": "x",\n  "version": "1.2.3",\n  "main": "a.js",\n  "engines": {\n    "version": "1.2.3"\n  }\n}\n';
+    const nova = base.replace('"1.2.3"', '"1.3.0-rc.1"');
+    const casos = {
+      'so/package.json': nova,
+      'crlf/plugin.json': nova.replace(/\n/g, '\r\n'),
+      'so/qwen-extension.json': nova,
+      'crlf-no-head/package.json': nova,
+      'outra-linha/package.json': nova.replace('a.js', 'b.js'),
+      'linha-vazia/package.json': nova + '\n',
+      'linha-a-mais/package.json': nova.replace('  "main"', '  "type": "module",\n  "main"'),
+      'mesma-linha/package.json': nova.replace('"1.3.0-rc.1",', '"1.3.0-rc.1", "type": "module",'),
+      'de-dentro/package.json': base.replace('    "version": "1.2.3"', '    "version": "1.3.0"'),
+      'de-dentro-igual/package.json': base,
+      'nao-e-versao/package.json': base.replace('"1.2.3"', '"latest"'),
+      'quebrado/package.json': nova.replace(/\}\n$/, '\n'),
+      'outro-nome/dados.json': nova
+    };
+    // o HEAD que nao e a base: o JSON que nao fecha, o fim de linha do Windows e o numero de dentro que passa a ser o de cima
+    const noHead = {
+      'quebrado/package.json': base.replace(/\}\n$/, '\n'),
+      'crlf-no-head/package.json': base.replace(/\n/g, '\r\n'),
+      'de-dentro-igual/package.json': base.replace('    "version": "1.2.3"', '    "version": "1.2.2"')
+    };
+    const nomes = Object.keys(casos);
+    for (const n of nomes) {
+      fs.mkdirSync(path.join(dir, path.dirname(n)), { recursive: true });
+      fs.writeFileSync(path.join(dir, n), noHead[n] || base);
+    }
+    g(['-c', 'core.autocrlf=false', 'add'].concat(nomes));
+    g(['commit', '-qm', 'base']);
+    for (const n of nomes) fs.writeFileSync(path.join(dir, n), casos[n]);
+    fs.mkdirSync(path.join(dir, 'novo'));
+    fs.writeFileSync(path.join(dir, 'novo', 'package.json'), nova);
+    const todos = nomes.concat(['novo/package.json']);
+    const abs = todos.map(function (n) { return path.join(dir, n); });
+    const rels = function (l) { return l.map(function (p) { return p.rel; }); };
+    assert.deepStrictEqual(rels(commit.pendentes(abs, [], dir, null, null, [])), todos.slice(4));
+    // sem o texto do HEAD (o git que falha), todos seguem pendentes
+    const r = gitsDoPendentes(dir, abs, function (args) {
+      return args[0] === 'grep' ? { status: 128, signal: null, stdout: '', stderr: 'fatal: x' } : undefined;
+    }, undefined, []);
+    assert.deepStrictEqual(rels(r.lista), todos);
   });
 });
 
@@ -1613,4 +1662,43 @@ test('G4e: pendentes tira o .py, o .css e o .gs so de comentario e segue cobrand
     const lista = commit.pendentes(abs, [], dir, null, null, []).map(function (p) { return p.rel; });
     assert.deepStrictEqual(lista, ['src/b.py', 'src/d.css', 'src/f.gs']);
   });
+});
+
+// P4.1 (D1001): o portao perguntava a raiz ao git ate 3 vezes no mesmo `git commit` (segredo, portao e uma por pasta).
+test('P4.1: topo pergunta a raiz ao git uma vez por repositorio, e a falha nao fica guardada', () => {
+  const comum = require('./lib/comum.js');
+  const dir = comum.repo(comum.temporaria('sworn-topo-'), { 'a/x.txt': 'um', 'b/y.txt': 'um' });
+  fs.mkdirSync(path.join(dir, 'b', 'outro'));
+  const dentro = comum.repo(path.join(dir, 'b', 'outro'), { 'z.txt': 'um' });
+  const cp = require('node:child_process');
+  const original = cp.spawnSync;
+  let n = 0;
+  let quebrado = true;
+  cp.spawnSync = function () {
+    n++;
+    return quebrado ? { status: null, stdout: '', error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) } : original.apply(this, arguments);
+  };
+  const falha = {};
+  const r = [];
+  try {
+    r.push(commit.topo(dir, falha));
+    quebrado = false;
+    n = 0;
+    r.push(commit.topo(dir), commit.topo(path.join(dir, 'a')), commit.topo(path.join(dir, 'b')));
+    r.push(n, commit.topo(dentro), n);
+  } finally { cp.spawnSync = original; }
+  assert.strictEqual(r[0], null);
+  assert.strictEqual(falha.timeout, true);
+  assert.ok(r[1], 'a falha de antes nao vira resposta');
+  assert.deepStrictEqual([r[2], r[3], r[4]], [r[1], r[1], 1]);
+  assert.ok(/outro$/.test(r[5]), 'o repositorio de dentro tem a raiz dele: ' + r[5]);
+  assert.strictEqual(r[6], 2);
+  assert.strictEqual(commit.topo(path.join(dir, '.git')), null, 'dentro do .git segue sem raiz');
+  // sem chave (o worktree ligado tem `.git` de arquivo) nada se guarda: cada pasta tem a resposta dela
+  const ligados = ['w1', 'w2'].map(function (n) {
+    const w = path.join(comum.temporaria('sworn-topo-ligado-'), n);
+    assert.strictEqual(cp.spawnSync('git', ['worktree', 'add', '--detach', w], { cwd: dir }).status, 0);
+    return commit.topo(w);
+  });
+  assert.ok(/w1$/.test(ligados[0]) && /w2$/.test(ligados[1]), ligados.join(' | '));
 });

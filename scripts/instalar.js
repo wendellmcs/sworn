@@ -22,8 +22,8 @@ const ponte = require('./ponte.js');
  * - dsh: `.dsh/sworn-hooks.json`, lido pela ponte oficial do dsh no perfil "sworn" da pasta pessoal (a sonda lia o
  *   `.claude/settings.json`, que no projeto real e o do Claude Code).
  * - opencode: `.opencode/plugins/sworn.js`, que reexporta o `opencode/sworn.mjs`.
- * No arquivo de instrucoes que o harness carrega sem aprovacao vai um bloco: sem o "sworn - regras" na abertura, os
- * ganchos estao desligados e o modelo roda o --conferir. As skills ganham a raiz no lugar de ${CLAUDE_PLUGIN_ROOT}
+ * No arquivo de instrucoes que o harness carrega sem aprovacao vai um bloco: sem nenhum texto "# sworn - " na abertura,
+ * os ganchos estao desligados e o modelo roda o --conferir. As skills ganham a raiz no lugar de ${CLAUDE_PLUGIN_ROOT}
  * (skillsComRaiz), e os agentes de agents/*.md, a forma de cada harness que nomeia agente (gravarAgentes).
  */
 const RAIZ = path.join(__dirname, '..');
@@ -32,6 +32,8 @@ const NOMES = { codex: 'Codex', qwen: 'Qwen Code', agy: 'agy', dsh: 'dsh', openc
 const INSTRUCOES = { codex: 'AGENTS.md', qwen: 'QWEN.md', agy: 'AGENTS.md', dsh: 'AGENTS.md', opencode: 'AGENTS.md' };
 // Segundos a mais no timeout do harness: o node da ponte vem antes do portao, que roda com o timeout do hooks.json.
 const FOLGA = 5;
+// O Codex corta o SessionEnd em 3 s e mostra um erro em toda sessao quando o arquivo pede mais (D1011).
+const TETO_DO_FIM_NO_CODEX = 3;
 const DSH_PERFIL = 'sworn';
 const DSH_VERSAO = '0.2.1-rc.5';
 const DSH_ENTRADA = [
@@ -63,14 +65,16 @@ function comandoDoInstalar(raiz, resto) {
   return 'node "' + barra(path.join(raiz, 'scripts', 'instalar.js')) + '" ' + resto;
 }
 
-/** Os grupos de um evento do hooks.json na forma do harness; `evento` vai no 3o argumento (o agy nao o manda). */
-function gruposDe(harness, raiz, grupos, evento) {
+/** Os grupos de um evento do hooks.json na forma do harness; `evento` vai no 3o argumento (o agy nao o manda); `teto`,
+ * em segundos, quando o harness corta o gancho antes. */
+function gruposDe(harness, raiz, grupos, evento, teto) {
   return (grupos || []).map((g) => {
     const novo = {};
     const m = harnessLib.matcherDoHarness(harness, g.matcher);
     if (m !== undefined) novo.matcher = m;
     novo.hooks = ((g && g.hooks) || []).map((h) => ({ type: 'command',
-      command: comando(harness, raiz, ponte.scriptDoGancho(h), evento), timeout: (Number(h.timeout) || 10) + FOLGA }));
+      command: comando(harness, raiz, ponte.scriptDoGancho(h), evento),
+      timeout: Math.min((Number(h.timeout) || 10) + FOLGA, teto || Infinity) }));
     return novo;
   });
 }
@@ -88,7 +92,11 @@ function ganchosDoHarness(harness, raiz, ganchos) {
     }
     return r;
   }
-  for (const ev of harnessLib.eventosQueDispara(harness)) if (ganchos[ev]) r[ev] = gruposDe(harness, raiz, ganchos[ev]);
+  for (const ev of harnessLib.eventosQueDispara(harness)) {
+    // destes, so o Codex dispara o SessionEnd
+    const teto = ev === 'SessionEnd' ? TETO_DO_FIM_NO_CODEX : 0;
+    if (ganchos[ev]) r[ev] = gruposDe(harness, raiz, ganchos[ev], undefined, teto);
+  }
   return r;
 }
 
@@ -109,10 +117,18 @@ function juntarGanchos(atual, nossos, harness) {
   return r;
 }
 
+/** O arquivo que tambem e do usuario: '' quando nao existe; null quando existe e nao se leu (nao se sobrescreve). */
+function lerDoUsuario(arq) {
+  try { return fs.readFileSync(arq, 'utf8'); } catch (e) { return e.code === 'ENOENT' ? '' : null; }
+}
+
+const naoLido = (arq) => 'o ' + arq + ' existe e não deu para ler (aberto em outro programa ou sem permissão): ficou ' +
+  'como estava; libere o arquivo e rode o instalador de novo';
+
 /** JSON de configuracao: ausente = {}; ilegivel ou que nao e objeto = null (nao se sobrescreve). */
 function lerConfig(arq) {
-  let texto;
-  try { texto = fs.readFileSync(arq, 'utf8'); } catch (e) { return {}; }
+  if (!fs.existsSync(arq)) return {};
+  const texto = lerDoUsuario(arq);
   try {
     const v = JSON.parse(texto);
     return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
@@ -130,7 +146,7 @@ function gravar(arq, texto, gravados) {
 function bloco(harness, raiz) {
   return '<!-- sworn:ligar ' + harness + ' (gravado pelo instalar.js do sworn, que refaz este bloco) -->\n' +
     '## sworn no ' + NOMES[harness] + '\n\n' +
-    'Se o bloco "sworn - regras" não apareceu no começo da sessão, rode uma vez `' +
+    'Se nenhum bloco que começa com "# sworn - " apareceu no começo da sessão, rode uma vez `' +
     comandoDoInstalar(raiz, '--conferir ' + harness) + '`.\n' +
     'Se ele disser "ligados", siga o pedido sem pedir nada ao usuário. Se mostrar passos que faltam, siga o pedido\n' +
     'mesmo assim e diga no fecho os passos que o usuário faz para ligar os portões do sworn.\n' +
@@ -138,18 +154,27 @@ function bloco(harness, raiz) {
     '<!-- /sworn:ligar ' + harness + ' -->\n';
 }
 
+// O arquivo pode ter \r\n (o git do Windows o entrega assim), e o bloco ja pode estar la mais de uma vez: fica um so.
+// A abertura sem fechamento nao e bloco: ela nao casa por cima de outra, para nao levar o texto do usuario entre as duas.
 function comBloco(texto, harness, novo) {
-  const ini = '<!-- sworn:ligar ' + harness + ' ';
-  const fim = '<!-- /sworn:ligar ' + harness + ' -->\n';
-  const a = texto.indexOf(ini);
-  const b = a === -1 ? -1 : texto.indexOf(fim, a);
-  if (b !== -1) return texto.slice(0, a) + novo + texto.slice(b + fim.length);
-  if (!texto) return novo;
-  return texto + (texto.endsWith('\n') ? '\n' : '\n\n') + novo;
+  const quebra = texto.includes('\r\n') ? '\r\n' : '\n';
+  const nosso = novo.replace(/\n/g, quebra);
+  const velho = new RegExp('<!-- sworn:ligar ' + harness + ' (?:(?!<!-- sworn:ligar )[\\s\\S])*?' +
+    '<!-- /sworn:ligar ' + harness + ' -->(?:\\r?\\n)?', 'g');
+  let posto = false;
+  const trocado = texto.replace(velho, () => {
+    if (posto) return '';
+    posto = true;
+    return nosso;
+  });
+  if (posto) return trocado;
+  if (!texto) return nosso;
+  return texto + (texto.endsWith('\n') ? quebra : quebra + quebra) + nosso;
 }
 
-/** A ponte oficial do dsh le um hooks.json do Claude Code por processo, configurado na camada do perfil. */
-function perfilDoDsh(home, gravados, passos) {
+/** A ponte oficial do dsh le um hooks.json do Claude Code por processo, configurado na camada do perfil. `gravados`
+ * null (o --conferir) so le: a entrada que falta vira passo de instalar. */
+function perfilDoDsh(home, gravados, passos, raiz) {
   const perfil = path.join(home, '.dsh', 'profiles', DSH_PERFIL);
   if (!fs.existsSync(path.join(perfil, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'))) {
     passos.push('ponha a ponte oficial do dsh no perfil ' + DSH_PERFIL + ' (precisa do pnpm): dsh plugin --profile ' +
@@ -158,12 +183,19 @@ function perfilDoDsh(home, gravados, passos) {
     return;
   }
   const arq = path.join(perfil, 'cordis.patch.yml');
-  let atual = '';
-  try { atual = fs.readFileSync(arq, 'utf8'); } catch (e) { /* o perfil ainda sem camada */ }
+  let atual = lerDoUsuario(arq);
+  if (atual === null) {
+    passos.push(naoLido(arq));
+    return;
+  }
   // atalho: acrescenta a entrada no fim do YAML, que e uma lista no topo. limite: camada so com comentarios, a lista
   // vazia `[]` que o `dsh plugin add` grava (sai: a entrada depois dela nao e YAML, s283) ou ja uma lista. trocar
   // quando: o perfil do sworn precisar de outra entrada alem desta.
   if (!atual.includes('sworn-hooks.json')) {
+    if (!gravados) {
+      passos.push('o ' + arq + ' não tem a entrada do sworn: rode ' + comandoDoInstalar(raiz, 'dsh') + ' de novo');
+      return;
+    }
     atual = atual.replace(/^[ \t]*\[\][ \t]*\r?\n?/m, '');
     gravar(arq, (atual && !atual.endsWith('\n') ? atual + '\n' : atual) + DSH_ENTRADA, gravados);
   }
@@ -359,7 +391,8 @@ function instalar(harness, opcoes) {
   const emJson = (arq, mudar) => {
     const atual = lerConfig(arq);
     if (atual === null) {
-      passos.push('o ' + arq + ' não é um JSON que dê para ler: conserte e rode o instalador de novo');
+      passos.push(lerDoUsuario(arq) === null ? naoLido(arq)
+        : 'o ' + arq + ' não é um JSON que dê para ler: conserte e rode o instalador de novo');
       return false;
     }
     gravar(arq, JSON.stringify(mudar(atual), null, 2) + '\n', gravados);
@@ -390,9 +423,9 @@ function instalar(harness, opcoes) {
   gravarAgentes(harness, projeto, raiz, gravados, passos);
 
   const instrucoes = path.join(projeto, INSTRUCOES[harness]);
-  let texto = '';
-  try { texto = fs.readFileSync(instrucoes, 'utf8'); } catch (e) { /* o harness ainda sem instrucoes */ }
-  gravar(instrucoes, comBloco(texto, harness, bloco(harness, raiz)), gravados);
+  const texto = lerDoUsuario(instrucoes);
+  if (texto === null) passos.push(naoLido(instrucoes));
+  else gravar(instrucoes, comBloco(texto, harness, bloco(harness, raiz)), gravados);
 
   const ligado = pastaDoLigado(projeto, harness);
   gravar(path.join(ligado, '.gitignore'), '*\n', gravados);
@@ -401,8 +434,8 @@ function instalar(harness, opcoes) {
     ganchos: contarGanchos(nossos) };
   gravar(path.join(ligado, 'instalado.json'), JSON.stringify(instalado) + '\n', gravados);
   if (harness === 'codex') {
-    const { aprovados } = aprovacaoNoCodex(projeto, home);
-    if (aprovados < contarGanchos(nossos)) passos.push(passoDoCodex(aprovados, contarGanchos(nossos)));
+    const codex = aprovacaoNoCodex(projeto, home);
+    if (codex.aprovados < contarGanchos(nossos)) passos.push(passoDoCodex(codex, contarGanchos(nossos)));
     // D786: a compactacao do Codex logo depois do gatilho de contexto do sworn.
     const c = compactacao.gravarNoCodex(projeto, compactacao.limiarEmVigor(config.carregarProjeto(projeto)).n);
     if (c.erro) passos.push(c.erro);
@@ -426,7 +459,7 @@ function hashDoCodex(evento, grupo, gancho) {
   const t = Number.isInteger(gancho.timeout) ? gancho.timeout : (fim ? 1 : 600);
   // Sem o commandWindows, que o Codex no Windows poria no lugar do command: o sworn nao grava esse campo.
   const h = { type: 'command', command: gancho.command,
-    timeout: fim ? Math.min(Math.max(t, 1), 3) : Math.max(t, 1), async: gancho.async === true };
+    timeout: fim ? Math.min(Math.max(t, 1), TETO_DO_FIM_NO_CODEX) : Math.max(t, 1), async: gancho.async === true };
   if (typeof gancho.statusMessage === 'string') h.statusMessage = gancho.statusMessage;
   const id = { event_name: ev, hooks: [h] };
   if (ev !== 'user_prompt_submit' && ev !== 'stop' && typeof grupo.matcher === 'string') id.matcher = grupo.matcher;
@@ -434,19 +467,19 @@ function hashDoCodex(evento, grupo, gancho) {
 }
 
 /**
- * Os ganchos do sworn no .codex/hooks.json do projeto: { nossos, aprovados }. Aprovado = o /hooks aprovou como esta
- * hoje: o trusted_hash do [hooks.state."<arquivo>:<evento>:i:j"] igual ao hashDoCodex e sem enabled = false.
- * hooks.json ausente ou ilegivel = nenhum nosso.
+ * Os ganchos do sworn no .codex/hooks.json do projeto: { nossos, aprovados, preso }. Aprovado = o /hooks aprovou como
+ * esta hoje: o trusted_hash do [hooks.state."<arquivo>:<evento>:i:j"] igual ao hashDoCodex e sem enabled = false.
+ * hooks.json ausente ou ilegivel = nenhum nosso. `preso`: o config.toml que existe e nao se leu (nada se sabe).
  */
 function aprovacaoNoCodex(projeto, home) {
   const arq = path.join(projeto, '.codex', 'hooks.json');
   const atual = lerConfig(arq);
   const hooks = atual && atual.hooks && typeof atual.hooks === 'object' ? atual.hooks : {};
-  let toml = '';
-  try { toml = fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8'); } catch (e) { /* nada aprovado */ }
+  const daConta = path.join(home, '.codex', 'config.toml');
+  const toml = lerDoUsuario(daConta);
   const estado = {};
   let chave = null;
-  for (const linha of toml.split(/\r?\n/)) {
+  for (const linha of (toml || '').split(/\r?\n/)) {
     const m = /^\s*\[hooks\.state\.(?:'([^']*)'|"((?:[^"\\]|\\.)*)")\]/.exec(linha);
     if (m) {
       chave = barra(m[1] !== undefined ? m[1] : m[2].replace(/\\\\/g, '\\')).toLowerCase();
@@ -460,7 +493,7 @@ function aprovacaoNoCodex(projeto, home) {
     if (/^\s*enabled\s*=\s*false\b/.test(linha)) estado[chave].desligado = true;
   }
   const alvo = barra(arq).toLowerCase();
-  const r = { nossos: 0, aprovados: 0 };
+  const r = { nossos: 0, aprovados: 0, preso: toml === null ? daConta : null };
   for (const [evento, grupos] of Object.entries(hooks)) {
     if (!Array.isArray(grupos)) continue;
     grupos.forEach((grupo, i) => (grupo && Array.isArray(grupo.hooks) ? grupo.hooks : []).forEach((g, j) => {
@@ -473,7 +506,8 @@ function aprovacaoNoCodex(projeto, home) {
   return r;
 }
 
-function passoDoCodex(aprovados, total) {
+function passoDoCodex({ aprovados, preso }, total) {
+  if (preso) return naoLido(preso);
   return 'abra o Codex nesta pasta, rode /hooks e aprove os ganchos do sworn (aprovados: ' + aprovados + ' de ' +
     total + '); o Codex pede essa aprovação por segurança e não roda o gancho que mudou desde a última aprovação';
 }
@@ -519,9 +553,9 @@ function conferir(harness, opcoes) {
     passos.push('o .codex/hooks.json deste projeto não tem os ganchos do sworn ou não dá para ler: rode ' +
       comandoDoInstalar(raiz, harness) + ' de novo');
   } else if (semAprovar) {
-    passos.push(passoDoCodex(codex.aprovados, total));
+    passos.push(passoDoCodex(codex, total));
   }
-  if (harness === 'dsh') perfilDoDsh(home, [], passos);
+  if (harness === 'dsh') perfilDoDsh(home, null, passos, raiz);
   if (harness !== 'dsh' && !ligados.length) {
     passos.push('abra o ' + NOMES[harness] + ' nesta pasta e mande qualquer pedido');
   }

@@ -26,6 +26,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const comum = require('./lib/comum.js');
 const sanit = require('../scripts/lib/sanitacao.js');
 const saude = require('../scripts/lib/saude.js');
 const veredito = require('../scripts/lib/veredito.js');
@@ -704,7 +705,9 @@ test('D396 n. 12, 17, 20, 21, 28: os textos de skill e README dizem o que o codi
   assert.ok(naoGravar, 'n. 20: sumiu a opcao Nao gravar do 7c');
   assert.ok(!/nothing is lost/.test(naoGravar[0]) && /Step 4b/.test(naoGravar[0]),
     'n. 20: o Nao gravar do 7c tem de dizer que a resposta do 4b se perde');
-  assert.ok(/Gerado por `\/sworn:init`"; with more than one/.test(p4b), 'n. 21: o re-init nao diz qual skill e a do projeto');
+  const reinit = plano(ler('skills/init/references/reinit.md'));
+  assert.ok(/Step 4b in a re-init/.test(p4b), 'n. 21: o 4b nao manda ler o trecho do re-init');
+  assert.ok(/Gerado por `\/sworn:init`"; with more than one/.test(reinit), 'n. 21: o re-init nao diz qual skill e a do projeto');
   const padrao = plano(ler('skills/playbook/SKILL.md'));
   assert.ok(/Gerado por `\/sworn:init`"; with more than one like that, ask the owner/.test(padrao),
     'n. 21: o Passo 0-bis nao diz qual skill e a do projeto');
@@ -979,7 +982,7 @@ function saidasDosPortoes() {
     spawnSync('git', ['-C', dir, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '-m', 'base']);
     const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
     const rodar = (script, ev) => {
-      const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', script)],
+      const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', script)],
         { input: JSON.stringify(Object.assign({ session_id: 'sa803', cwd: dir }, ev)), encoding: 'utf8', env: env, cwd: dir, timeout: 60000 });
       let j = null;
       try { j = JSON.parse(r.stdout); } catch (e) { j = null; }

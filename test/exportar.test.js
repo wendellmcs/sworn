@@ -26,8 +26,17 @@ function escrever(dir, rel, conteudo) {
 }
 
 /** Origem de mentira: pequena, com um docs/, um ignorado e um nao rastreado. */
+let moldeDaOrigem = null;
 function origem() {
+  // P4.2: montada uma vez; cada teste leva a sua copia
+  if (moldeDaOrigem === null) moldeDaOrigem = montarOrigem();
   const dir = pasta('origem');
+  fs.cpSync(moldeDaOrigem, dir, { recursive: true });
+  return dir;
+}
+
+function montarOrigem() {
+  const dir = pasta('origem-molde');
   escrever(dir, 'README.md', '# um\n');
   escrever(dir, path.join('scripts', 'a.js'), 'module.exports = 1;\n');
   escrever(dir, path.join('docs', 'diario.md'), 'segredo de trabalho\n');
@@ -43,7 +52,7 @@ function origem() {
 }
 
 function exportar(raiz, destino, extra) {
-  return spawnSync(process.execPath,
+  return comum.nodeSync(process.execPath,
     [SCRIPT, '--raiz', raiz, '--destino', destino].concat(extra || []),
     // R1: o registro das pastas do sworn fica na pasta de config isolada, nunca na da maquina
     { encoding: 'utf8', timeout: 60000, env: require('./lib/comum.js').ambiente() });
@@ -75,7 +84,7 @@ test('exportar: sem --gravar nao escreve nada - so propoe', () => {
 });
 
 test('exportar: sem --destino devolve 2 e explica o uso', () => {
-  const r = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: 60000 });
+  const r = comum.nodeSync(process.execPath, [SCRIPT], { encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 2);
   assert.ok(/uso: node scripts\/exportar\.js/.test(r.stderr), r.stderr);
 });
@@ -232,7 +241,7 @@ test('exportar: git que falha no destino sai 1 e nao anuncia indice pronto', () 
   // responde, e o `git add` do destino nao tem onde gravar.
   const env = Object.assign({}, process.env,
     { GIT_INDEX_FILE: path.join(base, 'nao-existe', 'index') });
-  const r = spawnSync(process.execPath, [SCRIPT, '--raiz', de, '--destino', para, '--gravar'],
+  const r = comum.nodeSync(process.execPath, [SCRIPT, '--raiz', de, '--destino', para, '--gravar'],
     { encoding: 'utf8', timeout: 60000, env: env });
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.ok(/Copiados: \d+ de \d+/.test(r.stdout), 'a contagem tem de sair mesmo assim: ' + r.stdout);
@@ -285,7 +294,7 @@ test('A4-exp-1: flag sem valor e erro de uso, nunca pasta com nome de flag', () 
     [['--raiz', '--destino', para, '--gravar'], /--raiz pede um valor/]
   ];
   casos.forEach(([args, re]) => {
-    const r = spawnSync(process.execPath, [SCRIPT].concat(args), { cwd: cwd, encoding: 'utf8', timeout: 60000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT].concat(args), { cwd: cwd, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(r.status, 2, args.join(' ') + ': ' + r.stdout + r.stderr);
     assert.ok(re.test(r.stderr) && /uso: node scripts\/exportar\.js/.test(r.stderr), args.join(' ') + ': ' + r.stderr);
     assert.deepStrictEqual(fs.readdirSync(cwd), [], 'criou pasta com nome de flag: ' + fs.readdirSync(cwd));

@@ -11,7 +11,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const comum = require('./lib/comum.js');
-const { spawnSync } = require('node:child_process');
 const plataforma = require('../scripts/lib/plataforma.js');
 const glob = require('../scripts/lib/glob.js');
 const shell = require('../scripts/lib/shell.js');
@@ -243,7 +242,7 @@ test('plataforma: ponto com ressalva a imprime - ressalva calada nao serve de na
  * suite identica. Por isso o script roda aqui como processo de verdade.
  */
 test('plataforma: o comando imprime a matriz e sai 0 quando ela cobre o disco', () => {
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'plataforma.js')],
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'plataforma.js')],
     { cwd: RAIZ, encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.ok(/Matriz de plataforma/.test(r.stdout), r.stdout.slice(0, 200));
@@ -254,7 +253,7 @@ test('plataforma: o comando imprime a matriz e sai 0 quando ela cobre o disco', 
 test('plataforma: o comando sai 1 quando a matriz NAO cobre mais o disco', () => {
   const dir = pasta();
   semear(dir, path.join('scripts', 'lib', 'novo.js'), 'const x = process.platform;\n');
-  const r = spawnSync(process.execPath,
+  const r = comum.nodeSync(process.execPath,
     [path.join(RAIZ, 'scripts', 'plataforma.js'), '--raiz', dir],
     { encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 1, 'declaracao que se contradiz nao pode sair com 0');
@@ -282,7 +281,7 @@ test('plataforma: o comando sai 1 quando a matriz NAO cobre mais o disco', () =>
 });
 
 test('plataforma: --como deixa ver a matriz do sistema que ninguem tem aqui', () => {
-  const r = spawnSync(process.execPath,
+  const r = comum.nodeSync(process.execPath,
     [path.join(RAIZ, 'scripts', 'plataforma.js'), '--como', 'linux'],
     { cwd: RAIZ, encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
@@ -302,7 +301,7 @@ test('A1-plat-1: flag sem valor ou --como fora de SISTEMAS e erro de uso, nunca 
     [['--como', 'solaris'], /--como aceita win32, linux, darwin; veio "solaris"/]
   ];
   casos.forEach(([args, re]) => {
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'plataforma.js')].concat(args),
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'plataforma.js')].concat(args),
       { cwd: RAIZ, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(r.status, 2, args.join(' ') + ': ' + r.stdout + r.stderr);
     assert.ok(re.test(r.stderr) && /uso: plataforma\.js/.test(r.stderr), args.join(' ') + ': ' + r.stderr);
@@ -354,7 +353,7 @@ test('A1-plat-2: o que a varredura nao le entra em naoLidos com a causa, e a mat
   assert.strictEqual(soNaoLido.integra, false, 'o nao lido sozinho tem de reprovar a matriz');
   assert.strictEqual(plataforma.matriz(RAIZ, 'linux').sistemaReal, process.platform, 'o real e o do Node');
 
-  const r = spawnSync(process.execPath,
+  const r = comum.nodeSync(process.execPath,
     [path.join(RAIZ, 'scripts', 'plataforma.js'), '--raiz', path.join(dir, 'nao-existe')],
     { encoding: 'utf8', timeout: 60000 });
   assert.strictEqual(r.status, 2, 'sem leitura nao ha veredito: ' + r.stdout + r.stderr);

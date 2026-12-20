@@ -8,7 +8,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 const roteador = require('../scripts/lib/roteador.js');
 const ordens = require('../scripts/lib/ordens.js');
@@ -484,7 +483,7 @@ function estadoSeHouver(dir, id) {
   return fs.existsSync(path.join(dir, '_sessoes', 'sworn', id + '.json')) ? lerEstado(dir, id) : {};
 }
 function processo(dir, script, entrada) {
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
     cwd: dir, encoding: 'utf8', input: JSON.stringify(entrada), timeout: comum.PRAZO,
     env: Object.assign({}, process.env, { SWORN_TMP: sessoesEm(dir) })
   });
@@ -694,7 +693,7 @@ test('roteador pela ponte: a linha manda ler o SKILL.md inteiro, e a rota AAA na
       assert.strictEqual(t.indexOf('ferramenta Skill'), -1, tipo + ': ' + t);
       assert.ok(t.indexOf('leia inteiro o SKILL.md') !== -1, tipo + ': ' + t);
       assert.ok(t.indexOf('.agents/skills/sworn-' + nome + '/SKILL.md') !== -1, tipo + ': ' + t);
-      assert.ok(t.indexOf(' skills/' + nome + '/SKILL.md') !== -1, tipo + ': ' + t);
+      assert.ok(t.indexOf('ou ' + ordens.naPastaDoSworn('skills/' + nome + '/SKILL.md')) !== -1, tipo + ': ' + t);
       assert.ok(ASCII.test(t), tipo + ': ' + t);
     }
     // o effort-high so existe no Claude Code (o instalador nao o copia): a rota AAA nao sai nem vira ordem
@@ -713,7 +712,8 @@ test('roteador pela ponte: a linha manda ler o SKILL.md inteiro, e a rota AAA na
     const teste = roteador.dar({}, ['teste'], { alvo: 'test/a.test.js' });
     assert.deepStrictEqual(teste.dadas, ['teste']);
     for (const pedaco of ['falha primeiro', '.agents/skills/sworn-playbook/references/04-verificacao.md',
-      ' skills/playbook/references/04-verificacao.md']) {
+      // D1011: o Codex nao acha "a pasta do sworn" e varre o disco; o caminho vai por extenso
+      ordens.naPastaDoSworn('skills/playbook/references/04-verificacao.md')]) {
       assert.ok(teste.textos[0].indexOf(pedaco) !== -1, pedaco + ': ' + teste.textos[0]);
     }
     assert.strictEqual(teste.textos[0].indexOf('ferramenta Skill'), -1, teste.textos[0]);

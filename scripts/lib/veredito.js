@@ -74,8 +74,6 @@ const LENTES_UI = [
   { chave: 'ui-governanca', titulo: 'Governanca e permissao', pergunta: 'Superficie restrita renderizada sem a permissao que a habilita, ou dado sensivel visivel no print.' }
 ];
 
-const FAMILIAS = { codigo: LENTES, ui: LENTES_UI };
-
 // D825 (D3b): a lente do pedido (D824) e a `escopo` da familia de codigo. A revisao so de tela a leva tambem: a
 // familia de tela segue com 8, e a mudanca so de tela e conferida contra o pedido.md como a de codigo.
 const LENTE_DO_PEDIDO = 'escopo';
@@ -123,20 +121,9 @@ function lenteCanonica(nome) {
   return chaveDaLente(nome) || grafiaSolta(nome);
 }
 
-/**
- * A regra de despacho da spec (decisao 8), a mesma da tabela do /sworn:review: so codigo,
- * as 10; so tela, as 8 (e a lente do pedido, lentesSoTela, D825); os dois, as 18. Nada declarado e duvida, e na
- * duvida vao as duas familias - nunca nenhuma, que seria uma revisao sem voto.
- */
-function familiasPara(tocaCodigo, tocaTela) {
-  if (tocaCodigo && !tocaTela) return ['codigo'];
-  if (tocaTela && !tocaCodigo) return ['ui'];
-  return ['codigo', 'ui'];
-}
-
 // D485 (s106): revisao proporcional ao diff. A faixa vem antes das familias: so comentario, numero ou frase curta
 // = 1 inspetor; logica pequena com teste vermelho e mutacao = 2; texto = correcao + microcopy; arquivo novo ou
-// logica grande = a tabela de familias (familiasPara). Os cortes 3 e 40 e a dupla correcao + borda sao escolha
+// logica grande = a completa. Os cortes 3 e 40 e a dupla correcao + borda sao escolha
 // tecnica da s108, nao da D485. Sem medida, identico ao HEAD (nao ha diff para medir) ou estilo: a completa.
 const FAIXA_UMA_ATE = 3;
 const FAIXA_DUAS_ATE = 40;
@@ -1250,7 +1237,7 @@ function apurarConferencia(abertos, vereditos, trechoNoTrabalho) {
 }
 
 module.exports = {
-  LENTES, LENTES_UI, FAMILIAS, LENTE_DO_PEDIDO, lentesSoTela, SAEM_SO_LOGICA, familiasPara, FAIXA_UMA_ATE,
+  LENTES, LENTES_UI, LENTE_DO_PEDIDO, lentesSoTela, SAEM_SO_LOGICA, FAIXA_UMA_ATE,
   FAIXA_DUAS_ATE, faixaDaMudanca, lentesDaFaixa, textoQueInstrui, temRisco, lentesDaCompleta, LENTES_DO_TESTE, ehArquivoDeTeste, TETO, chaveDaLente, errosDoVeredito,
   validarVeredito, apurar, mapaDoTrabalho, VOTO_QUE_FALTA, FAIXA_DESCONHECIDA,
   apurarConferencia, CONFERENCIA_INCOMPLETA, rotuloDoArquivo, provaConfere, refutado, ehMelhoria

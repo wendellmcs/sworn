@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const textoLib = require('./texto.js');
+const { apagarArquivo } = require('./caminho.js');
 
 const ARQUIVO = '.sworn/PENDENCIAS.md';
 const CABECALHO = '# Pendencias\n\nCada item tem dono e data. Adicione e feche com o comando pendencias.js do sworn ' +
@@ -160,7 +161,7 @@ function fechar(raiz, n, como, hoje) {
     try { fs.writeFileSync(fd, bom + linhas.join(fim)); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, caminho(raiz));
   } catch (e) {
-    if (criado) { try { fs.rmSync(tmp, { force: true }); } catch (e2) { /* o erro que conta e o da gravacao */ } }
+    if (criado) { try { apagarArquivo(tmp); } catch (e2) { /* o erro que conta e o da gravacao */ } }
     throw e;
   }
   return { n: num };

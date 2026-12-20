@@ -1,6 +1,6 @@
 'use strict';
 
-const { veioDeSubagente, ehObjeto } = require('./texto.js');
+const { INI, pedidoCasa, ehObjeto } = require('./texto.js');
 
 /**
  * T3b (D611): o radar do usuario (/sworn:radar) se oferece sozinho quando o dono pede melhoria, sugestao ou
@@ -19,9 +19,6 @@ const { veioDeSubagente, ehObjeto } = require('./texto.js');
  * (quem conta e o abrir-turno.js, pela marca ofereceuRadar do estado da sessao).
  */
 const CHAVE = 'oferecerRadar';
-
-// Inicio de clausula: comeco do texto, depois de pontuacao, ou depois de conjuncao curta.
-const INI = '(?:^|[.!?,;:]\\s*|\\b(?:e|mas|ok|entao|ai|and|but|so)\\s+)';
 
 // Vontade do dono, em primeira pessoa ou plural: "quero", "gostaria de", "i want to", "we need to".
 const VONTADE_PT = '(?:quero|queria|gostaria\\s+de|preciso|precisamos|vou\\s+querer|vamos|podemos|pensando\\s+em|que\\s+tal|e\\s+se)';
@@ -80,16 +77,10 @@ const PADROES = [
 
 /**
  * O usuario esta pedindo melhoria, sugestao ou funcao nova para o projeto dele? So o texto do prompt: sem rede,
- * sem disco. Normaliza como a correcao: sem acento, minusculas, espaco unico, apostrofo reto.
+ * sem disco.
  */
 function parecePedidoDeMelhoria(prompt) {
-  if (typeof prompt !== 'string') return false;
-  const t = prompt.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019\u00b4`]/g, "'")
-    .toLowerCase().replace(/\s+/g, ' ').trim();
-  if (!t) return false;
-  // D477/D484: o relatorio que CITA um pedido nao e o dono pedindo (filtro em texto.js).
-  if (veioDeSubagente(prompt)) return false;
-  return PADROES.some(function (re) { return re.test(t); });
+  return pedidoCasa(prompt, PADROES);
 }
 
 /** Ligado por padrao, com ou sem projeto.json. So `false` desliga (como sugerirAprender). */

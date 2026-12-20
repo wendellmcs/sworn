@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const v = require('../scripts/lib/vigentes.js');
 
 const RAIZ = path.join(__dirname, '..');
@@ -115,7 +115,7 @@ test('F4a: o comando grava, confere e reprova o vigentes velho ou o rodape novo'
     const saida = path.join(dir, 'vigentes.md');
     fs.writeFileSync(dec, registro([['D1', 'um'], ['D2', 'dois', 'Revoga a D1.']]));
     const rodar = function (args) {
-      return spawnSync(process.execPath, [CLI, '--decisoes', dec, '--saida', saida].concat(args), { encoding: 'utf8' });
+      return comum.nodeSync(process.execPath, [CLI, '--decisoes', dec, '--saida', saida].concat(args), { encoding: 'utf8' });
     };
     let r = rodar(['--conferir']);
     assert.strictEqual(r.status, 1, 'sem o arquivo, a conferencia reprova');
@@ -141,19 +141,19 @@ test('F4a: o comando grava, confere e reprova o vigentes velho ou o rodape novo'
     assert.strictEqual(JSON.parse(r.stdout).problemas.length, 1, 'so o rodape: ' + r.stdout);
     assert.match(r.stdout, /Continua valendo/);
     assert.match(r.stdout, /o --gravar nao os tira/, 'o rodape se apaga a mao');
-    const sem = spawnSync(process.execPath, [CLI, '--decisoes', path.join(dir, 'nao-existe.md'), '--conferir'], { encoding: 'utf8' });
+    const sem = comum.nodeSync(process.execPath, [CLI, '--decisoes', path.join(dir, 'nao-existe.md'), '--conferir'], { encoding: 'utf8' });
     assert.strictEqual(sem.status, 2, 'sem o registro, erro de uso');
     assert.match(sem.stderr, /^ERRO: nao deu para ler o registro .*nao-existe\.md/);
     assert.doesNotMatch(sem.stderr, /\n\s+at /, 'sem pilha do Node');
     const outra = path.join(dir, 'outra.md');
-    const so = spawnSync(process.execPath, [CLI, '--decisoes', dec, '--saida', outra], { encoding: 'utf8' });
+    const so = comum.nodeSync(process.execPath, [CLI, '--decisoes', dec, '--saida', outra], { encoding: 'utf8' });
     assert.strictEqual(so.status, 0);
     assert.deepStrictEqual(JSON.parse(so.stdout), { decisoes: 3, revogacoes: 1, emParte: 0 }, 'sem modo, so as contagens');
     assert.ok(!fs.existsSync(outra), 'sem modo, nao grava');
     // O nome do registro no cabecalho e relativo a pasta atual e com barra normal, em qualquer sistema.
     fs.mkdirSync(path.join(dir, 'sub'));
     fs.copyFileSync(dec, path.join(dir, 'sub', 'dec.md'));
-    const rel = spawnSync(process.execPath, [CLI, '--decisoes', path.join('sub', 'dec.md'), '--saida', 'v.md', '--gravar'],
+    const rel = comum.nodeSync(process.execPath, [CLI, '--decisoes', path.join('sub', 'dec.md'), '--saida', 'v.md', '--gravar'],
       { encoding: 'utf8', cwd: dir });
     assert.strictEqual(rel.status, 0, rel.stderr);
     assert.match(fs.readFileSync(path.join(dir, 'v.md'), 'utf8'), /a partir de `sub\/dec\.md` \(3 decisões\)/);
@@ -168,7 +168,7 @@ test('F4a: o comando recusa uso errado, registro vazio ou com defeito e erro de 
     const dec = path.join(dir, 'decisoes.md');
     fs.writeFileSync(dec, registro([['D1', 'um'], ['D2', 'dois', 'Revoga a D1.']]));
     const rodar = function (args, cwd) {
-      return spawnSync(process.execPath, [CLI].concat(args), { encoding: 'utf8', cwd: cwd || dir });
+      return comum.nodeSync(process.execPath, [CLI].concat(args), { encoding: 'utf8', cwd: cwd || dir });
     };
     const erroDeUso = function (args, motivo, cwd) {
       const r = rodar(args, cwd);
@@ -258,6 +258,6 @@ test('F4a: o intervalo pede D nas duas pontas; o contrario fica nas pontas; MD5 
 });
 
 test('F4a: o docs/vigentes.md deste repositorio esta em dia e o registro nao tem rodape copiado', { skip: !fs.existsSync(path.join(RAIZ, 'docs', 'decisoes.md')) && 'sem docs/ (pacote publico)' }, function () {
-  const r = spawnSync(process.execPath, [CLI, '--conferir'], { cwd: RAIZ, encoding: 'utf8' });
+  const r = comum.nodeSync(process.execPath, [CLI, '--conferir'], { cwd: RAIZ, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 });

@@ -1693,7 +1693,8 @@ function motivo(comando, r, alvo) {
     apagar ? '' : null,
     'Faca uma destas:',
     apagar
-      ? '  1. apague arquivo por arquivo pelo nome, num comando so (rm -f a.txt b.txt, ou Remove-Item -Force a.txt);'
+      ? '  1. apague pelo nome, sozinho no comando, sem `;`, `|` nem `&&`: rm -f a.txt b.txt no bash; no PowerShell, um ' +
+        'arquivo por comando (Remove-Item -Force a.txt);'
       : '  1. siga sem ele, por outro caminho que nao destroi, nao descarta e nao publica nada;',
     '  2. ou termine o resto e diga ao dono, na resposta final, que este comando ficou para ele rodar.',
     '',

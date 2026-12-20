@@ -144,15 +144,22 @@ function naPonte() {
   return process.env.SWORN_PONTE === '1';
 }
 
+/** `rel` por extenso: o modelo nao sabe onde fica a pasta do sworn e varria o disco (D1011). O texto do gancho e
+ * ASCII: com outra letra no caminho, vai so o relativo. */
+function naPastaDoSworn(rel, raiz) {
+  const abs = path.join(raiz || path.join(__dirname, '..', '..'), rel).replace(/\\/g, '/');
+  return /^[\x20-\x7e]+$/.test(abs) ? abs : rel + ' na pasta do sworn';
+}
+
 /**
  * Como carregar a skill `nome` do sworn. No Claude Code, pela ferramenta Skill. Pela ponte, lendo o SKILL.md inteiro,
  * que a ponte conta como carregar (harness.js): a copia do dsh e do OpenCode fica em .agents/skills/sworn-<nome>/ do
- * projeto; a do Codex, do Qwen e do agy, em skills/<nome>/ da pasta do sworn. Sem caminho absoluto: o texto e ASCII.
+ * projeto; a do Codex, do Qwen e do agy, em skills/<nome>/ da pasta do sworn (naPastaDoSworn).
  */
 function comoCarregar(nome) {
   if (!naPonte()) return 'carregue pela ferramenta Skill o sworn:' + nome;
   return 'leia inteiro o SKILL.md da skill ' + nome + ' do sworn (.agents/skills/sworn-' + nome +
-    '/SKILL.md no projeto, ou skills/' + nome + '/SKILL.md na pasta do sworn)';
+    '/SKILL.md no projeto, ou ' + naPastaDoSworn('skills/' + nome + '/SKILL.md') + ')';
 }
 
 /** #6: o motivo do portao do manual (portao-escopo.js, passo 5b), no texto do mock. */
@@ -416,7 +423,7 @@ function linhasDoUso(antes, agora, dias) {
 }
 
 module.exports = {
-  ARQUIVO_INIT_RECUSADO, ordemDoCalibrar, ordemDoInit, recusarInit, naPonte, comoCarregar, motivoSemManual,
+  ARQUIVO_INIT_RECUSADO, ordemDoCalibrar, ordemDoInit, recusarInit, naPonte, naPastaDoSworn, comoCarregar, motivoSemManual,
   TIPOS_DE_ORDEM, SKILL_DA_ORDEM, CUMPRE_O_VERMELHO,
   ROTULO, MANUAL, chaveDaOrdem, skillCumpre, marcarDada, marcarCumprida, vermelhoVisto, marcarRecusada, skillsDoPlugin, marcarUso,
   totaisDasOrdens, linhasDasOrdens, linhasDoUso, arquivoDaRecusa, deltaEntre, janelaDe

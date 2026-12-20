@@ -565,4 +565,4 @@ function motivo(comando, achados) {
   return linhas.map(ascii).join('\n');
 }
 
-module.exports = { achar, motivo, separar, noWindows };
+module.exports = { achar, motivo, separar, noWindows, comandosDoBash, gravaPorOpcao };

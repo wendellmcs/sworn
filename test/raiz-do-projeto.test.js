@@ -7,13 +7,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const comum = require('./lib/comum.js');
-const { spawnSync } = require('node:child_process');
 
 const RAIZ = path.join(__dirname, '..');
 const config = require('../scripts/lib/config.js');
 
 function rodar(script, entrada, tmp) {
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
     input: JSON.stringify(entrada),
     encoding: 'utf8',
     env: Object.assign({}, process.env, { SWORN_TMP: tmp })

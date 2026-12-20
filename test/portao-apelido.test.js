@@ -4,7 +4,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const agentesLib = require('../scripts/lib/agentes.js');
 const comum = require('./lib/comum.js');
 
@@ -30,7 +29,7 @@ function agente(dir, nome, corpo) {
 }
 
 function hook(dir, tmp, sessaoId) {
-  const r = spawnSync(process.execPath, [SCRIPT], {
+  const r = comum.nodeSync(process.execPath, [SCRIPT], {
     cwd: dir, encoding: 'utf8',
     input: JSON.stringify({
       session_id: sessaoId, cwd: dir, hook_event_name: 'PreToolUse',
@@ -226,7 +225,7 @@ test('portao-apelido: com agentes casados o estado registra verificavel:true', (
 
 test('portao-apelido: cwd absurdo faz o portao DECIDIR, nao estourar', () => {
   comTmp((tmp) => {
-    const r = spawnSync(process.execPath, [SCRIPT], {
+    const r = comum.nodeSync(process.execPath, [SCRIPT], {
       encoding: 'utf8', input: JSON.stringify({ session_id: 'p8', cwd: 42, tool_name: 'Task' }),
       env: Object.assign({}, process.env, { SWORN_TMP: tmp })
     });
@@ -255,7 +254,7 @@ test('portao-apelido R6: quando o portao FALHA mesmo, ele libera e deixa rastro'
   fs.writeFileSync(naoPasta, 'sou um arquivo\n', 'utf8');
   try {
     const dir = projeto(DOIS);
-    const r = spawnSync(process.execPath, [SCRIPT], {
+    const r = comum.nodeSync(process.execPath, [SCRIPT], {
       cwd: dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'p8b', cwd: dir, tool_name: 'Task' }),
       env: Object.assign({}, process.env, { SWORN_TMP: naoPasta })
@@ -505,7 +504,7 @@ function cliComEscritaNegada(dir, args, final) {
       '  return orig.apply(this, arguments);',
       '};'
     ].join('\n'), 'utf8');
-    return spawnSync(process.execPath, ['--require', gancho, SCRIPT].concat(args), { cwd: dir, encoding: 'utf8' });
+    return comum.nodeSync(process.execPath, ['--require', gancho, SCRIPT].concat(args), { cwd: dir, encoding: 'utf8' });
   } finally { fs.rmSync(pasta, { recursive: true, force: true }); }
 }
 
@@ -524,6 +523,13 @@ test('A1-ape-1: escrita negada no --corrigir sai com ERRO e a causa, sem pilha d
   }
 });
 
+/** A lista de portoes que o ganchos-do-agente.js roda no despacho. */
+function doDespachoNoScript() {
+  const m = /\['PreToolUse', \[([^\]]*)\]/.exec(fs.readFileSync(path.join(RAIZ, 'scripts', 'ganchos-do-agente.js'), 'utf8'));
+  assert.ok(m, 'o ganchos-do-agente.js nao tem a lista do PreToolUse');
+  return m[1];
+}
+
 /**
  * A fiacao tem de ter prova. O repositorio ja pagou por isto uma vez: sete
  * achados da "familia A" diziam que desfazer a ligacao entre script e lib
@@ -536,19 +542,19 @@ test('portao-apelido: o portao esta registrado no hooks.json, no evento do despa
   const doDespacho = pre.filter(function (g) { return /Task|Agent/.test(g.matcher || ''); });
   assert.ok(doDespacho.length > 0, 'nao ha grupo de hook para o despacho de agente');
 
+  // P4.1 (D1001): o evento liga o ganchos-do-agente.js, que roda os portoes do despacho num processo so.
   const registrado = doDespacho.some(function (g) {
     return (g.hooks || []).some(function (h) {
-      return (h.args || []).some(function (a) { return String(a).indexOf('portao-apelido.js') !== -1; });
+      return (h.args || []).some(function (a) { return String(a).indexOf('ganchos-do-agente.js') !== -1; });
     });
   });
-  assert.ok(registrado, 'portao-apelido.js nao esta registrado no evento do despacho');
+  assert.ok(registrado, 'ganchos-do-agente.js nao esta registrado no evento do despacho');
+  assert.ok(doDespachoNoScript().indexOf("'portao-apelido.js'") !== -1, 'portao-apelido.js saiu da lista do despacho');
 });
 
 test('portao-apelido: registrar o portao novo nao desligou o portao de custo', () => {
   // Controle: o gatilho 3 entra AO LADO da trava 6, nunca no lugar dela.
-  const hooks = JSON.parse(fs.readFileSync(path.join(RAIZ, 'hooks', 'hooks.json'), 'utf8'));
-  const args = JSON.stringify(hooks.hooks.PreToolUse || []);
-  assert.ok(args.indexOf('portao-agente.js') !== -1, 'a trava 6 sumiu do hooks.json');
+  assert.ok(doDespachoNoScript().indexOf("'portao-agente.js'") !== -1, 'a trava 6 saiu da lista do despacho');
 });
 
 // DC-02 (D422): texto emitido por gancho nao passa pela expansao de ${CLAUDE_PLUGIN_ROOT}
@@ -580,7 +586,7 @@ test('portao-apelido: caminho de instalacao com $ ou crase vai entre aspas simpl
     return base;
   }
   function contexto(plugin, dir, tmp, id) {
-    const r = spawnSync(process.execPath, [path.join(plugin, 'scripts', 'portao-apelido.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(plugin, 'scripts', 'portao-apelido.js')], {
       cwd: dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: id, cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Task', tool_input: { subagent_type: 'busca' } }),
       env: Object.assign({}, process.env, { SWORN_TMP: tmp })

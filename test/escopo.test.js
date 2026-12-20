@@ -361,6 +361,38 @@ test('item 11: frente com notas de sessao mostra o comeco, a ultima nota, o plan
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('P5.1: as reticencias do comeco da frente saem so quando o texto mostrado foi mesmo cortado', () => {
+  const emoji = String.fromCodePoint(0x1F600);
+  const inicio = function (comeco) {
+    const dir = projetoTmp({
+      '.claude/sworn/escopos/pend.md': '**Objetivo:** ' + comeco + ' (sessao 1, 2026-10-05: nota)\n## Dentro\n- src/a.js\n'
+    });
+    try {
+      return /pend: (.*?) \| agora: /.exec(escopo.avisoHeranca(dir, null))[1];
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  // 102 unidades no texto cru e 96 letras no texto mostrado: nada foi cortado
+  assert.strictEqual(inicio('x'.repeat(90) + emoji.repeat(6)), 'x'.repeat(90) + '?'.repeat(6));
+  assert.strictEqual(inicio('x'.repeat(100)), 'x'.repeat(100));
+  assert.strictEqual(inicio('x'.repeat(101)), 'x'.repeat(100) + '...');
+});
+
+test('P5.1: a nota de sessao com acento vale como a sem acento, como no plano.js', () => {
+  const comTil = 'sess' + String.fromCharCode(0xe3) + 'o';
+  // o til num caractere so, e em dois (a letra e o til a parte)
+  for (const sessao of [comTil, comTil.normalize('NFD')]) {
+    const dir = projetoTmp({
+      '.claude/sworn/escopos/pend.md': '**Objetivo:** frente longa ' + 'x'.repeat(300) + ' (' + sessao + ' 1, ontem: velha) (' +
+        sessao + ' 2, hoje: atual)\n## Dentro\n- src/a.js\n'
+    });
+    try {
+      const aviso = escopo.avisoHeranca(dir, null);
+      assert.ok(aviso.includes('| agora: (sessao 2, hoje: atual) | detalhe em'), aviso);
+      assert.ok(!aviso.includes('velha'), aviso);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
 test('escopo: avisoHeranca sem pasta escopos/ nem frentes e identico ao de hoje', () => {
   const dir = projetoTmp({
     '.claude/sworn/escopo.md': '**Objetivo:** tarefa unica\n## Dentro\n- src/a.js\n'

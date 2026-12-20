@@ -63,6 +63,26 @@ or whether init created the file: **if you did not see the addition yourself, as
 line or the file.** With the owner's confirmation that init created `escopo.md`, remove the whole **file** if it
 only has init's lines; if it has more than that, remove only init's lines.
 
+## Step 4b in a re-init
+
+**The three places of record.** First check whether the project's skill already exists (list `.claude/skills/`: it is
+the folder with the `SKILL.md` that an earlier init wrote through 7c, with the `decisoes` slice, and that says "Gerado
+por `/sworn:init`"; with more than one like that, ask the owner which one it is). 7c **does not write over it**.
+
+- **It exists and has all three files** in the `decisoes` slice: do not ask again; what is there stands.
+- **It exists without the three:** do Step 4b, but the answer does **not** go through 7c. Show the owner the snippet
+  with the three files for them to put in the `decisoes` slice of the existing skill; you don't edit it, because the
+  scope gate may deny that write. **Warn that, until they put the snippet in, the answer is not saved.**
+- **It doesn't exist:** do Step 4b; the answer goes on to 7c.
+
+**The top reference.** Show the current `referencias` and ask only whether the owner wants to change it. The answer is
+merged type by type: the type the owner answers replaces its list, and the type left unmentioned stays as it was. The
+exception is **"never", which writes `"referencias": {}` in place of the whole key** and removes the types that were
+saved (it is the only object where `{}` erases; in the others, `{}` changes nothing). To remove just one type, write
+its list empty (`"tela": []`), which counts as no reference.
+
+## The generators and the validator
+
 The gate only sees the `Write` and `Edit` that **you** do. The generators of Steps 7b, 7c and 7d write
 by script (`--gravar`), outside it, so this scope does not need to cover `.claude/agents/`, the project's skill
 or `AGENTS.md`.

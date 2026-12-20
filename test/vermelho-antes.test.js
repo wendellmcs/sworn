@@ -264,6 +264,11 @@ test('H6f ganchos: o vermelho interrompido, sem codigo ou de comando que nao e t
   editar(dir, 'n1', 'test/a.test.js', tmp);
   falhar(dir, 'n1', 'node --test test/a.test.js', tmp, { error: 'Exit code 130', is_interrupt: true });
   falhar(dir, 'n1', 'node --test test/a.test.js', tmp, { error: 'Command timed out after 2m 0s' });
+  // 126 e 127 sao do shell (o programa nao rodou), 124 e do `timeout`, e de 129 a 192 o sinal que matou o processo:
+  // nenhum teste falhou
+  falhar(dir, 'n1', 'node --test test/a.test.js', tmp, { error: 'Exit code 127\nnode: command not found' });
+  falhar(dir, 'n1', 'node --test test/a.test.js', tmp, { error: 'Exit code 126\nPermission denied' });
+  for (const c of [124, 130, 137, 143, 192]) falhar(dir, 'n1', 'node --test test/a.test.js', tmp, { error: 'Exit code ' + c });
   falhar(dir, 'n1', 'git push', tmp);
   assert.strictEqual(estadoDe(tmp, 'n1').testesSemVermelho.length, 1);
   // o verde (PostToolUse com codigo 0 e saida verde) nao tira da lista; a saida que mostra falha tira
@@ -276,6 +281,17 @@ test('H6f ganchos: o vermelho interrompido, sem codigo ou de comando que nao e t
   gancho('recibo-da-prova.js', { session_id: 'n1', cwd: dir, hook_event_name: 'PostToolUse', tool_name: 'Bash',
     tool_input: { command: 'node --test test/a.test.js | tail -5' }, tool_response: vermelhoNaSaida }, tmp);
   assert.deepStrictEqual(estadoDe(tmp, 'n1').testesSemVermelho, []);
+});
+
+// o codigo do executor fora dessa faixa e vermelho: cargo (101), o executor que conta falhas (123) e o php (255)
+test('H6f ganchos: 101, 123, 193 e 255 sao vermelho', () => {
+  const dir = projeto('codigos');
+  const tmp = pasta('va-codigos-tmp');
+  for (const c of [101, 123, 193, 255]) {
+    editar(dir, 'c' + c, 'test/a.test.js', tmp);
+    falhar(dir, 'c' + c, 'node --test test/a.test.js', tmp, { error: 'Exit code ' + c });
+    assert.deepStrictEqual(estadoDe(tmp, 'c' + c).testesSemVermelho, [], String(c));
+  }
 });
 
 test('H6f ganchos: a linha de escape libera e limpa a lista; desligado nao barra; o subagente nao marca', () => {

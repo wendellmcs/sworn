@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const apelidos = require('../scripts/lib/apelidos.js');
 const config = require('../scripts/lib/config.js');
 
@@ -176,7 +176,7 @@ function semear(dir, mapa) {
 }
 
 function rodar(dir, args) {
-  const r = spawnSync(process.execPath, [SCRIPT].concat(args || []), { cwd: dir, encoding: 'utf8' });
+  const r = comum.nodeSync(process.execPath, [SCRIPT].concat(args || []), { cwd: dir, encoding: 'utf8' });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
@@ -261,7 +261,7 @@ test('A1-prova-1: molde ilegivel para com ERRO e a causa, sem pilha de excecao',
     '  return orig.apply(this, arguments);',
     '};'
   ].join('\n'), 'utf8');
-  const r = spawnSync(process.execPath, ['--require', gancho, SCRIPT], { cwd: dir, encoding: 'utf8' });
+  const r = comum.nodeSync(process.execPath, ['--require', gancho, SCRIPT], { cwd: dir, encoding: 'utf8' });
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   assert.ok(/^ERRO: nao consegui ler o molde .*agente\.md: ENOENT/.test(r.stdout), r.stdout);
   assert.ok(/reinstale o plugin/.test(r.stdout), 'o erro tem de dizer o passo seguinte: ' + r.stdout);

@@ -23,10 +23,8 @@ value (command, color, label, path) comes from the adapter of Step 0-bis.
 **If the project has its own execution skill, it wins over this one on everything that is content.** This
 skill yields and does not duplicate.
 
-**Reference by name, never by line.** When citing a governance document, cite the file and the
-**section title** — never `arquivo:linha`. A line anchor rots silently and ends up
-pointing to an empty line, which is worse than not citing. This holds only for governance documents:
-an inspection finding still requires `arquivo:linha` of the **code**, which is verifiable on the spot.
+**Reference by name, never by line.** A governance document is cited by file and **section title** — never
+`arquivo:linha`, which rots silently. An inspection finding still requires `arquivo:linha` of the **code**.
 
 ## 2. Step 0 — classify the gear, before reading code
 
@@ -50,23 +48,17 @@ Then set the effort by the gear — the effort only; the model does not change b
 Outside Claude Code (Codex, Qwen Code, agy, dsh, OpenCode) there are no level skills: the `effort:` of a skill exists only
 in Claude Code. Keep the session effort and say once that the gear's effort could not be set.
 
-The effort of a level skill lasts only until the end of the turn that called it: the next turn, even in the same chat,
-is back at the session effort (measured by sworn on Claude Code 2.1.311). So, in a Fast or AAA task, call the skill of
-the gear at the start of each turn of the task (each new message from the user while the task goes on), before any
-other tool — not only here in Step 0.
+The effort of a level skill lasts only until the end of the turn that called it (measured on Claude Code 2.1.311). So, in a Fast or AAA task, call the
+skill of the gear at the start of each turn of the task, before any other tool — not only here in Step 0.
 
-When the gear goes up during the task (the map above, or a change that turned out bigger), call the skill of the new
-gear at that moment, and from then on at the start of each turn. From Fast to Standard, Standard has no skill and the
-low effort may still be on until the end of the turn: call `sworn:effort-high` in that turn, because there is no skill
-that brings back the session effort and more effort than the gear asks is the safe side; from the next turn on, no skill.
+When the gear goes up during the task, call the skill of the new gear at that moment, and from then on at the start of
+each turn. From Fast to Standard, call `sworn:effort-high` in that turn (no skill brings back the session effort, and the
+low one may still be on); from the next turn on, no skill.
 
 Two axes that get confused and are not the same thing:
 
 - **When in doubt between two models, go down** — start with the cheapest. Agents escalate on their own.
 - **When in doubt between two gears, go up** — the stricter gate.
-
-A cheap agent can and should go through an AAA gate. Model cost and verification rigor are
-independent.
 
 Detail of each gear, with gates and minimum evidence: [01-marchas-e-gates.md](references/01-marchas-e-gates.md).
 
@@ -131,26 +123,19 @@ No inspector judges by "I think it looks nice". They judge against these two, ci
 **If the project declared neither, say so** — and lens 1 now answers only what can
 be answered without a ruler: internal consistency. Do not invent a ruler.
 
-**The top reference, named before starting.** In the AAA gear, before doing, name the best piece
-that exists for this kind of deliverable, on the market or in the project itself. It has to be something that can be opened
-(file, screenshot, repository), never a recollection. The project declares it in `referencias`, in
-`projeto.json`, by type (`tela`, `codigo`, `texto`), and `/sworn:review` puts it in the blind package (the
-copies A and B, without saying which is the new one) as `R.txt`, the file with its text. Each lens judges
-twice: in normal order and in a 2nd pass with A and B swapped, and against the reference only what repeats
-in both counts. Done, against it, means tying or winning on each lens,
-in both orders, with no P0/P1 gap. With no reference that can be opened, offer `/sworn:reference`: it
-studies the leaders of the same type and, with the owner's yes, records the sheet in `referencias`. If it does not fit now,
-say "no reference" and use the sibling artifact above.
+**The top reference, named before starting.** In the AAA gear, name the best piece that exists for this kind of
+deliverable, on the market or in the project itself: something that can be opened (file, screenshot, repository), never
+a recollection. The project declares it in `referencias`, in `projeto.json`, by type (`tela`, `codigo`, `texto`), and
+`/sworn:review` sets it beside the work. Done, against it, means tying or winning on each lens, in both orders (A and B swapped), with no P0/P1 gap. With no
+reference that can be opened, offer `/sworn:reference`: it studies the leaders of the same type and, with the owner's yes,
+records the sheet in `referencias`. If it does not fit now, say "no reference" and use the sibling artifact above.
 
 ### 4.2 One inspector with distinct lenses, not many inspectors
 
-**One inspector per file per round, carrying every lens that applies.** Lenses are the questions it asks, not agents:
-each one finds a class of problem the others miss, and one reader asks them all in a single read of the file. One
-inspector per lens reads the same file eight times: each costs about what the single one costs (measured on 14 closed
-reviews, where the single one missed 3 real defects that the eight had found). There are two families, which coexist and do not merge: the **ten code lenses**, in `LENTES`, and
-the **eight screen lenses**, below, in `LENTES_UI`, both lists in `scripts/lib/veredito.js` of the plugin. The
-script of `/sworn:review` picks them by the size of the change and by its risk: the table is in Step 1 of
-`skills/review/SKILL.md`.
+**One inspector per file per round, carrying every lens that applies.** Lenses are the questions it asks, not agents: one
+reader asks them all in a single read of the file. There are two families: the **ten code lenses**, in `LENTES`, and the
+**eight screen lenses**, below, in `LENTES_UI`, both in `scripts/lib/veredito.js` of the plugin. The script of
+`/sworn:review` picks them by the size of the change and by its risk: the table is in Step 1 of `skills/review/SKILL.md`.
 
 1. Design system fidelity
 2. Required states
@@ -163,37 +148,30 @@ script of `/sworn:review` picks them by the size of the change and by its risk: 
 
 Criteria, severity cutoff and which lenses apply to each type of change:
 [02-rubrica-aaa.md](references/02-rubrica-aaa.md). To build a screen, before the review, load `sworn:design`: the
-same rubric as a build checklist, with the motion table and the worst-case data; sworn's router loads it at the
-first screen edit of the session.
+same rubric as a build checklist.
 
 ### 4.3 Blind judgment
 
-The artifacts go to the inspector labeled **A** and **B**, with no authorship and no order. They do not know which is the
-"before", which is the "after", nor which came from the agent that dispatched them.
+The artifacts go to the inspector labeled **A** and **B**, with no authorship and no order: they do not know which is the
+"before", nor which came from the agent that dispatched them.
 
-**Anti-theater rule:** an inspector who only praises is an invalid inspector. Every verdict cites `arquivo:linha`
-or the coordinate and viewport of the screenshot. Without cited evidence, the vote does not count.
+- **Anti-theater rule:** every verdict cites `arquivo:linha`, or the coordinate and viewport of the screenshot. Without
+  cited evidence, the vote does not count, and neither does a verdict that only praises.
+- **Intact artifact before blinding.** Deliver the whole file; slice only at a function boundary, or the cut itself is
+  reported as a defect.
+- **The blindness is partial** (line count and fix comments give away the new side): the A/B score is a signal, and the
+  **finding with `arquivo:linha` is the proof**.
+- **The inspector does not open the repository's live code — but CAN and should read the reference documents.** When the
+  reference source is frozen on purpose, **warn them**, otherwise the lag is reported as a defect.
 
-**Intact artifact before blinding.** A slice that cuts a function in the middle makes the inspector report the cut
-as a defect, and contaminates the round. Deliver the whole file; slice only at a function boundary.
-
-**The blindness is partial.** Line count and fix comments give away which side is the new one.
-So the A/B score is a signal, and the **finding with `arquivo:linha` is the proof**.
-
-**The inspector does not open the repository's live code — but CAN and should read the reference
-documents.** Opening the file on disk reveals which variant is there and invalidates the verdict; reading the
-declared ruler is what makes the verdict verifiable. And when the reference source is
-frozen on purpose, **warn them**, otherwise the inspector reports the lag as a defect.
-
-Loop assembly and how to blind:
-[03-inspecao-cega.md](references/03-inspecao-cega.md).
+Loop assembly and how to blind: [03-inspecao-cega.md](references/03-inspecao-cega.md).
 
 ### 4.4 Convergence with a cap
 
 - **Dry round** = zero **new** finding of severity P0, P1 or P2 `erro`. A repeated finding with the same
   evidence does not wet the round, and a P2 `melhoria` never does: it becomes a record.
 - **One dry round** → approved: round 1 with no error, or the round that checked the fix. No round is run only to
-  confirm a dry one: in 1,185 reviews that did it, the second round found a P0/P1 in fewer than 1 in 100.
+  confirm a dry one.
 - **Round 1 discovers; the following ones verify.** They carry only the lenses that found P0, P1 or P2 `erro`
   against the work itself, with the question reworded about their own finding (is it still there?). In them a finding
   holds the round only on a line the fix touched or a line cited before (up to 2 lines away); anywhere else it
@@ -203,8 +181,7 @@ Loop assembly and how to blind:
   with the mark `# sworn: sem-revisao`; what is left becomes a record in `{{texto:ondeRegistrar}}`.
 - **A fix that breaks the previous fix is a sign of design, not of carelessness.** If the finding of
   round N hits the fix made in round N-1, **stop patching**: run a single adversarial sweep
-  over the cause before writing more fixes. Patch on top of patch is how a
-  3-round rite turns into a 12-round one.
+  over the cause before writing more fixes.
 
 Severity:
 
@@ -255,68 +232,48 @@ record, repeatedly, the problem stopped being discipline and became calibration:
 
 ## 6. Context health and chat switch
 
-With continuous mode on (the session opening says whether it is), only the triggers of the paragraph
-"Continuous mode", further below, apply.
+The drift starts when the plan begins to be executed from memory.
 
-The drift starts when the plan begins to be executed from memory. **Countable** triggers — **one**
-is enough:
+**Continuous mode (key `modoContinuo` in `projeto.json`)** is on by default; only the boolean `false` turns it off, and
+the session opening says which. With it on, only four things call for a handoff:
 
-- closed a stage or wave of the plan with a commit;
-- about to open a new stage that depends on re-reading the plan;
-- 2 or more tasks with independent review closed in this conversation;
-- 3 or more owner decisions recorded in this conversation;
-- 2 or more own measurement or instrument errors in the same conversation;
-- the conversation went past 175 thousand tokens of context (the plugin measures and warns at the end of a
-  turn or, in a long one, in the middle of it, so the handoff always comes before the automatic compaction; a smaller
-  compaction window lowers the number; above 450 thousand a firm alarm goes out, once);
+- the size of the conversation: the plugin measures it and warns (at 250 thousand tokens of context, or at the project's own
+  threshold; a smaller compaction window lowers the number), and above 450 thousand a firm alarm goes out, once;
+- the gate-blocks warning, which the plugin gives at the end of a turn (6 blocks by default);
 - any incident that required surgery (git history, environment, concurrent session);
-- you could answer about the plan without reopening it;
 - the user asked whether the context is fine — the question **is** the answer.
+
+In exchange: a technical choice within scope is decided, recorded with the reason and listed at close-out; to the owner
+goes only business rules, appearance (with options), the irreversible or external (publish, push, send) and credentials,
+permission or security, in the format of §7; cost inside the request is not asked, and failures, tests, the browser and
+fixes are done alone.
+
+With it **off**, the size warning comes at 175 thousand and any **one** of these is also enough: a stage or wave of the
+plan closed with a commit; a new stage about to open that depends on re-reading the plan; 2 or more tasks with independent
+review closed in this conversation; 3 or more owner decisions recorded in it; 2 or more own measurement or instrument
+errors; you could answer about the plan without reopening it. And if the doubt "is it time yet?" came up, it already was.
 
 **Triggered? In the same reply, without waiting to be asked:**
 
-1. write the handoff (`/sworn:handoff`) and say which trigger fired;
+1. write the handoff (`/sworn:handoff`, in `{{texto:ondeHandoff}}`) and say which trigger fired;
 2. **paste the ready prompt in the chat, in a code block** — saving it to the file is not enough;
-3. **go on working in this conversation, without asking "shall I continue?"**: when the harness compacts it (on its
-   own, nobody runs a command), sworn has you reread the handoff. Only a newly installed sworn version calls for a new
-   chat (`/clear` does not reload the plugin).
+3. **go on working in this conversation, without asking "shall I continue?"**: when the harness compacts it, sworn has you
+   reread the handoff. Only a newly installed sworn version calls for a new chat (`/clear` does not reload the plugin).
 
-Handoff in `{{texto:ondeHandoff}}`. Mandatory content in
-[05-governanca.md](references/05-governanca.md).
+**Always:**
 
-**If the doubt "is it time yet?" came up, it already was.**
-
-**Living note.** While a plan task is in progress, write the progress in the plan file as you go (the task's box, or
-one line of what is already done), not only at the end: a chat switch in the middle of the task then loses nothing.
-With a plan in the session, 5 replies with work without the plan file changing bring the plugin's reminder.
-
-**Always: validate by the agent itself before asking for manual action.** Run the test, open the browser
-(Claude in Chrome or CDP), read the result. Ask `{{campo:quemDecide}}` only for what only they can do —
-credentials, publishing or deploying, a screen with customer data in their login — and bundle everything into a single request.
-
-**A warning or tip that a hook puts into the conversation has a cap:** it goes out once per session, or only every N times,
-never on every call — each repetition goes back in full into the context and competes for attention with what matters.
-What already repeats, `/sworn:audit` shows (item 1c).
-
-**Continuous mode (key `modoContinuo` in `projeto.json`).** On by default: only the boolean `false`
-turns it off; with no key, with another value or with no file, it stays on. The session opening says whether it is on. When on, only four
-things call for a chat switch: the size of the conversation (the warning at 250 thousand, in place of 175 thousand, and the
-alarm at 450 thousand); the
-gate-blocks warning, which the plugin gives at the end of a turn when the session reaches the threshold (6 by
-default; a single block does not call for it); the incident that required surgery; and the user's question about the
-context. The other triggers on the list, the doubt "is it time yet?" and the
-plugin's counters (closed reviews, owner decisions, commits, turns with work and files
-touched), which do not even warn, stop calling for a chat switch. The "Triggered?" paragraph still applies to the triggers that remain, and
-"Always" does not change. In exchange: re-read the plan excerpt in the file before each sub-item; a technical choice
-within scope is decided, recorded with the reason and listed at close-out; to the owner goes only business
-rules, appearance (with options), the irreversible or external (publish, push, send) and credentials, permission
-or security, in the
-format of §7; cost inside the request is not asked, and failures, tests, the browser and fixes are done alone.
+- **Re-read the plan excerpt in the file before each sub-item.** While a plan task is in progress, write the progress in
+  the plan file as you go (the task's box, or one line of what is already done), not only at the end.
+- **Before asking for manual action, validate by the agent itself.** Run the test, open the browser (Claude in Chrome or
+  CDP), read the result. Ask `{{campo:quemDecide}}` only for what only they can do — credentials, publishing or
+  deploying, a screen with customer data in their login — and bundle everything into a single request.
+- **A warning or tip that a hook puts into the conversation has a cap**: once per session, or only every N times, never on
+  every call. What already repeats, `/sworn:audit` shows (item 1c).
 
 ## 6-bis. Parallel work
 
-An agent running in the background is no reason to stop. The short version of this rule also goes out in the
-opening of every session; to turn it off: `"paralelismo": false` in `projeto.json`.
+The short version of this rule also goes out in the opening of every session; to turn it off: `"paralelismo": false` in
+`projeto.json`.
 
 - **Launched a background agent? Carry on with the next task that does not depend on it.** Wait only
   when the next task needs the result. Real dependency is the only reason to wait.
@@ -334,7 +291,7 @@ tool there): [08-conversa-e-decisao.md](references/08-conversa-e-decisao.md), se
 
 ## 7. How to ask the owner for a decision
 
-Every decision that belongs to `{{campo:quemDecide}}`: **exactly 3 options (a, b, c)**, via
+Every decision that belongs to `{{campo:quemDecide}}`: **exactly three options (a, b, c)**, via
 `AskUserQuestion` when the harness offers it. Outside Claude Code the same gate checks the harness's own tool:
 `request_user_input` in Codex (only in Plan mode), `ask_user_question` in Qwen Code and dsh, `question` in OpenCode
 (with an interactive client, or `OPENCODE_ENABLE_QUESTION_TOOL=1`) and `ask_question` in agy, whose options are plain
@@ -348,10 +305,8 @@ text: put "(Recommended)" in the first one. Without the tool, write the 3 option
 
 A decision made goes to `{{texto:ondeRegistrar}}` with date, in the form "do not ask again".
 
-**The size of each option:** still three options, the recommended one first and marked. Each
-option fits in one or two sentences, with the practical consequence and the cost inside, in that order — not the
-reconstruction of the technical reasoning that led to it. More than two sentences is a sign that the option
-hides two choices, and they get separated. Shortening the form never loosens the requirement.
+**The size of each option:** one or two sentences, with the practical consequence and the cost inside, in that order.
+More than two sentences is a sign that the option hides two choices, and they get separated.
 
 **Visual choice: show the image before asking**, by an Artifact page (before × proposal × reference) when the session
 has the tool, and only in the next turn make the 3 options. **A manual action by the owner is a click-by-click
@@ -374,13 +329,9 @@ full: [08-conversa-e-decisao.md](references/08-conversa-e-decisao.md), section 2
 
 Never report success without having looked at the output. If the test failed, say it failed, with the output.
 
-**Conclusion first, detail after.** Coverage is not clarity: when table, measurement and caveat
-all come out at once, the main point ends up the same size as the secondary one and the owner has to
-dig. Open with the direct answer in one or two sentences; the evidence is there for them to **check**,
-not for them to discover the answer. This does **not** loosen the requirement of pasted evidence — it changes the
-size of the prose around it, not the proof. The lean form of this — conclusion on the first
-line and the output block reduced to the line that proves it — is in the response-quality block that the session
-opening injects (rules 1 and 5).
+**Conclusion first, detail after.** Open with the direct answer in one or two sentences; the evidence is there for them to
+**check**, not for them to discover the answer. This changes the size of the prose around the proof, never the proof: the
+response-quality block of the session opening (rules 1 and 5) says how.
 
 **A subagent report is a claim, not a fact.** And own measurement beats a lens opinion, even
 an expensive opinion, even one marked P0 — see the meter rule in

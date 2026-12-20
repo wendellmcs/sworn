@@ -273,23 +273,25 @@ io.blindar(function () {
     // so `qualidadeDeResposta: false` no projeto desliga.
     // D451: a regra de paralelismo, antes da qualidade e no mesmo molde; so `paralelismo: false` desliga.
     // C6 (D815): com "aberturaEnxuta": true, os 4 blocos abaixo saem como uma linha de resumo cada
+    // P5.1 (D1003): depois da compactacao tambem, e sem o guia do modelo nem a lista de frentes
     const curta = require('./lib/abertura-enxuta.js');
-    const paralelo = curta.bloco('paralelo', require('./lib/paralelismo.js').bloco(projeto), projeto);
+    const compactou = e.source === 'compact';
+    const paralelo = curta.bloco('paralelo', require('./lib/paralelismo.js').bloco(projeto), projeto, compactou);
     if (paralelo) process.stdout.write((texto ? '\n' : '') + paralelo);
     // D467: menos paradas, entre paralelismo e qualidade; sai sempre (com a chave modoContinuo, com o modo continuo).
     const continuoLib = require('./lib/continuo.js');
     const continuo = curta.bloco(continuoLib.ativo(projeto) ? 'continuo' : 'continuoDesligado', continuoLib.bloco(projeto),
-      projeto);
+      projeto, compactou);
     process.stdout.write((texto || paralelo ? '\n' : '') + continuo);
-    const qualidade = curta.bloco('qualidade', require('./lib/qualidade.js').bloco(projeto), projeto);
+    const qualidade = curta.bloco('qualidade', require('./lib/qualidade.js').bloco(projeto), projeto, compactou);
     if (qualidade) process.stdout.write('\n' + qualidade);
     // D554 (0.9.0): menos codigo, por ultimo, no mesmo molde; so `menosCodigo: false` desliga.
-    const enxuto = curta.bloco('enxuto', require('./lib/enxuto.js').bloco(projeto), projeto);
+    const enxuto = curta.bloco('enxuto', require('./lib/enxuto.js').bloco(projeto), projeto, compactou);
     if (enxuto) process.stdout.write('\n' + enxuto);
     if (curta.ativa(projeto)) process.stdout.write('\n' + curta.RODAPE + '\n');
     // F4e: o guia oficial do modelo da propria sessao (o campo model do SessionStart; sem ele, a ultima resposta da
     // transcricao), depois dos blocos fixos; fica fora na abertura enxuta e com "guiaDoModelo": false.
-    if (!curta.ativa(projeto) && !(projeto && projeto.guiaDoModelo === false)) {
+    if (!compactou && !curta.ativa(projeto) && !(projeto && projeto.guiaDoModelo === false)) {
       const guiasLib = require('./lib/guias-modelo.js');
       const modelo = typeof e.model === 'string' && e.model.trim() ? e.model : '';
       const familia = guiasLib.familiaDoDespacho(modelo, null, modelo ? '' : require('./lib/juiz.js').modeloDaSessao(e.transcript_path));
@@ -308,11 +310,11 @@ io.blindar(function () {
       const lembrete = guiasLib.avisoDeRenovacao(config.raizDoProjeto(cwd), estadoDosGuias, guiasLib.diaLocal(new Date()));
       if (lembrete) process.stdout.write('\n' + lembrete + '\n');
     }
-    const heranca = escopoLib.avisoHeranca(cwd, estado.ler(e.session_id).frente);
+    const heranca = escopoLib.avisoHeranca(cwd, estado.ler(e.session_id).frente, compactou);
     if (heranca) process.stdout.write('\n' + heranca + '\n');
     // R3g: o ponto da compactacao automatica, uma vez por projeto, em qualquer projeto (scripts/lib/compactacao.js).
     // Na reabertura da compactacao nao: a conversa ja compactou, e a abertura seguinte grava.
-    if (e.source !== 'compact') {
+    if (!compactou) {
       avisoSeguro('a conferencia do ponto da compactacao automatica', 'A proxima abertura tenta de novo.', function () {
         return require('./lib/compactacao.js').gravarNaAbertura(cwd, projeto);
       });
@@ -457,8 +459,9 @@ io.blindar(function () {
       return require('./lib/vigia-local.js').avisoDoRadar(projeto, { cwd: cwdDaEntrada });
     });
     // R4 (D939): o README.md e o CLAUDE.md que citam o que saiu do disco; uma linha, so quando ha o que avisar. Dois
-    // git no maximo, e so com citacao ausente: depois do prazo da abertura fica para a proxima sessao.
-    if (!passouDoPrazo()) {
+    // git no maximo, e so com citacao ausente: depois do prazo da abertura fica para a proxima sessao. Na reabertura da
+    // compactacao nao (P4.1, 250 a 285 ms): e a mesma sessao, que ja conferiu ao abrir.
+    if (e.source !== 'compact' && !passouDoPrazo()) {
       avisoSeguro('a conferencia do README.md e do CLAUDE.md contra o disco', 'Confira a mao os caminhos que eles citam.',
         function () { return require('./lib/docs-atuais.js').aviso(cwd); });
     }

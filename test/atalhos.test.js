@@ -419,7 +419,7 @@ function escrever(dir, rel, conteudo) {
 }
 
 function rodar(cwd) {
-  return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'atalhos.js')], { cwd: cwd, encoding: 'utf8', shell: false });
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'atalhos.js')], { cwd: cwd, encoding: 'utf8', shell: false });
 }
 
 test('CLI: rastreado e novo nao ignorado entram; ignorado e node_modules ficam fora; nada muda no disco', () => {

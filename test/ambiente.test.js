@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const comum = require('./lib/comum.js');
 const ambiente = require('../scripts/lib/ambiente.js');
 const instrucoes = require('../scripts/lib/instrucoes.js');
 const rubrica = require('../scripts/lib/rubrica.js');
@@ -619,7 +620,7 @@ test('H9-3: o .claude.json mora na CLAUDE_CONFIG_DIR quando ela vem; o varrer.js
   try {
     fs.writeFileSync(path.join(conf, '.claude.json'), JSON.stringify({ mcpServers: { ensaio: {} } }), 'utf8');
     const env = Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: conf });
-    const r = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'varrer.js'), dir],
+    const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'varrer.js'), dir],
       { encoding: 'utf8', env: env, timeout: 60000 });
     assert.strictEqual(r.status, 0, r.stderr || String(r.error || r.signal));
     const saida = JSON.parse(r.stdout);
@@ -628,7 +629,7 @@ test('H9-3: o .claude.json mora na CLAUDE_CONFIG_DIR quando ela vem; o varrer.js
     // a pasta chamada .claude.json nao e lida, e a frase nao diz que foi
     fs.unlinkSync(path.join(conf, '.claude.json'));
     fs.mkdirSync(path.join(conf, '.claude.json'));
-    const p = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'varrer.js'), dir],
+    const p = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'varrer.js'), dir],
       { encoding: 'utf8', env: env, timeout: 60000 });
     assert.strictEqual(p.status, 0, p.stderr || String(p.error || p.signal));
     assert.doesNotMatch(JSON.parse(p.stdout).teto.observacao, /\.claude\.json/);

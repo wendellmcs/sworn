@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const referencia = require('../scripts/lib/referencia.js');
 const projetoLib = require('../scripts/lib/projeto.js');
@@ -57,7 +57,7 @@ function escrever(dir, rel, conteudo) {
   fs.writeFileSync(alvo, conteudo, 'utf8');
 }
 function rodar(args, cwd) {
-  const r = spawnSync(process.execPath, [SCRIPT].concat(args), { cwd: cwd, encoding: 'utf8' });
+  const r = comum.nodeSync(process.execPath, [SCRIPT].concat(args), { cwd: cwd, encoding: 'utf8' });
   let json = null;
   try { json = JSON.parse(r.stdout); } catch (e) { /* o assert de quem chama mostra o stdout */ }
   return { status: r.status, json: json, saida: r.stdout + r.stderr };

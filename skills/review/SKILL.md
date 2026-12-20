@@ -97,7 +97,7 @@ The script decides whether the round was dry, not you. What each field asks of y
        "prova": "<why, citing file:line of the repository>", "simbolo": "<text on that line>" }]
 
 The script checks the proof (`simbolo` on the cited line; or `comando`, when the proof is a command you ran). A finding
-of the 2nd pass adds `"passada": 2`. A P2 outside the request takes `foraDoPedido` with the reason instead of a proof.
+of the 2nd pass adds `"passada": 2`. A P2 outside the request adds `foraDoPedido` with the reason: `prova` stays, `simbolo` and `comando` are not needed.
 **A P0/P1 of the new side also needs one `sworn:refuter`**, and the finding stays unless it answers `refutado`. Its
 briefing is in [references/details.md](references/details.md). When fixing is cheaper than refuting, fix.
 

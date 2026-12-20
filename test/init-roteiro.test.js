@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const shell = require('../scripts/lib/shell.js');
 const projetoLib = require('../scripts/lib/projeto.js');
 const custo = require('../scripts/lib/custo.js');
@@ -86,7 +86,7 @@ test('A4-35: o comando da pasta de cima e o esperado e, rodado, acha o projeto c
     fs.mkdirSync(path.join(dir, 'solta'));
     // cada chamada confere que o node rodou e saiu 0; senao diz por que (erro do spawn, timeout com sinal, stderr)
     const rodar = (pasta) => {
-      const x = spawnSync(process.execPath, ['-e', CODIGO, path.join(RAIZ, m[2]), pasta], { encoding: 'utf8', timeout: 20000 });
+      const x = comum.nodeSync(process.execPath, ['-e', CODIGO, path.join(RAIZ, m[2]), pasta], { encoding: 'utf8', timeout: 20000 });
       assert.strictEqual(x.status, 0, pasta + ': o comando nao rodou: ' + (x.error ? x.error.message : '') +
         (x.signal ? ' sinal ' + x.signal : '') + ' ' + (x.stderr || ''));
       return x;
@@ -197,7 +197,9 @@ test('L6-s109-1: a tabela que o Passo 3 mostra ao dono nao traz o nome do campo'
 // e as extensoes que o codigo usa, e o exemplo do texto liga o caminho como estilo.
 test('R-T20-05: o Passo 5b explica o caminhosDeEstilo com a chave, as extensoes e um exemplo que funciona', () => {
   const design = require('../scripts/lib/design.js');
-  const texto = passo('Step 5b');
+  // P5.1 (D1003): o texto mora em references/design-system.md; o Passo 5b manda le-lo so quando ha tela ou tokens
+  assert.ok(/\(references\/design-system\.md\) with the `Read` tool/.test(passo('Step 5b')), 'o Passo 5b nao manda ler a referencia');
+  const texto = fs.readFileSync(path.join(RAIZ, 'skills', 'init', 'references', 'design-system.md'), 'utf8');
   assert.ok(/`\.claude\/sworn\/projeto\.json`/.test(texto), 'o Passo 5b nao diz em que arquivo a chave mora');
   assert.ok(design.EXTENSOES_ESTILO.length > 0, 'a lista de extensoes de estilo veio vazia');
   for (const ext of design.EXTENSOES_ESTILO) {

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 // A pasta temporaria do sworn deste arquivo de teste: o replay guarda nela, nunca na de verdade.
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-replay-teste-'));
@@ -374,7 +375,7 @@ test('replay.js: --guardar e --texto pelo stdin, saida 0; entrada torta guarda n
   const script = path.join(__dirname, '..', 'scripts', 'replay.js');
   const dir = projeto({ 'a.txt': 'um\n' });
   // o SWORN_TMP vem do process.env deste teste (linha do TMP); o prazo poe o filho que trava como falha, nunca espera
-  const rodar = (args, stdin) => cp.spawnSync(process.execPath, [script].concat(args), { input: stdin, encoding: 'utf8',
+  const rodar = (args, stdin) => comum.nodeSync(process.execPath, [script].concat(args), { input: stdin, encoding: 'utf8',
     cwd: dir, timeout: 30000 });
   const s = sessao();
   const ent = JSON.stringify({ sessao: s, turno: 't1', caminho: path.join(dir, 'a.txt'), agora: 1000 });

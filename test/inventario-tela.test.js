@@ -215,7 +215,7 @@ test('E3 item 4: pelo CLI, o preparar grava o inventario da tela e o apurar poe 
       '// sworn-dispensa: evento:onclick=pagar() -- removido nesta reforma de tela\n');
     const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
     delete env.CLAUDE_CODE_SESSION_ID;
-    const rodar = (script, args) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', script)].concat(args),
+    const rodar = (script, args) => comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', script)].concat(args),
       { cwd: dir, encoding: 'utf8', env, timeout: 60000 });
     const p = rodar('preparar-revisao.js', ['--arquivo', 'tela.html', '--semente', 'fixa']);
     assert.strictEqual(p.status, 0, p.stdout + p.stderr);

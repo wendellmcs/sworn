@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const Module = require('node:module');
 const { spawnSync } = require('node:child_process');
 
 const RAIZ = path.join(__dirname, '..', '..');
@@ -140,10 +141,11 @@ function git(dir, args, env) {
 
 /**
  * A config de ensaio do `repo`. `maintenance.auto` desligado: sem ele, cada commit abre mais um processo
- * (`git maintenance run --auto`), 460 na suite (F1g, s372).
+ * (`git maintenance run --auto`), 460 na suite (F1g, s372). `core.fsync` desligado: a pasta some no fim do teste, e o
+ * commit nao espera o disco (103 para 78 ms, P4.2).
  */
 const CONFIG_DE_ENSAIO = [['user.email', 'ensaio@ensaio'], ['user.name', 'ensaio'], ['core.autocrlf', 'false'],
-  ['commit.gpgsign', 'false'], ['maintenance.auto', 'false']];
+  ['commit.gpgsign', 'false'], ['maintenance.auto', 'false'], ['core.fsync', 'none']];
 
 /** A `CONFIG_DE_ENSAIO` no texto do `.git/config`, para gravar no `.git` copiado sem abrir um `git config` por chave. */
 const CONFIG_DE_ENSAIO_TEXTO = CONFIG_DE_ENSAIO.map(function (par) {
@@ -153,6 +155,9 @@ const CONFIG_DE_ENSAIO_TEXTO = CONFIG_DE_ENSAIO.map(function (par) {
 
 /** O `.git` vazio de cada ambiente de git (o `init` le a config global e o modelo pelo ambiente). */
 const gitsVazios = new Map();
+
+/** O `.git` ja com o commit `base`, por ambiente de git e conteudo dos arquivos (P4.2: a suite repete os mesmos). */
+const gitsComBase = new Map();
 
 /** As variaveis que mudam o que o `git init` faz: as GIT_* e as que acham a config global. */
 function ambienteDoGit() {
@@ -175,17 +180,44 @@ function naTemporaria(dir) {
  * ambiente de git (o mesmo que o init daria ali, sem abrir processo), com a config gravada no arquivo. As outras passam
  * pelo `git init` e por um `git config` por chave: a que ja tem `.git` (o init a mantem: commits, indice e config
  * ficam; o `.git` pode ser um arquivo gitdir, e a chave nao duplica), a que nao existe (o git falha com a causa) e a
- * de fora da temporaria.
+ * de fora da temporaria. Pasta vazia com os mesmos `arquivos` de uma chamada anterior deste processo ganha o `.git`
+ * daquela, ja com o commit: sem `add` nem `commit`. O indice copiado nao bate com as datas dos arquivos novos, e o git
+ * confere pelo conteudo.
  */
 function repo(dir, arquivos) {
   const destino = path.join(dir, '.git');
+  const nomes = Object.keys(arquivos || {});
+  const gravar = function () {
+    nomes.forEach(function (rel) {
+      const alvo = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(alvo), { recursive: true });
+      fs.writeFileSync(alvo, arquivos[rel]);
+    });
+  };
+  let chaveDaBase = null;
   if (!fs.existsSync(destino) && fs.existsSync(dir) && naTemporaria(dir)) {
     const chave = ambienteDoGit();
+    // a pasta que ja tem arquivo fica fora: o `add -A` os levaria no commit, e a chave nao os ve
+    if (nomes.length > 0 && fs.readdirSync(dir).length === 0) {
+      chaveDaBase = chave + '\n' + JSON.stringify(arquivos);
+      const pronto = gitsComBase.get(chaveDaBase);
+      if (pronto !== undefined) {
+        gravar();
+        fs.cpSync(pronto, destino, { recursive: true });
+        return dir;
+      }
+    }
     let vazio = gitsVazios.get(chave);
     if (vazio === undefined) {
       const base = pasta('git-vazio');
       git(base, ['init', '-q', '.']);
       vazio = path.join(base, '.git');
+      // os exemplos de gancho que o init copia do modelo (14 arquivos): ninguem os le, e iam em toda copia
+      const ganchos = path.join(vazio, 'hooks');
+      if (fs.existsSync(ganchos)) {
+        fs.readdirSync(ganchos).filter(function (n) { return n.endsWith('.sample'); })
+          .forEach(function (n) { fs.unlinkSync(path.join(ganchos, n)); });
+      }
       gitsVazios.set(chave, vazio);
     }
     fs.cpSync(vazio, destino, { recursive: true });
@@ -194,15 +226,15 @@ function repo(dir, arquivos) {
     git(dir, ['init', '-q', '.']);
     CONFIG_DE_ENSAIO.forEach(function (par) { git(dir, ['config', par[0], par[1]]); });
   }
-  const nomes = Object.keys(arquivos || {});
-  nomes.forEach(function (rel) {
-    const alvo = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(alvo), { recursive: true });
-    fs.writeFileSync(alvo, arquivos[rel]);
-  });
+  gravar();
   if (nomes.length > 0) {
     git(dir, ['add', '-A']);
     git(dir, ['commit', '-q', '-m', 'base']);
+    if (chaveDaBase !== null) {
+      const pronto = path.join(pasta('git-base'), '.git');
+      fs.cpSync(destino, pronto, { recursive: true });
+      gitsComBase.set(chaveDaBase, pronto);
+    }
   }
   return dir;
 }
@@ -393,29 +425,50 @@ function statusDoExit(codigo) {
 /**
  * Um script de linha de comando (nao gancho) dentro do processo de teste, com o resultado no formato do spawnSync em
  * utf8, como o `ganchoComoProcesso`: `{ status, stdout, stderr }`. `args` vai em process.argv depois do script;
- * `opcoes`: `env` (o ambiente inteiro; ausente, o `ambiente()`) e `cwd`. O primeiro process.exit vale como num processo:
+ * `opcoes`: `env` (o ambiente inteiro; ausente, o `ambiente()`), `cwd` e `entrada` (o texto que o script le do stdin por
+ * `fs.readFileSync(0)`; ausente, vazio; o que le por `process.stdin` vai pelo `rodar`). O script carrega como o principal
+ * do processo: o seu `require.main === module` vale. O primeiro process.exit vale como num processo:
  * grava o codigo (`statusDoExit`) e congela a saida, e o que o script fizer depois (o catch que pega a excecao do exit,
  * outro exit) nao muda status nem texto. Sem exit, o status e o do process.exitCode (ou 0); a excecao que escapa e
  * status 1 com a pilha no stderr. Os modulos de scripts/ carregam de novo a cada chamada e o cache do require volta
  * como estava (o processo de teste segue com os seus); o ambiente, a pasta, o argv, o exit, o exitCode e os ouvintes do
  * process voltam mesmo com falha (o ouvinte que o script pos sai sem rodar). Fora do alcance, e por isso pelo `rodar`:
- * o script que le o stdin; o que espera algo assincrono depois de carregar; o que conta com `finally` ou
+ * o script que le o stdin por eventos; o que espera algo assincrono depois de carregar; o que conta com `finally` ou
  * `process.on('exit')` no meio da saida (o exit de verdade nao roda o finally; aqui ele roda); e o que pode travar,
  * porque aqui nao ha prazo: um laco sem fim trava o processo de teste, onde o `rodar` cortaria com a causa.
  */
 function scriptComoProcesso(script, args, opcoes) {
   const o = opcoes || {};
   const alvo = require.resolve(path.resolve(RAIZ, script));
+  return comModulosNovos(alvo, function () { return scriptCapturado(alvo, args, o); });
+}
+
+/**
+ * Roda `fazer` com os modulos de scripts/ (e o `alvo`) fora do cache do require, como num processo novo: o que um
+ * modulo guarda entre chamadas nao passa de uma para outra. No fim, mesmo com erro, o cache volta como estava.
+ */
+function comModulosNovos(alvo, fazer) {
   const dosScripts = path.join(RAIZ, 'scripts') + path.sep;
   const cacheAntes = new Set(Object.keys(require.cache));
   const guardados = {};
   Object.keys(require.cache).forEach(function (k) {
     if (k === alvo || k.startsWith(dosScripts)) { guardados[k] = require.cache[k]; delete require.cache[k]; }
   });
+  try {
+    return fazer();
+  } finally {
+    Object.keys(require.cache).forEach(function (k) { if (!cacheAntes.has(k)) delete require.cache[k]; });
+    Object.keys(guardados).forEach(function (k) { require.cache[k] = guardados[k]; });
+  }
+}
+
+/** O miolo do `scriptComoProcesso`: troca a saida, o ambiente e o exit do processo, carrega o script e devolve tudo. */
+function scriptCapturado(alvo, args, o) {
   const ouvintesAntes = {};
   process.eventNames().forEach(function (ev) { ouvintesAntes[ev] = process.listeners(ev); });
   const antes = { env: Object.assign({}, process.env), cwd: process.cwd(), argv: process.argv, exit: process.exit,
-    exitCode: process.exitCode, out: process.stdout.write, err: process.stderr.write };
+    exitCode: process.exitCode, out: process.stdout.write, err: process.stderr.write, principal: process.mainModule,
+    ler: fs.readFileSync };
   let stdout = '';
   let stderr = '';
   let status = null;
@@ -430,8 +483,14 @@ function scriptComoProcesso(script, args, opcoes) {
     trocarAmbiente(o.env || ambiente());
     if (o.cwd) process.chdir(o.cwd);
     process.argv = [process.execPath, alvo].concat(args || []);
+    fs.readFileSync = function (arq, opcoesDeLeitura) {
+      if (arq !== 0) return antes.ler.apply(fs, arguments);
+      const bytes = Buffer.from(o.entrada === undefined ? '' : o.entrada);
+      const cod = typeof opcoesDeLeitura === 'string' ? opcoesDeLeitura : opcoesDeLeitura && opcoesDeLeitura.encoding;
+      return cod ? bytes.toString(cod) : bytes;
+    };
     try {
-      require(alvo);
+      Module._load(alvo, null, true);
       if (status === null) status = statusDoExit(process.exitCode);
     } catch (err) {
       if (status === null) { stderr += (err && err.stack ? err.stack : String(err)) + '\n'; status = 1; }
@@ -443,15 +502,76 @@ function scriptComoProcesso(script, args, opcoes) {
     process.exit = antes.exit;
     process.exitCode = antes.exitCode;
     process.argv = antes.argv;
+    process.mainModule = antes.principal;
+    fs.readFileSync = antes.ler;
     trocarAmbiente(antes.env);
     process.chdir(antes.cwd);
     process.eventNames().forEach(function (ev) {
       const eram = ouvintesAntes[ev] || [];
       process.listeners(ev).forEach(function (f) { if (eram.indexOf(f) === -1) process.removeListener(ev, f); });
     });
-    Object.keys(require.cache).forEach(function (k) { if (!cacheAntes.has(k)) delete require.cache[k]; });
-    Object.keys(guardados).forEach(function (k) { require.cache[k] = guardados[k]; });
   }
+}
+
+/** O que so um processo de verdade faz: esperar (promessa, timer, filho assincrono, stdin por eventos), rodar outros ganchos e agir na saida. */
+const PEDE_PROCESSO = /\bawait\b|\basync\b|\.then\(|\bset(?:Timeout|Interval|Immediate)\(|\bspawn\(|process\.stdin|process\.on\(|\brodarJuntos\(/;
+/** O script que le a entrada pelo io.js: e um gancho. */
+const E_GANCHO = /\blerEntrada\(/;
+/** As opcoes do spawnSync que o `nodeSync` sabe cumprir no processo do teste. */
+const OPCOES_DO_NODE_SYNC = new Set(['cwd', 'env', 'input', 'encoding', 'timeout', 'shell', 'windowsHide', 'maxBuffer']);
+const jaRodouPorProcesso = new Set();
+
+/**
+ * P4.2: o `spawnSync(process.execPath, [script, ...args], opcoes)` dos testes, com a mesma assinatura e o mesmo
+ * resultado, quase sempre sem abrir processo (um Node custa ~90 ms livre e ~840 sob a carga da suite). A 1a chamada de
+ * cada script em cada arquivo de teste vai sempre pelo processo de verdade: o caminho que o usuario usa segue provado, e
+ * uma diferenca entre os dois aparece como falha. Vai tambem por processo tudo o que nao cabe aqui: opcao do node antes
+ * do script (-e, --require) ou no NODE_OPTIONS, script de fora de um `scripts/`, codigo que casa com `PEDE_PROCESSO`, opcao de spawnSync
+ * que nao esta em `OPCOES_DO_NODE_SYNC`, saida em Buffer, pasta que nao existe, e gancho com argumento, com entrada que
+ * nao e um objeto JSON, com process.exit ou de uma copia do plugin (o io.js e outro). O gancho segue o
+ * `ganchoComoProcesso`: o que falha e libera volta com status 1, nao 0, e o teste que provoca a falha usa o spawnSync.
+ * Em processo nao ha prazo: o script que pode travar tambem fica no spawnSync.
+ */
+function nodeSync(bin, args, opcoes) {
+  const o = opcoes || {};
+  const emProcesso = bin === process.execPath ? semProcesso(args, o) : null;
+  if (emProcesso === null) return spawnSync(bin, args, opcoes);
+  const r = emProcesso();
+  return { pid: process.pid, status: r.status, signal: null, stdout: r.stdout, stderr: r.stderr, output: [null, r.stdout, r.stderr] };
+}
+
+/** O `nodeSync` desta chamada dentro do processo do teste, como funcao; null quando ela tem de ir por processo. */
+function semProcesso(args, o) {
+  const alvo = String(args[0]);
+  if (!/[\\/]scripts[\\/][^\\/]+\.js$/.test(alvo) || !path.isAbsolute(alvo) || !fs.existsSync(alvo)) return null;
+  if (Object.keys(o).some(function (k) { return !OPCOES_DO_NODE_SYNC.has(k); }) || o.shell) return null;
+  if (!/^utf-?8$/i.test(String(o.encoding)) || (o.cwd && !fs.existsSync(o.cwd))) return null;
+  const codigo = fs.readFileSync(alvo, 'utf8');
+  const nome = path.basename(alvo);
+  const env = Object.assign({}, o.env || process.env);
+  if (PEDE_PROCESSO.test(codigo) || env.NODE_OPTIONS) return null;
+  const resto = args.slice(1).map(String);
+  let rodarAqui;
+  if (E_GANCHO.test(codigo)) {
+    const daqui = path.dirname(path.resolve(alvo)) === path.join(RAIZ, 'scripts');
+    const entrada = objetoDoTexto(o.input);
+    if (!daqui || resto.length || entrada === null || SAI_POR_EXIT.test(codigo)) return null;
+    rodarAqui = function () {
+      return comModulosNovos(alvo, function () { return ganchoComoProcesso(alvo, entrada, { env: env, cwd: o.cwd }); });
+    };
+  } else {
+    rodarAqui = function () { return scriptComoProcesso(alvo, resto, { env: env, cwd: o.cwd, entrada: o.input }); };
+  }
+  if (!jaRodouPorProcesso.has(nome)) { jaRodouPorProcesso.add(nome); return null; }
+  return rodarAqui;
+}
+
+/** O objeto do texto JSON, ou null: vazio, torto, lista ou valor simples vao pelo stdin de verdade. */
+function objetoDoTexto(texto) {
+  try {
+    const v = JSON.parse(texto);
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
+  } catch (e) { return null; }
 }
 
 /** Deixa no process.env so as chaves de `novo` com valor (a de valor undefined sai, como no spawn), sem trocar o objeto. */
@@ -469,4 +589,4 @@ function cpuDesde(t0) {
 }
 
 module.exports = { RAIZ, PRAZO, PRAZO_DO_GIT, pasta, temporaria, apagar, ambiente, rodar, git, repo, doMolde, identidadeDeEnsaio, ganchoEmProcesso,
-  ganchoCapturado, ganchoComoProcesso, scriptComoProcesso, FALHOU_E_LIBEROU, cpuDesde };
+  ganchoCapturado, ganchoComoProcesso, scriptComoProcesso, nodeSync, FALHOU_E_LIBEROU, cpuDesde };

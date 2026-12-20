@@ -741,7 +741,7 @@ function cli(args, o) {
   const opcoes = o || {};
   const env = Object.assign({}, process.env, opcoes.env || {});
   fs.mkdirSync(opcoes.cwd || os.tmpdir(), { recursive: true });
-  return spawnSync(process.execPath, [CLI].concat(args), { cwd: opcoes.cwd || os.tmpdir(), encoding: 'utf8', env: env, timeout: 120000 });
+  return comum.nodeSync(process.execPath, [CLI].concat(args), { cwd: opcoes.cwd || os.tmpdir(), encoding: 'utf8', env: env, timeout: 120000 });
 }
 
 function achar(dir) {
@@ -1020,7 +1020,7 @@ test('cli: --gerar confere os prompts antes de rodar o claude ou criar pasta - i
     fs.writeFileSync(arquivo, JSON.stringify(dados, null, 2), 'utf8');
     const destino = path.join(a.dir, 'brinquedos');
     fs.mkdirSync(a.onde, { recursive: true });
-    const r = spawnSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x', '--destino', destino],
+    const r = comum.nodeSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x', '--destino', destino],
       { cwd: a.onde, encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_CLAUDE: a.fake, FAKE_LOG: a.log, CLAUDE_CONFIG_DIR: a.config }), timeout: 120000 });
     assert.notStrictEqual(r.status, 0, nome + ': gerou');
     assert.ok(/prompt/.test(r.stderr), nome + ': a recusa nao diz que o problema e o prompt: ' + r.stderr);
@@ -1046,7 +1046,7 @@ test('cli: --gerar monta todos os brinquedos antes da 1a execucao - arquivo do p
     dados.prompts[1].arquivos = arquivos;
     fs.writeFileSync(arquivo, JSON.stringify(dados, null, 2), 'utf8');
     fs.mkdirSync(a.onde, { recursive: true });
-    const r = spawnSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x', '--destino', path.join(a.dir, 'brinquedos')],
+    const r = comum.nodeSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x', '--destino', path.join(a.dir, 'brinquedos')],
       { cwd: a.onde, encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_CLAUDE: a.fake, FAKE_LOG: a.log, CLAUDE_CONFIG_DIR: a.config }), timeout: 120000 });
     assert.notStrictEqual(r.status, 0, nome + ': gerou');
     assert.ok(!fs.existsSync(a.log), nome + ': o claude rodou antes do brinquedo que falha');
@@ -1635,18 +1635,18 @@ function transcricaoDe(nome, forma) {
   ];
 }
 
-test('medicao/cavemanNaTranscricao: so o comando caveman exato, expandido, liga', () => {
-  assert.strictEqual(medicao.cavemanNaTranscricao(transcricaoDe('caveman')), true);
-  assert.strictEqual(medicao.cavemanNaTranscricao(transcricaoDe('caveman', 'blocos')), true, 'conteudo em blocos');
-  assert.strictEqual(medicao.cavemanNaTranscricao(transcricaoDe('caveman').join('\r\n')), true, 'texto unico');
-  assert.strictEqual(medicao.cavemanNaTranscricao(transcricaoDe('caveman-commit')), false, 'outro comando com o mesmo prefixo');
-  assert.strictEqual(medicao.cavemanNaTranscricao(transcricaoDe('caveman-help')), false);
-  assert.strictEqual(medicao.cavemanNaTranscricao(transcricaoDe('outro')), false);
-  assert.strictEqual(medicao.cavemanNaTranscricao(['', 'lixo', '{quebrado']), false);
-  assert.strictEqual(medicao.cavemanNaTranscricao(undefined), false);
+test('medicao/lerTranscricao: so o comando caveman exato, expandido, liga', () => {
+  assert.strictEqual(medicao.lerTranscricao(transcricaoDe('caveman')).cavemanExpandido, true);
+  assert.strictEqual(medicao.lerTranscricao(transcricaoDe('caveman', 'blocos')).cavemanExpandido, true, 'conteudo em blocos');
+  assert.strictEqual(medicao.lerTranscricao(transcricaoDe('caveman').join('\r\n')).cavemanExpandido, true, 'texto unico');
+  assert.strictEqual(medicao.lerTranscricao(transcricaoDe('caveman-commit')).cavemanExpandido, false, 'outro comando com o mesmo prefixo');
+  assert.strictEqual(medicao.lerTranscricao(transcricaoDe('caveman-help')).cavemanExpandido, false);
+  assert.strictEqual(medicao.lerTranscricao(transcricaoDe('outro')).cavemanExpandido, false);
+  assert.strictEqual(medicao.lerTranscricao(['', 'lixo', '{quebrado']).cavemanExpandido, false);
+  assert.strictEqual(medicao.lerTranscricao(undefined).cavemanExpandido, false);
   // so evento de usuario: a palavra num texto do assistente nao e o comando
   const doAssistente = [JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: comando('caveman') }] } })];
-  assert.strictEqual(medicao.cavemanNaTranscricao(doAssistente), false);
+  assert.strictEqual(medicao.lerTranscricao(doAssistente).cavemanExpandido, false);
 });
 
 test('medicao/lerTranscricao: legivel so com evento JSON de verdade', () => {
@@ -1983,7 +1983,7 @@ test('T4/F4-02: arquivo de prompt que cai em .claude/sworn/ ou .git/ do brinqued
     dados.prompts[1].arquivos = { [rel]: 'conteudo' };
     fs.writeFileSync(arquivo, JSON.stringify(dados, null, 2), 'utf8');
     fs.mkdirSync(a.onde, { recursive: true });
-    const r = spawnSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x',
+    const r = comum.nodeSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x',
       '--destino', path.join(a.dir, 'brinquedos'), '--prompt', dados.prompts[0].id],
     { cwd: a.onde, encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_CLAUDE: a.fake, FAKE_LOG: a.log, CLAUDE_CONFIG_DIR: a.config }), timeout: 120000 });
     return { r: r, a: a };

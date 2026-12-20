@@ -6,7 +6,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const compactacao = require('../scripts/lib/compactacao.js');
 const saude = require('../scripts/lib/saude.js');
 
@@ -83,6 +82,16 @@ test('compactacao: settings.local.json ilegivel ou fora da forma nao se sobrescr
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('compactacao: settings.local.json que existe mas nao se le diz que nao se le, nao que o JSON esta errado', () => {
+  const dir = pasta();
+  fs.mkdirSync(settings(dir), { recursive: true }); // uma pasta no lugar do arquivo: existe, e a leitura falha (EISDIR)
+  const r = compactacao.gravarNoClaude(dir, 250000);
+  assert.strictEqual(r.gravou, false);
+  assert.match(r.erro, /settings\.local\.json nao se le \(/);
+  assert.doesNotMatch(r.erro, /JSON valido/);
+  assert.ok(fs.statSync(settings(dir)).isDirectory(), 'o que estava la fica');
+});
+
 test('compactacao: no Codex, model_auto_compact_token_limit = ponto no topo do .codex/config.toml do projeto', () => {
   const dir = pasta();
   try {
@@ -130,7 +139,7 @@ test('compactacao: o Codex so entra quando o instalar.js gravou os ganchos dele 
 
 function calibrar(args, cwd) {
   const env = Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: path.join(cwd, 'sem-config') });
-  return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'calibrar.js')].concat(args),
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'calibrar.js')].concat(args),
     { cwd: cwd, encoding: 'utf8', env: env });
 }
 const projeto = (dir) => path.join(dir, '.claude', 'sworn', 'projeto.json');
@@ -210,10 +219,10 @@ const comum = require('./lib/comum.js');
 comum.identidadeDeEnsaio();
 const abrirEm = (dir, env, source) => comum.rodar('scripts/abertura.js', [],
   { cwd: dir, entrada: { session_id: 'r3g-' + path.basename(dir), cwd: dir, source: source || 'startup' }, env: env });
-// a abertura rodou ate o fim: saiu 0 e o bloco fixo do fim (qualidade de resposta, sai com ou sem projeto.json) veio
+// a abertura rodou ate o fim: saiu 0 e o ultimo bloco fixo (menos codigo, inteiro ou no resumo da compactacao) veio
 const abriu = (r, onde) => {
   assert.strictEqual(r.status, 0, onde + ': ' + r.stderr);
-  assert.match(r.stdout, /qualidade de resposta/, onde + ': a abertura parou antes do fim');
+  assert.match(r.stdout, /# sworn - menos codigo/, onde + ': a abertura parou antes do fim');
   return r;
 };
 // sem o ignore global da maquina (o Claude Code poe o settings.local.json nele): o teste ve o info/exclude
@@ -336,14 +345,14 @@ test('R3g: link simbolico no caminho do arquivo pessoal nao se segue', (t) => {
   const r = abriu(abrirEm(dir, env), 'link');
   assert.ok(!fs.existsSync(path.join(fora, 'settings.local.json')), 'nada se gravou no destino do link');
   // o dono fica sabendo, uma vez, e de como gravar
-  assert.match(r.stdout, /nao foi gravado neste projeto: a pasta \.claude ou o \.claude\/settings\.local\.json e um link/);
+  assert.match(r.stdout, /nao foi gravado neste projeto: a pasta \.claude ou o \.claude\/settings\.local\.json e um link \(atalho\), que pode levar/);
   assert.ok(r.stdout.includes('tire ' + chave(dir) + ' da lista ' + feitos(env)), r.stdout);
   // quem liga a pasta .claude de proposito nao ouve o aviso a cada abertura
   assert.doesNotMatch(abriu(abrirEm(dir, env), 'link 2').stdout, /compactacao automatica/);
   // o /sworn:init e o calibrar.js (gravarNoClaude) tambem nao gravam pelo link, e dizem por que
   const g = compactacao.gravarNoClaude(dir, 250000);
   assert.strictEqual(g.gravou, false);
-  assert.match(g.erro, /e um link \(atalho\) que leva para fora do projeto/);
+  assert.match(g.erro, /e um link \(atalho\), que pode levar para fora do projeto, e o sworn nao grava por ele/);
   assert.ok(!fs.existsSync(path.join(fora, 'settings.local.json')), 'nem pelo gravarNoClaude');
   // controle: sem o link e fora da lista, como o aviso manda, o mesmo repositorio grava na mesma config
   try { fs.unlinkSync(path.join(dir, '.claude')); } catch (e) { fs.rmdirSync(path.join(dir, '.claude')); }
@@ -366,13 +375,13 @@ test('R3g: a restauracao da lista que falha diz como tentar de novo, sem promete
   const env = config();
   const dir = comum.repo(comum.pasta('r3g-restaura'), { 'a.txt': 'a\n' });
   escrever(settings(dir), '{ torto');
-  const original = fs.rmSync;
-  fs.rmSync = function (alvo) {
+  const original = fs.unlinkSync;
+  fs.unlinkSync = function (alvo) {
     if (String(alvo) === feitos(env)) throw Object.assign(new Error('preso'), { code: 'EBUSY' });
     return original.apply(this, arguments);
   };
   let linha;
-  try { linha = compactacao.gravarNaAbertura(dir, null, env); } finally { fs.rmSync = original; }
+  try { linha = compactacao.gravarNaAbertura(dir, null, env); } finally { fs.unlinkSync = original; }
   assert.match(linha, /ficou com este projeto/);
   assert.ok(linha.includes('tire ' + chave(dir) + ' de la'), linha);
   assert.doesNotMatch(linha, /A proxima abertura de sessao tenta de novo/);

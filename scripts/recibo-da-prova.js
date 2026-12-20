@@ -12,11 +12,9 @@ const path = require('node:path');
 const io = require('./lib/io.js');
 const config = require('./lib/config.js');
 const estado = require('./lib/estado.js');
-const saude = require('./lib/saude.js');
+const { provasEquivalentes } = require('./lib/prova-comando.js');
 const enxuta = require('./lib/saida-enxuta.js');
-const retomar = require('./lib/retomar.js');
 const noProjeto = require('./lib/caminho.js');
-const { semSegredo } = require('./lib/captura.js');
 
 const PASTA = path.join('.sworn', 'provas');
 const TETO_DE_LOGS = 20;
@@ -54,13 +52,16 @@ function registrar(sessao, recibo, vermelho, comando, cwd, poupado) {
 function podar(pasta) {
   try {
     const logs = fs.readdirSync(pasta).filter(function (n) { return LOG_DO_SWORN.test(n); }).sort();
-    for (const n of logs.slice(0, Math.max(0, logs.length - TETO_DE_LOGS))) fs.rmSync(path.join(pasta, n), { force: true });
+    noProjeto.apagarOsQueDer(logs.slice(0, Math.max(0, logs.length - TETO_DE_LOGS)).map(function (n) { return path.join(pasta, n); }));
   } catch (e) { /* a poda falha sozinha: a proxima gravacao tenta de novo */ }
 }
 
 /** Grava a saida inteira e devolve o caminho; o disco que nao grava (erro com `code`, do fs), null, e a saida nao se
  *  corta. O erro de programa (sem `code`) sobe ao io.blindar, que o escreve no stderr: nao some como falha de disco. */
 function gravarLog(raiz, comando, r, hora) {
+  // tardios, e fora do try: o modulo que nao carrega traz `code`, e passaria por falha de disco
+  const retomar = require('./lib/retomar.js');
+  const { semSegredo } = require('./lib/captura.js');
   try {
     const pasta = noProjeto.paraGravar(raiz, PASTA);
     fs.mkdirSync(pasta, { recursive: true });
@@ -84,21 +85,27 @@ function tratar(e) {
   if (!comando) return io.permitir();
   const raiz = config.raizDoProjeto(e.cwd || process.cwd());
   const projeto = config.carregarProjeto(raiz);
-  const provas = projeto ? saude.provasEquivalentes(projeto.provaDePronto, raiz) : [];
+  const provas = projeto ? provasEquivalentes(projeto.provaDePronto, raiz) : [];
   // D960: o comando que passou, o que falhou e o que foi para o segundo plano cumprem o aviso em aberto que pedia ele
   // (a conferencia do pacote, mesmo sem projeto.json; o teste depois da area quente). Antes de toda saida abaixo.
   require('./lib/acerto.js').verNoEstado(e.session_id, { comando: comando,
     teste: projeto ? enxuta.ehComandoDeTeste(comando, provas) : false });
   if (!projeto || ti.run_in_background === true) return io.permitir();
   const hora = new Date().toISOString();
-  const recibo = { hora: hora, comando: semSegredo(comando).slice(0, 300) };
+  // so o comando de teste chega a montar o recibo: o captura.js (a limpeza de segredo) nao carrega nos outros
+  const novoRecibo = function (campos) {
+    return Object.assign({ hora: hora, comando: require('./lib/captura.js').semSegredo(comando).slice(0, 300) }, campos);
+  };
   if (e.hook_event_name === 'PostToolUseFailure') {
     if (!enxuta.ehComandoDeTeste(comando, provas)) return io.permitir();
     // codigo null com interrompido false: o erro nao trouxe o codigo (o tempo do shell que acabou, por exemplo).
-    Object.assign(recibo, { verde: false, interrompido: e.is_interrupt === true,
+    const recibo = novoRecibo({ verde: false, interrompido: e.is_interrupt === true,
       codigo: e.is_interrupt === true ? null : codigoDoErro(e.error), cortado: false, log: null });
-    // H6f: so a falha com o codigo do executor e vermelho; a interrompida e a sem codigo (o tempo que acabou) nao.
-    registrar(e.session_id, recibo, recibo.codigo !== null, comando, e.cwd || process.cwd());
+    // H6f: so a falha com o codigo do executor e vermelho; a interrompida e a sem codigo (o tempo que acabou) nao, nem
+    // a de 124 a 192: o `timeout` (124), o shell que nao rodou o programa (126 e 127) e o sinal que o matou (128 + n).
+    // atalho: o mocha sai com a conta das falhas. limite: 124 a 192 falhas nao contam como vermelho. trocar quando: alguem o usar assim.
+    const codigo = recibo.codigo;
+    registrar(e.session_id, recibo, codigo !== null && (codigo < 124 || codigo > 192), comando, e.cwd || process.cwd());
     return io.permitir();
   }
   const r = e.tool_response;
@@ -109,7 +116,7 @@ function tratar(e) {
   const a = enxuta.resumir(comando, saida, provas);
   if (!a.teste) return io.permitir();
   const tamanho = { linhas: saida.split('\n').length, bytes: Buffer.byteLength(saida) };
-  Object.assign(recibo, { verde: a.verde, codigo: emTexto ? null : 0, cortado: false, log: null }, tamanho);
+  const recibo = novoRecibo(Object.assign({ verde: a.verde, codigo: emTexto ? null : 0, cortado: false, log: null }, tamanho));
   let trocada = null;
   let poupado;
   if (!emTexto && a.resumo && projeto.saidaEnxuta !== false && !process.env.SWORN_PONTE) {

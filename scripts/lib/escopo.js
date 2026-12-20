@@ -308,13 +308,14 @@ function motivoNomeDeFrente(alvo) {
  * passa a citar a frente e o objetivo DELA. Sem vinculo (ou frente aposentada),
  * mantem a linha de sempre sobre o escopo.md. Havendo outras frentes na pasta, um
  * segundo bloco lista cada uma (menos a vinculada) e diz como se vincular - null so
- * quando nao ha nem escopo.md, nem vinculo, nem frente nenhuma na pasta.
+ * quando nao ha nem escopo.md, nem vinculo, nem frente nenhuma na pasta. Com `semLista` (depois da compactacao, D1003)
+ * o segundo bloco nao sai, e o null vem sem escopo.md e sem vinculo.
  */
-function avisoHeranca(cwd, frente) {
+function avisoHeranca(cwd, frente, semLista) {
   const partes = [];
   const principal = linhaDoVinculo(cwd, frente) || linhaDaHeranca(cwd);
   if (principal) partes.push(principal);
-  const lista = blocoDeFrentes(cwd, frente);
+  const lista = semLista ? null : blocoDeFrentes(cwd, frente);
   if (lista) partes.push(lista);
   if (!partes.length) return null;
   return partes.join('\n\n');
@@ -336,8 +337,8 @@ function objetivoDaFrente(arquivoAbsoluto, oArquivo, detalhe) {
   }
 }
 
-// Nota de sessao no Objetivo: `(sessao N, ...)`, com um nivel de parenteses dentro ("(D671)").
-const NOTA_DE_SESSAO = /\(sessao \d+(?:[^()]|\([^()]*\))*\)/g;
+// Nota de sessao no Objetivo: `(sessao N, ...)`, com ou sem acento, com um nivel de parenteses dentro ("(D671)").
+const NOTA_DE_SESSAO = /\(sess(?:a\u0303?|\xe3)o \d+(?:[^()]|\([^()]*\))*\)/g;
 
 /**
  * Item 11 (D674): frente que acumula notas de sessao tem o comeco do Objetivo velho e a situacao de hoje no fim. Com
@@ -347,9 +348,9 @@ const NOTA_DE_SESSAO = /\(sessao \d+(?:[^()]|\([^()]*\))*\)/g;
 function resumoDoObjetivo(objetivo, detalhe) {
   const notas = objetivo.match(NOTA_DE_SESSAO);
   if (!detalhe || !notas) return ascii(objetivo).slice(0, 200);
-  const inicio = objetivo.slice(0, objetivo.search(NOTA_DE_SESSAO)).trim();
+  const inicio = ascii(objetivo.slice(0, objetivo.search(NOTA_DE_SESSAO)).trim());
   const plano = require('./plano.js').planoDoObjetivo(objetivo);
-  return ascii(inicio).slice(0, 100) + (inicio.length > 100 ? '...' : '') + ' | agora: ' +
+  return inicio.slice(0, 100) + (inicio.length > 100 ? '...' : '') + ' | agora: ' +
     ascii(notas[notas.length - 1]).slice(0, 200) + (plano ? ' | plano: ' + ascii(plano) : '') + ' | detalhe em ' + detalhe;
 }
 

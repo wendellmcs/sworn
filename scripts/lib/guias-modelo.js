@@ -317,11 +317,6 @@ function arquivoDoEstado(env) {
   return path.join(path.dirname(require('./gasto.js').pastaDosProjetos(env)), 'sworn', 'modelos-conferidos.json');
 }
 
-/** O dia AAAA-MM-DD de `d` no fuso de quem roda (o dia em que a pessoa conferiu, nao o de Greenwich). */
-function diaLocal(d) {
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-}
-
 /** O dia da ultima conferencia: o mais novo entre as leituras dos guias e o `estado` gravado, sem os dias depois de `hoje`; '' sem nenhum. */
 function ultimaConferencia(raiz, estado, hoje) {
   const dias = [];
@@ -351,5 +346,5 @@ function avisoDeRenovacao(raiz, estado, hoje) {
 module.exports = {
   FAMILIAS, PASTA, TETO_DO_GUIA, TETO_DO_PEDIDO, SECOES, OVERVIEW, impressao, conferirFormato, blocoDoTexto,
   citacoesQueNaoConferem, ler, pronto, bloco, familiaDoDespacho, comGuia, modelosNovos, conferir, arquivoDoEstado,
-  diaLocal, ultimaConferencia, avisoDeRenovacao
+  diaLocal: require('./texto.js').diaLocal, ultimaConferencia, avisoDeRenovacao
 };

@@ -6,7 +6,6 @@ const comum = require('./lib/comum.js');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 
 const WIN = { so: 'win32', shell: 'powershell' };
 const LINUX = { so: 'linux', shell: 'bash' };
@@ -124,7 +123,7 @@ function hookDestrutivo(ferramenta, comando) {
   fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
   fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'),
     JSON.stringify({ versaoConfig: 1, plataforma: WIN }), 'utf8');
-  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'portao-destrutivo.js')], {
+  const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'portao-destrutivo.js')], {
     input: JSON.stringify({ session_id: 'sh', cwd: dir, hook_event_name: 'PreToolUse', tool_name: ferramenta,
       tool_input: { command: comando } }),
     encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_TMP: tmp })

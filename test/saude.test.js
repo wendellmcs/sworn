@@ -755,6 +755,31 @@ test('D785 (s330): provasEquivalentes ignora --test-isolation=none dos dois lado
   }
 });
 
+// D1008: no Windows o modelo chama o npm por `npm.cmd` (o `npm` do PowerShell pode estar barrado). E a mesma prova.
+test('D1008: npm.cmd, pnpm.cmd e yarn.cmd contam como a prova, e so quando rodam o script test', () => {
+  const formas = ['node --test', 'npm test', 'npm run test', 'pnpm test', 'yarn run test'];
+  for (const [comando, pendente] of [['npm.cmd test', false], ['npm.cmd run test', false], ['pnpm.cmd test', false],
+    ['yarn.cmd run test', false], ['npm.cmd run test:unit', true], ['npm.cmd install', true], ['meunpm.cmd test', true]]) {
+    comTranscript([edita('e', 'src/a.js'), cmd('a', comando), res('a', '# fail 0')],
+      (f) => assert.strictEqual(saude.testesDoTranscript(f, formas).provaPendente, pendente, comando));
+  }
+  // sem prova declarada, o ultimo teste da sessao tambem o ve
+  comTranscript([edita('e', 'src/a.js'), cmd('a', 'npm.cmd test'), res('a', '# fail 1', true)], (f) => {
+    assert.deepStrictEqual(saude.testesDoTranscript(f, 'node --test').ultimoTeste, { comando: 'npm.cmd test', falhou: true });
+  });
+  // a prova declarada com .cmd casa com o npm, e vale pelo script
+  comTranscript([edita('e', 'src/a.js'), cmd('a', 'npm test'), res('a', '# fail 0')],
+    (f) => assert.strictEqual(saude.testesDoTranscript(f, 'npm.cmd test').provaPendente, false));
+  const dir = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'sworn-prova-'));
+  try {
+    fsT.writeFileSync(pathT.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }));
+    assert.deepStrictEqual(saude.provasEquivalentes('npm.cmd test', dir), ['npm.cmd test', 'node --test']);
+  } finally { fsT.rmSync(dir, { recursive: true, force: true }); }
+  // dentro do git stash, o teste ve o codigo de antes
+  comTranscript([edita('e', 'src/a.js'), cmd('a', 'git stash; npm.cmd test; git stash pop'), res('a', '# fail 0')],
+    (f) => assert.strictEqual(saude.testesDoTranscript(f, formas).provaPendente, true, 'guardado nao prova'));
+});
+
 // D785 (s328): no sandbox do Codex o node --test sai com spawn EPERM. O ultimo teste leva a marca (o sandbox barrou o
 // executor, nao o codigo), e a prova rodada sem processo filho (--test-isolation=none) segue sendo a prova.
 test('D785: testesDoTranscript marca o teste barrado pelo sandbox e aceita a prova com --test-isolation=none', () => {

@@ -285,11 +285,21 @@ function gitDeEnsaio(dir) {
   fs.writeFileSync(config, depois);
 }
 
+// P4.2: um molde por conteudo do a.txt; os testes seguintes com o mesmo conteudo copiam a pasta, sem add nem commit.
+const moldesDoRepo = new Map();
 function repo(comLeitura) {
+  const conteudo = comLeitura || 'nada aqui\n';
+  if (!moldesDoRepo.has(conteudo)) moldesDoRepo.set(conteudo, montarRepo(conteudo));
   const dir = comum.temporaria('sworn sanitar-');
+  fs.cpSync(moldesDoRepo.get(conteudo), dir, { recursive: true });
+  return dir;
+}
+
+function montarRepo(conteudo) {
+  const dir = comum.temporaria('sworn sanitar-molde-');
   const g = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', shell: false });
   gitDeEnsaio(dir);
-  fs.writeFileSync(path.join(dir, 'a.txt'), comLeitura || 'nada aqui\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'a.txt'), conteudo, 'utf8');
   g(['add', '-A']);
   spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t' + '@exemplo.com',
     'commit', '-qm', 'inicial'], { cwd: dir, encoding: 'utf8', shell: false });
@@ -421,7 +431,7 @@ test('sanitar: a raiz sai COMO FOI PEDIDA, nunca resolvida', () => {
   const dir = repo();
   const r = sanitar(dir);
   assert.ok(r.stdout.indexOf('Sanitacao de ' + dir) !== -1, r.stdout.slice(0, 120));
-  const comPonto = spawnSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+  const comPonto = comum.nodeSync(process.execPath, [SCRIPT], { cwd: dir, encoding: 'utf8', timeout: 60000 });
   assert.ok(/^Sanitacao de \.$/m.test(comPonto.stdout),
     'sem --raiz a primeira linha tinha de ser um ponto, nao o caminho absoluto:\n' +
     comPonto.stdout.split('\n')[0]);
@@ -573,7 +583,7 @@ test('sanitar: a identidade que vai assinar o proximo commit passa pela superfic
     const r = spawnSync('git', args, { cwd: dir, encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, 'git ' + args.join(' ') + ': ' + r.stderr);
   };
-  const rodar = (env) => spawnSync(process.execPath, [SCRIPT, '--raiz', dir],
+  const rodar = (env) => comum.nodeSync(process.execPath, [SCRIPT, '--raiz', dir],
     { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, env) });
   const daIdentidade = (r) => /SUPERFICIE 2 autoria\s+\S+\s+-> [1-9]/.test(r.stdout) &&
     r.stdout.indexOf('(identidade do proximo commit)') !== -1;
@@ -739,7 +749,7 @@ test('IN-03: termo local com flags "i" (sem g) nao pendura a varredura', () => {
     'const c = s.classes(' + JSON.stringify(dir) + ');' +
     'process.stdout.write(String(s.varrerTexto("x marca-interna y", "a.txt", c)' +
     '.filter((a) => a.classe === "sintetica").length));';
-  const r = spawnSync(process.execPath, ['-e', codigo], { encoding: 'utf8', timeout: 10000 });
+  const r = comum.nodeSync(process.execPath, ['-e', codigo], { encoding: 'utf8', timeout: 10000 });
   assert.ifError(r.error);
   assert.strictEqual(r.stdout, '1', 'o termo sem g tinha de achar UMA vez e terminar');
 });
@@ -1110,7 +1120,7 @@ test('A4-03: sanitar num projeto qualquer varre docs/ e nao diz que deixou docs/
 test('A4-san-1: --raiz sem valor e erro de uso, nunca a pasta atual calada', () => {
   const dir = repo();
   [['--raiz'], ['--raiz', ''], ['--raiz', '--so-conteudo']].forEach((args) => {
-    const r = spawnSync(process.execPath, [SCRIPT].concat(args), { cwd: dir, encoding: 'utf8', timeout: 60000 });
+    const r = comum.nodeSync(process.execPath, [SCRIPT].concat(args), { cwd: dir, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(r.status, 2, args.join(' ') + ': ' + r.stdout + r.stderr);
     assert.ok(/--raiz pede um valor/.test(r.stderr) && /uso: sanitar\.js/.test(r.stderr), args.join(' ') + ': ' + r.stderr);
     assert.strictEqual(r.stdout.indexOf('Sanitacao de'), -1, 'erro de uso nao mede: ' + r.stdout);

@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const varredura = require('../scripts/lib/varredura.js');
 
 const BOM = String.fromCharCode(65279);
@@ -368,7 +368,7 @@ test('varrer.js: a CLI nao mente na observacao e estima o que imprime', () => {
   try {
     const cli = path.join(__dirname, '..', 'scripts', 'varrer.js');
     // R3: spawnSync com shell:false, tambem no teste.
-    const r = spawnSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
+    const r = comum.nodeSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, r.stderr);
     const saida = JSON.parse(r.stdout);
     assert.ok(
@@ -460,7 +460,7 @@ test('varrer.js: sem package.json a CLI nao diz que leu package.json', () => {
   const dir = montar({ 'a.js': '1' });
   try {
     const cli = path.join(__dirname, '..', 'scripts', 'varrer.js');
-    const r = spawnSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
+    const r = comum.nodeSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, r.stderr);
     const obs = JSON.parse(r.stdout).teto.observacao;
     assert.ok(!/package\.json/.test(obs), 'nao pode nomear um arquivo que nao existe: ' + obs);
@@ -505,7 +505,7 @@ test('varrer.js: package.json que e DIRETORIO nao vira "li o package.json"', () 
   try {
     fs.mkdirSync(path.join(dir, 'package.json'), { recursive: true });
     const cli = path.join(__dirname, '..', 'scripts', 'varrer.js');
-    const r = spawnSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
+    const r = comum.nodeSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
     assert.strictEqual(r.status, 0, r.stderr);
     const saida = JSON.parse(r.stdout);
     assert.ok(!/package\.json/.test(saida.teto.observacao),
@@ -519,7 +519,7 @@ test('varrer.js: package.json que e DIRETORIO nao vira "li o package.json"', () 
 // declarado, o que o dono declarou manda.
 function rodarVarrer(dir) {
   const cli = path.join(__dirname, '..', 'scripts', 'varrer.js');
-  const r = spawnSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
+  const r = comum.nodeSync(process.execPath, [cli, dir], { encoding: 'utf8', shell: false });
   assert.strictEqual(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 }

@@ -72,7 +72,7 @@ function dormir(ms) {
 function gravarAtomico(destino, dados) {
   const temp = destino + '.' + process.pid + '.' + Math.random().toString(36).slice(2) + '.tmp';
   try { fs.writeFileSync(temp, dados, 'utf8'); } catch (e) {
-    try { fs.rmSync(temp, { force: true }); } catch (e2) { /* ja foi */ }
+    try { caminho.apagarArquivo(temp); } catch (e2) { /* ja foi */ }
     throw e;
   }
   // s369: sob carga (a suite em paralelo) 100 tentativas (500 ms) acabavam, a escrita direta abaixo - que nao e atomica -
@@ -83,7 +83,7 @@ function gravarAtomico(destino, dados) {
       dormir(5);
     }
   }
-  try { fs.rmSync(temp, { force: true }); } catch (e) { /* ja foi */ }
+  try { caminho.apagarArquivo(temp); } catch (e) { /* ja foi */ }
   fs.writeFileSync(destino, dados, 'utf8');
 }
 
@@ -109,10 +109,16 @@ function travar(sessionId) {
   for (;;) {
     try { fs.closeSync(fs.openSync(trava, 'wx')); return true; } catch (e) {
       if (e.code !== 'EEXIST' && e.code !== 'EPERM' && e.code !== 'EBUSY') return false;
-      // Trava de processo que morreu sem soltar: velha demais, e tomada.
-      try {
-        if (Date.now() - fs.statSync(trava).mtimeMs > TRAVA_VELHA_MS) { fs.rmSync(trava, { force: true }); continue; }
-      } catch (x) { continue; }
+      // Trava de processo que morreu sem soltar: velha demais, e tomada. A que nao se apaga (outro processo a segura) cai
+      // no prazo como a nova: o laco nunca gira sem fim (D1006, como no pedidos.js).
+      // atalho: olhar a idade e apagar sao dois passos. limite: dois processos que acham a mesma trava velha no mesmo
+      // instante podem, o segundo, apagar a trava nova do primeiro, e um disparo da contagem se perde. trocar quando:
+      // houver trava velha de verdade (so depois de um processo morto no meio) com mais de um processo esperando.
+      let velha = false;
+      try { velha = Date.now() - fs.statSync(trava).mtimeMs > TRAVA_VELHA_MS; } catch (x) { velha = false; }
+      if (velha) {
+        try { caminho.apagarArquivo(trava); continue; } catch (x) { /* nao se apaga: espera o prazo */ }
+      }
       if (Date.now() > limite) return false;
       dormir(3 + Math.floor(Math.random() * 7));
     }
@@ -120,7 +126,7 @@ function travar(sessionId) {
 }
 
 function soltar(sessionId) {
-  try { fs.rmSync(caminhoTrava(sessionId), { force: true }); } catch (e) { /* ja foi */ }
+  try { caminho.apagarArquivo(caminhoTrava(sessionId)); } catch (e) { /* ja foi */ }
 }
 
 function alterar(sessionId, fn) {
@@ -138,7 +144,7 @@ function alterar(sessionId, fn) {
 }
 
 function limpar(sessionId) {
-  try { fs.rmSync(caminhoSessao(sessionId), { force: true }); } catch (e) { /* ja nao existe */ }
+  try { caminho.apagarArquivo(caminhoSessao(sessionId)); } catch (e) { /* ja nao existe */ }
 }
 
 // T11-2 (D366): o arquivo de uma sessao parada ha mais de 7 dias nao serve a ninguem. O da sessao que

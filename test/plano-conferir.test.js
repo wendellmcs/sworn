@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const lib = require('../scripts/lib/plano-conferir.js');
@@ -225,7 +226,7 @@ test('C2: a prova da caixa pode vir na linha de continuacao; a caixa feita nao c
 test('C2: o comando revisar-plano.js imprime o relatorio e sai com 1 quando ha achado', () => {
   projeto((raiz) => {
     const plano = path.join(raiz, 'plano.md');
-    const cli = (args) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js')].concat(args),
+    const cli = (args) => comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js')].concat(args),
       { cwd: raiz, encoding: 'utf8', timeout: 60000 });
     fs.writeFileSync(plano, '- [ ] Mudar `src/vendas.js`. Prova: `npm test` (R1)\nR1: o desconto vale.\n');
     const limpo = cli([plano]);
@@ -261,7 +262,7 @@ test('C2: num repositorio git, o nome curto com acento se acha pela lista do git
     fs.writeFileSync(path.join(raiz, 'docs', 'irmao.md'), '');
     fs.writeFileSync(path.join(raiz, 'docs', 'plano.md'),
       '- [ ] Revisar `ação.md` e o `irmao.md`. Prova: `npm test` (R1)\nR1: a acao esta revisada.\n');
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js'), 'docs/plano.md', '--json'],
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js'), 'docs/plano.md', '--json'],
       { cwd: raiz, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const j = JSON.parse(r.stdout);
@@ -441,7 +442,7 @@ test('R3: o revisar-plano.js compara os requisitos com os do plano no HEAD', () 
     git(['add', '.']);
     git(['commit', '-q', '-m', 'plano']);
     fs.writeFileSync(plano, 'R1: vale\nR3: o recibo novo\nR4: vale\n- [ ] `npm test` (R1, R3, R4)\n');
-    const cli = (cwd, arq) => spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js'), arq, '--json'],
+    const cli = (cwd, arq) => comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'revisar-plano.js'), arq, '--json'],
       { cwd: cwd, encoding: 'utf8', timeout: 60000 });
     const r = cli(raiz, 'docs/plano.md');
     assert.strictEqual(r.status, 1, r.stdout + r.stderr);

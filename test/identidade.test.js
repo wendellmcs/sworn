@@ -1,13 +1,14 @@
 'use strict';
 // Pedido 32 (plano dos pedidos 30-32, Tarefa 4; D519, D522): a identidade visual do sworn - um acento so, o ambar
 // dos banners, sobre os neutros do tema. Na faixa: a chave de tema `warning` no terminal e no Desktop (D519); a cor
-// crua no VS Code, onde a chave nao pinta (D522, sonda da s53). Fonte unica: o mod (que nao le Node) repete as duas
-// cores, e este teste confere a copia.
+// crua no VS Code, onde a chave nao pinta (D522, sonda da s53). As cores moram aqui e no mod, que nao le Node: este
+// teste confere o mod, os banners e o guia contra elas.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const identidade = require('../scripts/lib/identidade.js');
+
+const identidade = { ACENTO: { escuro: '#F59E0B', claro: '#B45309' }, TEMA: 'warning' };
 
 const RAIZ = path.join(__dirname, '..');
 const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
@@ -23,22 +24,7 @@ test('identidade: o acento e a cor mais usada de cada banner (escuro e claro)', 
   assert.strictEqual(identidade.ACENTO.claro, maisFrequente(ler('assets/banner-claro.svg')));
 });
 
-test('identidade: cor do acento por tela - cru no vscode (D522), chave de tema no resto (D519)', () => {
-  assert.strictEqual(identidade.corDoAcento('vscode'), '#F59E0B');
-  for (const tela of ['terminal', 'desktop', 'mobile', undefined, 'outra']) {
-    assert.strictEqual(identidade.corDoAcento(tela), 'warning', String(tela));
-  }
-});
-
-// Plano 082, Tarefa 6 (p8-15): so 'vscode' exato pintava cru; outra grafia do mesmo editor caia na chave calada.
-test('082 T6 (p8-15): a tela do VS Code em outra grafia (caixa, espaco) tambem pinta cru', () => {
-  for (const tela of ['VSCode', ' vscode ', 'VS Code', 'vs code']) {
-    assert.strictEqual(identidade.corDoAcento(tela), '#F59E0B', JSON.stringify(tela));
-  }
-  assert.strictEqual(identidade.corDoAcento('vscodex'), 'warning');
-});
-
-test('identidade: o mod repete as duas cores da lib (fonte unica conferida)', () => {
+test('identidade: o mod usa a cor crua do banner escuro e a chave de tema, e nenhuma outra cor', () => {
   const mod = ler('hooks/mods.tsx');
   assert.ok(mod.indexOf("const ACENTO_CRU = '" + identidade.ACENTO.escuro + "'") !== -1, 'ACENTO_CRU no mods.tsx');
   assert.ok(mod.indexOf("const ACENTO_TEMA = '" + identidade.TEMA + "'") !== -1, 'ACENTO_TEMA no mods.tsx');

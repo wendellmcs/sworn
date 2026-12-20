@@ -7,7 +7,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 
 const RAIZ = path.join(__dirname, '..');
 const escalada = require('../scripts/lib/escalada.js');
@@ -284,7 +283,7 @@ test('escalada: semPendentes limpa os pedidos e guarda a cadeia', () => {
 function temp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-escalada-')); }
 
 function rodar(script, dir, entrada) {
-  return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
     cwd: dir, encoding: 'utf8', input: JSON.stringify(entrada), timeout: 60000,
     env: Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_sessoes') })
   });

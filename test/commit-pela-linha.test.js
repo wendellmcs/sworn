@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 
@@ -16,7 +16,7 @@ function temp(nome) {
 }
 
 function marcar(dir, id, entrada) {
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'marcar-trabalho.js')], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'marcar-trabalho.js')], {
     cwd: dir,
     encoding: 'utf8',
     input: JSON.stringify(Object.assign({ session_id: id, cwd: dir }, entrada)),
@@ -155,7 +155,7 @@ test('T11-7: a contagem pela linha chega ao gatilho de saude - 3 commits sem git
     }
     assert.strictEqual(commits(dir, 'g1'), 3);
     marcar(dir, 'g1', { tool_name: 'Write', tool_input: { file_path: 'a.js' } });
-    const f = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-fecho.js')], {
+    const f = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-fecho.js')], {
       cwd: dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'g1', cwd: dir, hook_event_name: 'Stop', last_assistant_message: 'Anotado.' }),
       env: Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_sessoes') })

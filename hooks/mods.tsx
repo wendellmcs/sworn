@@ -13,7 +13,7 @@ import type { Register } from 'claude-code'
 // Desenho: .context/plans/2026-10-11-sworn-bloco-m-desenho.md.
 
 // Pedido 32 (D519, D522): o acento do sworn na faixa - a chave de tema no terminal e no Desktop, a cor crua do
-// banner no VS Code (la a chave nao pinta). Copia de scripts/lib/identidade.js, conferida por test/identidade.test.js.
+// banner no VS Code (la a chave nao pinta). Conferidas contra os banners e o guia por test/identidade.test.js.
 const ACENTO_CRU = '#F59E0B'
 const ACENTO_TEMA = 'warning'
 

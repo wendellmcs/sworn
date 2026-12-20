@@ -11,8 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const git = require('./git.js');
-const veredito = require('./veredito.js');
-const briefing = require('./briefing.js');
+// O veredito.js e o briefing.js sao tardios: este modulo entra em todo comando de shell, e eles so servem ao commit.
 
 const MAX_CITADOS = 5;
 const MARCA = '# sworn: sem-revisao';
@@ -374,9 +373,10 @@ function commitNaTemporariaNova(comando, ferramenta) {
 /** Quantos inspetores a faixa pede por ronda: um com todas as lentes (D972), ou dois quando ha codigo e tela juntos,
  *  a mesma divisao que o preparar-revisao despacha (briefing.grupos). */
 function inspetores(faixa, estilo, teste) {
+  const veredito = require('./veredito.js');
   const lentes = veredito.lentesDaFaixa(faixa) ||
     (estilo && teste !== true ? veredito.lentesSoTela() : veredito.lentesDaCompleta({ estilo: !!estilo, teste: teste === true }));
-  return briefing.grupos(lentes).length;
+  return require('./briefing.js').grupos(lentes).length;
 }
 
 /**
@@ -405,10 +405,17 @@ function aprovado(aprovados, arquivo) {
 /**
  * A raiz do repositorio git de `pasta`, ou null fora de repositorio. `falha` (opcional, um objeto) recebe
  * `timeout: true` quando o null e do git que nao respondeu no prazo (D844), e nao de "fora do repositorio".
+ * P4.1 (D1001): a resposta do git fica guardada por repositorio (a raizSemGit, conferida no disco a cada chamada, e a
+ * chave): um `git commit` perguntava a mesma raiz ate 3 vezes. A falha nao se guarda.
  */
+const toposLidos = new Map();
 function topo(pasta, falha) {
+  const k = git.raizSemGit(pasta);
+  if (toposLidos.has(k)) return toposLidos.get(k);
   const s = git.correr(pasta, ['rev-parse', '--show-toplevel'], falha ? { falha: falha } : undefined);
-  return s === null ? null : s.trim();
+  if (s === null) return null;
+  if (k !== null) toposLidos.set(k, s.trim());
+  return s.trim();
 }
 
 /** As linhas acrescentadas de um diff do diffContraHead, ou null sem diff (todas contam). */
@@ -445,13 +452,13 @@ function medir(abs, estilo, blob, doLote, teste) {
     novas = function () { return null; };
   } else if (lote.conta !== undefined) {
     if (lote.conta === null) return null;
-    faixa = veredito.faixaDaMudanca({ linhasMudadas: lote.conta.linhas, estilo: estilo });
+    faixa = require('./veredito.js').faixaDaMudanca({ linhasMudadas: lote.conta.linhas, estilo: estilo });
     novas = function () { return linhasNovas(git.diffContraHead(pasta, nome)); };
   } else {
     const diff = git.diffContraHead(pasta, nome);
     if (diff && diff.blocos.length === 0) return null;
-    faixa = veredito.faixaDaMudanca({ linhasMudadas: diff ? Math.max(diff.removidas, diff.acrescentadas) : null,
-      estilo: estilo });
+    faixa = require('./veredito.js').faixaDaMudanca({ estilo: estilo,
+      linhasMudadas: diff ? Math.max(diff.removidas, diff.acrescentadas) : null });
     const jaLidas = linhasNovas(diff);
     novas = function () { return jaLidas; };
   }
@@ -632,10 +639,11 @@ function mudouDepois(hashes, abs) {
  * `tetos` (o `revisadosNoTeto` do estado; sem ele, nenhum) diz em `teto` se a revisao do arquivo fechou no teto.
  * D844: o arquivo cujo repositorio o git nao disse no prazo entra como { rel, semResposta: true }: sem saber o
  * repositorio, o portao nao libera.
- * A2-12 (H1): um git de raiz por pasta (F1g) e, por repositorio, o `lote` (blob, ignorado e tamanho da mudanca de
+ * A2-12 (H1): um git de raiz por repositorio (F1g, P4.1) e, por repositorio, o `lote` (blob, ignorado e tamanho da mudanca de
  * todos os arquivos dele de uma vez); o que o lote nao respondeu se mede um a um, como antes.
  * H1-custo (D868): o JS, TS, Apps Script, Python ou CSS que difere do HEAD so em comentario ou espaco
- * (soComentarioNoLote) fica fora, salvo com atalho novo sem gatilho.
+ * (dispensadosNoLote) fica fora, salvo com atalho novo sem gatilho. P5.2 (D1005): e o manifesto em que so mudou o
+ * numero da versao (soVersao) tambem.
  * H6e1 (15.0): `hashes` (o `revisadosHash` do estado) prende a aprovacao ao conteudo julgado: o aprovado cujo arquivo
  * mudou depois volta a pendente, com `mudou` ('conteudo' ou 'ilegivel', o retorno do mudouDepois).
  */
@@ -676,20 +684,20 @@ function pendentes(arquivos, aprovados, raiz, topoDoCommit, ehEstilo, marcas, te
     porTopo.get(k).rels.push(it.doTopo);
   }
   const lotes = new Map();
-  // por repositorio, os arquivos cuja mudanca contra o HEAD e so comentario ou espaco
-  const soDeComentario = new Map();
+  // por repositorio, os arquivos cuja mudanca contra o HEAD e so comentario, espaco ou o numero da versao
+  const dispensados = new Map();
   for (const [k, g] of porTopo) {
     const l = lote(g.topo, g.rels);
     lotes.set(k, l);
     let conjunto;
-    try { conjunto = soComentarioNoLote(g.topo, l, g.rels); } catch (e) { conjunto = new Set(); } // fail-closed: o erro do leitor deixa todos pendentes
-    soDeComentario.set(k, conjunto);
+    try { conjunto = dispensadosNoLote(g.topo, l, g.rels); } catch (e) { conjunto = new Set(); } // fail-closed: o erro do leitor deixa todos pendentes
+    dispensados.set(k, conjunto);
   }
   const lista = [];
   for (const it of itens) {
     if (it.semResposta) { lista.push({ rel: it.rel, semResposta: true }); continue; }
     const l = it.doTopo === null ? null : lotes.get(chave(it.topo));
-    const soComentario = it.doTopo !== null && soDeComentario.get(chave(it.topo)).has(chaveRel(it.doTopo));
+    const dispensado = it.doTopo !== null && dispensados.get(chave(it.topo)).has(chaveRel(it.doTopo));
     let blob;
     let doLote;
     if (l) {
@@ -699,11 +707,11 @@ function pendentes(arquivos, aprovados, raiz, topoDoCommit, ehEstilo, marcas, te
       else if (blob !== '' && l.contas) doLote = { conta: l.contas.has(k) ? l.contas.get(k) : null };
     }
     const m = medir(it.abs, typeof ehEstilo === 'function' && ehEstilo(it.rel) === true, blob, doLote,
-      veredito.ehArquivoDeTeste(it.rel));
+      require('./veredito.js').ehArquivoDeTeste(it.rel));
     if (!m) continue;
     const atalhos = Array.isArray(marcas) && marcas.length ? atalhosNovos(it.abs, m.novas, marcas) : [];
-    // H1-custo (D868): o diff so de comentario ou espaco nao pede revisao, salvo o atalho novo sem gatilho
-    if (soComentario && !atalhos.length) continue;
+    // H1-custo (D868), P5.2 (D1005): o diff dispensado nao pede revisao, salvo o atalho novo sem gatilho
+    if (dispensado && !atalhos.length) continue;
     const item = { rel: it.rel, faixa: m.faixa, inspetores: m.inspetores, atalhos: atalhos, teto: noTeto(tetos, it.abs, blob) };
     if (it.mudou) item.mudou = it.mudou;
     lista.push(item);
@@ -711,16 +719,35 @@ function pendentes(arquivos, aprovados, raiz, topoDoCommit, ehEstilo, marcas, te
   return lista;
 }
 
-// H1-custo: acima disto o arquivo nao se le para a conta do so-comentario (segue pendente, como antes)
-const TAMANHO_DO_SO_COMENTARIO = 2 * 1024 * 1024;
+// H1-custo: acima disto o arquivo nao se le para a conta dos dispensados (segue pendente, como antes)
+const TAMANHO_DO_DISPENSADO = 2 * 1024 * 1024;
+
+// P5.2 (D1005): so os manifestos medidos (0 erros em 190 revisoes); outro .json com "version" segue pendente
+const MANIFESTO = /(?:^|\/)(?:package|plugin|qwen-extension)\.json$/;
+const LINHA_DA_VERSAO = /^\s*"version"\s*:\s*"(\d+\.\d+\.\d+(?:[-+][\w.+-]*)?)"\s*,?\s*$/;
+
+/**
+ * P5.2 (D1005): true quando o manifesto `atual` difere de `antes` numa linha so, e ela e a do "version" do primeiro
+ * nivel (o JSON lido da o mesmo numero dos dois lados). JSON que nao se le lanca, e quem chama o deixa pendente.
+ */
+function soVersao(antes, atual) {
+  const a = antes.split(/\r?\n/);
+  const b = atual.split(/\r?\n/);
+  if (a.length !== b.length) return false;
+  const mudadas = a.map(function (l, i) { return i; }).filter(function (i) { return a[i] !== b[i]; });
+  if (mudadas.length !== 1) return false;
+  const de = LINHA_DA_VERSAO.exec(a[mudadas[0]]);
+  const para = LINHA_DA_VERSAO.exec(b[mudadas[0]]);
+  return Boolean(de && para) && JSON.parse(antes).version === de[1] && JSON.parse(atual).version === para[1];
+}
 
 /**
  * H1-custo (D868): as chaves (chaveRel) dos arquivos de `rels` com leitor (so-comentario.js, leitorDe) que diferem
- * do HEAD so em comentario ou espaco. O texto do HEAD de todos vem num `git grep` por pedaco, e nao num git por arquivo.
+ * do HEAD so em comentario ou espaco, e as dos manifestos que passam no soVersao. O texto do HEAD de todos vem num `git grep` por pedaco, e nao num git por arquivo.
  * Fail-closed: lote null, git que falha, arquivo binario, grande ou que nao se le, e o leitor em duvida deixam o
  * arquivo fora do conjunto, e ele segue pendente como antes.
  */
-function soComentarioNoLote(topoAbs, l, rels) {
+function dispensadosNoLote(topoAbs, l, rels) {
   const conjunto = new Set();
   if (!l || !l.contas) return conjunto;
   const sc = require('./so-comentario.js');
@@ -728,7 +755,7 @@ function soComentarioNoLote(topoAbs, l, rels) {
     const k = chaveRel(r);
     const conta = l.contas.get(k);
     // o nome com quebra de linha fica fora: a saida do grep se corta por linha, e ele forjaria o texto de outro arquivo
-    return sc.EXTENSOES.test(r) && !/[\r\n]/.test(r) && !!conta && conta.linhas !== null;
+    return (sc.EXTENSOES.test(r) || MANIFESTO.test(r)) && !/[\r\n]/.test(r) && !!conta && conta.linhas !== null;
   });
   if (!candidatos.length) return conjunto;
   // -e '' casa toda linha; -z separa o nome e o numero da linha por NUL; as flags explicitas vencem a config grep.*
@@ -750,10 +777,16 @@ function soComentarioNoLote(topoAbs, l, rels) {
     let atual;
     try {
       const abs = path.join(topoAbs, r);
-      if (fs.statSync(abs).size > TAMANHO_DO_SO_COMENTARIO) continue;
+      if (fs.statSync(abs).size > TAMANHO_DO_DISPENSADO) continue;
       atual = fs.readFileSync(abs, 'utf8');
     } catch (e) { continue; } // fail-closed: o arquivo que nao se le segue pendente
-    if (sc.soComentario(doHead.get(k).join('\n'), atual, r)) conjunto.add(k);
+    const antes = doHead.get(k).join('\n');
+    let passa;
+    try {
+      // o grep nao devolve o \n do fim do arquivo, e deixa o \r dele
+      passa = MANIFESTO.test(r) ? soVersao(antes.replace(/\r$/, ''), atual.replace(/\r?\n$/, '')) : sc.soComentario(antes, atual, r);
+    } catch (e) { continue; } // fail-closed: o que o leitor nao le segue pendente, sem levar os outros junto
+    if (passa) conjunto.add(k);
   }
   return conjunto;
 }
@@ -783,7 +816,7 @@ function motivo(lista) {
   const blocoDosAtalhos = atalhos.length
     ? ['Atalho novo (simplificacao marcada no codigo) sem o "trocar quando:":'].concat(citar(atalhos)) : [];
   const passoDoAtalho = function (n) { return '  ' + n + '. escreva "trocar quando: ..." em cada atalho listado;'; };
-  const teto = 'teto de ' + veredito.TETO + ' rondas';
+  const teto = 'teto de ' + require('./veredito.js').TETO + ' rondas';
   if (!semRevisaoFeita.length) {
     return [
       'sworn - commit parado: a revisao destes arquivos fechou no ' + teto + ', sem aprovar.',
@@ -873,5 +906,5 @@ function comAprovado(aprovados, arquivo) {
 }
 
 module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, chamadaGit, temMarca, inspetores, topo, pendentes, motivo,
-  motivoSemResposta, semAprovado, comAprovado, ehTexto, aprovado, comTeto, semTeto, noTeto, chave, soComentarioNoLote,
+  motivoSemResposta, semAprovado, comAprovado, ehTexto, aprovado, comTeto, semTeto, noTeto, chave, dispensadosNoLote,
   hashDoArquivo, comHash, mudouDepois };

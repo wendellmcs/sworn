@@ -488,3 +488,40 @@ test('estado: o contadores.json que o disco nao deixa ler fica como esta, sem vi
     }
   });
 });
+
+// D1006: no Windows (Node 24) o fs.rmSync nao apagava a trava com acento no caminho: cada gravacao esperava 2 s, e com a
+// trava velha o laco girava sem fim. Por processo, com teto de tempo: o laco sem fim prenderia o teste.
+function alterarEmProcesso(base) {
+  return require('node:child_process').spawnSync(process.execPath, ['-e',
+    "const e = require(process.argv[1]); e.alterar('s1', function (x) { x.n = (x.n || 0) + 1; return x; }); process.stdout.write(String(e.ler('s1').n));",
+    path.join(__dirname, '..', 'scripts', 'lib', 'estado.js')],
+  { encoding: 'utf8', timeout: 15000, env: Object.assign({}, process.env, { SWORN_TMP: base }) });
+}
+
+test('D1006 estado: com acento no caminho a trava se solta, e a velha de um processo morto e tomada', () => {
+  const base = comum.temporaria('sworn estado ação-');
+  const trava = path.join(base, 'sworn', 's1.json.trava');
+  let r = alterarEmProcesso(base);
+  assert.strictEqual(r.stdout, '1', r.stderr);
+  assert.strictEqual(fs.existsSync(trava), false, 'a trava ficou presa');
+  fs.writeFileSync(trava, '');
+  const velho = new Date(Date.now() - 60000);
+  fs.utimesSync(trava, velho, velho);
+  r = alterarEmProcesso(base);
+  assert.strictEqual(r.signal, null, 'o laco da trava velha girou sem fim');
+  assert.strictEqual(r.stdout, '2', r.stderr);
+  assert.strictEqual(fs.existsSync(trava), false, 'a trava velha ficou');
+});
+
+test('D1006 estado: a trava velha que nao se apaga cai no prazo, sem girar, e a conta grava assim mesmo', () => {
+  const base = comum.temporaria('sworn estado preso-');
+  const trava = path.join(base, 'sworn', 's1.json.trava');
+  // uma pasta no lugar da trava: apagar arquivo falha sempre, como a trava que outro processo segura
+  fs.mkdirSync(trava, { recursive: true });
+  const velho = new Date(Date.now() - 60000);
+  fs.utimesSync(trava, velho, velho);
+  const r = alterarEmProcesso(base);
+  assert.strictEqual(r.signal, null, 'o laco girou sem fim');
+  assert.strictEqual(r.stdout, '1', r.stderr);
+  assert.strictEqual(fs.existsSync(trava), true, 'a trava de outro nao e deste processo para soltar');
+});

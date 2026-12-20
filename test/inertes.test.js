@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const comum = require('./lib/comum.js');
 const projeto = require('../scripts/lib/projeto.js');
 
 /**
@@ -137,12 +138,11 @@ test('F1-C12: abertura fora de repositorio, com intocaveis, diz que nao sabe; se
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
-  const { spawnSync } = require('node:child_process');
   const abertura = path.join(__dirname, '..', 'scripts', 'abertura.js');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-c12-'));
   try {
     const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
-    const abrir = (cwd) => spawnSync(process.execPath, [abertura], {
+    const abrir = (cwd) => comum.nodeSync(process.execPath, [abertura], {
       input: JSON.stringify({ session_id: 'c12', cwd: cwd, source: 'startup' }),
       encoding: 'utf8', env: env, timeout: 30000
     });
@@ -194,21 +194,21 @@ test('F1g: abertura num repositorio - ls-files dos intocaveis so com padrao, e a
     return { stdout: r.stdout, git: git, vezes: vezes };
   };
   const com = abrirNoRepositorio('com', ['segredo/**']);
-  assert.strictEqual(com.vezes('ls-files'), 1, 'com padrao, o ls-files dos intocaveis roda uma vez: ' + com.git.join(' | '));
+  // P4.1 (D1001): o ls-files dos intocaveis tambem leva -z, por causa do nome com acento; a lista dos atalhos roda outro igual
+  assert.strictEqual(com.vezes('ls-files -z'), 2, 'com padrao, o ls-files dos intocaveis roda uma vez, e o dos atalhos outra: ' + com.git.join(' | '));
   assert.ok(com.stdout.indexOf('nao pegam arquivo nenhum') !== -1, com.stdout);
   assert.ok(com.stdout.indexOf('segredo/**') !== -1, com.stdout);
   // as duas vencidas na primeira abertura, com a lista dos atalhos uma vez so
   assert.strictEqual(com.vezes('ls-files --others --exclude-standard -z'), 1, com.git.join(' | '));
-  assert.strictEqual(com.vezes('ls-files -z'), 1, com.git.join(' | '));
   assert.match(com.stdout, /atalhos sem "trocar quando" \(1\): src\/a\.js:2/, 'o aviso da auditoria: ' + com.stdout);
   assert.match(com.stdout, /atalhos registrados .*1 atalho em 1 arquivo/, 'o aviso da revisao dos atalhos: ' + com.stdout);
   const certo = abrirNoRepositorio('certo', ['segredos/**']);
-  assert.strictEqual(certo.vezes('ls-files'), 1, certo.git.join(' | '));
+  assert.strictEqual(certo.vezes('ls-files -z'), 2, certo.git.join(' | '));
   assert.strictEqual(certo.stdout.indexOf('nao pegam arquivo nenhum'), -1, 'o padrao certo nao e acusado: ' + certo.stdout);
   // e nao foi o git mudo que calou o aviso: a conferencia rodou
   assert.strictEqual(certo.stdout.indexOf('nao deu para conferir se os padroes de `intocaveis`'), -1, certo.stdout);
   const sem = abrirNoRepositorio('sem', []);
-  assert.strictEqual(sem.vezes('ls-files'), 0, 'sem padrao nao ha o que conferir, e o git ls-files nao roda: ' + sem.git.join(' | '));
+  assert.strictEqual(sem.vezes('ls-files -z'), 1, 'sem padrao nao ha o que conferir, e so roda o ls-files dos atalhos: ' + sem.git.join(' | '));
   assert.strictEqual(sem.stdout.indexOf('padroes de `intocaveis`'), -1, sem.stdout);
   assert.strictEqual(sem.stdout.indexOf('nao pegam arquivo nenhum'), -1, sem.stdout);
 });

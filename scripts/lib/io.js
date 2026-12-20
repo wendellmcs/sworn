@@ -136,8 +136,10 @@ function blindar(fn) {
  * F3a (D828): roda os ganchos `scripts` (caminhos absolutos) um depois do outro, no mesmo processo, todos com a mesma
  * `entrada` (uma copia para cada um, como quando o Claude Code os roda em paralelo), e devolve a saida de cada um
  * (null = sem opiniao). Cada gancho e um script que roda no require: este processo carrega cada um uma vez so.
+ * P4.1 (D1001): `parar(saida)` verdadeiro encerra a fila ali. A saida do processo so se escreve no fim, e um gancho lento
+ * depois de uma negacao a segurava ate o prazo do Claude Code, que sem ela deixava a chamada passar.
  */
-function rodarJuntos(entrada, scripts) {
+function rodarJuntos(entrada, scripts, parar) {
   const saidas = [];
   for (const script of scripts) {
     embutido = { entrada: JSON.parse(JSON.stringify(entrada || {})), saida: null, decidiu: false };
@@ -147,10 +149,17 @@ function rodarJuntos(entrada, scripts) {
       if (e !== PARADA) liberarPorFalha(e);
     }
     rodarAntes();
-    saidas.push(embutido.saida);
+    const saida = embutido.saida;
     embutido = null;
+    saidas.push(saida);
+    if (parar && parar(saida)) break;
   }
   return saidas;
+}
+
+/** A saida nega a chamada de ferramenta (PreToolUse). */
+function nega(saida) {
+  return Boolean(saida && saida.hookSpecificOutput && saida.hookSpecificOutput.permissionDecision === 'deny');
 }
 
 /**
@@ -162,9 +171,7 @@ function rodarJuntos(entrada, scripts) {
  */
 function juntarSaidas(saidas, evento) {
   const validas = saidas.filter(function (s) { return s && typeof s === 'object'; });
-  const negacao = validas.find(function (s) {
-    return s.hookSpecificOutput && s.hookSpecificOutput.permissionDecision === 'deny';
-  });
+  const negacao = validas.find(nega);
   if (negacao) return negacao;
   const junta = {};
   const somar = function (alvo, chave, valor) {
@@ -194,4 +201,4 @@ function embutidoAtivo() {
 }
 
 module.exports = { lerEntrada, permitir, negarFerramenta, bloquearFecho, segurarMensagem, blindar, rodarJuntos,
-  juntarSaidas, embutidoAtivo, antesDeSair };
+  nega, juntarSaidas, embutidoAtivo, antesDeSair };

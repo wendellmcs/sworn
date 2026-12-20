@@ -66,20 +66,8 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/portao-agente.js"],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/portao-apelido.js"],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/portao-juiz.js"],
-            "timeout": 10
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/ganchos-do-agente.js"],
+            "timeout": 30
           }
         ]
       },
@@ -135,19 +123,8 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/gravar-veredito.js"],
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "SubagentHandback",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/escalar.js"],
-            "timeout": 10
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/ganchos-do-agente.js"],
+            "timeout": 30
           }
         ]
       }
@@ -171,43 +148,20 @@
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/abrir-subagente.js"],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/escalar.js"],
-            "timeout": 10
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/ganchos-do-agente.js"],
+            "timeout": 20
           }
         ]
       }
     ],
     "SubagentStop": [
       {
-        "matcher": "^sworn:(inspector|refuter)$",
         "hooks": [
           {
             "type": "command",
             "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/gravar-veredito.js"],
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/escalar.js"],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/conferir-entrega.js"],
-            "timeout": 10
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/ganchos-do-agente.js"],
+            "timeout": 30
           }
         ]
       }

@@ -8,7 +8,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 
 const RAIZ = path.join(__dirname, '..');
 const auditoria = require('../scripts/lib/auditoria.js');
@@ -824,7 +823,7 @@ function pluginComTabela(conteudo) {
 // Com o prazo e o ambiente isolado do comum (config vazia, sem a sessao real): a copia trava sem pendurar a suite, e a
 // abertura nao le a configuracao de verdade de quem roda o teste.
 function rodarNoPlugin(plugin, script, dir, entrada, extra) {
-  const r = spawnSync(process.execPath, [path.join(plugin, 'scripts', script)], {
+  const r = comum.nodeSync(process.execPath, [path.join(plugin, 'scripts', script)], {
     cwd: dir, encoding: 'utf8', input: JSON.stringify(entrada), timeout: comum.PRAZO,
     env: comum.ambiente(Object.assign({ SWORN_TMP: path.join(dir, '_sessoes') }, extra))
   });
@@ -857,7 +856,7 @@ test('fiacao: tabela ilegivel com o estado da sessao fora do ar - o aviso sai me
     // SWORN_TMP dentro de um ARQUIVO: nenhuma pasta de estado pode ser criada
     const arquivo = path.join(dir, 'e-um-arquivo');
     fs.writeFileSync(arquivo, 'x', 'utf8');
-    const r = spawnSync(process.execPath, [path.join(plugin, 'scripts', 'portao-destrutivo.js')], {
+    const r = comum.nodeSync(process.execPath, [path.join(plugin, 'scripts', 'portao-destrutivo.js')], {
       cwd: dir, encoding: 'utf8',
       input: JSON.stringify({ session_id: 'sem-estado', cwd: dir, tool_name: 'PowerShell', tool_input: { command: 'npm test' } }),
       env: Object.assign({}, process.env, { SWORN_TMP: path.join(arquivo, 'dentro') })
@@ -882,7 +881,7 @@ test('fiacao: estado da sessao fora do ar - a abertura e o abrir-turno falam mes
     const arquivo = path.join(dir, 'e-um-arquivo');
     fs.writeFileSync(arquivo, 'x', 'utf8');
     const env = Object.assign({}, process.env, { SWORN_TMP: path.join(arquivo, 'dentro') });
-    const abrir = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
+    const abrir = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
       cwd: dir, encoding: 'utf8', env: env, timeout: 60000,
       input: JSON.stringify({ session_id: 'sem-estado', cwd: dir, source: 'compact' })
     });
@@ -892,7 +891,7 @@ test('fiacao: estado da sessao fora do ar - a abertura e o abrir-turno falam mes
     assert.ok(abrir.stdout.includes('sworn: o estado da sessao nao gravou ('), abrir.stdout);
     // s358: no compact, o tamanho que nao se conferiu (F2) tambem e dito, com o que fazer
     assert.ok(abrir.stdout.includes('sworn: o tamanho desta conversa nao foi conferido na compactacao ('), abrir.stdout);
-    const turno = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
+    const turno = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
       cwd: dir, encoding: 'utf8', env: env, timeout: 60000,
       input: JSON.stringify({ session_id: 'sem-estado', cwd: dir, prompt: 'o contexto esta bom?' })
     });
@@ -902,7 +901,7 @@ test('fiacao: estado da sessao fora do ar - a abertura e o abrir-turno falam mes
     try { ctx = JSON.parse(turno.stdout).hookSpecificOutput.additionalContext; } catch (e) { ctx = null; }
     assert.ok(ctx && ctx.includes(saudeLib.INSTRUCAO_DA_PERGUNTA), 'o abrir-turno calou a pergunta: ' + JSON.stringify(turno.stdout));
     // T3b (s116, mutacao que escapou): sem a marca gravada, a oferta do radar nao sai - sairia a cada pedido.
-    const pedido = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
+    const pedido = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
       cwd: dir, encoding: 'utf8', env: env, timeout: 60000,
       input: JSON.stringify({ session_id: 'sem-estado', cwd: dir, prompt: 'quero adicionar uma funcao nova de exportar PDF' })
     });
@@ -922,14 +921,14 @@ test('fiacao: estado que nao grava depois de marcar - a oferta do radar nao sai 
     projetoComRegras(dir);
     fs.mkdirSync(path.join(tmp, 'sworn', 'nao-grava.json'), { recursive: true });
     const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
-    const pedido = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
+    const pedido = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
       cwd: dir, encoding: 'utf8', env: env, timeout: 60000,
       input: JSON.stringify({ session_id: 'nao-grava', cwd: dir, prompt: 'quero adicionar uma funcao nova de exportar PDF' })
     });
     assert.strictEqual(pedido.status, 0, pedido.stderr);
     assert.ok(!pedido.stdout.includes('parece um pedido de MELHORIA'), 'oferta sem a marca gravada: ' + JSON.stringify(pedido.stdout));
     // controle: com o estado gravando, a mesma mensagem oferece
-    const ok = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
+    const ok = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
       cwd: dir, encoding: 'utf8', env: env, timeout: 60000,
       input: JSON.stringify({ session_id: 'grava', cwd: dir, prompt: 'quero adicionar uma funcao nova de exportar PDF' })
     });
@@ -1202,7 +1201,7 @@ function projetoComRegras(dir, extra) {
 
 /** Abertura com a entrada crua no stdin (o `rodar` do arquivo a embrulha em JSON.stringify). */
 function abrirComStdinCru(dir, bruto) {
-  return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
+  return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
     cwd: dir,
     encoding: 'utf8',
     input: bruto,
@@ -1218,6 +1217,10 @@ const TITULO_C = '# sworn - menos paradas';
 
 const enxuto = require('../scripts/lib/enxuto.js');
 const TITULO_E = '# sworn - menos codigo';
+
+// P5.1 (D1003): depois de compactar, cada bloco volta como a linha do resumo
+const resumos = require('../scripts/lib/abertura-enxuta.js').LINHAS;
+const daOrigem = (origem, nome, inteiro) => (origem === 'compact' ? resumos[nome] + '\n' : inteiro);
 
 // Plano 091 (#7, D559): sem projeto.json a abertura termina com a ordem de perguntar o init (lib/ordens.js). O comando
 // do "nunca" leva caminhos desta maquina: sai da ultima linha e entra de volta no texto esperado.
@@ -1236,7 +1239,9 @@ test('fiacao: sem projeto.json a abertura imprime os blocos de paralelismo, meno
     try {
       const r = rodar('abertura.js', dir, { session_id: 'q1-' + origem, cwd: dir, source: origem });
       assert.strictEqual(r.status, 0, r.stderr);
-      assert.strictEqual(r.stdout, paralelismo.BLOCO + '\n' + continuo.bloco(null) + '\n' + qualidade.BLOCO + '\n' + enxuto.BLOCO +
+      const blocos = [['paralelo', paralelismo.BLOCO], ['continuo', continuo.bloco(null)], ['qualidade', qualidade.BLOCO],
+        ['enxuto', enxuto.BLOCO]].map(([nome, inteiro]) => daOrigem(origem, nome, inteiro));
+      assert.strictEqual(r.stdout, blocos.join('\n') +
         comOrdemDoInit(r.stdout, dir, origem), origem + ': ' + JSON.stringify(r.stdout));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
@@ -1303,7 +1308,7 @@ test('fiacao: qualidadeDeResposta false some com o bloco, e ligado e desligado +
       assert.ok(i > desligado.stdout.indexOf(REGRA_Q), origem + ': nao achei o fim do texto montado: ' + desligado.stdout);
       assert.ok(i < desligado.stdout.indexOf('\n# sworn - ATENCAO'), origem + ': o bloco de menos codigo saiu depois do aviso');
       assert.strictEqual(ligado.stdout,
-        desligado.stdout.slice(0, i) + '\n' + qualidade.BLOCO + desligado.stdout.slice(i), origem);
+        desligado.stdout.slice(0, i) + '\n' + daOrigem(origem, 'qualidade', qualidade.BLOCO) + desligado.stdout.slice(i), origem);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -2585,7 +2590,8 @@ test('hooks.json: cada evento chama os scripts certos, com o matcher, a ordem e 
       // F3a (D828): os tres portoes do shell (destrutivo, estilo, commit) num processo so
       // P14 (A1-06): o Monitor roda shell do Bash e passa pelos mesmos portoes
       ['Bash|PowerShell|Monitor', 'portao-shell.js 40'],
-      ['Task|Agent', 'portao-agente.js 10', 'portao-apelido.js 10', 'portao-juiz.js 10'],
+      // P4.1 (D1001): os ganchos do despacho e do subagente num processo so; o prazo e a soma dos de antes
+      ['Task|Agent', 'ganchos-do-agente.js 30'],
       ['AskUserQuestion', 'portao-decisao.js 10']
     ],
     PostToolUse: [
@@ -2594,14 +2600,13 @@ test('hooks.json: cada evento chama os scripts certos, com o matcher, a ordem e 
       ['Bash|PowerShell', 'depois-do-shell.js 15'],
       // R1 (D939): o retorno da web que fala com o modelo ganha o aviso de que o texto de fora e dado
       ['WebFetch|WebSearch', 'texto-de-fora.js 10'],
-      ['SubagentHandback', 'gravar-veredito.js 10'],
-      ['SubagentHandback', 'escalar.js 10']
+      ['SubagentHandback', 'ganchos-do-agente.js 30']
     ],
     // H6a (D891): o recibo da rodada de teste que falhou (o codigo diferente de 0 so dispara este evento)
     PostToolUseFailure: [['Bash|PowerShell', 'recibo-da-prova.js 10']],
-    SubagentStart: [['', 'abrir-subagente.js 10', 'escalar.js 10']],
-    // H12c (D914): o arquivo pedido no briefing e conferido no fim do subagente, no grupo sem matcher
-    SubagentStop: [['^sworn:(inspector|refuter)$', 'gravar-veredito.js 10'], ['', 'escalar.js 10', 'conferir-entrega.js 10']],
+    SubagentStart: [['', 'ganchos-do-agente.js 20']],
+    // H12c (D914): o arquivo pedido no briefing e conferido no fim do subagente, sem matcher
+    SubagentStop: [['', 'ganchos-do-agente.js 30']],
     // D794: o fecho pode rodar a prova de pronto (teto de 60 s) no projeto que o dono ligou
     Stop: [['', 'portao-fecho.js 90']],
     // H6i (D905): o subagente encerrado no limite de uso sobe o degrau (o SubagentStop dele nao dispara)
@@ -2639,15 +2644,15 @@ test('A4-120: recusar-init.js grava a pasta sem os espacos em volta', () => {
 
 // R4 (D939): a abertura, como processo, diz numa linha o caminho que o README cita e que saiu do disco depois do commit
 // da linha; com o prazo da abertura vencido, a conferencia fica para a proxima sessao e a linha nao sai.
-test('fiacao: a abertura avisa do README que cita o que saiu do disco, e cala depois do prazo (R4)', () => {
+test('fiacao: a abertura avisa do README que cita o que saiu do disco, e cala depois do prazo e na compactacao (R4)', () => {
   const dir = temp('docs-atuais');
   try {
     comum.repo(dir, { 'README.md': '# X\n\nLeia `docs/guia.md`.\n', 'docs/guia.md': 'guia\n' });
     fs.unlinkSync(path.join(dir, 'docs', 'guia.md'));
-    const abrir = function (extra) {
-      return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
+    const abrir = function (extra, source) {
+      return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
         cwd: dir, encoding: 'utf8', timeout: comum.PRAZO,
-        input: JSON.stringify({ session_id: 'r4-docs', cwd: dir, source: 'startup' }),
+        input: JSON.stringify({ session_id: 'r4-docs', cwd: dir, source: source || 'startup' }),
         env: comum.ambiente(Object.assign({ SWORN_TMP: path.join(dir, '_sessoes') }, extra))
       });
     };
@@ -2658,6 +2663,11 @@ test('fiacao: a abertura avisa do README que cita o que saiu do disco, e cala de
     assert.deepStrictEqual(linhas, ['sworn: o README.md cita 1 caminho fora do disco. Este saiu do disco depois do commit ' +
       'que escreveu a linha: README.md:3 `docs/guia.md` (existia no commit ' + base + '). Atualize o documento, ou devolva o ' +
       'arquivo do commit citado.'], r.stdout);
+    // P4.1: a reabertura da compactacao e a mesma sessao, que ja ouviu o aviso ao abrir; o /clear e conversa nova
+    const compactada = abrir({}, 'compact');
+    assert.strictEqual(compactada.status, 0, (compactada.error ? compactada.error.message + '\n' : '') + compactada.stderr);
+    assert.ok(compactada.stdout.indexOf('fora do disco') === -1, 'a compactacao repete a conferencia: ' + compactada.stdout);
+    assert.ok(abrir({}, 'clear').stdout.indexOf('fora do disco') !== -1, 'o /clear deixou de avisar');
     const tarde = abrir({ SWORN_ABERTURA_PRAZO_MS: '1' });
     assert.strictEqual(tarde.status, 0, (tarde.error ? tarde.error.message + '\n' : '') + tarde.stderr);
     assert.ok(tarde.stdout.indexOf('fora do disco') === -1, 'depois do prazo a conferencia nao roda: ' + tarde.stdout);

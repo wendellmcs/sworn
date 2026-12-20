@@ -85,6 +85,35 @@ test('F3a: rodarJuntos (processo) - o que quebra libera sem parar os outros nem 
   assert.match(r.stderr, /portao falhou e liberou por seguranca: Error: quebrou fora do blindar/);
 });
 
+// P4.1 (R5): a saida do processo unico so se escreve no fim. O portao lento depois de uma negacao segurava a negacao ate o
+// prazo do gancho (40 s), e o Claude Code, sem saida nenhuma, deixava o comando passar.
+test('P4.1: rodarJuntos - com `parar`, a fila acaba na saida que ele aceita; sem ele, roda todos', () => {
+  const corpos = ['io.blindar(function () { io.lerEntrada(function () { io.permitir({ systemMessage: "um" }); }); });',
+    'io.blindar(function () { io.lerEntrada(function () { io.negarFerramenta("nega"); }); });',
+    'io.blindar(function () { io.lerEntrada(function () { io.permitir({ systemMessage: "tres" }); }); });'];
+  assert.deepStrictEqual(io.rodarJuntos({}, ganchos(corpos), io.nega), [{ systemMessage: 'um' }, negar('nega')]);
+  assert.strictEqual(io.rodarJuntos({}, ganchos(corpos)).length, 3);
+  // so a negacao encerra: quem pergunta ou libera deixa os de tras falarem
+  for (const d of ['ask', 'allow']) assert.strictEqual(io.nega({ hookSpecificOutput: { permissionDecision: d } }), false, d);
+});
+
+test('P4.1: o portao que lanca ou que demora depois do destrutivo nao derruba a negacao dele', () => {
+  const copia = path.join(pasta('portao-shell-plantado'), 'scripts');
+  fs.cpSync(path.join(__dirname, '..', 'scripts'), copia, { recursive: true });
+  const dir = repo(pasta('portao-shell-plantado-repo'), { 'a.js': 'a\n' });
+  const tmp = pasta('portao-shell-plantado-tmp');
+  const plantas = { lanca: 'throw new Error("plantado");',
+    demora: 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000);' };
+  for (const [nome, corpo] of Object.entries(plantas)) {
+    fs.writeFileSync(path.join(copia, 'portao-estilo.js'), "'use strict';\n" + corpo + '\n');
+    const r = rodar(path.join(copia, 'portao-shell.js'), [], { cwd: dir, prazo: 30000, env: { SWORN_TMP: tmp },
+      entrada: { session_id: 'p41-' + nome, cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Bash',
+        tool_input: { command: 'git reset --hard' } } });
+    assert.strictEqual(r.status, 0, nome + ': ' + r.stderr);
+    assert.match(r.stdout, /"permissionDecision":"deny"/, nome);
+  }
+});
+
 // Ponta a ponta, pelo processo: o script novo contra os ganchos antigos, cada um sozinho, juntados. Cada lado com a
 // sua sessao (o aviso do cd solto muda na 2a vez da mesma sessao) e o mesmo estado de partida (`antes`, por sessao).
 // Alem da igualdade, cada caso confere o que tem de sair: o juntarSaidas dos dois lados nao prova a juncao sozinho.
@@ -344,4 +373,44 @@ test('D996: o cd para fora do projeto passa; o de dentro, o que nao se le e o at
   fs.symlinkSync(path.join(fora, 'roda-b'), path.join(fora, 'roda-a'), 'junction');
   fs.symlinkSync(path.join(fora, 'roda-a'), path.join(fora, 'roda-b'), 'junction');
   assert.match(shell('cd "' + F + '/roda-a" && ls'), /cd solto/);
+});
+
+// P4.1 (R5): no comando de shell que nao pede nada, cada modulo carregado a toa custa em toda chamada. A sonda, posta
+// antes do gancho, grava na saida do processo os arquivos que ele carregou.
+test('P4.1: o comando simples de shell nao carrega os modulos que so servem a outros casos', () => {
+  const base = pasta('carga');
+  const dir = path.join(base, 'proj');
+  fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ versao: 1,
+    provaDePronto: 'node --test test/a.test.js', plataforma: { shell: 'bash' } }));
+  const sonda = path.join(base, 'sonda.js');
+  fs.writeFileSync(sonda, 'process.on("exit", function () { require("node:fs").writeFileSync(process.env.SONDA_DA_CARGA, ' +
+    'JSON.stringify(Object.keys(require.cache))); });\n');
+  const carrega = (script, entrada) => {
+    const lista = path.join(base, 'lista.json');
+    fs.rmSync(lista, { force: true });
+    const r = rodar(script, [], { cwd: dir, entrada: Object.assign({ session_id: 'p41', cwd: dir, permission_mode: 'auto',
+      tool_name: 'Bash' }, entrada), env: { SWORN_TMP: path.join(base, 'tmp'), CLAUDE_PROJECT_DIR: dir,
+      SONDA_DA_CARGA: lista, NODE_OPTIONS: '--require "' + sonda.replace(/\\/g, '/') + '"' } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return JSON.parse(fs.readFileSync(lista, 'utf8')).map((f) => path.basename(f));
+  };
+  const semNenhum = (carregados, nomes, onde) => {
+    assert.ok(carregados.includes('io.js'), onde + ': a sonda viu o gancho: ' + carregados);
+    assert.deepStrictEqual(carregados.filter((n) => nomes.includes(n)), [], onde);
+  };
+  const ls = { tool_input: { command: 'ls -la src' } };
+  const antes = carrega('scripts/portao-shell.js', Object.assign({ hook_event_name: 'PreToolUse' }, ls));
+  assert.ok(antes.includes('portao-destrutivo.js') && antes.includes('portao-commit.js'), 'os portoes rodaram');
+  semNenhum(antes, ['reinjecao.js', 'plano.js', 'continuo.js', 'harness.js', 'transcricoes.js', 'saude.js', 'guias-modelo.js',
+    'efetivo.js', 'calibracao.js', 'veredito.js', 'briefing.js', 'dividir-veredito.js', 'diff-linhas.js', 'design.js',
+    'medicao.js', 'qualidade.js'], 'antes do shell');
+  // no depois, o saude.js serve mesmo: o contador do turno (marcar-trabalho.js) le o tamanho da conversa
+  const depois = carrega('scripts/depois-do-shell.js', Object.assign({ hook_event_name: 'PostToolUse',
+    tool_response: { stdout: 'a', stderr: '', interrupted: false } }, ls));
+  assert.ok(depois.includes('recibo-da-prova.js'), 'o recibo rodou');
+  semNenhum(depois, ['retomar.js', 'captura.js', 'sanitacao.js', 'volta.js', 'medidor.js', 'calibracao.js', 'medicao.js',
+    'qualidade.js'], 'depois do shell');
+  const falhou = carrega('scripts/recibo-da-prova.js', Object.assign({ hook_event_name: 'PostToolUseFailure', error: 'Exit code 1' }, ls));
+  semNenhum(falhou, ['saude.js', 'retomar.js', 'captura.js'], 'comando que falhou');
 });

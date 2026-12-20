@@ -4,24 +4,24 @@
 //   node pendencias.js --listar                                   -> JSON { existe, abertas, fechadas, invalidas, maior }
 //   node pendencias.js --adicionar --dono <quem> --texto <o que> [--hoje AAAA-MM-DD]
 //   node pendencias.js --fechar <n> --como <o que a fechou> [--hoje AAAA-MM-DD]
-// Saida 2: erro de uso (dono, texto ou "como" faltando, numero que nao esta aberto, data torta, dois modos juntos).
+// Saida 2: erro de uso (dono, texto ou "como" faltando, numero que nao esta aberto, data torta, dois modos juntos,
+// argumento que sobra: o texto sem aspas era gravado so com a primeira palavra).
 // Saida 1: o arquivo nao se le ou nao se grava (no --listar, o JSON traz `erro` com a causa).
 const pend = require('./lib/pendencias.js');
+const flags = require('./lib/flags.js');
 
 const OPCOES = ['--listar', '--adicionar', '--fechar', '--dono', '--texto', '--como', '--hoje'];
 const args = process.argv.slice(2);
-/** O valor depois de `nome`: undefined sem a opcao; '' quando falta o valor (fim da linha ou outra opcao do comando). */
-function valor(nome) {
-  const i = args.indexOf(nome);
-  if (i === -1) return undefined;
-  const v = args[i + 1];
-  return v === undefined || OPCOES.indexOf(v) !== -1 ? '' : v;
-}
+function valor(nome) { return flags.opcional(args, nome, OPCOES); }
 function sair(msg, codigo) { process.stderr.write(msg + '\n'); process.exit(codigo); }
 
 const USO = 'sworn: use --listar, --adicionar --dono <quem> --texto <o que>, ou --fechar <n> --como <o que a fechou>';
 const modos = ['--listar', '--adicionar', '--fechar'].filter(function (m) { return args.indexOf(m) !== -1; });
 if (modos.length !== 1) sair(modos.length ? 'sworn: um modo por vez (' + modos.join(', ') + ')' : USO, 2);
+const sobra = args.find(function (a, i) {
+  return OPCOES.indexOf(a) === -1 && (i === 0 || OPCOES.slice(2).indexOf(args[i - 1]) === -1);
+});
+if (sobra !== undefined) sair('sworn: nao entendi "' + sobra + '"; texto com espaco vai entre aspas. ' + USO, 2);
 const hoje = valor('--hoje');
 if (hoje === '') sair('sworn: --hoje pede a data AAAA-MM-DD', 2);
 

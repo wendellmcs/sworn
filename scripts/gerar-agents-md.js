@@ -3,52 +3,21 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const molde = require('./lib/molde.js');
-const config = require('./lib/config.js');
-const texto = require('./lib/texto.js');
-const flags = require('./lib/flags.js');
-
-const USO = 'uso: gerar-agents-md.js [--fatias] [--respostas <arquivo.json>] [--gravar]\n';
-const FLAGS_DO_USO = ['--respostas', '--gravar', '--fatias'];
-
-// A4-gam-1 (pedido 12), borda: flag sem valor (ultima da linha, vazia ou seguida de outra flag do USO) caia calada no
-// "sem respostas". O molde e o arg() do preparar-revisao.js.
-function arg(nome) {
-  return flags.valor(process.argv, '--' + nome, FLAGS_DO_USO, function (msg) {
-    process.stdout.write('ERRO: ' + msg + '\n' + USO);
-    process.exit(1);
-  });
-}
+const gerador = require('./lib/gerador.js').criar(process.exit);
 
 const cwd = process.cwd();
 const gravar = process.argv.indexOf('--gravar') !== -1;
-const projeto = config.carregarProjeto(cwd);
+const projeto = gerador.projetoOuSai(cwd);
 
-if (!projeto) {
-  process.stdout.write('ERRO: rode /sworn:init primeiro; nao achei .claude/sworn/projeto.json\n');
-  process.exit(1);
-}
-
-const moldeTexto = fs.readFileSync(path.join(__dirname, '..', 'modelos', 'agents-md.md'), 'utf8');
+const moldeTexto = gerador.lerMolde('agents-md.md');
 
 if (process.argv.indexOf('--fatias') !== -1) {
-  const nomes = [];
-  for (const s of molde.slots(moldeTexto)) {
-    if (s.tipo === 'texto' && nomes.indexOf(s.nome) === -1) nomes.push(s.nome);
-  }
-  process.stdout.write(JSON.stringify(nomes, null, 2) + '\n');
+  process.stdout.write(JSON.stringify(gerador.nomesDasFatias(moldeTexto), null, 2) + '\n');
   process.exit(0);
 }
 
-let valores = {};
-const arquivoRespostas = arg('respostas');
-if (arquivoRespostas) {
-  const lidas = molde.lerRespostas(arquivoRespostas);
-  if (!lidas.ok) {
-    process.stdout.write('ERRO: ' + lidas.erro + '\n');
-    process.exit(1);
-  }
-  valores = lidas.valores;
-}
+const arquivoRespostas = gerador.arquivoDeRespostas('gerar-agents-md.js');
+const valores = gerador.respostasOuSai(arquivoRespostas);
 
 const cheio = molde.preencher(moldeTexto, valores, projeto);
 const v = molde.validar(cheio);
@@ -81,14 +50,6 @@ if (fs.existsSync(alvo)) {
   process.exit(1);
 }
 
-// A4-gam-2 (pedido 12), estados: o write sem try saia em excecao crua, sem GRAVADO nem ERRO.
-// A4-gam-3 (R2): 'wx' fecha a janela entre o existsSync e o write - o AGENTS.md que aparece nela sai EEXIST.
-try { fs.writeFileSync(alvo, cheio, { encoding: 'utf8', flag: 'wx' }); } catch (e) {
-  process.stdout.write('ERRO: nao consegui gravar ' + alvo + ' (' + texto.causaDoErro(e) + ').\n');
-  // A4-121: o passo diz qual pasta, e manda resolver a causa que a linha de cima traz
-  process.stdout.write('Nada foi gravado: resolva a causa entre parenteses, na pasta ' + path.dirname(alvo) +
-    ' ou numa acima dela, e rode de novo.\n');
-  process.exit(1);
-}
+gerador.gravarOuSai(alvo, cheio);
 process.stdout.write('GRAVADO em ' + alvo + '\n');
 process.exit(0);

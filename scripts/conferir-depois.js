@@ -182,6 +182,14 @@ function fotoDoComando(e, ab) {
   return foto;
 }
 
+/** P4.1 (D1001): o comando do Bash que so le nao muda versionado, e os dois `git status` dele sobram. Com uma foto aberta o
+ *  antes roda (um comando que falhou ou segue rodando pode ter mudado algo), e o depois segue o que o antes fez. */
+function dispensa(e, ab) {
+  const fotos = ab.fotos || {};
+  const temFoto = e.hook_event_name === 'PreToolUse' ? Object.keys(fotos).length > 0 : Object.hasOwn(fotos, e.tool_use_id || '');
+  return e.tool_name === 'Bash' && !temFoto && require('./lib/so-le.js').soLe((e.tool_input || {}).command);
+}
+
 function conferir(e) {
   if (e.tool_name !== 'Bash' && e.tool_name !== 'PowerShell') return io.permitir();
   const raiz = config.raizDoProjeto(e.cwd || process.cwd());
@@ -190,6 +198,7 @@ function conferir(e) {
   const s = estado.ler(e.session_id);
   const ab = s.aberturaDoTurno;
   if (!ab || !Array.isArray(ab.dentro) || !Array.isArray(ab.sujos)) return io.permitir();
+  if (dispensa(e, ab)) return io.permitir();
   const lidos = git.mudancasRastreadas(raiz);
   if (!lidos) return io.permitir();
   const esc = { dentro: ab.dentro, fora: Array.isArray(ab.fora) ? ab.fora : [] };

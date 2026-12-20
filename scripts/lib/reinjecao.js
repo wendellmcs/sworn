@@ -156,8 +156,13 @@ function contexto(cwd) {
   ];
 }
 
+// P5.1 (D1003): o "(falha de origem: ...)" ("root failure" no modelos/regras.md) que fecha a regra diz por que ela
+// existe, nao o que fazer; aceita um nivel de parenteses dentro. Depois da compactacao e no subagente ele fica so no
+// regras.md.
+const FALHA_DE_ORIGEM = /\s*\((?:falha de origem|root failure):(?:[^()]|\([^()]*\))*\)\s*$/;
+
 /** Texto curto que o SessionStart reinjeta. A2: reinjecao depois da compactacao. */
-function nucleo(cwd) {
+function nucleo(cwd, semOrigem) {
   try {
     const texto = fs.readFileSync(path.join(cwd, '.claude', 'sworn', 'regras.md'), 'utf8');
     const regras = regraLib.parseRegras(texto);
@@ -181,7 +186,7 @@ function nucleo(cwd) {
         ''
       );
     }
-    for (const r of regras) linhas.push('- ' + r.gatilho + ' -> ' + r.acao);
+    for (const r of regras) linhas.push('- ' + r.gatilho + ' -> ' + (semOrigem ? r.acao.replace(FALHA_DE_ORIGEM, '') : r.acao));
     linhas.push('');
     linhas.push(
       ctx
@@ -217,7 +222,7 @@ function repositorioDe(abs) {
 
 /** D568: o HEAD de cada repositorio onde houve arquivo tocado, na ordem em que apareceram, ate TETO_DE_REPOSITORIOS
  *  deles (A5-55). O que contem a pasta aberta se chama "raiz"; repositorio sem commit (ou git que nao responde) fica
- *  de fora sem gastar o teto. */
+ *  de fora sem gastar o teto. Repetido e o que e a mesma pasta no disco, seja qual for a caixa do caminho. */
 function linhaDoHead(cwd, relativos) {
   const vistos = [];
   const partes = [];
@@ -225,9 +230,12 @@ function linhaDoHead(cwd, relativos) {
   const fora = [];
   for (const rel of relativos) {
     const repo = repositorioDe(path.resolve(cwd, rel));
-    if (!repo || vistos.indexOf(repo.toLowerCase()) !== -1) continue;
-    vistos.push(repo.toLowerCase());
-    // A5-55: cada repositorio custa chamadas ao git (prazo de 5 s cada) dentro do SessionStart. O teto conta os HEAD
+    if (!repo) continue;
+    const pasta = fs.statSync(repo, { bigint: true });
+    const chave = pasta.dev + ':' + pasta.ino;
+    if (vistos.indexOf(chave) !== -1) continue;
+    vistos.push(chave);
+    // A5-55: cada repositorio custa uma chamada ao git (prazo de 5 s) dentro do SessionStart. O teto conta os HEAD
     // mostrados (o repositorio sem commit nao tira o lugar de um com HEAD), e as consultas tem o seu, para muitos
     // repositorios sem commit seguidos nao somarem prazo; do teto em diante a linha so nomeia (sem chamar o git) e
     // diz o comando que mostra o HEAD de cada um
@@ -236,10 +244,11 @@ function linhaDoHead(cwd, relativos) {
       continue;
     }
     consultas++;
-    const sha = git.correr(repo, ['rev-parse', '--short', 'HEAD']);
-    if (sha === null) continue;
-    const ramo = (git.correr(repo, ['rev-parse', '--abbrev-ref', 'HEAD']) || '').trim();
-    partes.push((caminhoLib.relativoAoProjeto(repo, cwd) || 'raiz') + ' ' + sha.trim() +
+    // P4.1: o SHA e o ramo num git so. O `--short` nao aceita o segundo argumento; 10 letras cabem em repositorio grande
+    const lido = git.correr(repo, ['rev-parse', 'HEAD', '--abbrev-ref', 'HEAD']);
+    if (lido === null) continue;
+    const [sha, ramo] = lido.trim().split(/\r?\n/);
+    partes.push((caminhoLib.relativoAoProjeto(repo, cwd) || 'raiz') + ' ' + sha.slice(0, 10) +
       (ramo && ramo !== 'HEAD' ? ' (' + ramo + ')' : ''));
   }
   if (fora.length) partes.push('nao consultados (git -C <pasta> log -1 mostra o HEAD): ' + fora.join(', '));
@@ -476,10 +485,11 @@ function montar(cwd, sessionId, origem) {
 
   // D786 passo 3: a ordem do handoff abre o texto. Acima de 10 mil caracteres o harness guarda o resto em arquivo e
   // mostra so o comeco.
-  const ordens = String(origem) === 'compact' ? ordensDoCompact(cwd, sessionId) : null;
+  const compactou = String(origem) === 'compact';
+  const ordens = compactou ? ordensDoCompact(cwd, sessionId) : null;
   if (ordens) partes.push(ordens);
 
-  const regras = nucleo(cwd);
+  const regras = nucleo(cwd, compactou || String(origem) === 'subagente');
   if (regras) partes.push(regras.replace(/\s*$/, ''));
 
   if (ORIGENS_COM_ESTADO.indexOf(String(origem)) === -1) {
@@ -509,7 +519,10 @@ function montar(cwd, sessionId, origem) {
     estadoPartes.push(refazerEscopo(Infinity));
   }
 
-  const ativo = planoLib.lerAtivo(cwd);
+  // P5.1 (D1003): depois da compactacao, o plano de outra sessao fica so no aviso do fim da abertura (abertura.js).
+  const lido = planoLib.lerAtivo(cwd);
+  const alheio = compactou && planoLib.donoOutro(lido, sessionId);
+  const ativo = alheio ? null : lido;
   // 0.3.3, item 29: plano fora do projeto nao se le (o titulo de tarefa de um arquivo de fora nao entra no
   // contexto); uma linha diz que foi ignorado.
   if (ativo && (typeof ativo.arquivo !== 'string' || ativo.arquivo.trim() === '')) {
@@ -597,5 +610,5 @@ function montar(cwd, sessionId, origem) {
 
 module.exports = {
   contexto, nucleo, ordemDoHandoff, ordensDoCompact, handoffDaOrdem, NEGACOES_DA_ORDEM, ordemDoCompact, cruzouSemAviso, cobrarOrdem,
-  comandoCitaHandoff, motivoDaOrdem, esperaPorAgentes, avisoDaEspera, montar, linhaDaFatia
+  comandoCitaHandoff, motivoDaOrdem, esperaPorAgentes, avisoDaEspera, montar, linhaDaFatia, linhaDoHead
 };

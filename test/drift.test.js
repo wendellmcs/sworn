@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const lib = require('../scripts/lib/drift.js');
@@ -116,7 +117,7 @@ test('P6b drift: o comando passa ao drift os arquivos do repositorio, e o nome c
     fs.writeFileSync(path.join(dir, 'plano.md'), '- [x] Criar o `curto.js` (novo). Prova: `npm test`\n');
     git(['add', '.']);
     git(['commit', '-q', '-m', 'base']);
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js'), 'plano.md', '--json'],
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js'), 'plano.md', '--json'],
       { cwd: dir, encoding: 'utf8' });
     assert.strictEqual(r.status, 1, r.stdout + r.stderr);
     assert.deepStrictEqual(JSON.parse(r.stdout).achados.map(function (a) { return a.tipo + ':' + a.valor; }),
@@ -176,7 +177,7 @@ test('C2 drift: o comando drift.js le o diff desde a base num repositorio git de
     git(['commit', '-q', '-am', 'a']);
     fs.writeFileSync(path.join(dir, 'src', 'b.js'), 'b2\n'); // na arvore, sem commit: tambem conta
     const cli = function (args) {
-      return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js')].concat(args),
+      return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js')].concat(args),
         { cwd: dir, encoding: 'utf8' });
     };
     const r = cli(['plano.md']);
@@ -209,7 +210,7 @@ test('C2 drift: o nome com acento chega inteiro; a falha do git e erro, nunca "n
       return r.stdout.trim();
     };
     const cli = function (args) {
-      return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js')].concat(args),
+      return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js')].concat(args),
         { cwd: dir, encoding: 'utf8' });
     };
     git(['init', '-q']);
@@ -260,7 +261,7 @@ test('C2 drift: fora de um repositorio, a frase do git vai junto; o HEAD que o g
   try {
     fs.writeFileSync(path.join(dir, 'plano.md'), '- [x] Mudar `a.js`. Prova: `npm test`\n');
     const cli = function () {
-      return spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js'), 'plano.md'],
+      return comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js'), 'plano.md'],
         { cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, { GIT_CEILING_DIRECTORIES: path.dirname(dir) }) });
     };
     const fora = cli();
@@ -283,7 +284,7 @@ test('C2 drift: plano fora do git sem --desde diz como dar a base', () => {
   try {
     spawnSync('git', ['init', '-q'], { cwd: dir });
     fs.writeFileSync(path.join(dir, 'plano.md'), '- [x] Mudar `a.js`. Prova: `npm test`\n');
-    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js'), 'plano.md'],
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'drift.js'), 'plano.md'],
       { cwd: dir, encoding: 'utf8' });
     assert.strictEqual(r.status, 2, r.stdout);
     assert.match(r.stderr, /o plano nao tem commit no git; diga a base com --desde <commit>/);

@@ -19,7 +19,7 @@ const RAIZ = path.join(__dirname, '..');
 function rodar(script, entrada, tmp, envExtra, processo) {
   const env = Object.assign({}, process.env, { SWORN_TMP: tmp, CLAUDE_CODE_DISABLE_ADVISOR_TOOL: '1' }, envExtra || {});
   if (!processo) return comum.ganchoComoProcesso(path.join('scripts', script), entrada, { env: env });
-  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
+  const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', script)], {
     input: JSON.stringify(entrada),
     encoding: 'utf8',
     env: env

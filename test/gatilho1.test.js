@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 const catalogo = require('../scripts/lib/catalogo.js');
 const regra = require('../scripts/lib/regra.js');
 
@@ -27,7 +27,7 @@ const ler = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
 function pasta() { return fs.mkdtempSync(path.join(os.tmpdir(), 'sworn gatilho1-')); }
 
 function rodar(args, cwd) {
-  return spawnSync(process.execPath, [SCRIPT].concat(args), { cwd: cwd, encoding: 'utf8' });
+  return comum.nodeSync(process.execPath, [SCRIPT].concat(args), { cwd: cwd, encoding: 'utf8' });
 }
 
 function skills() {

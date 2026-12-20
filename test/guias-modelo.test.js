@@ -9,7 +9,7 @@ const path = require('node:path');
 const guias = require('../scripts/lib/guias-modelo.js');
 
 const os = require('node:os');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
 const ABERTURA = path.join(RAIZ, 'scripts', 'abertura.js');
@@ -178,7 +178,7 @@ test('F4e guias: a abertura traz o guia do modelo da sessao (pelo campo model ou
       fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
       fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'),
         JSON.stringify(Object.assign({ versaoConfig: 1, provaDePronto: 'node --test' }, projeto || {})), 'utf8');
-      const r = spawnSync(process.execPath, [ABERTURA], {
+      const r = comum.nodeSync(process.execPath, [ABERTURA], {
         input: JSON.stringify(Object.assign({ session_id: 'f4e-' + nome, cwd: dir, source: 'startup' }, entrada)),
         encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_TMP: path.join(tmp, '_sessoes') }), timeout: 30000
       });
@@ -293,7 +293,7 @@ test('F4e guias: modelos.js --citacoes confere o rascunho de guia contra as pagi
     const pagina = path.join(tmp, 'p.md');
     fs.writeFileSync(guia, guiaDeTeste());
     fs.writeFileSync(pagina, 'If unsure, start with Claude Opus 5.5 for most workloads.\n## Calibrate effort\n');
-    const rodar = function (args) { return spawnSync(process.execPath, [CLI].concat(args), { encoding: 'utf8', timeout: 30000 }); };
+    const rodar = function (args) { return comum.nodeSync(process.execPath, [CLI].concat(args), { encoding: 'utf8', timeout: 30000 }); };
     const ok = rodar(['--citacoes', guia, pagina]);
     assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);
     assert.strictEqual(JSON.parse(ok.stdout).ok, true);
@@ -338,7 +338,7 @@ test('F4e guias: a abertura do repositorio do plugin lembra a conferencia velha;
       return dir;
     };
     const abrir = function (dir, casa) {
-      const r = spawnSync(process.execPath, [ABERTURA], {
+      const r = comum.nodeSync(process.execPath, [ABERTURA], {
         input: JSON.stringify({ session_id: 'f4e3-' + path.basename(dir), cwd: dir, source: 'startup' }), encoding: 'utf8',
         env: Object.assign({}, process.env, { SWORN_TMP: path.join(tmp, '_sessoes'), CLAUDE_CONFIG_DIR: casa }), timeout: 30000
       });

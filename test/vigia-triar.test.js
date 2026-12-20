@@ -5,13 +5,13 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const comum = require('./lib/comum.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'vigia-triar.js');
 const vigia = require('../scripts/lib/vigia-local.js');
 
 function rodar(args, env) {
-  return spawnSync(process.execPath, [SCRIPT].concat(args),
+  return comum.nodeSync(process.execPath, [SCRIPT].concat(args),
     { encoding: 'utf8', windowsHide: true, timeout: 30000, env: Object.assign({}, process.env, env || {}) });
 }
 

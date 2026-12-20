@@ -51,8 +51,8 @@ function gravarLancamentoDaProva(e) {
     const projeto = config.carregarProjeto(raiz);
     const prova = projeto && typeof projeto.provaDePronto === 'string' ? projeto.provaDePronto.trim() : '';
     if (!prova) return;
-    const saude = require('./lib/saude.js');
-    require('./lib/impressao-codigo.js').gravarSeForAProva(e, saude.provasEquivalentes(prova, raiz), raiz);
+    const formas = require('./lib/prova-comando.js').provasEquivalentes(prova, raiz);
+    require('./lib/impressao-codigo.js').gravarSeForAProva(e, formas, raiz);
   } catch (err) { /* sem gravar */ } // fail-closed: sem a impressao gravada, a edicao fora do projeto pede a prova como antes
 }
 
@@ -170,7 +170,7 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   // D958 P1: a dispensa do commit em vigor (`dispensas`, portao "commit") vale como a marca, sem a recusa da ordem;
   // como a marca, dispensa a revisao, nao o segredo nem a suite acima. Vencida, o portao volta.
   const dispensas = require('./lib/projeto.js').padroesEmVigor(projeto, 'commit',
-    require('./lib/guias-modelo.js').diaLocal(new Date()));
+    require('./lib/texto.js').diaLocal(new Date()));
   // fail-closed: o padrao que nao compila nao dispensa
   if (dispensas.some(function (p) { try { return new RegExp(p, 'i').test(comando); } catch (err) { return false; } })) return null;
   if (!projeto || projeto.portaoCommit === false) return null;

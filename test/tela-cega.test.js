@@ -10,6 +10,7 @@ const path = require('node:path');
 const barra = (p) => String(p).split(String.fromCharCode(92)).join('/'); // A3-15: a saida usa barra normal
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL, fileURLToPath } = require('node:url');
+const comum = require('./lib/comum.js');
 const telaCega = require('../scripts/lib/tela-cega.js');
 const captura = require('../scripts/lib/captura.js');
 
@@ -268,7 +269,7 @@ function repoComPagina(t) {
 
 // A semente "fixa" poe o HEAD em A; a "outra", o trabalho em A (o sorteio e do cegar.rotular).
 function preparar(cwd, extra, env, semente) {
-  return spawnSync(process.execPath, [PREPARAR, '--arquivo', 'pagina.html', '--semente', semente || 'fixa'].concat(extra),
+  return comum.nodeSync(process.execPath, [PREPARAR, '--arquivo', 'pagina.html', '--semente', semente || 'fixa'].concat(extra),
     { cwd: cwd, encoding: 'utf8', shell: false, timeout: 300000, env: env || process.env });
 }
 
@@ -368,7 +369,7 @@ test('ponta a ponta: cada lado leva a foto pelo rotulo cego, sem endereco; o fec
   fs.writeFileSync(path.join(ronda, 'vereditos', 'correcao.json'), JSON.stringify({ lente: 'correcao',
     vereditos: path.join(ronda, 'vereditos'), melhor: 'empate', porQue: 'iguais', achados: [{ estado: 'confirmado',
       severidade: 'P1', arquivo: doTrabalho, linha: 1, trecho: trecho, descricao: 'a pagina quebra ao abrir' }] }), 'utf8');
-  const a = spawnSync(process.execPath, [APURAR, '--arquivo', 'pagina.html', '--sessao', 'teste-tela'],
+  const a = comum.nodeSync(process.execPath, [APURAR, '--arquivo', 'pagina.html', '--sessao', 'teste-tela'],
     { cwd: p.dir, encoding: 'utf8', shell: false, timeout: 60000 });
   const apurado = saidaDoApurar(a);
   assert.deepStrictEqual(apurado.telas, { ronda: 1, pasta: '.claude/sworn/revisao/pagina.html/1',
@@ -382,7 +383,7 @@ test('ponta a ponta: cada lado leva a foto pelo rotulo cego, sem endereco; o fec
   fs.writeFileSync(path.join(ronda2, 'mapa.json'), JSON.stringify(mapa2), 'utf8');
   fs.writeFileSync(path.join(ronda2, 'vereditos', 'correcao.json'), JSON.stringify({ lente: 'correcao',
     vereditos: path.join(ronda2, 'vereditos'), melhor: 'empate', porQue: 'iguais', achados: [] }), 'utf8');
-  const a2 = spawnSync(process.execPath, [APURAR, '--arquivo', 'pagina.html', '--sessao', 'teste-tela'],
+  const a2 = comum.nodeSync(process.execPath, [APURAR, '--arquivo', 'pagina.html', '--sessao', 'teste-tela'],
     { cwd: p.dir, encoding: 'utf8', shell: false, timeout: 60000 });
   assert.strictEqual(saidaDoApurar(a2).telas.ronda, 1, a2.stdout);
 });

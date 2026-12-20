@@ -229,8 +229,8 @@ function textoDa(tipo, contexto) {
       'a quebra; quebre so a ocorrencia que carrega o sentido, nao todas, para provar que ele vigia o lugar certo. O ' +
       'roteiro inteiro esta na secao 2 de ' + (ordens.naPonte()
       // pela ponte nao ha a ferramenta Skill: o caminho da copia, como no comoCarregar (ordens.js)
-      ? '.agents/skills/sworn-playbook/references/04-verificacao.md no projeto, ou skills/playbook/references/' +
-        '04-verificacao.md na pasta do sworn.'
+      ? '.agents/skills/sworn-playbook/references/04-verificacao.md no projeto, ou ' +
+        ordens.naPastaDoSworn('skills/playbook/references/04-verificacao.md') + '.'
       : 'references/04-verificacao.md, na skill playbook do sworn.');
   }
   return 'sworn: ' + (alvo || 'a tarefa') + ' esta na marcha AAA do projeto. No inicio de cada turno desta tarefa, ' +

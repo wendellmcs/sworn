@@ -43,13 +43,13 @@ function impressao(raiz) {
 
 /**
  * O PreToolUse do shell: se `e` (a entrada do gancho) roda a prova de pronto `prova` (o comando ou as formas de
- * saude.provasEquivalentes), grava a impressao de `raiz` no estado da sessao, pelo id da chamada e com o comando.
+ * prova-comando.provasEquivalentes), grava a impressao de `raiz` no estado da sessao, pelo id da chamada e com o comando.
  * Devolve true quando gravou.
  */
 function gravarSeForAProva(e, prova, raiz) {
   const comando = e && e.tool_input && e.tool_input.command;
   if (!e || !e.session_id || typeof comando !== 'string') return false;
-  const casa = require('./saude.js').casaComAProva(prova);
+  const casa = require('./prova-comando.js').casaComAProva(prova);
   if (!casa || !casa(comando)) return false;
   const agora = impressao(raiz); // null (fora do git) tambem se grava: o aviso de fim acha a prova pelo id (provaLancadaEm)
   const id = typeof e.tool_use_id === 'string' ? e.tool_use_id : null;
