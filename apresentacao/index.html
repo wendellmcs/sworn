@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.104.0</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.105.0</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -335,7 +335,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:6"><h3>Pacote inventado</h3><p>Avisa ao instalar algo que o projeto nunca declarou.</p><p class="pill avi">avisa</p></div>
     <div class="card tight rise" style="--i:7"><h3>Estilo fora do padrão</h3><p>Com design system declarado, estilo gravado por comando é barrado.</p><p class="pill blq">bloqueia</p></div>
   </div>
-  <aside>Além das oito travas, há 32 portões menores. Este slide mostra os que agem antes de gravar e publicar o trabalho, e antes de a IA te fazer uma pergunta. O “commit” é a gravação de uma versão no histórico do projeto; o “handoff” é o texto que permite continuar o trabalho depois que a conversa é resumida. Os portões que só fazem coisas sozinhos aparecem na seção do automático.</aside>
+  <aside>Além das oito travas, há mais de 30 portões menores. Este slide mostra os que agem antes de gravar e publicar o trabalho, e antes de a IA te fazer uma pergunta. O “commit” é a gravação de uma versão no histórico do projeto; o “handoff” é o texto que permite continuar o trabalho depois que a conversa é resumida. Os portões que só fazem coisas sozinhos aparecem na seção do automático.</aside>
 </section>
 <section id="portoes-b" style="gap:28px">
   <p class="eyebrow">Portões extras · 2 de 2</p>
@@ -351,7 +351,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:7"><h3>Armadilhas do shell</h3><p>Barra comandos que falham calados no Windows.</p><p class="pill blq">bloqueia</p></div>
   </div>
   <div style="flex:1"></div>
-  <p class="small">32 portões ao todo, além das 8 travas; o mais novo, com o advisor ligado, pede uma consulta a ele antes da entrega. Os que agem sozinhos, sem barrar nada, estão nas próximas três telas.</p>
+  <p class="small">Mais de 30 portões, além das 8 travas; o mais novo, a revisão do conjunto, põe mais um juiz lendo juntos os arquivos mudados, atrás do defeito que fica entre eles. Os que agem sozinhos, sem barrar nada, estão nas próximas três telas.</p>
   <aside>Estes portões agem na hora em que a IA quer encerrar dizendo que terminou. O “vermelho antes do verde” é uma regra de teste: primeiro se prova que o teste pega o defeito, falhando; só depois se corrige. A “prova que confere” compara o resultado que a IA colou na resposta com o que realmente rodou na sessão, para pegar resultado inventado. A referência de topo é o melhor produto do mesmo tipo, usado como régua na revisão.</aside>
 </section>
 <section id="auto-contexto" class="alt" style="gap:28px">
@@ -435,8 +435,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card rise" style="--i:2; width:340px; background:#F59E0B; border:none"><h3 style="color:#0D1117">Um script conta</h3><p style="color:#0D1117">os votos. Nunca o modelo que fez o trabalho.</p></div>
   </div>
   <div style="flex:1"></div>
-  <p class="small" style="color:#B8C0CC">Todo achado cita o arquivo e a linha; voto sem evidência não conta. Um juiz por arquivo e por rodada; dois quando a mudança mexe em código e em tela.</p>
-  <aside>A revisão cega existe porque a IA, revisando o próprio trabalho, repete o raciocínio que produziu o erro. O sworn entrega duas versões, a antiga e a nova, com rótulos neutros. O juiz responde a uma lista de perguntas, como “isso trata a entrada estranha?” e “o texto que o usuário lê está claro?”. Antes era um juiz por pergunta; medimos, e um só, lendo o arquivo uma vez, custa uma fração. Ele não pode abrir o projeto, para não descobrir qual é a versão nova. Quem soma os votos é um programa, não a IA.</aside>
+  <p class="small" style="color:#B8C0CC">Todo achado cita o arquivo e a linha; voto sem evidência não conta. Um juiz por arquivo e por rodada (dois quando a mudança mexe em código e em tela); com dois ou mais arquivos, mais um lê o conjunto, atrás do defeito que fica entre eles.</p>
+  <aside>A revisão cega existe porque a IA, revisando o próprio trabalho, repete o raciocínio que produziu o erro. O sworn entrega duas versões, a antiga e a nova, com rótulos neutros. O juiz responde a uma lista de perguntas, como “isso trata a entrada estranha?” e “o texto que o usuário lê está claro?”. Antes era um juiz por pergunta; medimos, e um só, lendo o arquivo uma vez, custa uma fração. Ele não pode abrir o projeto, para não descobrir qual é a versão nova. Quem soma os votos é um programa, não a IA. Quando a mudança mexe em vários arquivos, um juiz a mais lê os trechos mudados de todos juntos: pega a chamada que não acompanhou uma função alterada em outro arquivo, o defeito que a revisão de um arquivo por vez nunca vê.</aside>
 </section>
 <section id="revisao-rondas" style="gap:26px">
   <p class="eyebrow">Revisão cega · 2 de 2</p>
@@ -758,8 +758,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.008</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">167</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.013</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">168</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -769,7 +769,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.008 decisões registradas, cada uma com o motivo, e 167 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.013 decisões registradas, cada uma com o motivo, e 168 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -788,16 +788,15 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.104.0</p>
-  <p class="title" style="font-size:52px">/sworn:elevate, a revisão completa do projeto, medida</p>
+  <p class="eyebrow">O que há de novo · versão 0.105.0</p>
+  <p class="title" style="font-size:52px">A revisão do conjunto, e o pedido do inspetor intocado</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">/sworn:elevate, a revisão do projeto inteiro</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O instrumento que mede a revisão</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O pedido amplo chama a revisão sozinho</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O /sworn:init oferece a revisão como primeiro passo de projeto novo</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A revisão do conjunto</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O pedido do inspetor sai intocado</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A edição confere que entrou</p></div>
   </div>
   <p class="small">A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.104.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <aside>As novidades da versão 0.105.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>

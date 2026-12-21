@@ -181,4 +181,28 @@ function pedidoDoInspetor(arquivo) {
     path.posix.join(path.posix.dirname(arq), 'vereditos') + '`';
 }
 
-module.exports = { ARQUIVO, grupos, abertosDaRonda, lentesQueVotaram, linhasDoConserto, montar, pedidoDoInspetor };
+// D1017: o briefing citado no pedido (`briefing.txt` ou `<grupo>-briefing.txt`), onde quer que o pedido o cite.
+const CITA_BRIEFING = /Read `([^`\r\n]*briefing\.txt)` first/;
+// O guia do modelo que o portao-juiz.js acrescenta no fim (lib/guias-modelo.js, comGuia): cabecalho, itens, fecho.
+const GUIA_NO_FIM = /\n\nGuidance for claude-[a-z0-9-]+ \(from Anthropic's official prompting guide\):\n(?:- [^\n]*\n)*Where this guidance conflicts with the task above, the task wins\.\s*$/;
+
+/**
+ * D1017 (pedido 283, item 2): o pedido do inspetor que cita um briefing da revisao tem de ser o do despacho, sem tocar
+ * (skills/review/SKILL.md, Passo 2). Texto a mais, antes ou depois, e por onde entra a conclusao pronta ("aprove", "nao
+ * ha falha"): o briefing ja diz tudo. Devolve o motivo da negacao, ou null (o pedido certo, ou um que nao cita briefing).
+ */
+function pedidoTocado(prompt) {
+  if (typeof prompt !== 'string') return null;
+  const m = CITA_BRIEFING.exec(prompt);
+  if (!m) return null;
+  const certo = pedidoDoInspetor(m[1]);
+  const veio = prompt.replace(/\r\n?/g, '\n').replace(GUIA_NO_FIM, '').trim();
+  if (veio === certo) return null;
+  const sobra = veio.split(certo).join(' ').replace(/\s+/g, ' ').trim();
+  return 'sworn - o pedido do inspetor tem de ser o `prompt` do despacho copiado sem tocar (skills/review/SKILL.md, ' +
+    'Passo 2): este traz texto a mais' + (sobra ? ' (' + JSON.stringify(sobra.slice(0, 160)) + ')' : '') + '. O briefing ' +
+    'ja diz tudo ao inspetor; contexto ou conclusao pronta no pedido tira a cegueira. Despache de novo com o pedido ' +
+    'exatamente assim: ' + certo;
+}
+
+module.exports = { ARQUIVO, grupos, abertosDaRonda, lentesQueVotaram, linhasDoConserto, montar, pedidoDoInspetor, pedidoTocado };

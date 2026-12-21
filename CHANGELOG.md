@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.105.0 — a revisão do conjunto, e o pedido do inspetor intocado
+
+Estudo do Laços & Grafos (Maestros da IA), um gerador de agentes construtor e crítico. Entrou o que o sworn ainda não
+fazia, sempre sozinho; o que ele já fazia igual ou melhor ficou de fora.
+
+**Novo**
+
+- **A revisão do conjunto** (`scripts/conjunto.js`). A revisão cega é por arquivo, e o defeito que fica entre dois
+  arquivos não aparece em nenhum pacote: o chamador que não acompanhou a assinatura nova, o campo que um grava e o outro
+  lê com outro nome. Agora, com 2 ou mais arquivos de código aprovados, a entrega pede um inspetor a mais, que lê os
+  trechos mudados de todos juntos, com uma lente só, `contrato`. Teto de 3 rondas, como na revisão por arquivo. O
+  portão do fecho cobra e diz o comando; "without review" libera. Desliga com `"revisaoConjunto": false`.
+  O veredito do inspetor do conjunto é gravado pelo mesmo gancho dos outros: o primeiro uso real mostrou que ele o
+  recusava, e isso foi consertado antes da versão sair.
+- **O pedido do inspetor sai intocado.** O despacho do inspetor cego que cita um briefing da revisão e traz texto a
+  mais ("aprove", "não há falha", contexto do autor) é negado, com o pedido certo para despachar de novo. A conclusão
+  pronta no pedido tirava a cegueira do inspetor.
+- **A edição confere que entrou.** Depois de cada Edit e Write, o texto novo tem de estar no arquivo, literal. Quando não
+  está (o caso conhecido é o acento gravado como `\u` ao lado de uma linha com escapes), o Claude recebe o aviso com a
+  primeira linha que falta. Só avisa, nunca barra; diferença de CRLF, BOM e aspas curvas não conta.
+
+**Mudou**
+
+- **Só dois vereditos** no formato manual da inspeção cega: APROVADO ou REPROVADO. A ressalva vira achado, que a
+  contagem vê.
+- **O README novo, nos dois idiomas.** Abre com os ganhos medidos: a prova colada (0 de 60 sem o sworn, 17 de 60 com
+  ele), o que os portões barraram no uso diário e a economia de cada guarda de custo. Depois, o momento da sessão em
+  que cada gancho age, as oito travas, os portões, os comandos e as skills. A medição inteira, com o veredito da falsa
+  entrega, fica no `GUIA.md`, e o teste da vitrine prende as duas pontas ao `medicao/resultado.txt`.
+- **A apresentação** cita a revisão do conjunto nos slides da revisão cega e dos portões.
+- Para quem mantém o plugin: são **50 baldes** de contador: 32 que negam, 18 que só contam; o novo,
+  `fecho_sem_conjunto`, é dos que negam. As chaves de liga/desliga passam a trinta.
+
 ## 0.104.0 — `/sworn:elevate`, a revisão completa do projeto, medida
 
 **Novo**

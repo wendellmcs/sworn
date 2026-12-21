@@ -456,42 +456,57 @@ test('D946 juiz: o mesmo tipo em outro modelo logo em seguida nao leva o guia tr
 // D946 (revisao cega, ronda 2): os despachos da mesma resposta rodam o gancho em paralelo. A decisao do MISTO sai do
 // estado relido dentro da trava: lido fora dela, os dois viam o tipo vazio, gravavam cada um a sua familia e tiravam o
 // guia do pedido, e o ultimo a gravar vencia. Aqui a trava fica com o teste ate os dois processos terem lido o estado.
-// Limite: a espera fixa supoe que os dois abrem em menos de 1,8 s; numa maquina mais lenta eles rodam um depois do
-// outro, o resultado e o mesmo MISTO e o teste passa sem exercitar a corrida (nunca reprova em falso).
-test('D946 juiz: dois despachos em paralelo do mesmo tipo em modelos diferentes deixam o tipo em MISTO', async () => {
+// Pendencia #46: cada gancho espera a trava por 2 s contados de quando chega a ela, e chega depois do spawn: a trava
+// solta antes de 2 s do spawn garante que nenhum desistiu e gravou sem ela. Com a maquina carregada o timer do teste
+// atrasava, os dois gravavam sem a trava e o ultimo vencia ('opus'): a rodada que soltou tarde nao prova nada e se
+// repete, numa sessao nova. Limite: abrir em mais de 1,8 s roda os dois um depois do outro, o resultado e o mesmo
+// MISTO e o teste passa sem exercitar a corrida (nunca reprova em falso).
+test('D946 juiz: dois despachos em paralelo do mesmo tipo em modelos diferentes deixam o tipo em MISTO', async (t) => {
   const { spawn } = require('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-juiz-'));
   try {
     const tmp = path.join(dir, 'tmp');
     fs.mkdirSync(path.join(tmp, 'sworn'), { recursive: true });
-    const trava = path.join(tmp, 'sworn', 'par1.json.trava');
-    fs.writeFileSync(trava, '');
     // o mesmo isolamento do gancho(); o spawn deixa de fora a variavel com valor undefined
     const env = Object.assign({}, process.env, isolamento(dir), { SWORN_TMP: tmp, SWORN_PONTE: undefined });
     const transcript = transcricao(dir, ['claude-haiku-5-5']);
-    // timeout: o gancho preso na trava e morto e o teste reprova com o erro, em vez de pendurar o node --test
-    const rodar = (model) => new Promise(function (ok) {
-      const p = spawn(process.execPath, [GANCHO], { cwd: dir, env, timeout: 30000 });
-      let saida = '';
-      let erro = '';
-      p.stdout.on('data', function (d) { saida += d; });
-      p.stderr.on('data', function (d) { erro += d; });
-      p.on('error', function (e) { ok({ codigo: -1, saida, erro: erro + String(e) }); });
-      p.on('close', function (codigo, sinal) { ok({ codigo: sinal ? sinal : codigo, saida, erro }); });
-      p.stdin.end(JSON.stringify({ tool_name: 'Agent', transcript_path: transcript, session_id: 'par1', cwd: dir,
-        permission_mode: 'default', tool_input: { subagent_type: 'general-purpose', model, prompt: 'p' } }));
-    });
-    const dois = Promise.all([rodar('opus'), rodar('haiku')]);
-    // os dois ja leram o estado e esperam a trava (o gancho leva ~1 s para abrir no Windows; a espera da trava e de 2 s)
-    await new Promise(function (ok) { setTimeout(ok, 1800); });
-    fs.rmSync(trava, { force: true });
-    const [a, b] = await dois;
-    assert.strictEqual(a.codigo, 0, a.erro);
-    assert.strictEqual(b.codigo, 0, b.erro);
-    const s = JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'par1.json'), 'utf8'));
-    assert.strictEqual(s.guiaDoSubagente['general-purpose'], MISTO, 'o ultimo a gravar nao vence: ' + JSON.stringify(s));
-    // um dos dois leva o guia no pedido (o que achou o outro guardado); o primeiro pode abrir sem guia
-    const comGuiaNoPedido = [a, b].filter(function (r) { return /Guidance for/.test(r.saida); }).length;
-    assert.strictEqual(comGuiaNoPedido, 1, a.saida + '\n' + b.saida);
+    const PRAZO_DA_TRAVA = 2000;
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      const sessao = 'par' + tentativa;
+      const trava = path.join(tmp, 'sworn', sessao + '.json.trava');
+      fs.writeFileSync(trava, '');
+      // timeout: o gancho preso na trava e morto e o teste reprova com o erro, em vez de pendurar o node --test
+      const rodar = (model) => new Promise(function (ok) {
+        const p = spawn(process.execPath, [GANCHO], { cwd: dir, env, timeout: 30000 });
+        let saida = '';
+        let erro = '';
+        p.stdout.on('data', function (d) { saida += d; });
+        p.stderr.on('data', function (d) { erro += d; });
+        p.on('error', function (e) { ok({ codigo: -1, saida, erro: erro + String(e) }); });
+        p.on('close', function (codigo, sinal) { ok({ codigo: sinal ? sinal : codigo, saida, erro }); });
+        p.stdin.end(JSON.stringify({ tool_name: 'Agent', transcript_path: transcript, session_id: sessao, cwd: dir,
+          permission_mode: 'default', tool_input: { subagent_type: 'general-purpose', model, prompt: 'p' } }));
+      });
+      const inicio = Date.now();
+      const dois = Promise.all([rodar('opus'), rodar('haiku')]);
+      // os dois ja leram o estado e esperam a trava (o gancho leva ~1 s para abrir no Windows)
+      await new Promise(function (ok) { setTimeout(ok, 1800); });
+      fs.rmSync(trava, { force: true });
+      const soltouEm = Date.now() - inicio;
+      const [a, b] = await dois;
+      assert.strictEqual(a.codigo, 0, a.erro);
+      assert.strictEqual(b.codigo, 0, b.erro);
+      // margem de 50 ms para o passo do laco da trava (3 a 9 ms) e o relogio
+      if (soltouEm >= PRAZO_DA_TRAVA - 50) {
+        if (tentativa === 3) t.skip('a trava soltou tarde nas 3 tentativas (' + soltouEm + ' ms): sem prova da corrida');
+        continue;
+      }
+      const s = JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', sessao + '.json'), 'utf8'));
+      assert.strictEqual(s.guiaDoSubagente['general-purpose'], MISTO, 'o ultimo a gravar nao vence: ' + JSON.stringify(s));
+      // um dos dois leva o guia no pedido (o que achou o outro guardado); o primeiro pode abrir sem guia
+      const comGuiaNoPedido = [a, b].filter(function (r) { return /Guidance for/.test(r.saida); }).length;
+      assert.strictEqual(comGuiaNoPedido, 1, a.saida + '\n' + b.saida);
+      return;
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -100,11 +100,15 @@ One block per lens, all in the same answer:
 
 ```
 LENTE: <nome>
-VEREDITO: APROVADO | APROVADO COM RESSALVA | REPROVADO
+VEREDITO: APROVADO | REPROVADO
 MELHOR: A | B | empate  (só quando há comparação lado a lado)
 ACHADOS:
   - [P0|P1|P2 erro|P2 melhoria] <descrição> — evidência: <arquivo:linha> ou <viewport + coordenada do print>
 ```
+
+**Two verdicts only.** There is no "approved with a caveat": a caveat is a finding. If it is a P0, P1 or P2 `erro`,
+the verdict is REPROVADO; if it is a P2 `melhoria`, the verdict is APROVADO and the caveat goes in ACHADOS, where
+the tally sees it.
 
 **Anti-theater rule.** A verdict without a finding cited with evidence **does not count in the
 round's tally**. Praise is not a result. If the inspector found nothing, it says what it looked for

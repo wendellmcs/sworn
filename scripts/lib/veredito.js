@@ -78,6 +78,10 @@ const LENTES_UI = [
 // familia de tela segue com 8, e a mudanca so de tela e conferida contra o pedido.md como a de codigo.
 const LENTE_DO_PEDIDO = 'escopo';
 
+// D1018: a lente unica da revisao do conjunto (scripts/conjunto.js). Fica fora de LENTES (nunca entra numa revisao por
+// arquivo), mas a chaveDaLente a conhece: sem isso o gravar-veredito.js recusava o veredito do conjunto.
+const LENTE_DO_CONJUNTO = { chave: 'contrato', titulo: 'Contract between files' };
+
 /** As chaves que a revisao so de tela despacha: as de tela e a do pedido (lista nova a cada chamada). */
 function lentesSoTela() {
   return LENTES_UI.map(function (l) { return l.chave; }).concat(LENTE_DO_PEDIDO);
@@ -103,7 +107,7 @@ function grafiaSolta(s) { return String(s).normalize('NFD').replace(/[\u0300-\u0
  */
 function chaveDaLente(nome) {
   if (typeof nome !== 'string') return null;
-  const todas = LENTES.concat(LENTES_UI);
+  const todas = LENTES.concat(LENTES_UI, [LENTE_DO_CONJUNTO]);
   const exato = nome.trim();
   const chaveExata = todas.filter(function (l) { return l.chave === exato; });
   if (chaveExata.length === 1) return chaveExata[0].chave;
@@ -1237,7 +1241,7 @@ function apurarConferencia(abertos, vereditos, trechoNoTrabalho) {
 }
 
 module.exports = {
-  LENTES, LENTES_UI, LENTE_DO_PEDIDO, lentesSoTela, SAEM_SO_LOGICA, FAIXA_UMA_ATE,
+  LENTES, LENTES_UI, LENTE_DO_PEDIDO, LENTE_DO_CONJUNTO, lentesSoTela, SAEM_SO_LOGICA, FAIXA_UMA_ATE,
   FAIXA_DUAS_ATE, faixaDaMudanca, lentesDaFaixa, textoQueInstrui, temRisco, lentesDaCompleta, LENTES_DO_TESTE, ehArquivoDeTeste, TETO, chaveDaLente, errosDoVeredito,
   validarVeredito, apurar, mapaDoTrabalho, VOTO_QUE_FALTA, FAIXA_DESCONHECIDA,
   apurarConferencia, CONFERENCIA_INCOMPLETA, rotuloDoArquivo, provaConfere, refutado, ehMelhoria

@@ -131,6 +131,18 @@ check only the open findings, by `id`; the tally approves when all are fixed.
 
 Preparing again a file whose review closed starts a new one; the old goes to `.claude/sworn/revisao-fechada/`.
 
+## Step 5b — the change as a whole
+
+When 2 or more code files of the change are approved, one more inspector reads the changed parts of all of them
+together, with one lens, `contrato`: a defect between files (a caller that did not follow a new signature) is in no
+per-file package. From the project root:
+
+    node "${CLAUDE_PLUGIN_ROOT}/scripts/conjunto.js" --preparar <file> <file> [...]
+
+Dispatch one `sworn:inspector` with the `prompt` it prints, exactly as printed, then run the same command with
+`--apurar`. A finding is fixed and the pair runs again, up to 3 rounds, with the same cap as Step 5. With fewer than
+2 changed files it prints `"pular": true` and there is nothing to dispatch. The close-out gate asks for this step.
+
 ## Step 6 — what was not inspected
 
 The close-out lists **every changed file in scope that did not go through this review**, and why (cost choice,

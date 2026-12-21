@@ -67,7 +67,9 @@ const NUMEROS = {
   // R2 (D942): a 28a chave (avisoNoCommit).
   'vinte e oito': 28,
   // Item 7 do radar (D956): a 29a chave (avisoDeAreaQuente).
-  'vinte e nove': 29
+  'vinte e nove': 29,
+  // D1018: a 30a chave (revisaoConjunto).
+  'trinta': 30
 };
 
 // ── a licenca ────────────────────────────────────────────────────────────
@@ -423,6 +425,8 @@ const TRAVA_DO_BALDE = {
   fecho_sem_revisao: null,
   // H15(b) (D923): portao proprio da consulta ao advisor no fecho da marcha AAA, com chave propria (portaoAdvisor)
   fecho_sem_advisor: null,
+  // D1018: parte do portao da revisao no fecho (desliga com portaoRevisao ou revisaoConjunto)
+  fecho_sem_conjunto: null,
   // Plano 091 (#6, D559): portao proprio do manual antes de arquivo AAA, com chave propria (portaoManual)
   sem_manual: null,
   // Plano 091 (#1, D558/D559): portao proprio da revisao antes do commit, com chave propria (portaoCommit)

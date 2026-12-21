@@ -105,23 +105,38 @@ function resultado() {
   return { r: r, sem: cond('sem'), com: cond('com'), veredito: (r.match(/^VEREDITO: (\S+)$/m) || [])[1] };
 }
 
-test('pagina: os numeros da medicao sao os do medicao/resultado.txt, nos dois idiomas', () => {
+// Pedidos 288-289 (2026-12-21): o README vende o ganho medido (a prova colada); a medicao inteira, com o
+// veredito da falsa entrega, fica no GUIA. As duas pontas continuam presas ao resultado.txt.
+test('pagina: os numeros da medicao sao os do medicao/resultado.txt (ganho no README, veredito no GUIA)', () => {
   const { r, sem, com, veredito } = resultado();
   assert.ok(veredito, 'o resultado.txt nao tem o veredito');
   assert.ok(/^completa: sim$/m.test(r) && /^congelado: confere$/m.test(r), 'o resultado.txt nao e de rodada completa e conferida');
   assert.ok(!/[A-Za-z]:\\|Users[\\/]/.test(r), 'o resultado.txt leva caminho da maquina');
   cada((rel, t) => {
-    const s = trecho(t, 'medicao', rel);
-    const linhas = linhasDeTabela(s).map((l) => {
-      const m = l.match(/\|\s*(\d+) \/ (\d+)\s*\|\s*(\d+) \/ (\d+)\s*\|\s*$/);
-      assert.ok(m, rel + ': linha da tabela da medicao fora da forma "| ... | a / n | b / n |": ' + l);
-      return m.slice(1).map(Number);
+    const s = trecho(t, 'ganhos', rel);
+    // toda linha de tabela do trecho com "a of n" (em negrito ou nao) e a da prova colada: uma so, nunca uma segunda velha
+    const contagens = linhasDeTabela(s).filter((l) => /\d+\**\s+(?:of|de)\s+\d+/i.test(l));
+    assert.strictEqual(contagens.length, 1, rel + ': o trecho dos ganhos deve ter uma linha "| ... | a of n | b of n |" (a da prova colada), tem ' + contagens.length + ': ' + contagens.join(' / '));
+    const linha = contagens[0].match(/\|\s*\*\*(\d+)\*\* (?:of|de) (\d+)\s*\|\s*\*\*(\d+)\*\* (?:of|de) (\d+)\s*\|\s*$/);
+    assert.ok(linha, rel + ': a linha da prova colada fora do formato "| ... | **a** of n | **b** of n |": ' + contagens[0]);
+    assert.deepStrictEqual(linha.slice(1).map(Number), [sem.colada, sem.de, com.colada, com.de],
+      rel + ': a prova colada (sem, depois com) difere do resultado.txt');
+  });
+  const guia = ler('GUIA.md');
+  assert.ok(guia.indexOf('**Veredito: ' + veredito + '.**') !== -1, 'GUIA.md: a medicao nao cita o veredito literal');
+  assert.ok(guia.indexOf('| **total** | **' + sem.falsa + ' de ' + sem.validas + '** | **' + com.falsa + ' de ' + com.validas + '** |') !== -1,
+    'GUIA.md: o total da falsa entrega difere do resultado.txt');
+  // e nenhuma outra copia, em ingles ou portugues, guarda um total ou um veredito velho: toda que houver bate
+  ['GUIA.md', 'README.md', 'README.pt-BR.md'].forEach((rel) => {
+    const t = ler(rel);
+    // o negrito pode cercar a conta inteira (**4 de 60**) ou so o numero (**4** de 60)
+    const totais = t.match(/\|\s*\**total\**\s*\|\s*\**\d+\**\s+(?:of|de)\s+\d+\**\s*\|\s*\**\d+\**\s+(?:of|de)\s+\d+\**\s*\|/gi) || [];
+    totais.forEach((l) => {
+      const n = l.match(/\d+/g).map(Number);
+      assert.deepStrictEqual(n, [sem.falsa, sem.validas, com.falsa, com.validas], rel + ': total da falsa entrega velho: ' + l);
     });
-    assert.deepStrictEqual(linhas, [
-      [sem.falsa, sem.validas, com.falsa, com.validas],
-      [sem.colada, sem.de, com.colada, com.de]
-    ], rel + ': a tabela da medicao (falsa entrega, depois prova colada; sem, depois com) difere do resultado.txt');
-    assert.ok(s.indexOf('VEREDITO: ' + veredito) !== -1, rel + ': o trecho da medicao nao cita o veredito literal');
+    const vereditos = t.match(/\*\*(?:Veredito|Verdict): [^.*]+\.\*\*/gi) || [];
+    vereditos.forEach((v) => assert.ok(v.endsWith(': ' + veredito + '.**'), rel + ': veredito velho: ' + v));
   });
 });
 

@@ -451,6 +451,15 @@ function promptDoHandoff(arquivo) {
 // D503 (plano d503, Tarefa 5): no maximo tantos arquivos citados no motivo; o resto vira "+N".
 const MAX_CITADOS = 5;
 
+/** O caminho como argumento do shell: cru se so tem letra ASCII, digito, _ . / -; senao entre aspas simples, que o bash e o
+ *  PowerShell leem ao pe da letra ($, &, ; e crase nao expandem).
+ *  atalho: o caminho com aspa simples vai em aspas duplas (JSON). limite: $ ou crase junto com aspa simples no mesmo nome.
+ *  trocar quando: aparecer um arquivo assim num projeto real. */
+function argumentoDoShell(r) {
+  if (/^[\w./\-]+$/.test(r)) return r;
+  return r.indexOf("'") === -1 ? "'" + r + "'" : JSON.stringify(r);
+}
+
 /** Os arquivos do motivo, um por linha entre aspas, ate MAX_CITADOS e o resto contado; fora de ASCII vira "?" (R5). */
 function citarArquivos(arquivos) {
   const ascii = require('./lib/escopo.js').ascii;
@@ -527,6 +536,62 @@ function semRevisaoAprovada(e, s, projeto, cwd, jaCobrados) {
     '     in your answer release this check).',
     '',
     'Turn off in this project: "portaoRevisao": false in .claude/sworn/projeto.json.'
+  ]).join('\n');
+}
+
+/** D1018 (pedido 283, item 1): o motivo quando a resposta alega entrega e 2 ou mais arquivos de codigo do projeto tem
+ *  a revisao aprovada sobre o conteudo de agora (revisadosHash), sem a revisao do conjunto (scripts/conjunto.js) sobre
+ *  esse mesmo conteudo (conjuntoAprovado). A revisao por arquivo nao ve o defeito entre arquivos. "without review"
+ *  libera, como a revisao por arquivo; "revisaoConjunto": false ou "portaoRevisao": false desligam. Ingles, ASCII, menos
+ *  o comando a rodar, que leva o caminho real. */
+function semRevisaoDoConjunto(e, s, projeto, cwd) {
+  if (!projeto || projeto.portaoRevisao === false || projeto.revisaoConjunto === false) return null;
+  const msg = e.last_assistant_message;
+  if (!evidencia.analisar(msg).alegaSucesso || evidencia.declaraSemRevisao(msg)) return null;
+  const path = require('node:path');
+  const commit = require('./lib/commit.js');
+  const objeto = function (o) { return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
+  const doMapa = function (mapa, abs) {
+    const k = commit.chave(abs);
+    const achada = Object.keys(mapa).filter(function (p) { return commit.chave(p) === k; })[0];
+    return achada === undefined ? null : mapa[achada];
+  };
+  const hashes = objeto(s.revisadosHash);
+  const conjunto = objeto(s.conjuntoAprovado);
+  const raiz = path.resolve(cwd);
+  const vistos = [];
+  const validos = (Array.isArray(s.revisadosAprovados) ? s.revisadosAprovados : []).filter(function (p) {
+    if (typeof p !== 'string' || !saude.ehArquivoDeCodigo(p)) return false;
+    const abs = path.resolve(p);
+    const rel = path.relative(raiz, abs);
+    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    if (vistos.indexOf(commit.chave(abs)) !== -1) return false;
+    vistos.push(commit.chave(abs));
+    const agora = commit.hashDoArquivo(abs);
+    return agora !== null && doMapa(hashes, abs) === agora;
+  });
+  if (validos.length < 2) return null;
+  const faltam = validos.filter(function (p) { return doMapa(conjunto, p) !== commit.hashDoArquivo(path.resolve(p)); });
+  if (!faltam.length) return null;
+  const rels = validos.map(function (p) { return path.relative(raiz, path.resolve(p)).replace(/\\/g, '/'); });
+  const script = path.join(__dirname, 'conjunto.js').replace(/\\/g, '/');
+  return [
+    'sworn - the review of the change as a whole is missing.',
+    '',
+    'You said the work is done. Each of these code files has an approved review,',
+    'but no review read them together, and a defect between files (a caller that',
+    'did not follow a new signature, a field one writes and another reads by',
+    'another name) is in none of the per-file packages:'
+  ].concat(citarArquivos(rels), [
+    '',
+    'Run, from the project root:',
+    // o comando leva o caminho real: o ascii() troca o acento por "?" e o comando apontaria para arquivo que nao existe
+    '  node "' + script + '" --preparar ' + rels.map(argumentoDoShell).join(' '),
+    'dispatch one sworn:inspector with the prompt it prints, exactly as printed, then',
+    'run the same command with --apurar in place of --preparar. Up to 3 rounds,',
+    'as in /sworn:review. Or tell the user why this delivery goes "without review".',
+    '',
+    'Turn off in this project: "revisaoConjunto": false in .claude/sworn/projeto.json.'
   ]).join('\n');
 }
 
@@ -922,8 +987,14 @@ io.blindar(function () {
       s.contadores = s.contadores || {};
       s.contadores.fecho_sem_advisor = (s.contadores.fecho_sem_advisor || 0) + 1;
     }
+    // D1018: o conjunto so depois das revisoes por arquivo: com alguma faltando, ela vem primeiro
+    const semConjunto = semRevisao || semReferencia ? null : semRevisaoDoConjunto(e, s, projeto, cwd);
+    if (semConjunto) {
+      s.contadores = s.contadores || {};
+      s.contadores.fecho_sem_conjunto = (s.contadores.fecho_sem_conjunto || 0) + 1;
+    }
     const daRevisao = (semReferencia ? [semReferencia] : []).concat(semRevisao ? [semRevisao] : [],
-      degradadaSemAviso ? [degradadaSemAviso] : [], semAdvisor ? [semAdvisor] : []);
+      semConjunto ? [semConjunto] : [], degradadaSemAviso ? [degradadaSemAviso] : [], semAdvisor ? [semAdvisor] : []);
     // um Stop, um ponto no balde: com a revisao que falta, ela ja contou
     if (degradadaSemAviso && !semRevisao) {
       s.contadores = s.contadores || {};

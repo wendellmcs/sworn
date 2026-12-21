@@ -266,6 +266,10 @@ io.blindar(function () {
       const ordem = ordemNoMeioDoTurno(e, ferramenta !== 'read' && saude.ehArquivoDeHandoff(alvo));
       if (ordem) aviso = aviso ? aviso + '\n\n' + ordem : ordem;
     } catch (err) { /* fail-open: sem a ordem aqui, o fecho do turno e a compactacao ainda a dao */ }
+    // D1016: o texto do Edit/Write tem de estar no arquivo (lib/edicao-entrou.js); so aviso, a lib nunca lanca
+    const naoEntrou = require('./lib/edicao-entrou.js').conferir(e.tool_name, e.tool_input,
+      typeof e.cwd === 'string' && e.cwd ? e.cwd : process.cwd());
+    if (naoEntrou) aviso = aviso ? aviso + '\n\n' + naoEntrou : naoEntrou;
     if (aviso) return io.permitir({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: aviso } });
     io.permitir();
   });

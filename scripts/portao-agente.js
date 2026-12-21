@@ -22,6 +22,13 @@ io.blindar(function () {
     // fica no seu try, com o nome literal: o leitor de baldes dos testes (test/auxiliar-baldes.js) le esse padrao.
     try { estado.incrementar(e.session_id, 'agentes_despachados'); } catch (err) { /* o balde vale menos que a negacao */ }
 
+    // D1017 (pedido 283, item 2): o inspetor da revisao recebe o pedido do despacho sem tocar, em todo projeto
+    // (configurado ou nao): texto a mais e por onde entra a conclusao pronta. O pedido sem briefing citado passa.
+    if (/^(?:sworn:inspector|sworn-inspector)$/.test(tipo.trim())) {
+      const tocado = require('./lib/briefing.js').pedidoTocado((e.tool_input || {}).prompt);
+      if (tocado) return io.negarFerramenta(tocado);
+    }
+
     const projeto = config.carregarProjeto(cwd);
     if (!projeto) return io.permitir();
 
