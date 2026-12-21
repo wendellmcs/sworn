@@ -8,7 +8,7 @@
 <p align="center">
   <strong>O seu agente de código diz "pronto". O sworn o obriga a mostrar a prova.</strong><br>
   Um plugin do Claude Code com oito travas numeradas, mais dez portões fora dessa conta (cada um, um script
-  que barra ou devolve a ação do agente), e doze comandos.
+  que barra ou devolve a ação do agente), e treze comandos.
   Cada portão roda num gancho (hook): o momento fixo da sessão em que o Claude Code chama um script.
   O script é determinístico, sem modelo no meio.
 </p>
@@ -263,6 +263,7 @@ menos 24 × 24 px em cada botão e o INP (o tempo do clique até a tela responde
 | `/sworn:diagnose` | Quando uma sessão deu errado, lê as transcrições com um analista por dimensão e só relata o achado cuja linha da transcrição um script confirma. |
 | `/sworn:reference` | Estuda 2-3 produtos líderes do mesmo tipo e grava uma ficha com a fonte de cada achado. |
 | `/sworn:radar` | Acha projetos públicos parecidos e diz o que vale trazer, com esforço, valor e licença. |
+| `/sworn:elevate` | A revisão completa do projeto inteiro, medida: cada promessa vira um número com guardas de custo, três caminhos diferentes por eixo-chave, até 5 surpresas que você aprova e um placar honesto no fim. Também o primeiro passo de um projeto novo. |
 <!-- /pagina:comandos -->
 
 Também vêm instalados: o `playbook`, o manual de execução que o agente carrega no começo da tarefa (não
@@ -271,8 +272,7 @@ caso), que o sworn carrega na 1ª edição de tela da sessão; `effort-low` e `e
 começo de cada turno da tarefa, para ajustar o quanto a conversa principal pensa naquele turno (só o esforço: o modelo só muda quando você digita `/model`);
 o workflow `/sworn:parallel`, que roda 3 ou mais tarefas independentes de uma vez, com teto de
 agentes, o modelo mais barato que resolve e cópia isolada para quem edita; e três agentes: `inspector`
-e `refuter` da revisão cega (o `refuter` confere um P0/P1 no código vivo antes que ele possa ser
-refutado), `reader` para leitura leve no paralelo.
+e `refuter` da revisão cega (o `refuter` confere um P0/P1 no código vivo antes que ele possa ser refutado), `reader` para leitura leve no paralelo.
 
 ## O que ele já pegou em uso real
 

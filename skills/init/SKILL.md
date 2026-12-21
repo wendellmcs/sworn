@@ -772,6 +772,8 @@ solve concurrent sessions in the general case, and does not learn on its own.
 
 **Close with the next commands**, one sentence each, no question, so they know when each one applies:
 
+- `/sworn:elevate` — the full review of the project, measured: on a new project, the first step, to start at the
+  highest standard (with `/sworn:reference`);
 - `/sworn:review` — blind review of what was written, before calling it done;
 - `/sworn:reference` — studies the leaders of the same type and writes the reference the review uses
   (if they declined in Step 4b, say they can run it later);

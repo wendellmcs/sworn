@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.103.0</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.104.0</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -459,9 +459,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   </div>
   <aside>A revisão não roda para sempre: tem no máximo três rodadas. A primeira descobre problemas e, se vier limpa, aprova na hora; as seguintes só conferem se o que foi achado foi corrigido. Cada achado recebe uma gravidade, de P0, o mais grave, a P2 de melhoria, que só vira anotação. A última linha mostra o que mantém a revisão justa: um ajudante que tenta provar que o achado é falso, a memória do que já foi descartado, e uma medição de quanto cada lente rende, que já fez o sworn tirar lentes que não achavam nada.</aside>
 </section>
-<section id="comandos" style="gap:18px">
+<section id="comandos" style="gap:18px; padding:84px 128px 72px">
   <p class="eyebrow">As skills que você chama</p>
-  <p class="title" style="font-size:56px">12 comandos, cada um com um propósito</p>
+  <p class="title" style="font-size:56px">13 comandos, cada um com um propósito</p>
   <div class="grid4" style="gap:18px">
     <div class="card tight rise" style="--i:0; padding:20px 26px; gap:6px"><p class="k">/sworn:init</p><p>Entrevista o projeto e grava as regras.</p><p class="pill blq" style="padding:2px 14px">trava 1</p></div>
     <div class="card tight rise" style="--i:1; padding:20px 26px; gap:6px"><p class="k">/sworn:review</p><p>Revisão cega do trabalho, até 3 rodadas.</p><p class="pill blq" style="padding:2px 14px">trava 2</p></div>
@@ -475,9 +475,10 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:9; padding:20px 26px; gap:6px"><p class="k">/sworn:diagnose</p><p>Descobre por que uma sessão deu errado.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
     <div class="card tight rise" style="--i:10; padding:20px 26px; gap:6px"><p class="k">/sworn:reference</p><p>Estuda os melhores do tipo e faz a régua.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
     <div class="card tight rise" style="--i:11; padding:20px 26px; gap:6px"><p class="k">/sworn:radar</p><p>Acha projetos parecidos com ideias úteis.</p><p class="pill cmd" style="padding:2px 14px">só lê e propõe</p></div>
+    <div class="card tight rise" style="--i:12; grid-column:span 4; padding:16px 26px; gap:24px; flex-direction:row; align-items:center"><p class="k">/sworn:elevate</p><p style="flex:1">A revisão completa do projeto, medida: cada promessa vira número, até 5 surpresas e o placar honesto.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
   </div>
   <p class="small"><b>E 5 skills que a IA usa sozinha:</b> o manual de execução (o nível de rigor de cada tarefa) · o roteiro de construir tela · esforço baixo · esforço alto · trabalho em paralelo.</p>
-  <aside>Uma skill é um pacote de instruções que a IA carrega quando precisa. Estas doze você chama digitando o nome, como /sworn:review. Só duas são travas, a entrevista e a revisão; as outras ajudam e nenhuma muda o projeto sem você ver. As cinco do rodapé a IA usa por conta própria: o manual decide se a tarefa é rápida, padrão ou de rigor máximo, o roteiro de tela entra na primeira edição de uma tela, com cada estado, o movimento e o dado do pior caso, e as skills de esforço ajustam o quanto a IA pensa, sem trocar o modelo.</aside>
+  <aside>Uma skill é um pacote de instruções que a IA carrega quando precisa. Estas treze você chama digitando o nome, como /sworn:review. Só duas são travas, a entrevista e a revisão; as outras ajudam e nenhuma muda o projeto sem você ver. As cinco do rodapé a IA usa por conta própria: o manual decide se a tarefa é rápida, padrão ou de rigor máximo, o roteiro de tela entra na primeira edição de uma tela, com cada estado, o movimento e o dado do pior caso, e as skills de esforço ajustam o quanto a IA pensa, sem trocar o modelo.</aside>
 </section>
 <section id="paineis-agentes" class="alt" style="gap:20px">
   <p class="eyebrow">Ajudantes e o que aparece na tela</p>
@@ -757,8 +758,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.003</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">166</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.008</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">167</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -768,7 +769,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.003 decisões registradas, cada uma com o motivo, e 166 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.008 decisões registradas, cada uma com o motivo, e 167 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -787,18 +788,16 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.103.0</p>
-  <p class="title" style="font-size:52px">Menos espera a cada chamada e menos espaço na conversa</p>
+  <p class="eyebrow">O que há de novo · versão 0.104.0</p>
+  <p class="title" style="font-size:52px">/sworn:elevate, a revisão completa do projeto, medida</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O sworn faz você esperar menos a cada chamada</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O comando que só lê não passa mais pela conferência do que mudou</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O texto que volta depois de compactar a conversa caiu para menos da metade</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Cinco skills ficaram mais curtas, com as mesmas regras</p></div>
-    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O código repetido entre arquivos acabou</p></div>
-    <div class="card tight rise" style="--i:5"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O arquivo em que só o número da versão mudou não pede mais revisão antes do commit</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">/sworn:elevate, a revisão do projeto inteiro</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O instrumento que mede a revisão</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O pedido amplo chama a revisão sozinho</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O /sworn:init oferece a revisão como primeiro passo de projeto novo</p></div>
   </div>
-  <p class="small">E mais 23 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.103.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <p class="small">A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
+  <aside>As novidades da versão 0.104.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>

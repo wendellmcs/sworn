@@ -127,7 +127,7 @@ io.blindar(function () {
         if (!e.agent_id) {
           try {
             const roteador = require('./lib/roteador.js');
-            const rota = roteador.dar(s, roteador.doPedido(e.prompt), {});
+            const rota = roteador.dar(s, roteador.doPedido(e.prompt, { modo: e.permission_mode }), {});
             s.rotasDadas = rota.dadas;
             s.ordensPendentes = rota.pendentes;
             textosDaRota = rota.textos;

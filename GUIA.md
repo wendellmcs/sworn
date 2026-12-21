@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Um plugin do Claude Code que força o agente a provar em vez de afirmar.</strong><br>
-  Oito travas: seis portões de custo zero e dois dos doze comandos. Todo portão é um script determinístico: nenhum modelo no meio.
+  Oito travas: seis portões de custo zero e dois dos treze comandos. Todo portão é um script determinístico: nenhum modelo no meio.
 </p>
 
 <p align="center">
@@ -26,7 +26,7 @@
   <a href="#como-instalar">Instalar</a> ·
   <a href="#um-exemplo-do-começo-ao-fim">Exemplo</a> ·
   <a href="#as-oito-travas">As travas</a> ·
-  <a href="#os-doze-comandos">Os comandos</a> ·
+  <a href="#os-treze-comandos">Os comandos</a> ·
   <a href="#o-que-ele-já-pegou-em-uso-real">Casos reais</a> ·
   <a href="#o-que-o-sworn-não-promete">O que não promete</a>
 </p>
@@ -1404,7 +1404,7 @@ isso repete o já visto. O roteiro não bloqueia o fecho: sai junto, sem esperar
 
 ---
 
-## Os doze comandos
+## Os treze comandos
 
 | Comando | O que faz |
 |---|---|
@@ -1420,8 +1420,9 @@ isso repete o já visto. O roteiro não bloqueia o fecho: sai junto, sem esperar
 | `/sworn:diagnose` | Quando uma sessão deu errado (demorou, repetiu trabalho, ignorou o plano, o sworn barrou a mesma coisa várias vezes), pergunta o que você esperava, lê as transcrições da sessão no disco, sem mexer nelas, e despacha um analista por dimensão: custo e tempo, plano, trabalho repetido, tropeços, evidência, pedidos e travas. Cada achado cita a linha da transcrição, e o `scripts/conferir-diagnostico.js` descarta o que não está lá. O relatório diz o que aconteceu, e fica em `.claude/sworn/diagnose/`; o que mudar, você decide depois, em 3 opções. |
 | `/sworn:reference` | Estuda 2-3 produtos líderes do mesmo tipo do projeto, pelo que é público e em camadas (o que se vê, estados e fluxos, textos, rede e desempenho), e grava uma ficha em `.claude/sworn/referencias/<tipo>-<assunto>.md` em que cada achado diz de onde veio, com que grau (observado, derivado, inferido) e quem agiu, mais o que ficou sem saber (cada pergunta resolvida com a sua evidência). A ficha também diz quanto de cada camada se leu: completa, parcial ou desconhecida, e o que não se declarou conta como desconhecido. Página com login, só a aba que você abriu. **Só põe a ficha na `referencias` com o seu sim.** |
 | `/sworn:radar` | Busca projetos públicos parecidos com o que você está construindo (até 10, por tema, pela busca do GitHub), ou uma lista que você passar, e cruza cada um com o seu projeto: triagem de todos, até 5 lidos a fundo, e uma ficha em `.claude/sworn/radar/<AAAA-MM-DD>.md` com o que vale trazer, como entra, como fica melhor que o original, esforço, valor e licença. De projeto com licença que limita o uso (ELv2, que proíbe oferecer o software como serviço; AGPL, que obriga a abrir o código de quem o usa em rede), fechado ou sem licença, só a ideia entra, nunca o código. Na dúvida sobre o encaixe, faz no máximo 3 perguntas. **Só lê e propõe: o escolhido entra com teste vermelho e revisão cega, com o seu sim.**<br>Se oferece sozinho quando você pede melhoria ou função nova (uma vez por sessão, só com o seu sim; `"oferecerRadar": false` desliga), e a oferta leva junto o estágio do plano da sessão (sem plano, caixa aberta ou todas marcadas; quando o estágio não se sabe, sai só a oferta). A lista dos projetos em alta da semana (`github.com/trending?since=weekly`) é só do mantenedor do plugin, para melhorar o sworn. |
+| `/sworn:elevate` | A revisão completa do projeto inteiro, que tira o máximo da IA. Grava o mandato (suas palavras, o que é da IA e o que é seu, o teto de custo), lista o que o projeto promete ao usuário, mede cada promessa como um número com o `scripts/elevar.js` (partida, cada etapa e chegada), com **eixos de guarda** (custo, tempo, tamanho, segurança) que param a etapa que piorou além do limite, abre três caminhos diferentes por eixo-chave e propõe até 5 surpresas, que entram só com o seu sim, numa pergunta só. Fecha com o placar: o ganho sem arredondar para cima e o que piorou. O sworn oferece sozinho quando você pede para revisar ou melhorar o projeto inteiro (em plan mode, basta "revise o projeto"); em projeto novo, é o primeiro passo depois do `/sworn:init`. |
 
-Quatro das dezesseis skills instaladas **não são comando**. A `playbook` é o manual de execução, que o agente carrega
+Quatro das dezessete skills instaladas **não são comando**. A `playbook` é o manual de execução, que o agente carrega
 no começo da tarefa e que traz junto a conferência do mapa de modelos deste projeto. A `design` é o roteiro de construir
 uma tela (os estados de cada controle, o movimento que se justifica, o texto e o número no formato do usuário, a tela
 testada com o dado do pior caso), que o sworn carrega na 1ª edição de tela da sessão. A `sworn:effort-low` e a
@@ -1431,11 +1432,11 @@ baixa o esforço da conversa principal, a AAA sobe, a Padrão fica no esforço d
 agente não troca o modelo da conversa principal (medido pelo sworn no Claude Code 2.1.310), e a skill avisa, uma vez por
 conversa, que o modelo muda pelo `/model` digitado.
 
-Dos doze comandos, só os dois primeiros são travas — a 1 e a 2. Os outros dez **não são travas**: `learn` é o
+Dos treze comandos, só os dois primeiros são travas — a 1 e a 2. Os outros onze **não são travas**: `learn` é o
 autoaprimoramento mínimo — o plugin **não aprende sozinho**, ele transforma correção em proposta e
 espera o OK; `handoff`, `audit`, `calibrate` e `shortcuts` são ferramentas de manutenção, `review-plan` e `drift`
 conferem o plano contra o disco e o código contra o plano (só apontam), `diagnose` conta, com prova, o que aconteceu
-numa sessão, `reference` e `radar` são as de estudo, e nenhum deles bloqueia nada.
+numa sessão, `reference` e `radar` são as de estudo, `elevate` é a revisão completa, medida, e nenhum deles bloqueia nada.
 
 ---
 
@@ -1447,7 +1448,7 @@ dispara no evento dele.
 
 | Tipo | Nome | O que é |
 |---|---|---|
-| Skills dos comandos | `sworn:init`, `sworn:review`, `sworn:learn`, `sworn:handoff`, `sworn:audit`, `sworn:calibrate`, `sworn:shortcuts`, `sworn:review-plan`, `sworn:drift`, `sworn:diagnose`, `sworn:reference`, `sworn:radar` | os comandos da tabela acima; cada um é uma skill que você chama pelo nome |
+| Skills dos comandos | `sworn:init`, `sworn:review`, `sworn:learn`, `sworn:handoff`, `sworn:audit`, `sworn:calibrate`, `sworn:shortcuts`, `sworn:review-plan`, `sworn:drift`, `sworn:diagnose`, `sworn:reference`, `sworn:radar`, `sworn:elevate` | os comandos da tabela acima; cada um é uma skill que você chama pelo nome |
 | Skill-manual | `playbook` | não é comando: o manual de execução que o agente carrega no começo da tarefa (marchas, lentes, loop de revisão, decisão em três opções, o que um "pronto" precisa provar). Traz as seis referências listadas mais abaixo |
 | Skill de tela | `design` | não é comando: o roteiro de construir uma tela (estados, foco, contraste, alvo de 24 x 24 px, movimento, texto e número, o dado do pior caso), que a rota de tela carrega na 1ª edição de marcação ou estilo da sessão. Traz o catálogo do pior caso e o aviso da licença MIT da parte adaptada das skills de Emil Kowalski |
 | Skills de esforço | `sworn:effort-low`, `sworn:effort-high` | não são comando: o agente chama sozinho pela marcha, no começo de cada turno da tarefa (a Rápida baixa o esforço da conversa principal naquele turno, a AAA sobe); só o esforço muda, o modelo não (ver o parágrafo depois da tabela de comandos) |

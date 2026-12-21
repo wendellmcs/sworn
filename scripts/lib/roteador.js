@@ -12,6 +12,9 @@
  * G4i: a rota de teste. A 1a edicao de um arquivo com nome de teste (vermelho-antes.ehNomeDeTeste) ou o pedido de
  * escrever testes traz a ordem do teste novo vermelho primeiro e da mutacao antes do pronto, e aponta a secao do
  * playbook que as ensina. O teste de componente (.test.tsx) e teste, nao tela. Como a de defeito, so o vermelho a cumpre.
+ * D1013: a rota do pedido amplo. Revisar ou elevar o projeto inteiro ("o projeto inteiro", "tudo que ele se propoe",
+ * "revisao completa", "10x" ou "padrao AAA" com o projeto na frase) traz o /sworn:elevate; em plan mode basta "revise o
+ * projeto", porque o dono ja sinalizou trabalho grande. O estreito (um arquivo, a resposta) e o negado ficam fora.
  * Nada aqui lanca: entrada torta devolve lista vazia, e o gancho segue como antes.
  */
 const ordens = require('./ordens.js');
@@ -21,8 +24,9 @@ const marcha = require('./marcha.js');
 const glob = require('./glob.js');
 const { ehObjeto } = require('./texto.js');
 const { ehNomeDeTeste } = require('./vermelho-antes.js');
+const { PROJETO_PT, PROJETO_EN } = require('./radar-oferta.js');
 
-const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste'];
+const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar'];
 const TETO_DO_PEDIDO = 20000;
 const TETO_DO_ALVO = 200;
 
@@ -88,6 +92,68 @@ const ESCREVER_TESTES = new RegExp(
   '(?: +(?:o|os|um|uma|uns|umas|mais|novos?|alguns|the|a|an|some|more|new|unit|integration|e2e))*' +
   ' +(?:testes?|tests?)\\b');
 
+// D1013: o pedido amplo. O alvo e o projeto (os nomes do radar-oferta.js), nunca o nome de arquivo ("app.js": o ponto,
+// a barra ou o hifen seguido de letra). Conta o verbo de revisar, melhorar ou comecar que nenhuma negacao precede
+// (ate 3 palavras antes, sem cruzar virgula: "nao revise o arquivo, revise o projeto inteiro" entra). O substantivo
+// ("revisao", "analise") conta como verbo: "faca uma revisao geral" e pedido. Depois de artigo ou pronome, ele so
+// conta com quem pede antes dele na oracao, ou com "por favor" na frase: "a revisao completa do projeto demorou demais"
+// e queixa, nao pedido.
+const ALVO = '\\b(?:' + PROJETO_PT + '|' + PROJETO_EN + '|aplicacao|codigo|repositorio|repo)\\b(?![./\\\\-]\\w)';
+const ALVO_NA_FRASE = new RegExp(ALVO);
+const VERBO_AMPLO = new RegExp('\\b(?:revis\\w*|melhor(?:e|em|ar|ando|a|amos|emos)|aprimor\\w*|evolu\\w*|analis\\w*|' +
+  'audit\\w*|otimiz\\w*|refator\\w*|elev(?:e|em|ar|ando|a)|refa(?:ca|cam|zer|z)|comec\\w*|inici\\w*|' +
+  'cri(?:e|em|ar|ando)|constru(?:a|am|ir|indo)|review\\w*|improv\\w*|optimi[sz]\\w*|refactor\\w*|elevat\\w*|' +
+  'overhaul\\w*|rethink\\w*|redesign\\w*|rebuild\\w*|start(?:ing)?|build(?:ing)?|creat(?:e|ing))\\b', 'g');
+// start, build e create tambem sao nomes: depois de artigo ou preposicao nao sao pedido ("slow on startup",
+// "the build of the project").
+const VERBO_QUE_E_NOME = /^(?:start|build|creat)/;
+const NOME_ANTES_EN = /\b(?:the|an|on|of|in|at|its|this|that|my|our|your|every|each)\s+$/;
+const DETERMINANTE_ANTES = /\b(?:a|o|as|os|um|uma|the|an|this|that|its|our|my|your|est[ea]|ess[ea]|nosso|nossa|seu|sua|meu|minha)(?: +[^ ,;:]+)? +$/;
+const INFINITIVO = /(?:ar|er|ir)$/;
+const PEDE_ANTES = new RegExp('\\b(?:quero|queria|preciso|precisamos|gostaria|fac(?:a|am)|fazer|faz +(?:uma|um|a|o)|' +
+  'rod(?:e|ar)|vamos|bora|comece|inicie|me +(?:de|da|faz|faca)|pode|poderia|please|do +(?:a|an|the)|run|want|need|let\'?s|lets|' +
+  'give +me|can +you|could +you|would +you)\\b');
+const POR_FAVOR = /\b(?:por +favor|please)\b/;
+// O relato do que ja foi feito nao e pedido ("a revisao completa ja foi feita", "we already reviewed").
+const JA_FEITO = /\b(?:ja +(?:foi|foram|fiz|fizemos|fez|fizeram|\w+(?:ei|amos|emos|imos|ou|eu|iu))|foi +(?:feit|conclui|terminad|realizad)[oa]|(?:was|were|has +been|have +been) +(?:done|completed|finished|made|run)|already +\w+ed|already +(?:did|done|ran|made))\b/;
+// Em plan mode: o verbo no imperativo ou no infinitivo, ate 2 palavras de ligacao, e o projeto ("revise o projeto",
+// "analise nosso sistema", "review the project").
+const PEDIDO_CURTO = new RegExp('\\b(?:revis(?:e|em|ar|a)|melhor(?:e|em|ar|a)|aprimor(?:e|em|ar|a)|evolu(?:a|am|ir)|' +
+  'analis(?:e|em|ar|a)|audit(?:e|em|ar|a)?|refator(?:e|em|ar|a)|otimiz(?:e|em|ar|a)|review|improve|analy[sz]e|refactor|' +
+  'optimi[sz]e|rethink|overhaul)(?: +(?:o|a|os|as|este|esta|esse|essa|nosso|nossa|meu|minha|todo|toda|the|this|our|my|' +
+  'whole|entire)){0,2} +' + ALVO, 'g');
+// A negacao ate 3 palavras antes do verbo, lida no fim do trecho que o precede (o trecho tem teto: sem o quadrado).
+const NEGA_ANTES = /\b(?:nao|n|nunca|sem|nem|jamais|never|without|don[^\w\s]?t|dont|do not|no need to)(?: +[^ ,;:]+){0,3} +$/;
+// O verbo de circunstancia nao e pedido ("o app inteiro trava ao iniciar", "when building the whole app").
+const CIRCUNSTANCIA_ANTES = /\b(?:ao|antes de|depois de|apos|quando|enquanto|when|after|before|while)\s+$/;
+const TRECHO_DA_NEGACAO = 80;
+const TODO_O_PROJETO = new RegExp([
+  ALVO + ' +(?:inteir[oa]|tod[oa]|complet[oa])\\b',
+  '\\btod[oa] +(?:[oa] +)?(?:(?:nosso|nossa|meu|minha|este|esta|esse|essa) +)?' + ALVO,
+  '\\btodas? +(?:[oa]s +)?(?:funcoes|funcionalidades|partes|telas|areas|pecas|features|modulos)\\b',
+  '\\btudo +(?:o +)?que +(?:ele|ela|[oa] +\\w+|est[ea] +\\w+|ess[ea] +\\w+) +(?:se +propoe|promete|faz|oferece)\\b',
+  '\\b(?:whole|entire) +' + ALVO,
+  '\\b(?:all|every) +(?:of +)?(?:the +|its +|our +)?(?:features|functions|parts|screens|modules)\\b',
+  '\\beverything +(?:that +)?(?:it|the +\\w+|this +\\w+|our +\\w+) +(?:does|offers|promises|sets +out +to +do|is +meant +to +do)\\b'
+].join('|'));
+// "revisao completa" sim; "revisao completa deste arquivo" ou "do plano", nao.
+const ESTREITO_PT = '(?:arquivo|funcao|pr|commit|diff|tela|pagina|teste|resposta|texto|componente|metodo|classe|modulo|' +
+  'trecho|linha|plano|documento|script|prompt)';
+const ESTREITO_EN = '(?:file|function|pr|commit|diff|screen|page|test|answer|response|text|component|method|class|module|' +
+  'snippet|line|plan|document|script|prompt)';
+const REVISAO_COMPLETA = new RegExp(
+  '\\b(?:revisao|analise|auditoria|reformulacao) +(?:complet[oa]|geral|total|profunda|ampla)\\b' +
+  '(?! +(?:d[oa]s?|dest[ea]s?|dess[ea]s?|de|nest[ea]|ness[ea]|n[oa]s?|em) +(?:(?:meu|minha|seu|sua|nosso|nossa) +)?' +
+  ESTREITO_PT + '\\b)' +
+  '|\\b(?:full|complete|thorough|comprehensive|deep) +(?:review|audit|overhaul|analysis)\\b' +
+  '(?! +(?:of|on|for) +(?:(?:this|that|the|my|your|a) +)?' + ESTREITO_EN + '\\b)');
+// "10x" e o "padrao AAA" so contam com o projeto na frase ("melhore sua resposta 10x", nao)
+const MULT = new RegExp('\\b(?:10 *x|10 +vezes|dez +vezes|ten *x|ten +times|padrao +(?:aaa|premium|maximo)|' +
+  'nivel +(?:aaa|maximo)|(?:aaa|premium|top[- ]tier) +(?:standard|level|quality)|world[- ]class|' +
+  'melhor +(?:possivel|que +existe)|best +(?:possible|in +class))\\b');
+// A frase do pedido amplo; o ponto seguido de letra ou barra ("app.js", "docs/a.md") nao corta a frase.
+const FRASE_SEM_ARQUIVO = /(?:[^.?!\n]|\.(?=[\w/\\]))+[.?!\n]*/g;
+
 // Tela: a marcacao que o projeto desenha, e o estilo (design.ehArquivoDeEstilo, com os caminhosDeEstilo do projeto).
 const MARCACAO = /\.(?:html?|jsx|tsx|vue|svelte|astro)$/i;
 // Plano: um .md numa pasta plans/planos, ou com plan/plano no nome inteiro ou entre separadores (PLAN.md,
@@ -108,8 +174,44 @@ function ehDiagnostico(f) {
   return (porQue && SUJEITO.test(f) && FALHA.test(f)) || O_QUE_HOUVE.test(f);
 }
 
-/** Os tipos que a mensagem do dono pede: diagnosticar, bug, teste, depois plano. Nao texto = []. */
-function doPedido(prompt) {
+// Ha na frase um verbo de `re` (global) que nenhuma negacao nem circunstancia precede.
+function verboLivre(f, re) {
+  re.lastIndex = 0;
+  let m;
+  while ((m = re.exec(f)) !== null) {
+    const antes = f.slice(Math.max(0, m.index - TRECHO_DA_NEGACAO), m.index);
+    if (VERBO_QUE_E_NOME.test(m[0]) && NOME_ANTES_EN.test(antes)) continue;
+    // o substantivo depois de artigo so e pedido com quem pede antes dele, na mesma oracao
+    if (!INFINITIVO.test(m[0]) && DETERMINANTE_ANTES.test(antes) && !POR_FAVOR.test(f) &&
+      !PEDE_ANTES.test(antes.split(/[,;:]/).pop())) continue;
+    if (!NEGA_ANTES.test(antes) && !CIRCUNSTANCIA_ANTES.test(antes)) return true;
+  }
+  return false;
+}
+
+// D1013: a frase pede revisar ou elevar o projeto inteiro; em plan mode, basta o verbo com o projeto.
+function ehAmplo(f, emPlano) {
+  // sai so a oracao do relato: "revise o projeto inteiro, ja tentei de tudo" ainda e pedido. Sem pontuacao, o
+  // relato que vem depois de uma conjuncao ("... inteiro que ja tentei arrumar") sai dali em diante; sem
+  // conjuncao antes dele, a oracao toda e relato ("a revisao completa ja foi feita").
+  f = f.split(/[,;:]/).map(function (o) {
+    const m = JA_FEITO.exec(o);
+    if (!m) return o;
+    const antes = o.slice(0, m.index);
+    const conj = /\b(?:que|mas|porque|pois|but|because|since|though|as)\b(?!.*\b(?:que|mas|porque|pois|but|because|since|though|as)\b)/.exec(antes);
+    return conj ? antes.slice(0, conj.index) : '';
+  }).join(',');
+  if (TODO_O_PROJETO.test(f) || REVISAO_COMPLETA.test(f) || (MULT.test(f) && ALVO_NA_FRASE.test(f))) {
+    if (verboLivre(f, VERBO_AMPLO)) return true;
+  }
+  return emPlano && verboLivre(f, PEDIDO_CURTO);
+}
+
+/**
+ * Os tipos que a mensagem do dono pede: diagnosticar, bug, teste, plano, depois elevar. `opcoes.modo` e o
+ * permission_mode do gancho: 'plan' baixa a barra do elevar. Nao texto = [].
+ */
+function doPedido(prompt, opcoes) {
   if (typeof prompt !== 'string') return [];
   const t = semAcento(prompt.slice(0, TETO_DO_PEDIDO));
   const tipos = [];
@@ -123,6 +225,8 @@ function doPedido(prompt) {
     frases.some(function (f, i) { return !diag[i] && DEFEITO.test(f); })) tipos.push('bug');
   if (ESCREVER_TESTES.test(t)) tipos.push('teste');
   if (SIGA_O_PLANO.some(function (re) { return re.test(t); })) tipos.push('plano');
+  const emPlano = ehObjeto(opcoes) && opcoes.modo === 'plan';
+  if ((t.match(FRASE_SEM_ARQUIVO) || []).some(function (f) { return ehAmplo(f, emPlano); })) tipos.push('elevar');
   return tipos;
 }
 
@@ -232,6 +336,11 @@ function textoDa(tipo, contexto) {
       ? '.agents/skills/sworn-playbook/references/04-verificacao.md no projeto, ou ' +
         ordens.naPastaDoSworn('skills/playbook/references/04-verificacao.md') + '.'
       : 'references/04-verificacao.md, na skill playbook do sworn.');
+  }
+  if (tipo === 'elevar') {
+    return 'sworn: o pedido e revisar ou elevar o projeto inteiro. Antes de editar, ' + carregue('elevate') + ': o ' +
+      'mandato, as promessas do projeto, a referencia de topo, os eixos medidos com a guarda de custo, os caminhos ' +
+      'divergentes e as ate 5 surpresas que o dono aprova.';
   }
   return 'sworn: ' + (alvo || 'a tarefa') + ' esta na marcha AAA do projeto. No inicio de cada turno desta tarefa, ' +
     carregue('effort-high') + '.';

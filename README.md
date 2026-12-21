@@ -8,7 +8,7 @@
 <p align="center">
   <strong>Your coding agent says "done". sworn makes it show the proof.</strong><br>
   A Claude Code plugin with eight numbered gates, ten more gates outside that count (each one a script that
-  blocks or hands back the agent's action), and twelve commands.
+  blocks or hands back the agent's action), and thirteen commands.
   Each gate runs in a hook: a fixed point in the session where Claude Code calls a script.
   The script is deterministic, with no model in the loop.
 </p>
@@ -264,6 +264,7 @@ button, and INP (the time from a click to the screen's response).
 | `/sworn:diagnose` | When a session went wrong, reads its transcripts with one analyst per dimension and reports only the findings whose transcript line a script confirms. |
 | `/sworn:reference` | Studies 2-3 leading products of the same kind and writes a sourced reference sheet. |
 | `/sworn:radar` | Finds similar public projects and says what is worth bringing over, with effort, value and license. |
+| `/sworn:elevate` | The full review of the whole project, measured: each promise becomes a number with cost guards, three different paths per key axis, up to 5 surprises you approve, and an honest scoreboard at the end. Also the first step of a new project. |
 <!-- /pagina:comandos -->
 
 Also installed: `playbook`, the execution manual the agent loads at the start of a task (not a command); `design`,
@@ -271,8 +272,7 @@ the checklist for building a screen (every state, motion that earns its place, w
 the start of each turn of the task, to set how hard the main conversation thinks in that turn (only the
 effort: the model changes only when you type `/model`); the `/sworn:parallel` workflow, which runs 3 or more independent tasks at once with a cap on
 agents, the cheapest model that solves and an isolated copy for whoever edits; and three agents:
-`inspector` and `refuter` for the blind review (the `refuter` checks a P0/P1 against the live code
-before it can be refuted), `reader` for light reading in parallel.
+`inspector` and `refuter` for the blind review (the `refuter` checks a P0/P1 against the live code before it can be refuted), `reader` for light reading in parallel.
 
 ## Caught in real use
 

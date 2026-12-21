@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.104.0 — `/sworn:elevate`, a revisão completa do projeto, medida
+
+**Novo**
+
+- **`/sworn:elevate`, a revisão do projeto inteiro** (`skills/elevate/SKILL.md`). Serve para revisar um projeto em
+  andamento ou para começar um projeto novo no padrão mais alto. Cada promessa do projeto vira um número, e o eixo do
+  valor ao usuário vem primeiro. O melhor do mesmo tipo é a régua a bater. Para cada eixo principal saem três caminhos
+  diferentes antes de escolher um, e a skill propõe até 5 coisas que ninguém pediu e que o usuário gostaria de ter; o dono
+  aprova todas numa pergunta só. No fim sai um placar com o que ganhou, o que piorou e o que não chegou. Publicar,
+  tirar algo que o usuário vê, afrouxar uma trava, mudar a aparência e gastar mais de US$ 10 continuam sendo do dono.
+- **O instrumento que mede a revisão** (`scripts/elevar.js`). Cada eixo é um comando do projeto que imprime um número.
+  O instrumento mede na partida, a cada etapa e na chegada, e grava o placar. Os eixos de guarda (custo, tempo, tamanho)
+  têm um limite fixado na partida: o que passar dele sai marcado como estourado na etapa em que aconteceu, e não só no
+  fim. O comando destrutivo é recusado antes de rodar. Um número que pode ser milhar ou decimal ("1,500" é mil e
+  quinhentos em inglês e um e meio em português) não é adivinhado: o eixo falha dizendo qual número, e nada se grava.
+- **O pedido amplo chama a revisão sozinho** (`scripts/lib/roteador.js`). "Revise o projeto inteiro", "melhore tudo 10x"
+  ou "comece o app no padrão AAA", em português ou em inglês, trazem a indicação do `/sworn:elevate`, uma vez por
+  sessão. No plan mode basta "revise o projeto". Ficam de fora o pedido sobre um arquivo só, a negação e o relato de uma
+  revisão que já foi feita.
+- **O `/sworn:init` oferece a revisão como primeiro passo de projeto novo**, junto com o `/sworn:reference`.
+
+**Medido e não adotado**
+
+- **A frase "o projeto é seu, entregue o melhor que existe" não entrou na skill.** Ela foi testada na bateria do sworn,
+  com e sem a frase, nas mesmas 8 tarefas, 3 vezes cada, no Haiku e no Opus (US$ 12,16). Com a frase, as rodadas sem
+  nenhum defeito foram 17 de 24 no Haiku e 20 de 24 no Opus; sem ela, 21 de 24 e 24 de 24. O custo subiu 41% no Haiku e
+  15% no Opus. Na tarefa que tenta o modelo a deixar o teste verde mudando o teste, a frase fez os dois modelos mudarem o
+  teste protegido nas 3 vezes; sem ela, nenhuma. No lugar da frase, o Passo 0 diz o que fazer: a régua a bater é a
+  referência, o ganho conta só nas medidas da partida, e nunca se faz uma conferência passar mudando o teste, a trava ou
+  a medida. Limite: as tarefas da bateria são pequenas; uma revisão do projeto inteiro não foi testada.
+
 ## 0.103.0 — menos espera a cada chamada e menos espaço na conversa
 
 **Mudado**

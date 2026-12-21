@@ -103,4 +103,4 @@ const INSTRUCAO_DA_OFERTA = [
   'do projeto (relato de bug, pergunta de codigo, commit), ignore este aviso.'
 ].join('\n');
 
-module.exports = { CHAVE, parecePedidoDeMelhoria, ligada, INSTRUCAO_DA_OFERTA };
+module.exports = { CHAVE, parecePedidoDeMelhoria, ligada, INSTRUCAO_DA_OFERTA, PROJETO_PT, PROJETO_EN };

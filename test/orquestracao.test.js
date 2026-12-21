@@ -161,6 +161,18 @@ test('ligacao L7: o init fecha mostrando os proximos comandos', () => {
   }
 });
 
+// D1013: o /sworn:elevate entra pelo manual e pelo fecho do init, e chama cada peca no momento dela.
+test('ligacao D1013: o manual e o init chamam o /sworn:elevate, e ele chama as pecas no momento delas', () => {
+  const manual = ler('skills/playbook/SKILL.md');
+  assert.ok(secao(manual, '3.').includes('/sworn:elevate'), 'o manual, na lista de cada peca');
+  assert.ok(secao(manual, '5.').includes('/sworn:elevate'), 'a excecao ao "AAA nunca aumenta o pedido"');
+  assert.ok(secao(ler('skills/init/SKILL.md'), 'Step 8').includes('/sworn:elevate'), 'o fecho do init');
+  const s = ler('skills/elevate/SKILL.md');
+  for (const c of ['/sworn:reference', '/sworn:radar', '/sworn:review-plan', '/sworn:parallel', '/sworn:review',
+    '/sworn:learn', 'sworn:effort-high', 'scripts/elevar.js" --gravar partida', 'scripts/elevar.js" --gravar etapa',
+    'scripts/elevar.js" --gravar chegada', 'scripts/elevar.js" --placar']) assert.ok(s.includes(c), c);
+});
+
 test('ligacao L11: o handoff leva os estudos em andamento (radar e referencia)', () => {
   const s = ler('skills/handoff/SKILL.md');
   assert.ok(s.includes('.claude/sworn/radar/'), 'a ficha do radar');

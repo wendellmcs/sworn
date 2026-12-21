@@ -190,21 +190,22 @@ function motivoSemManual(alvo) {
  * "Dada" conta uma vez por pendencia (`s.ordensPendentes`, campo da sessao): o commit negado de novo e a mesma ordem.
  * Recusa so tem sinal no commit (a marca sem-revisao); nas outras, a auditoria mostra "-".
  */
-// G4a (D928): as 7 ultimas sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
-// o defeito, e G4i, o teste).
+// G4a (D928): as 8 ultimas sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
+// o defeito, G4i, o teste, e D1013, o pedido de revisar ou elevar o projeto inteiro).
 const TIPOS_DE_ORDEM = ['aprender', 'auditar', 'calibrar', 'init', 'revisar', 'manual',
-  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste'];
+  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar'];
 // A skill que cumpre cada ordem: o tipo fica em portugues (e a chave guardada no contadores.json), a skill e o
 // comando. O manual e qualquer skill com "padrao" no nome (a do projeto) ou o playbook do plugin. A tela pede a design
 // (G4c), o roteiro de construir a tela; o manual cumpre so a ordem do manual.
 const SKILL_DA_ORDEM = { aprender: 'learn', auditar: 'audit', calibrar: 'calibrate', init: 'init', revisar: 'review',
-  tela: 'design', plano: 'review-plan', etapa: 'drift', diagnosticar: 'diagnose', aaa: 'effort-high' };
+  tela: 'design', plano: 'review-plan', etapa: 'drift', diagnosticar: 'diagnose', aaa: 'effort-high',
+  elevar: 'elevate' };
 const MANUAL = /padrao|^(sworn:)?playbook$/i;
 const PLAYBOOK = /^(sworn:)?playbook$/i;
 const FASES = ['dada', 'cumprida', 'recusada'];
 const ROTULO = { revisar: 'revisar antes do commit', tela: 'design da tela', plano: 'revisar o plano',
   etapa: 'conferir a etapa com o plano', diagnosticar: 'diagnosticar a sessao', aaa: 'esforco alto',
-  bug: 'reproduzir o defeito', teste: 'teste vermelho primeiro' };
+  bug: 'reproduzir o defeito', teste: 'teste vermelho primeiro', elevar: 'revisao completa' };
 // G4h e G4i: as ordens que nenhuma skill cumpre: so o teste visto vermelho (recibo-da-prova.js), o defeito reproduzido
 // ou o teste novo falhando primeiro. Uma skill que as cumprisse as calaria cedo: o playbook entra no comeco da tarefa,
 // antes de qualquer teste.

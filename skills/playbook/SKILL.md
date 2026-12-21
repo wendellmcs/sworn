@@ -106,7 +106,8 @@ every task, and run what costs only with the owner's yes:
 - accumulated skills and rules → `/sworn:audit`; doubt whether the chat-switch threshold fits →
   `/sworn:calibrate`;
 - owner correction that holds for next times → `/sworn:learn`;
-- the owner asks why a session went wrong (it took too long, repeated work, ignored the plan) → `/sworn:diagnose`.
+- the owner asks why a session went wrong (it took too long, repeated work, ignored the plan) → `/sworn:diagnose`;
+- request to review or improve the whole project, or to start one at the highest standard → `/sworn:elevate`.
 
 ## 4. The AAA standard
 
@@ -199,7 +200,8 @@ Always declare how many agents ran per round. Cost is information, not detail.
 This is the section that keeps rigor from turning into damage. **It wins over any urge to "make it
 perfect".**
 
-- **AAA is the quality of what was asked, never the enlargement of the request.** The scope is the user's.
+- **AAA is the quality of what was asked, never the enlargement of the request.** The scope is the user's. The one
+  exception is `/sworn:elevate`: there the owner's broad request is the scope, and the surprises go in only with their yes.
 - **An out-of-scope finding is recorded, not fixed** — in `{{texto:ondeRegistrar}}`.
 - **No opportunistic refactoring.** Smallest safe diff. Preserve names, IDs, storage keys and
   load order.

@@ -3,7 +3,7 @@
 // sessao e por tipo, a linha com a peca do sworn; a skill local com "padrao" no nome nao toma o lugar da rota de tela;
 // e o uso de cada skill do sworn vira contador, que a auditoria mostra. G4c: a rota de tela carrega a skill design, e o
 // playbook (o manual) nao a cala mais. G4h (pedido 263): a rota de defeito; G4i: a rota de teste, cada uma cumprida pelo
-// teste visto vermelho.
+// teste visto vermelho. D1013: a rota elevar, do pedido amplo (o projeto inteiro), cumprida pelo sworn:elevate.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -16,10 +16,10 @@ const RAIZ = path.join(__dirname, '..');
 const ASCII = /^[\x0a\x20-\x7e]*$/;
 
 test('roteador: os tipos e a skill de cada um', () => {
-  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste']);
+  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar']);
   for (const tipo of roteador.TIPOS) assert.ok(ordens.TIPOS_DE_ORDEM.indexOf(tipo) !== -1, tipo + ' nao e ordem');
   assert.deepStrictEqual(roteador.TIPOS.map(function (t) { return ordens.SKILL_DA_ORDEM[t]; }),
-    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined]);
+    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined, 'elevate']);
   // cada skill nomeada existe no plugin; a rota sem skill (a de defeito e a de teste) e cumprida pelo teste visto vermelho
   for (const tipo of roteador.TIPOS) {
     if (!ordens.SKILL_DA_ORDEM[tipo]) {
@@ -405,8 +405,10 @@ test('roteador G4b: a skill do sworn que ja entrou cala a rota dela; a local com
   assert.strictEqual(p.contadores.ordem_tela_cumprida, 1);
   assert.deepStrictEqual(ordens.marcarCumprida({ ordensPendentes: ['manual', 'tela'] }, 'sworn:playbook'), ['tela']);
   // a skill de cada rota cumpre a ordem dela
-  const q = { ordensPendentes: ['plano', 'etapa', 'diagnosticar', 'aaa'] };
-  for (const nome of ['sworn:review-plan', 'sworn:drift', 'sworn:diagnose', 'sworn:effort-high']) ordens.marcarCumprida(q, nome);
+  const q = { ordensPendentes: ['plano', 'etapa', 'diagnosticar', 'aaa', 'elevar'] };
+  for (const nome of ['sworn:review-plan', 'sworn:drift', 'sworn:diagnose', 'sworn:effort-high', 'sworn:elevate']) {
+    ordens.marcarCumprida(q, nome);
+  }
   assert.deepStrictEqual(q.ordensPendentes, []);
   // nome torto devolve a lista que ja havia
   assert.deepStrictEqual(roteador.jaEntrou({ rotasDadas: ['plano'] }, null), ['plano']);
@@ -687,7 +689,7 @@ test('roteador pela ponte: a linha manda ler o SKILL.md inteiro, e a rota AAA na
   const antes = process.env.SWORN_PONTE;
   try {
     process.env.SWORN_PONTE = '1';
-    for (const tipo of ['tela', 'plano', 'etapa', 'diagnosticar']) {
+    for (const tipo of ['tela', 'plano', 'etapa', 'diagnosticar', 'elevar']) {
       const nome = ordens.SKILL_DA_ORDEM[tipo];
       const t = roteador.dar({}, [tipo], { alvo: 'docs/PLAN.md' }).textos[0];
       assert.strictEqual(t.indexOf('ferramenta Skill'), -1, tipo + ': ' + t);
@@ -735,4 +737,104 @@ test('roteador item 10: a rota bug traz o git log -S, a captura da tela e o miti
   assert.ok(/git log -S/.test(t), t);
   assert.ok(/captura/.test(t), t);
   assert.ok(/mitigad/.test(t), t);
+});
+
+// D1013: o pedido amplo (revisar ou elevar o projeto inteiro, comecar no padrao maximo) traz a rota do /sworn:elevate.
+// Fora do plan mode, so o pedido amplo; em plan mode o dono ja sinalizou trabalho grande, e basta "revise o projeto".
+// O estreito (um arquivo, a resposta), o negado e a frase que so descreve o projeto ficam fora.
+test('roteador D1013: doPedido acha o pedido amplo, nao o estreito nem o negado', () => {
+  for (const frase of [
+    'Revise o projeto inteiro e melhore 10x',
+    'quero uma revisão completa do projeto, em todas as funções, desempenho e design',
+    'melhore tudo que o projeto se propõe',
+    'vamos começar este app já no padrão AAA',
+    'revise todas as funcionalidades e melhore',
+    'faça uma revisão geral',
+    'review the whole codebase and make it 10x better',
+    'improve everything the product does',
+    'do a full review of the project',
+    'melhore o sistema 10 vezes'
+  ]) {
+    assert.deepStrictEqual(roteador.doPedido(frase), ['elevar'], frase);
+  }
+  for (const frase of [
+    'revise este arquivo', 'melhore sua resposta', 'melhore sua resposta 10x', 'não revise o projeto inteiro agora',
+    "don't review the whole project", 'faça uma revisão completa deste arquivo', 'full review of this file',
+    'o projeto inteiro usa React', 'revise o projeto', 'o teste ficou 10x mais rapido', 'revisão completa do plano',
+    'never refactor the entire codebase', 'o app inteiro trava ao iniciar', 'when building the whole app it hangs'
+  ]) {
+    assert.deepStrictEqual(roteador.doPedido(frase), [], frase);
+  }
+  // o substantivo (startup, build, creation) nao e pedido, nem o relato do que ja foi feito
+  for (const frase of [
+    'the whole app is slow on startup', 'the build of the entire project takes 10 minutes',
+    'the creation of the whole app took a year', 'a revisao completa do projeto ja foi feita ontem',
+    'ja revisamos o projeto inteiro', 'we already reviewed the whole codebase',
+    'the full review of the project was done last week',
+    // o substantivo depois de artigo, sem quem peca, e queixa ou relato
+    'a revisao completa do projeto demorou demais', 'essa analise geral do projeto ficou ruim',
+    'the full review of the whole project took forever', 'o review do projeto inteiro ficou lento'
+  ]) {
+    assert.deepStrictEqual(roteador.doPedido(frase), [], frase);
+  }
+  assert.deepStrictEqual(roteador.doPedido('the whole app crashes on startup'), ['bug']);
+  // o "do" do portugues ("review do projeto") nao e o "do a" do ingles
+  assert.deepStrictEqual(roteador.doPedido('o review do projeto inteiro quebrou o build'), ['bug']);
+  for (const frase of ['start the whole project at the AAA standard', 'build the entire app at a world-class level',
+    'rebuild the whole project 10x better', 'revise o projeto inteiro, ja tentei de tudo',
+    'review the whole app; I already tried fixing it', 'revise o projeto inteiro que ja tentei arrumar',
+    'review the whole codebase because I already tried patching it',
+    // o substantivo com quem pede antes dele, ou com "por favor", e pedido
+    'uma revisao completa do projeto, por favor', 'I want a full review of the whole project',
+    'preciso de uma auditoria geral', 'Revisao completa do projeto']) {
+    assert.deepStrictEqual(roteador.doPedido(frase), ['elevar'], frase);
+  }
+  // a negacao de uma frase nao cala a outra, e o amplo vem depois das outras rotas
+  assert.deepStrictEqual(roteador.doPedido('Nao. Revise o projeto inteiro'), ['elevar']);
+  assert.deepStrictEqual(roteador.doPedido('o login quebrou; revise o projeto inteiro'), ['bug', 'elevar']);
+});
+
+test('roteador D1013: em plan mode a barra e mais baixa, so ali', () => {
+  for (const frase of ['revise o projeto', 'melhore o app', 'review the project', 'analise nosso sistema e melhore']) {
+    assert.deepStrictEqual(roteador.doPedido(frase, { modo: 'plan' }), ['elevar'], frase);
+    assert.deepStrictEqual(roteador.doPedido(frase, { modo: 'default' }), [], frase);
+    assert.deepStrictEqual(roteador.doPedido(frase), [], frase);
+  }
+  for (const frase of ['melhore sua resposta', 'revise este arquivo', 'nao revise o projeto', 'o projeto usa React',
+    'revise o app.js', 'melhore o plugin.json', 'review the api/rotas.ts file']) {
+    assert.deepStrictEqual(roteador.doPedido(frase, { modo: 'plan' }), [], frase);
+  }
+  // opcoes tortas nao lancam
+  assert.deepStrictEqual(roteador.doPedido('revise o projeto', null), []);
+  assert.deepStrictEqual(roteador.doPedido('revise o projeto', 'plan'), []);
+});
+
+test('roteador D1013: a rota elevar carrega o sworn:elevate, sai uma vez, e a skill que entrou a cala', () => {
+  const s = {};
+  const r = roteador.dar(s, ['elevar'], {});
+  assert.deepStrictEqual(r.dadas, ['elevar']);
+  assert.ok(r.textos[0].indexOf('sworn:elevate') !== -1, r.textos[0]);
+  assert.ok(ASCII.test(r.textos[0]), r.textos[0]);
+  s.rotasDadas = r.dadas;
+  assert.deepStrictEqual(roteador.dar(s, ['elevar'], {}).textos, []);
+  assert.ok(roteador.jaEntrou({}, 'sworn:elevate').indexOf('elevar') !== -1);
+  assert.strictEqual(roteador.jaEntrou({}, 'sworn:review').indexOf('elevar'), -1);
+  assert.strictEqual(ordens.ROTULO.elevar, 'revisao completa');
+});
+
+test('rota D1013 no abrir-turno: o permission_mode plan baixa a barra; o subagente nao recebe', () => {
+  const dir = comum.temporaria('sworn-rota-elevar-');
+  try {
+    const turno = function (id, prompt, modo, extra) {
+      return processo(dir, 'abrir-turno.js', Object.assign({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit',
+        prompt: prompt, permission_mode: modo }, extra || {}));
+    };
+    assert.strictEqual(contexto(turno('e1', 'revise o projeto', 'default')).indexOf('sworn:elevate'), -1);
+    assert.ok(contexto(turno('e2', 'revise o projeto', 'plan')).indexOf('sworn:elevate') !== -1);
+    assert.deepStrictEqual(lerEstado(dir, 'e2').rotasDadas, ['elevar']);
+    assert.strictEqual(lerEstado(dir, 'e2').contadores.ordem_elevar_dada, 1);
+    assert.strictEqual(contexto(turno('e2', 'revise o projeto inteiro', 'plan')).indexOf('sworn:elevate'), -1);
+    assert.ok(contexto(turno('e3', 'revise o projeto inteiro e melhore 10x', 'default')).indexOf('sworn:elevate') !== -1);
+    assert.strictEqual(contexto(turno('e4', 'revise o projeto inteiro', 'plan', { agent_id: 'a1' })).indexOf('sworn:elevate'), -1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
