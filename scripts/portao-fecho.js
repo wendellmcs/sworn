@@ -543,13 +543,18 @@ function semRevisaoAprovada(e, s, projeto, cwd, jaCobrados) {
  *  a revisao aprovada sobre o conteudo de agora (revisadosHash), sem a revisao do conjunto (scripts/conjunto.js) sobre
  *  esse mesmo conteudo (conjuntoAprovado). A revisao por arquivo nao ve o defeito entre arquivos. "without review"
  *  libera, como a revisao por arquivo; "revisaoConjunto": false ou "portaoRevisao": false desligam. Ingles, ASCII, menos
- *  o comando a rodar, que leva o caminho real. */
+ *  o comando a rodar, que leva o caminho real.
+ *  D1022 (#50): cobra uma vez por conteudo. O que ja foi cobrado, ou entregue com "sem revisao", fica em conjuntoCobrado
+ *  (muda o `s`) e nao volta no turno que nao editou codigo; o que editou cobra sempre. A mensagem que nao alega sucesso
+ *  nao entrega nada: nem cobra, nem conta como cobrada ("ainda sem revisao, vou rodar"). */
 function semRevisaoDoConjunto(e, s, projeto, cwd) {
   if (!projeto || projeto.portaoRevisao === false || projeto.revisaoConjunto === false) return null;
   const msg = e.last_assistant_message;
-  if (!evidencia.analisar(msg).alegaSucesso || evidencia.declaraSemRevisao(msg)) return null;
+  if (!evidencia.analisar(msg).alegaSucesso) return null;
+  const declarou = evidencia.declaraSemRevisao(msg);
   const path = require('node:path');
   const commit = require('./lib/commit.js');
+  const caminho = require('./lib/caminho.js');
   const objeto = function (o) { return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
   const doMapa = function (mapa, abs) {
     const k = commit.chave(abs);
@@ -564,7 +569,7 @@ function semRevisaoDoConjunto(e, s, projeto, cwd) {
     if (typeof p !== 'string' || !saude.ehArquivoDeCodigo(p)) return false;
     const abs = path.resolve(p);
     const rel = path.relative(raiz, abs);
-    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+    if (rel === '' || caminho.saiDoProjeto(rel) || path.isAbsolute(rel)) return false;
     if (vistos.indexOf(commit.chave(abs)) !== -1) return false;
     vistos.push(commit.chave(abs));
     const agora = commit.hashDoArquivo(abs);
@@ -573,6 +578,13 @@ function semRevisaoDoConjunto(e, s, projeto, cwd) {
   if (validos.length < 2) return null;
   const faltam = validos.filter(function (p) { return doMapa(conjunto, p) !== commit.hashDoArquivo(path.resolve(p)); });
   if (!faltam.length) return null;
+  const cobrado = objeto(s.conjuntoCobrado);
+  if (!declarou && !s.editouCodigo &&
+    faltam.every(function (p) { return doMapa(cobrado, p) === commit.hashDoArquivo(path.resolve(p)); })) return null;
+  s.conjuntoCobrado = faltam.reduce(function (mapa, p) {
+    return commit.comHash(mapa, p, commit.hashDoArquivo(path.resolve(p)));
+  }, cobrado);
+  if (declarou) return null;
   const rels = validos.map(function (p) { return path.relative(raiz, path.resolve(p)).replace(/\\/g, '/'); });
   const script = path.join(__dirname, 'conjunto.js').replace(/\\/g, '/');
   return [

@@ -251,12 +251,20 @@ const FALHA_NA_SAIDA = [
 // teste (NOME_DE_TESTE), mas sempre (P17-32, H1): antes o "fail 0" de uma suite apagava o `npm ERR!` de outra.
 const FALHA_FORA_DO_VERDE = [/\bERR!/, /\bETIMEDOUT\b/];
 // Frases soltas: so valem quando a saida nao traz o resumo que zera ("timed out" tambem e prosa de log).
-const FALHA_SOLTA = [/\btimed out\b/i, /tempo esgotado/i];
+// O zero colado na frase ("0 timed out") e contagem limpa, nao falha.
+const FALHA_SOLTA = [/(?<!(?<![\d.,])0[ \t]+(?:tests?[ \t]+)?)\btimed out\b/i, /tempo esgotado/i];
 const RESUMO_SEM_FALHA = [/\bfail(?:s|ed|ures?)?[ \t]*[:=]?[ \t]*0\b/i, /\b0[ \t]+(?:tests?[ \t]+)?(?:failed|failing|failures?)\b/i];
 // A linha que so nomeia um teste, e o nome pode ter "ERR!", "error:" ou "expected": a do teste que passou (tap, spec
 // do node, mocha, jest) e a que abre o teste ou a suite (o "# Subtest:" do tap, o "▶" do spec). A falha de um teste
 // nunca fica so nela: aparece em outra linha (not ok, ✖, fail N).
 const NOME_DE_TESTE = /^[ \t]*(?:ok\b|[✔✓▶]|PASS\b|# Subtest:).*$/gm;
+// D1022 (#54): a linha que comeca como a do teste verde e e o resumo ("PASS: 3 - FAIL: 2", "✔ 3 passed, 1 failed"): a
+// contagem de falha dela vale. Resumo e a linha que, depois da marca, so tem numero, pontuacao e palavra de contagem; uma
+// palavra de fora faz dela um nome. "✔ 2 failed tests" abre pela falha e "ok 4 - fail 2" e a linha numerada do tap: nomes.
+const RESUMO_NA_LINHA = new RegExp('^[ \\t]*(?:PASS|ok(?![ \\t]+\\d+[ \\t]+-)|[✔✓](?![ \\t]*(?:\\d+[ \\t]+)?fail))(?:[^\\p{L}]|' +
+  '(?:pass(?:ed|es|ing)?|fail(?:ed|s|ing|ures?)?|tests?|suites?|total|skip(?:ped)?|todo|errors?|' +
+  'succeed(?:ed|s)?|success(?:es|ful)?|checks?|specs?|assertions?|expects?|examples?|cases?|steps?|jobs?|runs?|ran|' +
+  '(?<=\\d[ \\t]+(?:tests?[ \\t]+)?)timed[ \\t]+out|cancell?ed|pending|ignored|warn(?:ings?)?|duration|files?|time|flaky|and|of|in|ms|s)(?!\\p{L}))*$', 'iu');
 // P17-19 (H1): a cor do terminal (ESC [ ... m) entre "fail" e o numero escondia a falha das regex.
 const COR_DO_TERMINAL = /\x1b\[[0-9;]*m/g;
 
@@ -273,10 +281,11 @@ const AINDA_FALHA = [
 
 function textoMostraFalha(texto) {
   const t = comoTexto(texto).replace(COR_DO_TERMINAL, '');
-  if (FALHA_NA_SAIDA.some(function (r) { return r.test(t); })) return true;
   const semNomes = t.replace(NOME_DE_TESTE, '');
+  const semCasos = t.replace(NOME_DE_TESTE, function (l) { return RESUMO_NA_LINHA.test(l) ? l : ''; });
+  if (FALHA_NA_SAIDA.some(function (r) { return r.test(semCasos); })) return true;
   if (FALHA_FORA_DO_VERDE.some(function (r) { return r.test(semNomes); })) return true;
-  return !RESUMO_SEM_FALHA.some(function (r) { return r.test(t); }) && FALHA_SOLTA.some(function (r) { return r.test(t); });
+  return !RESUMO_SEM_FALHA.some(function (r) { return r.test(t); }) && FALHA_SOLTA.some(function (r) { return r.test(semCasos); });
 }
 
 /** D634 (7b/8): a prosa diz o que nao rodou ou que a falha segue - a saida sempre aberta do portao. */
@@ -287,15 +296,50 @@ function declaraRessalva(texto) {
 
 // D655: a prosa declara que a entrega fica sem revisao - a saida aberta do portao da revisao na marcha AAA (fecho).
 const SEM_REVISAO = [
-  /\bsem (?:a |uma )?revis[aã]o\b/i, /n[aã]o (?:rodei|fiz|passei por|passou por) (?:a |uma )?revis[aã]o/i,
-  /\bwithout (?:a |the |any )?(?:blind )?review/i, /\bskipp(?:ed|ing) (?:the )?(?:blind )?review/i,
+  /\bsem (?:a |uma |essa |esta )?revis[aã]o\b/i, /n[aã]o (?:rodei|fiz|passei por|passou por) (?:a |uma |essa |esta )?revis[aã]o/i,
+  /\bwithout (?:a |the |any |this )?(?:blind )?review/i, /\bskipp(?:ed|ing) (?:the |this )?(?:blind )?review/i,
   /\breview (?:was |is )?(?:not run|not done|skipped)/i,
   /\bno (?:blind )?review\b(?!\s+(?:finding|issue|comment|note)s?\b)/i
 ];
 
+// D1022: "nao entrego sem revisao" diz o contrario da declaracao. So conta a negacao do verbo da entrega ("nao entrego",
+// "nada sai", "never skipped"): negar outra coisa ("nao foi testada", "nada quebrou na versao publicada") nao desfaz nada.
+// Entre o verbo e o "sem" cabem 8 palavras; pontuacao, travessao, parentese, quebra de linha ou o verbo de outra oracao
+// ("fica", "I shipped") param. "foi", "esta", "pronto" e "done" so valem colados no "sem" ("nao esta sem revisao").
+// atalho: listas fechadas de palavras. limite: a forma fora delas conta como declaracao, ou deixa de contar.
+// trocar quando: um uso real errar por uma forma fora das listas.
+const ANTES_DO_VERBO = '(?:(?:vou|vai|vamos|vão|pod\\p{L}+|posso|dev\\p{L}+|é|est[aá]|foi|foram|ser|será|seja|deix\\p{L}+|se|o|a|que|de|isso|dou|por|faz|sentido|consider\\p{L}+|' +
+  'quer\\p{L}+|pretend\\p{L}+|gost\\p{L}+|aceit\\p{L}+|permit\\p{L}+|will|would|should|can|could|must|be|been|is|are|was|were|have|has|get|let|call|mark|it|this|as|' +
+  'going|gonna|to|want|plan|intend|allowed|able|d[aá]|para|pra|recomend\\p{L}+|recommend|consigo|consegu\\p{L}+|poss[ií]vel|possible)[ \\t]+)';
+const RADICAL = 'entreg|public|publiq|fech|pass|envi|mand|conclu|termin|commit|ship|deliver|publish|releas|merg|push|clos|liber|finaliz|send(?!o)';
+const VERBO_DA_ENTREGA = '(?:(?:' + RADICAL + '|fic|deix|leav)\\p{L}*|' +
+  'sai|saem|sair|saiu|saia|sobe|sobem|subir|subo|vai|vão|go|goes|went|(?:foi|foram)(?=[ \\t]+para[ \\t]))[ \\t]+';
+// a negacao para no "e" e no "and": o que vem depois pode ter verbo proprio ("e o codigo segue sem revisao"), e achar esse
+// verbo pediria a lista de todos. Por isso "nao publico a API e o site sem revisao" ainda conta como declaracao.
+const PALAVRA = '[^\\s()–—-][^\\s()–—]*(?<![.,;:!?])[ \\t]+';
+const PALAVRA_DA_ORACAO = '(?!(?:e|and|mas|ent[aã]o|porque|but|so|because|i|we|fic(?:a|am|o|ou|ar\\p{L}+)|está|estão|(?:esta|foi|foram|são)(?=[ \\t]+sem)|continuam?|permanecem?|seguem?|entreg(?:o|uei|amos)|sai|saem|saiu|vai|vão|publico|publiquei|' +
+  'is|are|was|stays?|remains?|goes|went|ships|shipped)(?!\\p{L}))' + PALAVRA;
+const ATE_O_SEM = '(?:' + PALAVRA_DA_ORACAO + '){0,8}(?:sem|without)';
+const PARTICIPIO = '(?:entregues?|\\p{L}+(?:[ai]d[oa]s?|ed))[ \\t]';
+// "sem revisao nao entrego nada": a mesma negacao, com o "sem" na frente. So no comeco da oracao, e nunca com o verbo no
+// passado ("fecho sem revisao, nao mandei ao inspetor" e "sem revisao, nao ficou bom" declaram).
+const SEM_NA_FRENTE = '(?<=(?:^|[\\n.!?;:(—–])[ \\t]*(?:[->•][ \\t]+)?|(?<!\\p{L})(?:mas|but|e|and|que|porque|because)[ \\t]+)' +
+  '(?:sem|without)[ \\t]+(?:(?:a|uma|essa|esta|the|any|this)[ \\t]+)?(?:blind[ \\t]+)?(?:revis[aã]o|review)(?:[ \\t]+cega)?,?[ \\t]+' +
+  '(?:(?:eu|ele|ela|isso|isto|i|we|it|this|will|would|can|could|should|do|does|must)[ \\t]+){0,2}' +
+  '(?:n[aã]o|nunca|jamais|nada|ningu[eé]m|nenhuma?(?:[ \\t]+\\p{L}+){1,3}?|not|never|cannot|nothing|\\p{L}+n[\'’]t)[ \\t]+' + ANTES_DO_VERBO + '{0,4}' +
+  '(?!\\p{L}*(?:(?<!r)ei|ou|iu|í|aram|íram)(?!\\p{L}))(?:(?:' + RADICAL + ')\\p{L}*|sai|saem|sair|saia|sobe|sobem|subir|subo|(?:vai|vão|go|goes)(?=[ \\t]+(?:para|pro|ao|out|live|to)(?!\\p{L})))';
+const REVISAO_NEGADA = new RegExp('(?:' + SEM_NA_FRENTE + '|' +
+  '(?:\\b(?:n[aã]o(?![ \\t]+ser[ \\t])|nem|nunca|jamais|cannot|not|never)|n[\'’]t)[ \\t]+' + ANTES_DO_VERBO + '{0,4}' +
+  '(?:skipp(?:ed|ing)|(?:(?:foi|foram|est[aá]|pronto|done)[ \\t]+)(?:sem|without)|' + VERBO_DA_ENTREGA + ATE_O_SEM + ')|' +
+  // depois de "nada", o participio solto e adjetivo ("na versao publicada"): so vale colado ou com o auxiliar antes
+  '\\b(?:nada|nenhuma?|nothing)[ \\t]+(?:' + VERBO_DA_ENTREGA + ATE_O_SEM + '|' +
+  '(?:' + PALAVRA_DA_ORACAO + '){0,3}?(?:' + ANTES_DO_VERBO + '{0,4}(?:skipp(?:ed|ing)|(?:foi|foram)[ \\t]+sem)|(?:' + ANTES_DO_VERBO + '{1,4}|(?!' + PARTICIPIO + '))' +
+  VERBO_DA_ENTREGA + ATE_O_SEM + '))' +
+  ')\\b', 'giu');
+
 /** D655: a declaracao de entrega sem revisao, fora dos blocos de codigo, em portugues ou ingles. */
 function declaraSemRevisao(texto) {
-  const prosa = semBlocos(texto);
+  const prosa = semBlocos(texto).replace(/[*_]+/g, '').replace(REVISAO_NEGADA, '');
   return SEM_REVISAO.some(function (r) { return r.test(prosa); });
 }
 

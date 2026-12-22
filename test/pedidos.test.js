@@ -248,10 +248,10 @@ test('item 10: o retomar.js exporta o limpar e o mascarar que a lista reusa', ()
   assert.strictEqual(typeof retomar.mascarar, 'function');
 });
 
-function abrir(dir, sessoes, id, prompt) {
+function abrir(dir, sessoes, id, prompt, extra) {
   const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
     cwd: dir, encoding: 'utf8',
-    input: JSON.stringify({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt }),
+    input: JSON.stringify(Object.assign({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt }, extra)),
     env: Object.assign({}, process.env, { SWORN_TMP: sessoes })
   });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -491,4 +491,34 @@ test('D1006: a lista gravada com CRLF (um editor do Windows) le e marca como a d
     assert.strictEqual(lista(t.dir, 'f'), '# Pedidos do dono - f\r\n\r\n1. 2026-10-25 13:05 - um [recusado: D999]\r\n' +
       '2. 2026-10-25 13:05 - dois [recusado: D999]\r\n3. 2026-10-25 13:05 - tres\r\n');
   } finally { t.fim(); }
+});
+
+test('D1022 (#52): o prompt de subagente nao vira pedido do dono nem recebe aviso; a foto do turno segue', () => {
+  const t = pasta(true);
+  const sessoes = path.join(t.dir, 'sessoes');
+  const antes = process.env.SWORN_TMP;
+  try {
+    process.env.SWORN_TMP = sessoes;
+    const estado = require('../scripts/lib/estado.js');
+    // um texto por detector: a correcao, a oferta do radar, a pergunta sobre a conversa e a rota da skill
+    const textos = ['eu ja te disse isso, voce errou de novo', 'suggest improvements', 'o contexto esta cheio?', 'siga o plano'];
+    textos.forEach(function (texto, n) {
+      assert.ok(abrir(t.dir, sessoes, 'dono' + n, texto), 'o mesmo texto do dono recebe o aviso: ' + texto);
+      [{ subagente: true }, { agent_id: 'a1' }].forEach(function (marca, i) {
+        // a espera em 0 deixaria o aviso sair; a de 3 desceria se a mensagem contasse como do dono
+        [0, 3].forEach(function (espera) {
+          const id = 'filha' + n + i + espera;
+          estado.gravar(id, { trabalhoReal: true, esperaAprender: espera });
+          assert.strictEqual(abrir(t.dir, sessoes, id, texto, marca), null, texto + ' ' + JSON.stringify(marca));
+          const s = estado.ler(id);
+          assert.ok('aberturaDoTurno' in s && !('trabalhoReal' in s), 'o turno abre mesmo assim: ' + JSON.stringify(s));
+          assert.strictEqual(s.esperaAprender, espera, 'a espera entre sugestoes conta so mensagens do dono');
+        });
+      });
+    });
+    assert.strictEqual(lista(t.dir, 'sem-frente').match(/^\d+\. /gm).length, textos.length, 'so os do dono na lista');
+  } finally {
+    if (antes === undefined) delete process.env.SWORN_TMP; else process.env.SWORN_TMP = antes;
+    t.fim();
+  }
 });

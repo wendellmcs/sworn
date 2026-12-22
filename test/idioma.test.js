@@ -157,11 +157,15 @@ test('H16: o bloco que o Claude Code injeta na mensagem (Claude in Chrome, lembr
 test('R3d: pelo gancho de entrada, a linha do idioma chega ao modelo; no mesmo idioma, nada', () => {
   const dir = pasta('idioma-gancho');
   const tmp = pasta('idioma-gancho-tmp');
-  const chamar = (prompt, f) => rodar('scripts/abrir-turno.js', [], { cwd: dir, env: { SWORN_TMP: tmp },
-    entrada: { session_id: 'i1', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt, transcript_path: f } });
+  const chamar = (prompt, f, extra) => rodar('scripts/abrir-turno.js', [], { cwd: dir, env: { SWORN_TMP: tmp },
+    entrada: Object.assign({ session_id: 'i1', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt, transcript_path: f }, extra) });
   const r = chamar(PT, transcricao(dir, 'en', [resposta(EN)]));
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(JSON.parse(r.stdout).hookSpecificOutput.additionalContext, /sworn - idioma: o dono escreve em portugues/);
+  // D1022 (#52): o prompt do subagente nao e o dono escrevendo
+  const filha = chamar(PT, transcricao(dir, 'en', [resposta(EN)]), { subagente: true });
+  assert.strictEqual(filha.status, 0, filha.stderr);
+  assert.strictEqual(filha.stdout.trim(), '');
   const igual = chamar(PT, transcricao(dir, 'pt', [resposta(PT)]));
   assert.strictEqual(igual.status, 0, igual.stderr);
   assert.ok(!/sworn - idioma/.test(igual.stdout), igual.stdout);

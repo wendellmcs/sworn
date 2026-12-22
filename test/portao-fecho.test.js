@@ -2019,6 +2019,11 @@ test('D655 T1: controles - sem alegacao, texto, arquivo que nao existe, chave de
       assert.strictEqual(r.status, 0, id + ': ' + r.stderr);
       assert.strictEqual(r.json, null, id + ': nao devia barrar: ' + r.stdout);
     }
+    // D1022: a frase que recusa entregar sem revisao nao e a declaracao, e o portao segue barrando
+    const dir = projetoCom(tmp, 'c-nega', SO_AAA);
+    mudar(tmp, 'c-nega', dir, path.join('src', 'a.js'));
+    const nega = fecho(tmp, 'c-nega', dir, ENTREGA + '\n\nNão entrego sem revisão.');
+    assert.ok(nega.json && /portaoRevisao/.test(nega.json.reason), 'tinha de barrar: ' + nega.stdout);
   });
 });
 
@@ -2059,10 +2064,98 @@ test('D655 T1: declaraSemRevisao - a declaracao de entrega sem revisao, nos dois
   const ev = require('../scripts/lib/evidencia.js');
   const sim = ['Fica sem revisao porque e rascunho.', 'Entrego sem a revisão cega.', 'Nao rodei a revisao.',
     'Não fiz a revisão: faltou tempo.', 'Shipping this without review.', 'I skipped the review on purpose.',
-    'The blind review was not run.', 'No review this time: it is a draft.'];
+    'The blind review was not run.', 'No review this time: it is a draft.',
+    // D1022 (#50): o motivo do conjunto fala de "esta" revisao, e a resposta tambem
+    'Entrego sem essa revisao.', 'Fica sem esta revis\u00e3o.', 'Shipping without this review.', 'I skipped this review.',
+    'Nao rodei essa revisao.', 'N\u00e3o fiz esta revis\u00e3o.',
+    // a negacao de outra oracao nao desfaz a declaracao
+    'Nao rodou e fica sem revisao.', 'Nao deu tempo, entrego sem revisao.', 'Nao deu tempo\nsem revisao',
+    'Nao mexi no teste\nFica sem revisao.', 'It did not run and ships without review.',
+    // a negacao que nao e do verbo da entrega tambem nao desfaz
+    'Não revisei — entrego sem revisão.', 'Não há inspetor aqui (entrego sem revisão).',
+    'A mudança não testada fica sem revisão.', 'Since it is not critical I shipped without review.',
+    'A mudança não publicada fica sem revisão.', 'Como não está no escopo vai sem revisão.',
+    'Não entreguei o teste - fica sem revisão.', 'It is not published yet and I shipped it without review.',
+    'Não publiquei o slide—entrego sem revisão.', 'Nenhum teste rodou, fica sem revisão.',
+    'Não passou por revisão.', 'The review was not done.', 'Não entrego hoje\nO rascunho está sem revisão.',
+    'Nada mudou no código e fica sem revisão.', 'Entrego **sem** revisão.', 'Não está pronto: sai sem revisão.',
+    'Não está no conjunto (rascunho sem revisão).', 'Não está no conjunto - rascunho sem revisão.',
+    'Não publico hoje e o rascunho está sem revisão.', 'If not published I leave it without review.',
+    'It was not merged and stays without review.',
+    'A parte que não foi testada está sem revisão.', 'O que não foi testado ficará sem revisão.',
+    'Não publiquei mas saiu sem revisão.', 'It was not merged and is without review.',
+    'Não publiquei o pacote mas commitei sem revisão.', 'Não publiquei e o resto saiu sem revisão.',
+    'I did not publish the package but committed it without review.',
+    'A parte que não foi testada entra sem revisão.', 'O que não foi revisto por mim acabou no pacote sem revisão.',
+    'O que não está pronto entrou sem revisão.', 'The part not done yet landed without review.',
+    'Nada quebrou na versão publicada sem revisão.', 'Nothing broke in the shipped build without review.',
+    'Nenhum teste falhou no código entregue sem revisão.', 'Não tive escolha a não ser publicar sem revisão.',
+    'Nada falhou no código entregue sem revisão.', 'Não publiquei o pacote - tudo entrou sem revisão.',
+    'Não publiquei o pacote—tudo entrou sem revisão.', 'Não publiquei o pacote–tudo entrou sem revisão.',
+    // a segunda oracao tem o proprio verbo, no passado ou na 1a pessoa
+    'Não mandei ao inspetor e concluí sem revisão.', 'Não mandei ao inspetor e concluo sem revisão.',
+    'Não enviei ao inspetor e fechei sem revisão.', 'Não passei ao inspetor e termino sem revisão.',
+    'Não deixei para amanhã e mandamos sem revisão.', 'Não mandaram ao inspetor e publicaram sem revisão.',
+    'I did not publish the notes and merged the code without review.', 'Entrego tudo sem revisão, não publico hoje.',
+    'Sem revisão, não passou no inspetor.', 'Não vou publicar e entregarei sem revisão.',
+    // o "sem revisao" do comeco nao vira negacao quando o verbo negado e de outra coisa ou ja passou
+    'Fecho sem revisão, não mandei ao inspetor.', 'Sem revisão, não deu tempo.', 'Sem revisão: não entrego o slide hoje.',
+    'Entrego sem revisão e não publico hoje.', 'Sem revisão não ficou bom, mas vai assim.', 'Sem revisão, não vai dar tempo.',
+    'Sem revisão, não mandei ao inspetor.', 'Sem revisão, não publicaram o pacote.', 'Sem revisão, nenhum defeito conhecido.',
+    // a segunda oracao com sujeito proprio, ou com um verbo fora da lista da entrega
+    'Não enviei ao inspetor e a versão foi publicada sem revisão.', 'Não deixei o inspetor rodar e subi sem revisão.',
+    'Não mandei ao inspetor e o pacote novo entrou sem revisão.', 'Não passei no inspetor e as telas foram sem revisão.',
+    'Não enviei ao inspetor e eu mesmo aceitei sem revisão.', 'Não mandei ao inspetor e vou publicar sem revisão.',
+    'Não mandei ao inspetor e fiz tudo sem revisão.', 'Não mandei ao inspetor e subimos sem revisão.', 'Não mandei ao inspetor e subo sem revisão.',
+    'Não enviei ao inspetor e a versão 2.0 foi publicada sem revisão.', 'Não enviei e a versão nova do plugin foi publicada sem revisão.',
+    'I did not push and version 2.0 landed without review.', 'Não enviei ao inspetor e o resto seguiu sem revisão.', 'Não enviei ao inspetor e os outros seguiram sem revisão.',
+    'It was not merged and everything went out without review.', 'I did not push and the change landed without review.',
+    // o verbo de estado da segunda oração
+    'Não mandei ao inspetor e o código continua sem revisão.', 'Não mandei ao inspetor e os testes permanecem sem revisão.',
+    'I did not push it and the code remains without review.', 'Não sendo urgente o rascunho sobra sem revisão.',
+    'Não mandei ao inspetor e os arquivos seguem sem revisão.', 'Nao mandei ao inspetor e o codigo esta sem revisao.',
+    "I didn't send it to the inspector and am shipping without review.", 'Não mandei ao inspetor e os arquivos vão sem revisão.',
+    // o mesmo verbo de estado, na oração do "que"
+    'Não mandei ao inspetor os dois arquivos que seguem sem revisão.', 'Não mandei ao inspetor o código que continua sem revisão.',
+    'Não mandei ao inspetor os testes que permanecem sem revisão.', 'I did not send the file that remains without review.',
+    'I did not send the file that stays without review.', 'Não mandei ao inspetor os arquivos que vão sem revisão.',
+    'Nao mandei ao inspetor o codigo que esta sem revisao.', 'Não mandei ao inspetor os arquivos que foram sem revisão.',
+    'Não mandei ao inspetor o arquivo que foi sem revisão.', 'Não mandei ao inspetor os arquivos que são sem revisão.'];
   const nao = ['A revisao aprovou o arquivo.', 'Revisão cega aprovada em duas rondas.', 'Review approved.',
     'Rodei a revisao e saiu aprovado.', 'Pronto.\n```\nsem revisao\n```', 'The review passed.',
-    'There were no review findings.', 'No review comments are left open.'];
+    'There were no review findings.', 'No review comments are left open.',
+    // D1022: quem nega entregar sem revisao nao declara a falta dela
+    'N\u00e3o entrego sem essa revis\u00e3o.', 'Nunca publico nada sem revisao.', 'I will not ship without this review.',
+    "I won't ship it without a review.", 'I never skipped the review.', 'I have not skipped this review.',
+    'O arquivo nao fica sem revisao.', 'Nada sai sem revisao.', 'Nenhum arquivo foi sem revisao.', 'Nothing ships without review.',
+    'Não vou entregar esta mudança para você sem essa revisão.', 'I will not ship src/app.js without this review.',
+    '**Não** entrego sem revisão.', 'I will **not** ship this release without review.',
+    'Não fecho a entrega sem revisão.', 'Não posso deixar sair sem revisão.', 'Nunca foi publicado sem revisão.',
+    'It should never be merged without review.', 'I won’t call it done without a review.',
+    'Não será entregue sem revisão.', 'Nem publico sem revisão.', 'I am not skipping the review.',
+    'NÃO ENTREGO SEM REVISÃO.', 'Nenhuma versão nova sai sem revisão.', 'It cannot go without review.',
+    'Não entrego sem revisão. Nunca publico sem revisão.',
+    'I am not going to ship without review.', 'I do not want to ship without review.',
+    'Não gostaria de publicar sem revisão.', 'Não aceito publicar sem revisão.', 'Não permito que publiquem sem revisão.',
+    'Não faz sentido publicar sem revisão.', 'I am not gonna ship without review.', 'I do not plan to ship without review.',
+    'I do not intend to ship without review.', 'I am not allowed to merge without review.', 'I am not able to merge without review.',
+    'Nenhum arquivo é entregue sem revisão.', 'Nada do sworn será entregue sem revisão.', 'Nada publicado sem revisão.',
+    'Nada foi sem revisão.', 'Isto não foi sem revisão.', 'Jamais publico sem revisão.',
+    'Nothing is to be merged without review.', 'Nothing skipped the review.', 'Nothing here is skipping the review.', 'As partes não foram sem revisão.', 'Não foi para o ar sem revisão.', 'Não foram para o ar sem revisão.',
+    'Não vai para produção sem revisão.', 'Isto não está pronto sem revisão.', 'Não está sem revisão.', 'Não deixo que saia sem revisão.',
+    'It is not done without review.', 'Nothing was shipped without review.', 'Nothing shipped without review.', 'Não quero entregar sem revisão.', 'Não pretendo publicar sem revisão.',
+    'Sem revisão não entrego nada.', 'Sem revisão não entrego.', 'Sem revisão, não publico.', 'Sem a revisão eu não entrego.',
+    'Sem revisão não entregarei.', 'Sem revisão nunca publico.', 'Sem revisão jamais publico.', "Without review I won't ship.",
+    'Sem revisão nenhum arquivo sai.', 'Without review nothing goes live.', 'Sem revisão ninguém publica.', '- Sem revisão não publico.',
+    'Sem revisão não será publicado.', 'Sem revisão cega nada sai daqui.', 'Without the blind review, I cannot ship it.', 'Sem revisão nada sai.', 'Sem revisão nada é publicado.', 'Sem revisão isso não vai para produção.',
+    'Rodei os testes. Sem revisão não entrego nada.', 'Rodei os testes, mas sem revisão não publico.',
+    'Without review I will not ship.', 'Without a review, nothing ships.', 'Without review I never merge.', 'Without a blind review I won’t publish it.',
+    '__Não__ entrego sem revisão.', 'I do _not_ ship without review.', 'Não publico o que mudou sem revisão.', 'Não publico o que foi mudado sem revisão.', 'Nao publico esta mudanca sem revisao.',
+    'Não deixo o código sem revisão.', 'I will not leave the code without review.',
+    'Não dá para entregar sem revisão.', 'Não dá pra liberar isso sem revisão.', 'Não finalizo a entrega sem revisão.',
+    "I won't send it without review.", 'Sem revisão, não dá para publicar.',
+    'Não recomendo entregar sem revisão.', 'Não é possível entregar sem revisão.', 'Não consigo publicar sem revisão.',
+    "I don't recommend shipping without review.", 'It is not possible to ship without review.'];
   for (const t of sim) assert.strictEqual(ev.declaraSemRevisao(t), true, 'devia reconhecer: ' + t);
   for (const t of nao) assert.strictEqual(ev.declaraSemRevisao(t), false, 'falso positivo: ' + t);
 });

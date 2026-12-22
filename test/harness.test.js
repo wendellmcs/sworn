@@ -288,6 +288,10 @@ test('harness: OpenCode - entrada do plugin vira o formato do Claude Code', () =
   assert.deepStrictEqual([d.tool_name, d.tool_input.file_path, d.tool_response],
     ['Write', 'C:\\dev\\proj\\a.txt', 'Wrote file successfully.']);
   assert.ok(uma('opencode', 'opencode-chat.message', 'UserPromptSubmit').prompt.includes('Responda em portugues. 1)'));
+  // D1022 (#52): a marca da sessao filha passa; sem ela, o campo nao existe
+  const cru = { input: { sessionID: 's' }, output: { parts: [{ type: 'text', text: 'oi' }] }, hook_event_name: 'chat.message' };
+  assert.strictEqual(harness.normalizar('opencode', Object.assign({ subagente: true }, cru), 'UserPromptSubmit')[0].subagente, true);
+  assert.ok(!('subagente' in harness.normalizar('opencode', cru, 'UserPromptSubmit')[0]));
   assert.strictEqual(uma('opencode', 'opencode-session.idle', 'Stop').session_id, 'ses_e622b8010ffeZfxvE2ZxrFkjSh');
   assert.strictEqual(uma('opencode', 'opencode-experimental.chat.system.transform', 'SessionStart').source, 'startup');
 });

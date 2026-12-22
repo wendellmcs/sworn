@@ -197,11 +197,11 @@ test('084: chave avisoDeVolta - liga/desliga do projeto.json, ligada por padrao,
 });
 
 // Tarefa 3: o gancho de entrada (abrir-turno.js) de ponta a ponta.
-function abrir(dir, sessoes, id, transcriptPath, prompt) {
+function abrir(dir, sessoes, id, transcriptPath, prompt, extra) {
   const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abrir-turno.js')], {
     cwd: dir, encoding: 'utf8',
-    input: JSON.stringify({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt || 'segue',
-      transcript_path: transcriptPath }),
+    input: JSON.stringify(Object.assign({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: prompt || 'segue',
+      transcript_path: transcriptPath }, extra)),
     env: Object.assign({}, process.env, { SWORN_TMP: sessoes })
   });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -227,6 +227,17 @@ test('0.11.0: abrir-turno para a 1a mensagem da pausa na forma curta e deixa pas
     assert.strictEqual(fs.existsSync(path.join(t.dir, '.sworn', 'handoff')), false);
     const dois = abrir(t.dir, sessoes, 'v1', t.f);
     assert.ok(!parou(dois), 'a 2a mensagem tinha de passar: ' + JSON.stringify(dois));
+  } finally { t.fim(); }
+});
+
+test('D1022 (#52): a pausa nao segura o prompt de um subagente, e segue para a mensagem do dono', () => {
+  const t = transcript([chamada(Date.now() - 188 * MIN, 'claude-opus-5-5', 318000)]);
+  const sessoes = path.join(t.dir, 'sessoes');
+  try {
+    for (const marca of [{ subagente: true }, { agent_id: 'a1' }]) {
+      assert.strictEqual(abrir(t.dir, sessoes, 'v1', t.f, 'faca isto', marca), null, JSON.stringify(marca));
+    }
+    assert.ok(parou(abrir(t.dir, sessoes, 'v1', t.f)), 'o aviso do dono nao foi gasto');
   } finally { t.fim(); }
 });
 

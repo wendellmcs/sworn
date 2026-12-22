@@ -232,6 +232,8 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   'revisadosHash',
   // D1018: a revisao do conjunto (conjunto.js), { caminho: hash julgado }; o fecho a cobra com 2+ aprovados.
   'conjuntoAprovado',
+  // D1022 (#50): o conteudo cuja revisao do conjunto o fecho ja cobrou, { caminho: hash }; nao cobra de novo sem edicao.
+  'conjuntoCobrado',
   // B2 (s369): os aprovados com revisao degradada, { caminho: motivo }; o fecho cobra a linha DEGRADADO.
   'revisoesDegradadas',
   // F2a (D828.3): os arquivos com a revisao fechada no teto, { caminho: blob no HEAD daquela hora } (apurar-ronda.js); o

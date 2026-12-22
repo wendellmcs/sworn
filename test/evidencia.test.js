@@ -194,6 +194,23 @@ test('evidencia P17-86: undefined, null e texto vazio nao mostram falha nem ress
   }
 });
 
+// D1022 (#54): o nome do teste que passou tambem pode dizer "exit code 2" ou "3 failed"; a linha que e um resumo, nao nome.
+test('evidencia D1022: a falha no nome de um teste que passou nao conta; na linha de resumo e no not ok, conta', () => {
+  for (const b of ['✔ sai com exit code 2 (1ms)\nfail 0', 'ok 3 - conta 2 failed no resumo\n# fail 0',
+    '# Subtest: fail 1 vira aviso\nok 1 - fail 1 vira aviso\n# fail 0', '  ✓ mostra 1 failing test\n  3 passing',
+    '▶ exit code 1\n  ✔ caso (1ms)\nℹ fail 0', '✔ 2 failed tests viram aviso (1ms)\nℹ fail 0',
+    '✔ 2 failed tests (1ms)\nℹ fail 0', '✔ sand 2 failed (1ms)\nℹ fail 0', '✔ failed 2 tests (1ms)\nℹ fail 0', 'ok 4 - fail 2\n# fail 0', '✔ passed 3, failed 2 no resumo\nℹ fail 0']) {
+    assert.strictEqual(ev.textoMostraFalha(b), false, JSON.stringify(b));
+  }
+  for (const b of ['✔ 3 passed, 1 failed, 2 pending', 'PASS: 3 - FAIL: 2 - CANCELLED: 1', '✓ 5 passed, 1 failed, 1 ignored, 2 warnings, duration_ms 12',
+    'PASS: 3 - FAIL: 2', '✓ Passed: 3, Failed: 2', '✔ tests 5, pass 3, fail 2 (12ms)', 'PASS 3 of 5 and 2 failed',
+    'PASS: 3 FAIL: 2', 'PASS=3 FAIL=2', 'PASS: 3 (FAIL: 2)', 'PASS 3 tests, FAIL 2', '✓ 12 tests (2 failed)', '✓ 12 tests ( 2 failed )', 'PASS 3, FAIL 1', '✔ 3 passed, 1 failed', '✓ 12 tests passed | 2 failed', 'ok 3, failed 2',
+    'ok 1 - sai com exit code 2\nnot ok 2 - outro', '✔ caso (1ms)\n✖ outro (1ms)\nℹ fail 1',
+    '✔ caso (1ms)\nExited with code 2\nexit code 2']) {
+    assert.strictEqual(ev.textoMostraFalha(b), true, JSON.stringify(b));
+  }
+});
+
 // P17-19 (H1): a cor do terminal entre a palavra e o numero nao esconde a falha.
 test('evidencia P17-19: a saida com cor do terminal (ANSI) ainda mostra a falha', () => {
   assert.strictEqual(ev.textoMostraFalha('# pass 3\n# fail \x1b[31m2\x1b[39m'), true);
@@ -273,6 +290,18 @@ test('evidencia D634: nome de teste com "timed out" ou "ERR!" numa saida com "fa
     'ok 1 - mostra npm ERR! ao usuario\n# fail 0', 'ok 2 - tempo esgotado vira aviso\n0 failed, 2 passed']) {
     assert.strictEqual(ev.textoMostraFalha(b), false, 'falso positivo em: ' + JSON.stringify(b));
     assert.strictEqual(ev.deveBloquearPorFalha('Pronto, os testes passaram.\n```\n' + b + '\n```'), false, JSON.stringify(b));
+  }
+  // sem o resumo que zera (o mocha so diz "1 passing"), o nome do que passou tambem nao e falha; o resumo com outra
+  // palavra de contagem e, e a frase solta fora do nome tambem
+  assert.strictEqual(ev.textoMostraFalha('  \u2714 retries when the request timed out (3ms)\n\n  1 passing (5ms)'), false);
+  assert.strictEqual(ev.textoMostraFalha('\u2714 caso (3ms)\nrequest timed out'), true);
+  for (const b of ['\u2714 3 succeeded, 2 failed', '\u2713 5 checks, 1 failed', 'PASS 12 assertions, 2 failures', '\u2714 4 specs, 1 failed', '\u2714 3 passed, 1 timed out',
+    '\u2714 3 passed, 1 test timed out', '\u2714 3 passed, 2 tests timed out', '\u2714 3 passed, 10 timed out']) {
+    assert.strictEqual(ev.textoMostraFalha(b), true, JSON.stringify(b));
+  }
+  // a contagem zerada nao e falha
+  for (const b of ['\u2714 3 passed, 0 timed out', '\u2714 3 passed, 0 tests timed out', '3 passed, 0 timed out']) {
+    assert.strictEqual(ev.textoMostraFalha(b), false, JSON.stringify(b));
   }
   // controle: sem o resumo que zera, a palavra solta segue sendo falha; e "fail 0" nao apaga uma contagem que falhou
   assert.strictEqual(ev.textoMostraFalha('Command timed out after 2m'), true);

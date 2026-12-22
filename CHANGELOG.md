@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.105.2 — o fecho cobra uma vez, e a lista de pedidos do OpenCode guarda só o que você escreveu
+
+**Mudado**
+
+- **O fecho cobra a revisão do conjunto uma vez por conteúdo.** Numa resposta que não mexeu em código ele não repete a
+  cobrança. Se o arquivo mudar de novo, ou se a resposta editar código, ele volta a cobrar. A mensagem do meio do trabalho
+  ("ainda sem revisão, vou rodar") não conta como entrega e não gasta a cobrança.
+- **Para declarar o que não foi revisado, a IA também pode escrever "sem essa revisão"**, além de "sem revisão" (e "without
+  this review"). O contrário não vale mais: "não entrego sem revisão" e "sem revisão não entrego" deixavam o fecho
+  passar, e agora não deixam.
+
+**Corrigido**
+
+- **No OpenCode, a lista de pedidos guarda só o que você escreveu.** Ela guardava também o texto mandado a cada subagente e o
+  motivo do fecho que o plugin reenvia. Esse reenvio contava como pedido novo, e o fecho podia cobrar a mesma coisa em laço.
+- **No OpenCode, se a cobrança do fecho não consegue chegar à IA, aparece um aviso.** O plugin reenvia o motivo do fecho pelo
+  servidor do OpenCode; quando ele recusava, o erro passava calado.
+- **A ordem que a IA dá a um ajudante não muda mais o idioma nem a pausa da sua conversa.** Também não mexe na
+  nota do momento nem na espera entre duas sugestões do `/sworn:learn`.
+- **Um teste que passou não conta mais como falha por causa do nome dele.** Um teste verde chamado "sai com
+  exit code 2" fazia o fecho ler a saída como vermelha.
+- **O arquivo numa pasta do projeto de nome começado por `..` (como `..gerado/`) entra na revisão do conjunto.** Ele era
+  tratado como de fora.
+
 ## 0.105.1 — o Opus 5.6 e o Sonnet 5.6
 
 **Mudado**

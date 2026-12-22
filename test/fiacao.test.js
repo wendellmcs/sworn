@@ -2306,9 +2306,10 @@ test('A5-06: o prazo que passa durante o ls-files adia o resto, sem dizer que os
   const plugin = pluginCopia('plugin');
   const dir = temp('a506d');
   try {
-    // o ls-files falso so volta 1 s depois do prazo de 5 s (o uptime conta desde antes do inicio da abertura)
+    // o ls-files falso gasta o prazo inteiro contado da propria chamada, que vem depois do inicio da abertura: contado do
+    // inicio do processo, a maquina cheia carregava o Node em mais de 1 s e o prazo nao vencia
     fs.appendFileSync(path.join(plugin, 'scripts', 'lib', 'git.js'),
-      '\nmodule.exports.rastreados = function () { while (process.uptime() < 6) { /* gasta o prazo */ } return []; };\n', 'utf8');
+      '\nmodule.exports.rastreados = function () { const t = Date.now(); while (Date.now() - t < 5100) { /* gasta o prazo */ } return []; };\n', 'utf8');
     projetoComRegras(dir, { intocaveis: ['nao-casa-nada/**'] });
     const r = rodarNoPlugin(plugin, 'abertura.js', dir, { session_id: 'a506d', cwd: dir, source: 'startup' },
       { SWORN_ABERTURA_PRAZO_MS: '5000' });

@@ -66,6 +66,25 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
     };
     const abertura = new Map();
     const turno = new Map();
+    // D1022 (#52): o motivo do fecho reenviado volta pelo chat.message; aqui ele se reconhece, por sessao.
+    const reenviado = new Map();
+    const filhas = new Map(); // sessao -> e filha (subagente)?
+    const consultar = async (id) => {
+      const s = await client.session.get({ path: { id } });
+      // O SDK devolve o erro HTTP em `error`, sem lancar.
+      if (!s || !s.data) throw new Error(s && s.error ? JSON.stringify(s.error) : 'sem resposta');
+      return s.data;
+    };
+    const ehFilha = async (id) => {
+      if (!id) return false;
+      if (!filhas.has(id)) {
+        try { filhas.set(id, Boolean((await consultar(id)).parentID)); } catch (e) {
+          dizer('a consulta da sessao (session.get)', e, 'se esta mensagem e de um subagente, ela entra na lista de pedidos do dono.');
+          return false;
+        }
+      }
+      return filhas.get(id);
+    };
 
     return {
       'experimental.chat.system.transform': async (input, output) => {
@@ -93,8 +112,12 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
         if (output && Array.isArray(output.context)) output.context.push(d.contexto);
       },
       'chat.message': async (input, output) => {
-        const d = decidir('chat.message', { input, output });
-        turno.set(input && input.sessionID, d.contexto);
+        const id = input && input.sessionID;
+        // O reenvio continua o turno que o fecho segurou: abrir outro apagaria a marca de que ele ja barrou.
+        const partes = (output && Array.isArray(output.parts) && output.parts) || [];
+        if (reenviado.has(id) && partes.some((p) => p && p.text === reenviado.get(id))) { reenviado.delete(id); return; }
+        const d = decidir('chat.message', Object.assign({ input, output }, (await ehFilha(id)) ? { subagente: true } : {}));
+        turno.set(id, d.contexto);
         if (d.segurar !== undefined) throw new Error(d.segurar);
       },
       'tool.execute.before': async (input, output) => {
@@ -112,22 +135,25 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
           const apagada = event.properties && event.properties.info && event.properties.info.id;
           abertura.delete(apagada);
           turno.delete(apagada);
+          reenviado.delete(apagada);
+          filhas.delete(apagada);
           return;
         }
         if (!event || event.type !== 'session.idle') return;
         const id = event.properties && event.properties.sessionID;
         let s;
         try {
-          s = await client.session.get({ path: { id } });
-          // O SDK devolve o erro HTTP em `error`, sem lancar.
-          if (!s || !s.data) throw new Error(s && s.error ? JSON.stringify(s.error) : 'sem resposta');
+          s = await consultar(id);
         } catch (e) { dizer('a consulta da sessao (session.get)', e, TURNO_SEM_FECHO); return; }
-        if (s.data.parentID) return;
+        if (s.parentID) return;
         const d = decidir('session.idle', { properties: event.properties });
         if (d.bloquear === undefined) return;
+        reenviado.set(id, d.bloquear);
         try {
-          await client.session.prompt({ path: { id }, body: { parts: [{ type: 'text', text: d.bloquear }] } });
+          const r = await client.session.prompt({ path: { id }, body: { parts: [{ type: 'text', text: d.bloquear }] } });
+          if (r && r.error) throw r.error; // o erro HTTP, como no `consultar`
         } catch (e) {
+          reenviado.delete(id);
           dizer('o reenvio do motivo do fecho', e, 'o portao de fecho barrou, mas o motivo nao chegou ao modelo. ' +
             'Mande-o na conversa: ' + d.bloquear);
         }

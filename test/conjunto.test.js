@@ -310,3 +310,74 @@ test('D1018 pelo fecho: "revisaoConjunto": false desliga; 1 aprovado so nao cobr
   const r2 = fecho(tmp, 'cf3', q.dir, ENTREGA);
   calado(r2, 'um so');
 });
+
+// D1022 (#50): cobrado uma vez por conteudo; o turno seguinte sem edicao de codigo nao cobra de novo.
+function turnoNovo(p, editou) {
+  comSessao(p, function (s) {
+    delete s.bloqueouNesteTurno;
+    delete s.editouCodigo;
+    s.trabalhoReal = true;
+    if (editou) s.editouCodigo = true;
+  });
+}
+
+// o gancho quebrado tambem sai sem JSON: o status 0 e conferido antes, para o crash nao passar por "nao cobrou"
+const cobraConjunto = function (r) {
+  assert.strictEqual(r.status, 0, 'o gancho quebrou: ' + r.stderr);
+  return Boolean(r.json && r.json.decision === 'block' && /as a whole/.test(r.json.reason));
+};
+
+test('D1022 pelo fecho: o conjunto ja cobrado sobre o mesmo conteudo nao volta no turno sem edicao de codigo', () => {
+  const tmp = comum.pasta('conjunto-uma-vez');
+  const p = preparado(tmp, 'cu1', {});
+  assert.ok(cobraConjunto(fecho(tmp, 'cu1', p.dir, ENTREGA)), 'o 1o cobra');
+  turnoNovo(p, false);
+  calado(fecho(tmp, 'cu1', p.dir, ENTREGA), 'sem edicao, mesmo conteudo');
+  // a marca vale a sessao inteira: o fecho limpo de antes nao a apagou
+  turnoNovo(p, false);
+  calado(fecho(tmp, 'cu1', p.dir, ENTREGA), 'o turno depois do fecho limpo');
+  turnoNovo(p, true);
+  assert.ok(cobraConjunto(fecho(tmp, 'cu1', p.dir, ENTREGA)), 'o turno que editou codigo cobra');
+});
+
+test('D1022 pelo fecho: conteudo novo aprovado, ou arquivo novo aprovado, cobra mesmo sem edicao no turno', () => {
+  const tmp = comum.pasta('conjunto-uma-vez2');
+  const p = preparado(tmp, 'cu2', {});
+  assert.ok(cobraConjunto(fecho(tmp, 'cu2', p.dir, ENTREGA)), 'o 1o cobra');
+  fs.writeFileSync(p.abs[0], 'outro conteudo');
+  turnoNovo(p, false);
+  comSessao(p, function (s) { s.revisadosHash = commit.comHash(s.revisadosHash, p.abs[0], commit.hashDoArquivo(p.abs[0])); });
+  assert.ok(cobraConjunto(fecho(tmp, 'cu2', p.dir, ENTREGA)), 'conteudo novo');
+  const c = path.join(p.dir, 'src', 'c.js');
+  fs.writeFileSync(c, 'c');
+  turnoNovo(p, false);
+  comSessao(p, function (s) {
+    s.revisadosAprovados = commit.comAprovado(s.revisadosAprovados, c);
+    s.revisadosHash = commit.comHash(s.revisadosHash, c, commit.hashDoArquivo(c));
+  });
+  assert.ok(cobraConjunto(fecho(tmp, 'cu2', p.dir, ENTREGA)), 'arquivo novo');
+});
+
+// D1022 (#54): a pasta de dentro do projeto cujo nome comeca com ".." nao e "fora"; a irma do projeto e.
+test('D1022 pelo fecho: arquivo em pasta interna de nome "..x" conta no conjunto; o de fora do projeto, nao', () => {
+  const tmp = comum.pasta('conjunto-pontos');
+  const p = preparado(tmp, 'cp1', {}, ['a.js', '../..gerado/b.js']);
+  assert.ok(cobraConjunto(fecho(tmp, 'cp1', p.dir, ENTREGA)), 'os dois sao de dentro');
+  const q = preparado(tmp, 'cp2', {}, ['a.js', '../../fora-do-projeto/b.js']);
+  assert.ok(!cobraConjunto(fecho(tmp, 'cp2', q.dir, ENTREGA)), 'um so de dentro');
+});
+
+test('D1022 pelo fecho: "sem essa revisao" libera; a da entrega vale para o turno seguinte, a do meio do trabalho nao', () => {
+  const tmp = comum.pasta('conjunto-uma-vez3');
+  const p = preparado(tmp, 'cu3', {});
+  const r = fecho(tmp, 'cu3', p.dir, 'Pronto, os testes passaram. Entrego sem essa revisao: so mudou texto.');
+  assert.ok(!cobraConjunto(r), 'a declaracao libera: ' + r.stdout);
+  turnoNovo(p, false);
+  calado(fecho(tmp, 'cu3', p.dir, ENTREGA), 'o turno depois da declaracao');
+  // sem alegacao de sucesso nada foi entregue: a declaracao nao gasta a cobranca da entrega de verdade
+  const q = preparado(tmp, 'cu4', {});
+  const m = fecho(tmp, 'cu4', q.dir, 'Ainda sem revisao do conjunto; vou rodar agora.');
+  assert.ok(!cobraConjunto(m), 'sem alegacao, libera: ' + m.stdout);
+  turnoNovo(q, false);
+  assert.ok(cobraConjunto(fecho(tmp, 'cu4', q.dir, ENTREGA)), 'a entrega de verdade cobra');
+});

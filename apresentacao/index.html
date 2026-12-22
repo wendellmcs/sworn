@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.105.1</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.105.2</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -351,8 +351,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:7"><h3>Armadilhas do shell</h3><p>Barra comandos que falham calados no Windows.</p><p class="pill blq">bloqueia</p></div>
   </div>
   <div style="flex:1"></div>
-  <p class="small">Mais de 30 portões, além das 8 travas; o mais novo, a revisão do conjunto, põe mais um juiz lendo juntos os arquivos mudados, atrás do defeito que fica entre eles. Os que agem sozinhos, sem barrar nada, estão nas próximas três telas.</p>
-  <aside>Estes portões agem na hora em que a IA quer encerrar dizendo que terminou. O “vermelho antes do verde” é uma regra de teste: primeiro se prova que o teste pega o defeito, falhando; só depois se corrige. A “prova que confere” compara o resultado que a IA colou na resposta com o que realmente rodou na sessão, para pegar resultado inventado. A referência de topo é o melhor produto do mesmo tipo, usado como régua na revisão.</aside>
+  <p class="small">Mais de 30 portões, além das 8 travas; o mais novo, a revisão do conjunto, põe mais um juiz lendo juntos os arquivos mudados, atrás do defeito que fica entre eles, e cobra uma vez por conteúdo. Os que agem sozinhos, sem barrar nada, estão nas próximas três telas.</p>
+  <aside>Cinco destes oito portões agem na hora em que a IA quer encerrar dizendo que terminou. Os outros três agem em outro momento: o manual, antes de editar um arquivo crítico; as armadilhas do shell, antes de rodar o comando; e a entrega do ajudante, quando o ajudante termina. O “vermelho antes do verde” é uma regra de teste: primeiro se prova que o teste pega o defeito, falhando; só depois se corrige. A “prova que confere” compara o resultado que a IA colou na resposta com o que realmente rodou na sessão, para pegar resultado inventado. A referência de topo é o melhor produto do mesmo tipo, usado como régua na revisão.</aside>
 </section>
 <section id="auto-contexto" class="alt" style="gap:28px">
   <p class="eyebrow">O automático · 1 de 3 · memória e custo</p>
@@ -588,7 +588,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <section id="evidencia-suite" class="dark">
   <p class="eyebrow">Evidência · 2 de 4 · os testes do próprio sworn</p>
   <div class="row" style="align-items:baseline; gap:36px">
-    <p class="hero" style="color:#F59E0B">4.606</p>
+    <p class="hero" style="color:#F59E0B">4.678</p>
     <p class="statement" style="font-size:64px">testes automáticos. <span class="hl">0 falham.</span></p>
   </div>
   <div style="flex:1"></div>
@@ -598,7 +598,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">49</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 31 negam, 18 só contam</p></div>
     <div class="card rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">6</p><p class="cap" style="color:#B8C0CC">sistemas de IA em que os 4 testes essenciais passam: o Claude Code e mais 5</p></div>
   </div>
-  <aside>Todo o sworn é testado por ele mesmo: 4.606 testes, nenhum falhando (11 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros cinco sistemas de IA: Codex, Qwen Code, Antigravity, dsh e OpenCode.</aside>
+  <aside>Todo o sworn é testado por ele mesmo: 4.678 testes, nenhum falhando (11 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros cinco sistemas de IA: Codex, Qwen Code, Antigravity, dsh e OpenCode.</aside>
 </section>
 <section id="evidencia-casos" style="gap:24px">
   <p class="eyebrow">Evidência · 3 de 4 · uso real</p>
@@ -758,8 +758,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.015</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">169</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.016</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">170</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -769,7 +769,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.015 decisões registradas, cada uma com o motivo, e 169 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.016 decisões registradas, cada uma com o motivo, e 170 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -788,14 +788,18 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.105.1</p>
-  <p class="title" style="font-size:52px">O Opus 5.6 e o Sonnet 5.6</p>
+  <p class="eyebrow">O que há de novo · versão 0.105.2</p>
+  <p class="title" style="font-size:52px">O fecho cobra uma vez, e a lista de pedidos do OpenCode guarda só o que você escreveu</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Os guias do Opus e do Sonnet são os da versão 5.6</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O calibrador conhece o preço do Opus 5.6 e do Sonnet 5.6</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O fecho cobra a revisão do conjunto uma vez por conteúdo</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Para declarar o que não foi revisado, a IA também pode escrever &quot;sem essa revisão&quot;</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">No OpenCode, a lista de pedidos guarda só o que você escreveu</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">No OpenCode, se a cobrança do fecho não consegue chegar à IA, aparece um aviso</p></div>
+    <div class="card tight rise" style="--i:4"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A ordem que a IA dá a um ajudante não muda mais o idioma nem a pausa da sua conversa</p></div>
+    <div class="card tight rise" style="--i:5"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Um teste que passou não conta mais como falha por causa do nome dele</p></div>
   </div>
-  <p class="small">A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.105.1, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <p class="small">E mais 1 mudança nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
+  <aside>As novidades da versão 0.105.2, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>

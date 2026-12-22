@@ -15,6 +15,9 @@ const volta = require('./lib/volta.js');
 // apagaria, e sem ela aqui o turno seguinte criava arquivo sem procurar (ronda 1 do 8b).
 io.blindar(function () {
   io.lerEntrada(function (e) {
+    // D1022 (#52): o prompt de um subagente nao e do dono: abre o turno, mas nao vira pedido nem recebe rota, aviso ou
+    // a pausa da volta, e nao gasta os que esperam a mensagem do dono.
+    const deSubagente = Boolean(e.agent_id) || e.subagente === true;
     // Plano 084 (D549): volta a chat de 200 mil ou mais depois de mais de 1 h parado segura a 1a mensagem da
     // pausa com a conta (volta.js). A marca da pausa fica no estado; a mensagem seguinte passa. Falha de leitura
     // nunca segura: o turno segue como antes.
@@ -23,7 +26,7 @@ io.blindar(function () {
     let aviso = null;
     try {
       const raiz = config.raizDoProjeto(e.cwd || process.cwd());
-      if (volta.ligada(config.carregarProjeto(raiz))) {
+      if (!deSubagente && volta.ligada(config.carregarProjeto(raiz))) {
         const chamada = saude.ultimaChamadaDoTranscript(e.transcript_path);
         if (chamada) {
           const agora = Date.now();
@@ -50,8 +53,8 @@ io.blindar(function () {
     if (aviso) return io.segurarMensagem(aviso);
     // A1 (D426): a chave sugerirAprender (padrao ligado) vem do projeto.json; ilegivel ou ausente = ligado.
     // O projeto.json e lido aqui so quando algum detector bateu; a lista dos pedidos (abaixo) o le nos outros.
-    const candidataCorrecao = correcao.pareceCorrecao(e.prompt);
-    const candidataOferta = radarOferta.parecePedidoDeMelhoria(e.prompt);
+    const candidataCorrecao = !deSubagente && correcao.pareceCorrecao(e.prompt);
+    const candidataOferta = !deSubagente && radarOferta.parecePedidoDeMelhoria(e.prompt);
     const projetoDoTurno = candidataCorrecao || candidataOferta
       ? config.carregarProjeto(config.raizDoProjeto(e.cwd || process.cwd())) : null;
     const parece = candidataCorrecao && correcao.ligada(projetoDoTurno);
@@ -99,7 +102,7 @@ io.blindar(function () {
         // s369 (A6): o teto das barradas da parada sem dono e por turno.
         delete s.paradaSemDono;
         delete s.escopoAmpliadoNoTurno;
-        // A1: no maximo 1 sugestao a cada 5 turnos. Todo prompt gasta 1 da espera; ao sugerir, ela volta a 4.
+        // A1: no maximo 1 sugestao a cada 5 turnos. Todo prompt do dono gasta 1 da espera; ao sugerir, ela volta a 4.
         // Campo da SESSAO (estado.CAMPOS_DA_SESSAO): o fecho o carrega, senao a janela morria a cada turno.
         // PA1-5: ausente = 0 (primeira vez, libera). Valor que nao e numero finito (texto, null, objeto, lista)
         // e estado corrompido: vale a espera cheia, nunca 0 - senao a sugestao sairia a cada prompt. Numero fica
@@ -118,13 +121,13 @@ io.blindar(function () {
           s.esperaAprender = correcao.ESPERA_ENTRE_SUGESTOES;
           // Plano 091 T6: a ordem de rodar o /sworn:learn foi dada (lib/ordens.js).
           s.ordensPendentes = require('./lib/ordens.js').marcarDada(s, 'aprender');
-        } else if (espera > 0) {
+        } else if (espera > 0 && !deSubagente) {
           s.esperaAprender = espera - 1;
         }
         // G4a (D928): o "por que deu errado" e o "siga o plano" do dono dao a rota da skill, uma vez por sessao e tipo
         // (lib/roteador.js). O subagente nao recebe rota: quem fala com o dono e o principal. Try proprio: a rota que
         // falha nao desfaz o resto do turno (a espera do aprender, as marcas zeradas).
-        if (!e.agent_id) {
+        if (!deSubagente) {
           try {
             const roteador = require('./lib/roteador.js');
             const rota = roteador.dar(s, roteador.doPedido(e.prompt, { modo: e.permission_mode }), {});
@@ -141,7 +144,7 @@ io.blindar(function () {
     try {
       const pedidos = require('./lib/pedidos.js');
       const raizDoTurno = config.raizDoProjeto(e.cwd || process.cwd());
-      if (pedidos.ligada(projetoDoTurno || config.carregarProjeto(raizDoTurno))) {
+      if (!deSubagente && pedidos.ligada(projetoDoTurno || config.carregarProjeto(raizDoTurno))) {
         pedidos.registrar(raizDoTurno, frenteDoTurno, e.prompt, Date.now());
       }
     } catch (err) { /* sem a linha da lista; o turno segue */ }
@@ -151,7 +154,7 @@ io.blindar(function () {
     try {
       const planoLib = require('./lib/plano.js');
       const raizDoTurno = config.raizDoProjeto(e.cwd || process.cwd());
-      const achado = planoLib.acharPlanoDaFrente(raizDoTurno, frenteDoTurno);
+      const achado = deSubagente ? null : planoLib.acharPlanoDaFrente(raizDoTurno, frenteDoTurno);
       if (achado && achado.arquivo && !achado.semVinculo) {
         const mtime = require('node:fs').statSync(planoLib.caminhoDoPlano(raizDoTurno, achado.arquivo)).mtimeMs;
         let r = null;
@@ -172,7 +175,7 @@ io.blindar(function () {
     // additionalContext, com a saude primeiro (e a que manda agir ja).
     const avisos = [];
     // D704: com agente de fundo rodando na sessao, a resposta manda esperar antes do handoff.
-    if (saude.perguntaSobreSaude(e.prompt)) avisos.push(saude.instrucaoDaPergunta(saude.agentesRodando(e.transcript_path, Date.now())));
+    if (!deSubagente && saude.perguntaSobreSaude(e.prompt)) avisos.push(saude.instrucaoDaPergunta(saude.agentesRodando(e.transcript_path, Date.now())));
     if (sugerir) avisos.push(correcao.INSTRUCAO_DA_CORRECAO);
     if (oferecer) {
       avisos.push(radarOferta.INSTRUCAO_DA_OFERTA);
@@ -188,7 +191,7 @@ io.blindar(function () {
     for (const texto of textosDaRota) avisos.push(texto);
     // R3d (D833): o dono escreve num idioma e a ultima resposta saiu em outro (idioma.js). Falha cala: sem a linha.
     try {
-      const idioma = require('./lib/idioma.js').aviso(e.prompt, e.transcript_path);
+      const idioma = deSubagente ? null : require('./lib/idioma.js').aviso(e.prompt, e.transcript_path);
       if (idioma) avisos.push(idioma);
     } catch (err) { /* sem a linha do idioma; o turno segue */ }
     if (avisos.length) {

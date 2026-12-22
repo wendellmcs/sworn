@@ -725,10 +725,10 @@ test('item 14: o abrir-turno pede a nota viva depois de 5 turnos com trabalho se
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-nota-'));
   const sessoes = path.join(dir, 'sessoes');
   const antes = process.env.SWORN_TMP;
-  function abrir() {
+  function abrir(extra) {
     const r = comum.nodeSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'abrir-turno.js')], {
       cwd: dir, encoding: 'utf8',
-      input: JSON.stringify({ session_id: 'n1', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: 'segue' }),
+      input: JSON.stringify(Object.assign({ session_id: 'n1', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: 'segue' }, extra)),
       env: Object.assign({}, process.env, { SWORN_TMP: sessoes })
     });
     assert.strictEqual(r.status, 0, r.stderr);
@@ -743,6 +743,8 @@ test('item 14: o abrir-turno pede a nota viva depois de 5 turnos com trabalho se
     estado.gravar('n1', { frente: 'f', turnosComTrabalho: 1 });
     assert.ok(!/nota viva/.test(abrir()), '1a vez so marca');
     estado.alterar('n1', function (s) { s.turnosComTrabalho = 6; return s; });
+    // D1022 (#52): o subagente nao recebe a nota nem gasta o aviso, que segue para o turno do dono
+    assert.strictEqual(abrir({ subagente: true }), '');
     const aviso = abrir();
     assert.ok(/nota viva/.test(aviso) && aviso.includes('p.md'), aviso);
     estado.alterar('n1', function (s) { s.turnosComTrabalho = 12; return s; });

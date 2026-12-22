@@ -287,7 +287,11 @@ function baseSemPadrao(harness, bruta, evento) {
   if (evento === 'SessionStart') {
     base.source = bruta.hook_event_name === COMPACTACAO_DO_OPENCODE ? 'compact' : 'startup';
   }
-  if (evento === 'UserPromptSubmit') base.prompt = textoDasPartes(saida.parts);
+  if (evento === 'UserPromptSubmit') {
+    base.prompt = textoDasPartes(saida.parts);
+    // D1022 (#52): a sessao filha do OpenCode; o agent_id nao serve, a ponte sairia antes de abrir o turno dela.
+    if (bruta.subagente === true) base.subagente = true;
+  }
   return base;
 }
 

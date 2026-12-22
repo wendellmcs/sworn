@@ -695,6 +695,7 @@ async function plugin(responder, lerGanchos) {
     },
     prompt: async (a) => {
       if (a.path.id === 'ses_sem_servidor') throw new Error('servidor fora');
+      if (a.path.id === 'ses_prompt_erro') return { error: { name: 'BadRequestError' } };
       prompts.push(a);
     }
   } };
@@ -798,6 +799,52 @@ test('opencode: o Stop que barra reenvia o motivo na sessao de topo; a sessao fi
   assert.strictEqual(o.prompts.length, 1);
 });
 
+// D1022 (#52): o reenvio volta pelo chat.message; nao e pedido do dono, e passar pela ponte zerava a marca de "ja barrei".
+const FECHO_BARRA = (s) => (s === 'portao-fecho' ? JSON.stringify({ bloquear: 'falta a prova' })
+  : s === 'abrir-turno' ? JSON.stringify({ contexto: 'TURNO' }) : '');
+const partes = (t) => ({ parts: [{ type: 'text', text: t }] });
+const abriuTurno = (o) => o.chamadas.filter((c) => c.script === 'abrir-turno');
+
+test('opencode: o motivo do fecho reenviado nao abre turno, uma vez so; o pedido do dono abre', async () => {
+  const o = await plugin(FECHO_BARRA);
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  await o.ganchos.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_topo' } } });
+  // a mensagem do dono que chega antes do reenvio passa, e o reenvio ainda e reconhecido
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('outro pedido'));
+  assert.strictEqual(abriuTurno(o).length, 2);
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 2, 'o reenvio nao abre turno');
+  const sistema = { system: [] };
+  await o.ganchos['experimental.chat.system.transform']({ sessionID: 'ses_topo' }, sistema);
+  assert.ok(sistema.system.includes('TURNO'), 'o contexto do turno segue no reenvio');
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 3, 'o mesmo texto, depois, e do dono');
+});
+
+test('opencode: o reenvio que falhou, e a sessao apagada, nao deixam marca', async () => {
+  const o = await plugin(FECHO_BARRA);
+  await stderrDe(() => o.ganchos.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_sem_servidor' } } }));
+  await o.ganchos['chat.message']({ sessionID: 'ses_sem_servidor' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 1, 'colado pelo dono, como o stderr manda');
+  await o.ganchos.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_topo' } } });
+  await o.ganchos.event({ event: { type: 'session.deleted', properties: { info: { id: 'ses_topo' } } } });
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 2);
+});
+
+test('opencode: o chat.message da sessao filha leva a marca subagente; a de topo, nao; a consulta que falha segue sem ela', async () => {
+  const o = await plugin();
+  await o.ganchos['chat.message']({ sessionID: 'ses_filha' }, partes('faca isto'));
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  const dito = await stderrDe(async () => {
+    await o.ganchos['chat.message']({ sessionID: 'ses_get_fora' }, partes('pedido'));
+    await o.ganchos['chat.message']({ sessionID: 'ses_get_erro' }, partes('pedido'));
+  });
+  assert.deepStrictEqual(abriuTurno(o).map((c) => c.bruta.subagente), [true, undefined, undefined, undefined]);
+  assert.match(dito, /get fora/);
+  assert.match(dito, /NotFoundError/);
+});
+
 test('opencode: o reenvio do motivo do fecho que falha libera (R6) e fica dito no stderr', async () => {
   const o = await plugin((s) => (s === 'portao-fecho' ? JSON.stringify({ bloquear: 'falta a prova' }) : ''));
   const dito = await stderrDe(() =>
@@ -806,6 +853,15 @@ test('opencode: o reenvio do motivo do fecho que falha libera (R6) e fica dito n
   // s296 (D763): o portao rodou e barrou; o que falhou foi so a entrega, e o motivo vai a quem le o stderr.
   assert.doesNotMatch(dito, /sem o portao/);
   assert.match(dito, /barrou.*falta a prova/);
+});
+
+test('opencode: o reenvio que devolve erro sem lancar tambem fica dito, e nao deixa marca', async () => {
+  const o = await plugin(FECHO_BARRA);
+  const dito = await stderrDe(() =>
+    o.ganchos.event({ event: { type: 'session.idle', properties: { sessionID: 'ses_prompt_erro' } } }));
+  assert.match(dito, /^sworn: .*fecho.*BadRequestError.*barrou.*falta a prova/m);
+  await o.ganchos['chat.message']({ sessionID: 'ses_prompt_erro' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 1, 'colado pelo dono, abre turno');
 });
 
 test('opencode: a consulta da sessao que falha libera (R6), sem reenvio, e fica dita no stderr', async () => {
@@ -1142,6 +1198,25 @@ test('opencode 2: o fim do turno (execution.succeeded) que barra reenvia o motiv
   const c = o.chamadas.find((x) => x.script === 'portao-fecho');
   const [n] = harnessLib.normalizar('opencode', c.bruta, 'Stop');
   assert.strictEqual(n.session_id, 'ses_topo');
+  o.parar();
+});
+
+test('opencode 2: o motivo reenviado nao abre turno, e o prompt da sessao filha leva a marca subagente', async () => {
+  let consultas = 0;
+  const o = await pluginV2(FECHO_BARRA, {}, { get: async (a) => {
+    consultas += 1;
+    return { id: a.sessionID, parentID: a.sessionID === 'ses_filha' ? 'ses_topo' : undefined };
+  } });
+  await o.emitir('session.execution.succeeded', { sessionID: 'ses_topo' });
+  await o.ganchos['session.prompt']({ sessionID: 'ses_topo', prompt: { text: 'falta a prova' } });
+  assert.strictEqual(abriuTurno(o).length, 0);
+  await o.ganchos['session.prompt']({ sessionID: 'ses_topo', prompt: { text: 'pedido' } });
+  await o.ganchos['session.prompt']({ sessionID: 'ses_filha', prompt: { text: 'faca isto' } });
+  assert.deepStrictEqual(abriuTurno(o).map((c) => c.bruta.subagente), [undefined, true]);
+  const antes = consultas;
+  await o.ganchos['session.prompt']({ sessionID: 'ses_filha', prompt: { text: 'mais isto' } });
+  assert.strictEqual(abriuTurno(o)[2].bruta.subagente, true);
+  assert.strictEqual(consultas, antes, 'a sessao ja conhecida nao se consulta de novo');
   o.parar();
 });
 
