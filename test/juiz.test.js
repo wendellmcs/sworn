@@ -78,7 +78,7 @@ test('D972 juiz: o inspetor fica no modelo do agente em qualquer sessao e ronda,
         // sem pedido: o model nem entra na chamada (a definicao vale), e o guia e o do Opus
         const limpo = despacho(sessao, { prompt }).hookSpecificOutput;
         assert.strictEqual(limpo.updatedInput.model, undefined, sessao);
-        assert.ok(limpo.updatedInput.prompt.startsWith(prompt + '\n\nGuidance for claude-opus-5-5 '), limpo.updatedInput.prompt);
+        assert.ok(limpo.updatedInput.prompt.startsWith(prompt + '\n\nGuidance for claude-opus-5-6 '), limpo.updatedInput.prompt);
         assert.strictEqual(limpo.updatedInput.description, 'x', 'o resto do pedido segue igual');
         assert.strictEqual(limpo.permissionDecision, undefined, 'o gancho nao decide permissao');
         assert.strictEqual(despacho(sessao, { prompt, model: 'sonnet' }).hookSpecificOutput.updatedInput.model, 'opus');
@@ -88,7 +88,7 @@ test('D972 juiz: o inspetor fica no modelo do agente em qualquer sessao e ronda,
     const fora = despacho('claude-haiku-5-5', { subagent_type: 'sworn-inspector', prompt: undefined, model: 'haiku' })
       .hookSpecificOutput.updatedInput;
     assert.strictEqual(fora.model, 'opus');
-    assert.match(fora.prompt, /^Guidance for claude-opus-5-5 /);
+    assert.match(fora.prompt, /^Guidance for claude-opus-5-6 /);
     assert.ok(!/undefined/.test(fora.prompt));
     // outro agente nao muda de modelo (so leva o guia do dele, G4e parte 5)
     const outro = despacho('claude-haiku-5-5', { subagent_type: 'general-purpose', model: 'haiku' }).hookSpecificOutput;
@@ -99,7 +99,7 @@ test('D972 juiz: o inspetor fica no modelo do agente em qualquer sessao e ronda,
     chaves({ juizAcima: false });
     const solto = despacho('claude-opus-5-5', { model: 'sonnet' }).hookSpecificOutput.updatedInput;
     assert.strictEqual(solto.model, 'sonnet');
-    assert.match(solto.prompt, /Guidance for claude-sonnet-5-5 /);
+    assert.match(solto.prompt, /Guidance for claude-sonnet-5-6 /);
     // as duas chaves desligadas: passa como veio
     chaves({ juizAcima: false, guiaDoModelo: false });
     assert.strictEqual(despacho('claude-opus-5-5', { model: 'sonnet' }), null);
@@ -120,19 +120,19 @@ test('F4e juiz: o gancho poe no pedido de cada agente, do sworn ou de fora, o gu
     // o inspetor sem pedido roda no modelo do agents/inspector.md e leva o guia dele
     const i = ag('sworn:inspector');
     assert.strictEqual(saida(i).model, undefined);
-    assert.ok(saida(i).prompt.startsWith('tarefa\n\nGuidance for claude-opus-5-5 '), saida(i).prompt);
+    assert.ok(saida(i).prompt.startsWith('tarefa\n\nGuidance for claude-opus-5-6 '), saida(i).prompt);
     assert.strictEqual(i.hookSpecificOutput.permissionDecision, undefined, 'o gancho nao decide permissao');
     // o leitor pedido no Haiku leva o guia do Haiku, e o modelo fica
     const leitorHaiku = saida(ag('sworn:reader', 'haiku'));
     assert.strictEqual(leitorHaiku.model, 'haiku');
     assert.match(leitorHaiku.prompt, /Guidance for claude-haiku-5-5 /);
     // sem pedido, o reader nao declara modelo: herda a sessao
-    assert.match(saida(ag('sworn:reader')).prompt, /Guidance for claude-opus-5-5 /);
-    assert.match(saida(ag('sworn:reader', 'inherit')).prompt, /Guidance for claude-opus-5-5 /);
+    assert.match(saida(ag('sworn:reader')).prompt, /Guidance for claude-opus-5-6 /);
+    assert.match(saida(ag('sworn:reader', 'inherit')).prompt, /Guidance for claude-opus-5-6 /);
     // fora do Claude Code o agente se chama sworn-<nome>
-    assert.match(saida(ag('sworn-reader', 'sonnet')).prompt, /Guidance for claude-sonnet-5-5 /);
+    assert.match(saida(ag('sworn-reader', 'sonnet')).prompt, /Guidance for claude-sonnet-5-6 /);
     // agente de fora do sworn tambem leva o guia (G4e parte 5); modelo de fora ou nome torto: passa como veio
-    assert.match(saida(ag('general-purpose', 'opus')).prompt, /Guidance for claude-opus-5-5 /);
+    assert.match(saida(ag('general-purpose', 'opus')).prompt, /Guidance for claude-opus-5-6 /);
     assert.strictEqual(ag('sworn:reader', 'gpt-5'), null);
     assert.strictEqual(ag('sworn:../../x', 'opus'), null);
     // o pedido reenviado como o gancho o reescreveu passa como veio: o guia nao entra duas vezes
@@ -237,7 +237,7 @@ test('G4e juiz: o agente de fora do sworn leva o guia do modelo que a ordem ofic
     assert.strictEqual(ag('sworn:inspector', undefined, variavel('sonnet')), 'opus');
     const inspetor = despacho('sworn:inspector', 'haiku', variavel('sonnet', '1')).hookSpecificOutput.updatedInput;
     assert.strictEqual(inspetor.model, 'opus', 'a correcao do model segue');
-    assert.match(inspetor.prompt, /\n\nGuidance for claude-sonnet-5-5 /, 'mas a forcada e o modelo que roda');
+    assert.match(inspetor.prompt, /\n\nGuidance for claude-sonnet-5-6 /, 'mas a forcada e o modelo que roda');
   });
   // pasta de agentes que nao se le: nao se sabe a definicao, e so o pedido diz o modelo
   pasta(function (dir) {
@@ -250,7 +250,7 @@ test('G4e juiz: o agente de fora do sworn leva o guia do modelo que a ordem ofic
       return gancho(dir, entrada);
     };
     assert.strictEqual(r('general-purpose'), null);
-    assert.match(r('general-purpose', 'sonnet').hookSpecificOutput.updatedInput.prompt, /Guidance for claude-sonnet-5-5 /);
+    assert.match(r('general-purpose', 'sonnet').hookSpecificOutput.updatedInput.prompt, /Guidance for claude-sonnet-5-6 /);
     fs.unlinkSync(path.join(dir, '.claude', 'agents'));
     fs.mkdirSync(path.join(dir, 'config-do-usuario'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'config-do-usuario', 'agents'), 'nao e pasta');
@@ -269,7 +269,7 @@ test('G4e juiz: o agente de fora do sworn leva o guia do modelo que a ordem ofic
       assert.strictEqual(r('general-purpose'), null);
     } finally { fs.readFileSync = ler; }
     assert.match(r('travado').hookSpecificOutput.updatedInput.prompt, /Guidance for claude-haiku-5-5 /);
-    assert.match(r('general-purpose').hookSpecificOutput.updatedInput.prompt, /Guidance for claude-opus-5-5 /);
+    assert.match(r('general-purpose').hookSpecificOutput.updatedInput.prompt, /Guidance for claude-opus-5-6 /);
   });
 });
 
@@ -402,7 +402,7 @@ test('D946 juiz: fora do modo auto o guia vai pela abertura; pela ponte ou sem g
     const semGravar = despacho({ subagent_type: 'sworn:inspector', model: 'sonnet', prompt: 'lente' }, { session_id: 'falha2' },
       { SWORN_TMP: arquivoNoLugar });
     assert.strictEqual(semGravar.hookSpecificOutput.updatedInput.model, 'opus');
-    assert.match(semGravar.hookSpecificOutput.updatedInput.prompt, /^lente\n\nGuidance for claude-opus-5-5 /);
+    assert.match(semGravar.hookSpecificOutput.updatedInput.prompt, /^lente\n\nGuidance for claude-opus-5-6 /);
     // o pedido que ja traz o guia no texto nao guarda outro (o guia iria duas vezes)
     assert.strictEqual(despacho({ subagent_type: 'general-purpose', prompt: ponte.hookSpecificOutput.updatedInput.prompt }), null);
     assert.strictEqual(guardado()['general-purpose'], MISTO);
@@ -430,7 +430,7 @@ test('D946 juiz: o mesmo tipo em outro modelo logo em seguida nao leva o guia tr
     assert.strictEqual(guardado()['general-purpose'], MISTO, 'nenhum dos dois abre com o guia do outro');
     // um terceiro, de novo no primeiro modelo, ainda na janela: tambem no pedido
     const terceiro = despacho({ subagent_type: 'general-purpose', model: 'opus', prompt: 'z' });
-    assert.match(terceiro.hookSpecificOutput.updatedInput.prompt, /^z\n\nGuidance for claude-opus-5-5 /);
+    assert.match(terceiro.hookSpecificOutput.updatedInput.prompt, /^z\n\nGuidance for claude-opus-5-6 /);
     assert.strictEqual(guardado()['general-purpose'], MISTO);
     // o mesmo modelo de novo, na janela, nao mexe no guardado do mesmo tipo (o despacho de sempre nao trava o arquivo)
     assert.strictEqual(despacho({ subagent_type: 'sworn:reader', prompt: 'a' }), null);

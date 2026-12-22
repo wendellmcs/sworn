@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.105.1 — o Opus 5.6 e o Sonnet 5.6
+
+**Mudado**
+
+- **Os guias do Opus e do Sonnet são os da versão 5.6** (`modelos/claude/`), escritos a partir das páginas oficiais lidas
+  em 21/12/2026, com cada citação conferida na página. Os guias do Haiku e do Fable foram conferidos no mesmo dia.
+- **O calibrador conhece o preço do Opus 5.6 e do Sonnet 5.6** (`scripts/lib/calibracao.js`). Sem eles, as chamadas dos
+  modelos novos ficavam fora da conta.
+
+**Consertado**
+
+- **A suíte não quebra mais quando um programa limpa as pastas vazias da temporária.** O `.git` de ensaio que os testes
+  copiam perdia duas pastas, e testes sem defeito falhavam. É só nos testes: o plugin instalado não muda.
+
+**Medido**
+
+- **O inspetor da revisão cega continua no Opus com esforço baixo.** Nos mesmos 14 arquivos em que essa escolha foi
+  feita, o Opus 5.6 empatou com o 5.5: achou 24 de 38 defeitos graves e 33 de 71 menores, contra 25 e 32, por US$ 2,41
+  contra US$ 2,52. É uma rodada só de cada lado, e a do 5.5 é a de 17/12/2026, em outra versão do Claude Code. O
+  Opus 5.6 com esforço médio e o Sonnet 5.6 não foram medidos.
+
 ## 0.105.0 — a revisão do conjunto, e o pedido do inspetor intocado
 
 Estudo do Laços & Grafos (Maestros da IA), um gerador de agentes construtor e crítico. Entrou o que o sworn ainda não

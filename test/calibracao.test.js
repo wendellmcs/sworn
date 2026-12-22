@@ -463,8 +463,10 @@ test('calibracao: mensagem sem id vira chamada propria, e nao se junta as outras
   assert.deepStrictEqual(s.chamadas.map((c) => c.C), [60000, 61000, 62000, 63000]);
 });
 
-// A6-03: a tabela da pagina de precos (lida em 2026-11-18), o id com data no fim e o Haiku 5.5 acima de 100 mil.
+// A6-03: a tabela da pagina de precos (lida em 2026-12-21), o id com data no fim e o Haiku 5.5 acima de 100 mil.
 test('calibracao A6-03: tabela de precos inteira, id com data e o Haiku 5.5 acima de 100 mil tokens de prompt', () => {
+  assert.deepStrictEqual(cal.precoDaChamada('claude-opus-5-6', {}), [4, 20, 0.20, 5, 8]);
+  assert.deepStrictEqual(cal.precoDaChamada('claude-sonnet-5-6', {}), [2, 10, 0.10, 2.5, 4]);
   assert.deepStrictEqual(cal.PRECOS['claude-sonnet-5-5'], [2, 10, 0.10, 2.5, 4]);
   assert.deepStrictEqual(cal.PRECOS['claude-fable-5-2'], [8, 40, 0.20, 10, 16]);
   assert.deepStrictEqual(cal.precoDaChamada('claude-haiku-4-5-20251001', {}), [1, 5, 0.10, 1.25, 2]);

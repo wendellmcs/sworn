@@ -1,11 +1,11 @@
 # Claude Haiku - usage guide
 model: claude-haiku-5-5
-source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5.md | read 2026-12-18 | fingerprint f7ca127663c69f6c
-source: https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5.md | read 2026-12-18 | fingerprint f4f2b6e354680df3
+source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5.md | read 2026-12-21 | fingerprint e2289d1d7fd6e212
+source: https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5.md | read 2026-12-21 | fingerprint 8369508a4fc18860
 
 ## What it is for
 - Pick it for high-volume, latency-sensitive work: classification, routing, extraction and subagent tasks. [1]
-- For xhigh or max effort, the guide says to also compare against Claude Sonnet 5.5 on performance, cost and speed. [2]
+- For xhigh or max effort, the guide says to also compare against Claude Sonnet 5.6 on performance, cost and speed. [2]
 ## Recommended effort
 - medium is the default and the place to start for most work, including agentic coding. [3]
 - low suits chat, short tool tasks and simple high-volume requests, but in long agent prompts it more often skips a search, stops early or skips a check. [4] [5]
@@ -30,7 +30,7 @@ source: https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5
 - Do not pass temperature, top_p or top_k. [17]
 ## Citations
 [1] source 2: "built for high-volume, latency-sensitive work such as classification, routing, extraction, and subagent tasks"
-[2] source 1: "also run your evals on Claude Sonnet 5.5 and compare performance, cost, and speed"
+[2] source 1: "also run your evals on Claude Sonnet 5.6 and compare performance, cost, and speed"
 [3] source 1: "is the default. Start here for most work, including agentic coding."
 [4] source 1: "Use it for chat, short tool tasks, and simple, high-volume requests."
 [5] source 1: "the model is more likely to skip a search, stop early, or skip a check at this level"

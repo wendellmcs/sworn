@@ -159,6 +159,14 @@ const gitsVazios = new Map();
 /** O `.git` ja com o commit `base`, por ambiente de git e conteudo dos arquivos (P4.2: a suite repete os mesmos). */
 const gitsComBase = new Map();
 
+/**
+ * Um arquivo dentro de `objects` e de `refs` do molde, que as copias levam: sem commit as duas so tem pastas vazias, e um
+ * programa da maquina que apaga as pastas vazias da temporaria deixava o `.git` sem elas (D1021: 'not a git repository'
+ * em toda copia seguinte). O git ignora os dois (em `refs`, o nome que termina em `.lock`);
+ * so o `git fsck` reclama do de `refs`: o teste que o rodar precisa de um `git init` proprio.
+ */
+const MARCAS_DO_MOLDE = ['objects/info/sworn-ensaio', 'refs/sworn-ensaio.lock'];
+
 /** As variaveis que mudam o que o `git init` faz: as GIT_* e as que acham a config global. */
 function ambienteDoGit() {
   return Object.keys(process.env).filter(function (k) {
@@ -218,6 +226,7 @@ function repo(dir, arquivos) {
         fs.readdirSync(ganchos).filter(function (n) { return n.endsWith('.sample'); })
           .forEach(function (n) { fs.unlinkSync(path.join(ganchos, n)); });
       }
+      MARCAS_DO_MOLDE.forEach(function (rel) { fs.writeFileSync(path.join(vazio, rel), 'molde de ensaio\n'); });
       gitsVazios.set(chave, vazio);
     }
     fs.cpSync(vazio, destino, { recursive: true });

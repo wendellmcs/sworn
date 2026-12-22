@@ -12,7 +12,7 @@ const { LIMIARES_PADRAO } = require('./saude.js');
 const K = 1000;
 
 // US$ por milhao: entrada, saida, leitura de cache, escrita de 5 min, escrita de 1 h. A6-03: a tabela inteira da pagina
-// de precos da Anthropic (platform.claude.com/docs/en/about-claude/pricing), lida em 2026-11-18, com os modelos
+// de precos da Anthropic (platform.claude.com/docs/en/about-claude/pricing), lida em 2026-12-21, com os modelos
 // antigos que ainda aparecem nas transcricoes. Modelo fora da tabela nao entra na conta e aparece em `semPreco`.
 const PRECOS = {
   'claude-fable-5-2': [8, 40, 0.20, 10, 16],
@@ -21,6 +21,7 @@ const PRECOS = {
   'claude-mythos-5-1': [10, 50, 0.25, 12.5, 20],
   'claude-fable-5': [10, 50, 1, 12.5, 20],
   'claude-mythos-5': [10, 50, 1, 12.5, 20],
+  'claude-opus-5-6': [4, 20, 0.20, 5, 8],
   'claude-opus-5-5': [4, 20, 0.20, 5, 8],
   'claude-opus-5': [5, 25, 0.50, 6.25, 10],
   'claude-opus-4-8': [5, 25, 0.50, 6.25, 10],
@@ -30,6 +31,7 @@ const PRECOS = {
   'claude-opus-4-1': [15, 75, 1.50, 18.75, 30],
   'claude-opus-4-0': [15, 75, 1.50, 18.75, 30],
   'claude-opus-4': [15, 75, 1.50, 18.75, 30],
+  'claude-sonnet-5-6': [2, 10, 0.10, 2.5, 4],
   'claude-sonnet-5-5': [2, 10, 0.10, 2.5, 4],
   'claude-sonnet-5': [2, 10, 0.20, 2.5, 4],
   'claude-sonnet-4-6': [3, 15, 0.30, 3.75, 6],

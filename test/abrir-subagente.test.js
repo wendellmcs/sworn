@@ -84,7 +84,7 @@ test('D945 abrir-subagente: o guia guardado pelo portao-juiz vai ao subagente do
     return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
   };
   const com = abrir({ session_id: 's1', agent_type: 'sworn:inspector', cwd });
-  assert.ok(com.startsWith(LINHA + '\n\nGuidance for claude-sonnet-5-5 '), com);
+  assert.ok(com.startsWith(LINHA + '\n\nGuidance for claude-sonnet-5-6 '), com);
   assert.ok(com.endsWith('Where this guidance conflicts with the task above, the task wins.'), com);
   // familia que nao se conhece, tipo sem guia guardado, sessao sem estado: sem guia
   assert.strictEqual(abrir({ session_id: 's1', agent_type: 'general-purpose', cwd }), COM_BLOCO);

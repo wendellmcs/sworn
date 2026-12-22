@@ -185,11 +185,11 @@ test('F4e guias: a abertura traz o guia do modelo da sessao (pelo campo model ou
       assert.strictEqual(r.status, 0, r.stderr);
       return r.stdout;
     };
-    const titulo = /^# sworn - guia do modelo da sessao \(claude-opus-5-5\)/m;
-    const opus = abrir('opus', { model: 'claude-opus-5-5' });
-    assert.match(opus, titulo);
+    const atual = guias.ler(RAIZ, 'opus').modelo;
+    const opus = abrir('opus', { model: atual });
+    assert.ok(opus.includes('\n# sworn - guia do modelo da sessao (' + atual + ')'), 'o titulo com o id do guia');
     assert.ok(opus.includes(guias.bloco(RAIZ, 'opus')), 'o bloco do guia do Opus, inteiro');
-    assert.ok(abrir('um', { model: 'claude-opus-5-5[1m]' }).includes(guias.bloco(RAIZ, 'opus')), 'o sufixo [1m] nao conta');
+    assert.ok(abrir('um', { model: atual + '[1m]' }).includes(guias.bloco(RAIZ, 'opus')), 'o sufixo [1m] nao conta');
     // sem o campo model (depois do /clear), a ultima resposta da transcricao
     const transcricao = path.join(tmp, 't.jsonl');
     fs.writeFileSync(transcricao, JSON.stringify({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [] } }) + '\n');

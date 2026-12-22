@@ -730,6 +730,39 @@ test('P4.2 repo: sem esperar o disco e sem os exemplos de gancho', () => {
   assert.deepStrictEqual(fs.existsSync(ganchos) ? fs.readdirSync(ganchos).filter(function (n) { return n.endsWith('.sample'); }) : [], []);
 });
 
+test('D1021 repo: a faxina que apaga toda pasta vazia da temporaria nao quebra o molde nem as copias', () => {
+  // Um programa da maquina varre a temporaria e apaga so as pastas vazias (2026-12-21, 20:49:50, no meio da suite): o
+  // .git do molde ficava sem objects e refs, e toda copia seguinte era 'not a git repository' (10 testes).
+  const alvo = script('faxina', [
+    "const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');",
+    'const comum = require(' + JSON.stringify(COMUM) + ');',
+    'let apagadas = 0;',
+    'function faxina(dir) {',
+    '  fs.readdirSync(dir, { withFileTypes: true }).forEach(function (e) {',
+    '    if (!e.isDirectory()) return;',
+    '    const sub = path.join(dir, e.name);',
+    '    faxina(sub);',
+    '    if (fs.readdirSync(sub).length === 0) { fs.rmdirSync(sub); apagadas++; }',
+    '  });',
+    '}',
+    "const montar = function (dir) { comum.repo(dir); fs.writeFileSync(path.join(dir, 'm.txt'), 'm'); };",
+    "const antes = [comum.repo(comum.pasta('um')), comum.repo(comum.pasta('base'), { 'a.txt': 'a' }), comum.doMolde('m', montar)];",
+    'faxina(os.tmpdir());',
+    "const depois = [comum.repo(comum.pasta('um')), comum.repo(comum.pasta('base'), { 'a.txt': 'a' }), comum.doMolde('m', montar),",
+    "  comum.repo(comum.pasta('base'), { 'b.txt': 'b' })];",
+    'const estados = antes.concat(depois).map(function (dir) {',
+    "  try { return comum.git(dir, ['status', '--porcelain']) || 'limpo'; } catch (e) { return e.message; }",
+    '});',
+    'process.stdout.write(JSON.stringify({ apagadas: apagadas, estados: estados }));'
+  ]);
+  const dela = comum.pasta('comum-faxina-temp');
+  const r = comum.rodar(alvo, [], { env: { TEMP: dela, TMP: dela, TMPDIR: dela } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const saida = JSON.parse(r.stdout);
+  assert.ok(saida.apagadas > 0, 'a faxina achou pasta vazia para apagar: sem isso o teste nao prova nada');
+  assert.deepStrictEqual(saida.estados, ['limpo', 'limpo', '?? m.txt', 'limpo', 'limpo', '?? m.txt', 'limpo']);
+});
+
 test('P4.2 scriptComoProcesso: o script e o principal do processo e le a entrada; tudo volta no fim', () => {
   const alvo = script('principal', [
     "const fs = require('node:fs');",

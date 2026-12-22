@@ -1,64 +1,56 @@
 # Claude Sonnet - usage guide
-model: claude-sonnet-5-5
-source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5.md | read 2026-12-18 | fingerprint 69fd1676c055356e
-source: https://platform.claude.com/docs/en/models/sonnet-5-5/whats-new-sonnet-5-5.md | read 2026-12-18 | fingerprint 2009a3258b4d6fac
+model: claude-sonnet-5-6
+source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6.md | read 2026-12-21 | fingerprint 927764803afd64ad
+source: https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6.md | read 2026-12-21 | fingerprint 0211fa4c49364ff2
+source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-5.md | read 2026-12-21 | fingerprint b639c2aa671dd47e
 
 ## What it is for
-- Pick it when you want the best combination of speed and intelligence. [1]
-- For the hardest long-horizon work, an Opus model is the better choice. [2]
-- Finding vulnerabilities in source code is allowed; high-risk dual-use cyber work is not. [3]
+- Pick it for well-scoped coding, agent and enterprise work, where speed counts as much as intelligence. [1]
+- More thorough than Sonnet 5.5, and around 10 percent dearer at default levels in Claude Code. [2] [3]
 
 ## Recommended effort
-- Agentic coding: medium for well-specified tasks, high for harder or longer ones. [4]
-- At low effort it can skip verifying a change. [5]
-- At low and medium on long tasks it is more likely to stop and check in early. [6]
-- Reserve xhigh and max for work where a quality gain was measured. [7]
-- For less thinking, lower the effort level instead of asking in the prompt. [8]
+- Start at medium, the default; Sonnet 5.5 defaulted to high. [4]
+- When cost comes first, try low: it often still beats Sonnet 5.5. [5]
+- Lower levels also check their work less. [6]
+- Try max last: many more tokens, not always a better result. [7]
 
 ## What to ask
-- Focused coding changes: it generally checks its work before reporting done, but at low effort it sometimes skips a check that exercises the change. [9][22]
-- Source-code vulnerability review. [3]
-- Researched work such as a report or comparison from current sources. [10]
+- Coding changes with a clear scope. [1]
+- Research with a limit: a few searches at a time, and the answer once each part has a good source. [8]
 
 ## How to ask
-- When you change code that can be run, built, or type-checked, run a real check that exercises the change before reporting it done. [12]
-- A syntax-only check, or one that failed to start, does not count. [13]
-- If no real check can run, say which one you skipped and why. [14]
-- Keep working until all that was asked is done; ask only when blocked or before a risky step. [15]
-- When the work is done and checked, stop and report. [16]
-- Mention extra features, tests, or refactors at the end instead of doing them. [17]
-- With a search tool, for researched work such as a report or a comparison, gather current sources rather than writing from training knowledge. [10]
-- If a deeper review is worth doing, say so at the end. [18]
-- When the user asks for ideas, options, or a plan, give them that and stop. [23]
+- When you change code that can be run, built, or type-checked, run a real check that exercises the change before reporting it done. [9]
+- Finish the whole task before you reply. If a detail is unclear, choose the most sensible option, keep going, and say what you chose. [10]
+- Stop to ask only before a step that is risky or hard to undo and that the user has not approved. [11]
+- Make the smallest change that fully does what was asked; suggest anything else instead of doing it. [12] [13]
+- If only a question was asked, answer it without changing anything. [14]
+- In the report, mention every change you made and anything important that failed, that you assumed, or that you did not read or test. [15]
+- State as fact only what your tool results show. [16]
 
 ## What to avoid
-- It tends to add tests, docs and small supporting files that fit the repository, even unasked; ask for only what was requested if you do not want them. [11]
-- Do not pause to confirm a plan or ask a question you could answer yourself. [19]
-- Do not use prompt wording that discourages tool use. [20]
-- Do not ask for its reasoning in the response; it invites refusals. [21]
-- Do not start extra review rounds at xhigh or max unless asked. [18]
+- Do not ask for its reasoning in the response; it can trigger refusals. [17]
+- Do not reuse old formatting rules unchecked: it follows them very closely. [18]
+- Do not count on file paths surviving a compaction; keep them written down. [19]
+- Do not let web research run open-ended: it can make many search calls for one question. [20]
 
 ## Citations
-[1] source 2: "Claude Sonnet 5.5 offers the best combination of speed and intelligence"
-[2] source 1: "For the hardest long-horizon work, an Opus model is the better choice"
-[3] source 1: "Finding vulnerabilities in source code is allowed"
-[4] source 1: "For agentic coding and multistep tool use, start at medium for well-specified tasks and move to high for harder or longer ones"
-[5] source 1: "it keeps its thinking short and can skip verifying a change"
-[6] source 1: "it’s more likely to stop and check in with the user before it completes its work"
-[7] source 1: "Reserve xhigh and max for work where"
-[8] source 1: "To get less thinking, lower the effort level"
-[9] source 1: "Claude Sonnet 5.5 generally checks its work before it reports a change as done"
-[10] source 1: "gather current sources rather than writing from your training knowledge"
-[11] source 1: "The model tends to add tests, documentation, and small supporting files that fit your repository"
-[12] source 1: "When you change code that can be run, built, or type-checked, run a real check that exercises the change before reporting it done"
-[13] source 1: "A syntax-only check, or a check command that failed to start, does not count"
-[14] source 1: "say which one you did not run and why instead of reporting the change as done"
-[15] source 1: "Keep working until everything the user asked for is done"
-[16] source 1: "When the work the user asked for is done and checked, stop and report"
-[17] source 1: "If you think one would help, mention it at the end instead of doing it"
-[18] source 1: "If you think a deeper review is worth doing, say so at the end"
-[19] source 1: "It might pause to confirm a plan, ask a question it could answer itself"
-[20] source 1: "check your prompt for language that discourages tool use"
-[21] source 1: "If your prompts ask the model to include its reasoning in the response, remove those instructions"
-[22] source 1: "At `low` effort, though, it sometimes reports a change as done without running a check that exercises it"
-[23] source 1: "When the user asks for ideas, options, or a plan, give them that and stop"
+[1] source 2: "the best combination of speed and intelligence for well-scoped coding, agent, and enterprise workloads"
+[2] source 1: "works more thoroughly than Claude Sonnet 5.5 and can use more tokens on the same task"
+[3] source 1: "cost around 10 percent more at default levels in Claude Code"
+[4] source 2: "is high on Claude Sonnet 5.5 and medium on Claude Sonnet 5.6"
+[5] source 1: "it costs less than at medium and often still gives better results than Claude Sonnet 5.5"
+[6] source 1: "Lower levels use fewer tokens, but the model also checks its work less"
+[7] source 1: "Try max last, because it can use many more tokens without improving the result"
+[8] source 1: "Run only a few searches at a time, and write your answer once each part of the question has a good source"
+[9] source 3: "When you change code that can be run, built, or type-checked, run a real check that exercises the change before reporting it done"
+[10] source 1: "Finish the whole task before you reply. If a detail is unclear, choose the most sensible option, keep going, and say what you chose"
+[11] source 1: "Only stop to ask before a step that is risky or hard to undo and that the user hasn't approved"
+[12] source 1: "Make the smallest change that fully does what the user asked"
+[13] source 1: "suggest it instead of doing it"
+[14] source 1: "If they only ask a question, answer it without changing anything"
+[15] source 1: "mention every change you made and anything important that failed, that you assumed, or that you didn't read or test"
+[16] source 1: "Only state as fact what your tool results show"
+[17] source 1: "Remove instructions that ask the model to write its reasoning in the response"
+[18] source 1: "follows formatting instructions very closely"
+[19] source 1: "The model can lose full file paths when a long conversation is compacted"
+[20] source 1: "sometimes makes many search and fetch calls to answer one question"

@@ -1,7 +1,7 @@
 # Claude Fable - usage guide
 model: claude-fable-5-2
-source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md | read 2026-12-18 | fingerprint 20588fbb0a58f5f1
-source: https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2.md | read 2026-12-18 | fingerprint a71f3c13d5b8df51
+source: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2.md | read 2026-12-21 | fingerprint a97a5b3a806705fa
+source: https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2.md | read 2026-12-21 | fingerprint ab8f62088fedbdf3
 
 ## What it is for
 - Pick it for demanding reasoning and long-horizon agentic work. [1]
