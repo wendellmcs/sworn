@@ -11,6 +11,7 @@ const path = require('node:path');
 const automatico = require('./automatico.js');
 const caminho = require('./caminho.js');
 const config = require('./config.js');
+const escopoLib = require('./escopo.js');
 const glob = require('./glob.js');
 const ordens = require('./ordens.js');
 const projetoLib = require('./projeto.js');
@@ -69,7 +70,7 @@ function novo(raiz, sessao) {
   return automatico.agir({ raiz: raiz, projeto: {}, sessao: sessao, peca: 'init', assunto: PROJETO, teto: TETO, arquivos: arquivos,
     fez: 'configurei o sworn neste projeto (' + arquivos.map(function (a) { return a.rel; }).join(' e ') + '), com o que ' +
       'inferi do repositorio. Os portoes valem desde ja: antes da proxima edicao, declare o escopo da tarefa em ' +
-      '.claude/sworn/escopo.md. Para ajustar as respostas, /sworn:init' }).linha || '';
+      escopoLib.lugar(raiz).arquivo + '. Para ajustar as respostas, /sworn:init' }).linha || '';
 }
 
 function marcha(raiz, sessao) {
@@ -175,4 +176,58 @@ function configurar(e, opcoes) {
   return extra ? linha + '\n' + extra : linha;
 }
 
-module.exports = { configurar, vaiConfigurar, ondeConfigurar, ligarAtualizacao, padroesAaa, AAA };
+const BYTES_DO_ESCOPO = 1024 * 1024; // o mesmo tamanho que o portao de escopo le: o que passa disso ele ja nao le
+const FRENTES_NA_MUDANCA = 200;
+
+/** Os bytes de `rel` se ele e um arquivo comum do projeto (nem link, nem pasta, nem grande demais); senao lanca. */
+function bytesDoEscopo(raiz, rel) {
+  const abs = path.join(raiz, rel);
+  const s = fs.lstatSync(abs);
+  if (!s.isFile() || s.size > BYTES_DO_ESCOPO || !caminho.dentroPeloCaminhoReal(abs, raiz)) throw new Error(rel + ' nao se muda sozinho');
+  return fs.readFileSync(abs);
+}
+
+/**
+ * #57 (D1031): o projeto que so tem escopo no lugar antigo (.claude/sworn/escopo.md e as frentes de
+ * .claude/sworn/escopos/) passa a te-lo em .sworn/. Quem chama e a abertura da sessao, em projeto configurado. Tudo ou
+ * nada: com um item que nao e arquivo comum de dentro do projeto (link, pasta de frentes que e juncao para fora, pasta
+ * no lugar do arquivo, arquivo grande demais, frentes demais), nada muda e o lugar antigo segue lido (`escopoLib.lugar`).
+ * O que nao e .md fica onde estava. Devolve a linha do que fez, a do motivo de nao ter mudado (frase fixa, sem nome nem
+ * texto do repositorio), ou ''. E a peca `init` do automatico: quem a desligou, ou desfez a mudanca, fica no lugar
+ * antigo e nao ouve nada (quem recusa e o `automatico.agir`). A gravacao que falha lanca: quem chama diz a causa.
+ */
+function migrarEscopo(raiz, projeto, sessao) {
+  if (escopoLib.lugar(raiz).arquivo !== escopoLib.ARQUIVO_ANTIGO) return '';
+  const pares = [];
+  const arquivos = [];
+  let ficou = '';
+  try {
+    if (fs.existsSync(path.join(raiz, escopoLib.ARQUIVO_ANTIGO))) pares.push([escopoLib.ARQUIVO_ANTIGO, escopoLib.ARQUIVO]);
+    const pasta = path.join(raiz, escopoLib.PASTA_ANTIGA);
+    // a pasta que e juncao para fora, ou que e arquivo: cada item cai no `bytesDoEscopo`, ou a leitura lanca
+    const frentes = fs.existsSync(pasta) ? fs.readdirSync(pasta).filter(function (n) { return n.toLowerCase().slice(-3) === '.md'; }) : [];
+    frentes.forEach(function (n) { pares.push([escopoLib.PASTA_ANTIGA + n, escopoLib.PASTA_FRENTES + n]); });
+    // sem par nenhum, o `agir` nao tem o que mudar e devolve sem linha. O limite conta as frentes, como o aviso diz:
+    // o escopo.md da raiz nao entra na conta
+    if (frentes.length > FRENTES_NA_MUDANCA) ficou = 'ha mais de ' + FRENTES_NA_MUDANCA + ' frentes';
+    else {
+      pares.forEach(function (p) {
+        const bytes = bytesDoEscopo(raiz, p[0]);
+        arquivos.push({ rel: p[1], lido: null, novo: bytes }, { rel: p[0], lido: bytes, novo: null });
+      });
+    }
+  } catch (e) {
+    // o item que nao se le, ou que nao e arquivo comum do projeto: o lugar antigo segue valendo, e a abertura nao cai
+    ficou = 'um item dele nao e arquivo comum do projeto (link, pasta no lugar de arquivo, arquivo de mais de 1 MB ou sem leitura)';
+  }
+  if (ficou) {
+    const calada = !automatico.ligada(projeto, 'init') || automatico.foiDesfeita(raiz, 'init', 'escopo');
+    return calada ? '' : 'sworn: o escopo da tarefa segue em .claude/sworn/ e nao mudou sozinho para .sworn/: ' + ficou + '. Mude a mao quando puder.';
+  }
+  return automatico.agir({ raiz: raiz, projeto: projeto, sessao: sessao, peca: 'init', assunto: 'escopo', teto: TETO, arquivos: arquivos,
+    fez: 'mudei o escopo da tarefa de .claude/sworn/ para .sworn/ (' + pares.length + (pares.length === 1 ? ' arquivo' : ' arquivos') +
+      '): o Claude Code trata .claude/ como pasta sensivel e pergunta, ou nega, a cada gravacao do escopo. Daqui em diante ' +
+      'o escopo e ' + escopoLib.ARQUIVO + ', e as frentes ficam em ' + escopoLib.PASTA_FRENTES }).linha || '';
+}
+
+module.exports = { configurar, vaiConfigurar, ondeConfigurar, ligarAtualizacao, padroesAaa, AAA, migrarEscopo };

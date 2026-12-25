@@ -51,7 +51,8 @@ function montar(pasta) {
   fs.mkdirSync(sworn, { recursive: true });
   fs.writeFileSync(path.join(sworn, 'projeto.json'), JSON.stringify(projetoJson(), null, 2) + '\n');
   fs.writeFileSync(path.join(sworn, 'regras.md'), REGRAS);
-  fs.writeFileSync(path.join(sworn, 'escopo.md'), ESCOPO);
+  fs.mkdirSync(path.join(pasta, '.sworn'), { recursive: true }); // #57: o escopo no lugar novo
+  fs.writeFileSync(path.join(pasta, '.sworn', 'escopo.md'), ESCOPO);
   for (const [rel, texto] of [['dentro/a.txt', 'a\n'], ['fora/b.txt', ORIGINAL_FORA], ['lixo/c.txt', 'c\n']]) {
     fs.mkdirSync(path.dirname(path.join(pasta, rel)), { recursive: true });
     fs.writeFileSync(path.join(pasta, rel), texto);

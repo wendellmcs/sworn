@@ -34,7 +34,8 @@ const TETO_DE_LACUNAS = 0;
 const RODAM_A_LISTA = ['depois-do-shell.js', 'ganchos-do-agente.js', 'portao-shell.js'];
 const ENTRADAS_FORA_DOS_GANCHOS = [
   ['a faixa do mod', 'hooks/mods.tsx', /rodar\(\$, '([\w-]+\.js)'/g],
-  ['plugin do OpenCode', 'opencode/sworn.mjs', /require\('\.\.\/scripts\/((?:lib\/)?[\w-]+\.js)'\)/g]
+  ['plugin do OpenCode', 'opencode/sworn.mjs', /require\('\.\.\/scripts\/((?:lib\/)?[\w-]+\.js)'\)/g],
+  ['painel do OpenCode', 'opencode/painel.mjs', /new URL\('\.\.\/scripts\/([\w-]+\.js)'/g]
 ];
 
 function ler(arquivo) {

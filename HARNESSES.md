@@ -85,28 +85,35 @@ do modelo acabou.
 |---|---|---|
 | Regras na abertura | sim [T] | sim [T] |
 | Portões de edição e de comando | sim [T] | sim [T] |
-| Portão de fecho (a última resposta) | o Codex manda [T] | 1.x: só com o servidor vivo [T]; 2.x: também no `opencode run` sozinho [T] |
+| Portão de fecho (a última resposta) | o Codex manda [T] | sim, também no `opencode run` sozinho [T] |
 | Contexto e cobrança do teste vermelho (pela transcrição) | sim [T] | sim, com `node:sqlite` [T] |
 | Catraca (nega a edição que baixa um piso, como a cobertura mínima) | sim [T] | sim [T] |
 | Skill carregada (o manual que o arquivo AAA pede, a rota da tarefa e o uso na auditoria; sem marca: provado só no teste de unidade, com o evento gravado de cada harness, ainda sem a prova ao vivo) | lendo o `SKILL.md` pelo shell (o Codex não tem ferramenta de leitura) | lendo o `SKILL.md` |
-| Portão do handoff (devolve o turno quando o modelo gravou o arquivo de continuação, mas não colou na resposta o prompt que retoma o trabalho) | sim [T] | 1.x: só com o servidor vivo [T]; 2.x: no mesmo fim de turno do fecho, também no `run` sozinho |
+| Portão do handoff (devolve o turno quando o modelo gravou o arquivo de continuação, mas não colou na resposta o prompt que retoma o trabalho) | sim [T] | sim, no mesmo fim de turno do fecho, também no `run` sozinho |
 | Pergunta ao dono em 3 opções | só no modo Plan [T] | só com interface [T] |
 | Subagentes do `/sworn:review`, com o veredito gravado pelo gancho | `spawn_agent`, no app-server [T] e na TUI; com os modelos novos, `collaborationspawn_agent`, e o veredito vem do `SubagentStop` [T] | `task` [T]; na 2.x, `subagent`, com o veredito lido do resultado que chega depois (`<background-result>`) [T] |
 | Portão por papel (o subagente só usa o `tools:` do papel) | sim [T] | sim, pela ponte e pela lista nativa do papel [T] |
 | Handoff sem chat novo (quando o harness compacta a conversa, o sworn manda reler o handoff gravado e seguir) | pelo aviso de compactação do Codex [L]; o instalador regula quando o Codex compacta | pelo aviso de compactação do OpenCode [L]; antes dela, o sworn refaz o handoff marcado (o mesmo PreCompact do Claude Code) |
+| Linha do plano sempre à vista (em que tarefa está e qual é a próxima) | não: o Codex não aceita painel de plugin [L] | 1.x: na lateral da interface do terminal [T]; 2.x: não aparece [T] |
 
 Os limites, um a um:
 
-- **OpenCode, fecho.** O OpenCode não tem evento de fim de turno. A ponte reenvia o pedido de prova quando a sessão
-  fica ociosa, e isso só funciona com o servidor vivo (`opencode serve` com `opencode run --attach`, a forma da
-  interface). No `opencode run` sozinho, o portão de fecho não segura [T], e o do handoff, que roda no mesmo fim de turno, também não.
-  Sondado na 1.19.5 (2026-12-24): só o gancho `experimental.text.complete` segura o processo, e ele dispara a cada bloco
-  de texto, antes de se saber se vem ferramenta; o portão barraria texto do meio do turno. O limite fica declarado.
+- **OpenCode, fecho.** O OpenCode não tem evento de fim de turno que segure: o sworn devolve o pedido de prova como
+  mensagem nova. Na 1.x ele confere a resposta no fim do último passo do modelo (a parte `step-finish` com motivo
+  `stop`) e reenvia na mesma hora, antes de o processo sair do laço: assim o fecho segura também no `opencode run`
+  sozinho [T] (1.19.5, 2026-12-25: 3 de 3 com o plugin real). O portão do handoff roda no mesmo fim de turno. A sessão
+  ociosa (`session.idle`) fica de reserva, para o turno que acaba sem esse passo e para a sessão que o processo não
+  viu abrir; nessa reserva o reenvio só chega com o servidor vivo (`opencode serve`, a forma da interface).
   Na 2.x o fim do turno é o evento `session.execution.succeeded`, e o reenvio chega também no `opencode run` sozinho [T].
 - **OpenCode 2.x.** O plugin exporta `{id, server, setup}`: a 1.x usa o `server`, a 2.x o `setup`. A 2.x renomeou as
   ferramentas (`shell`, `subagent`, `patch`, e `path` no lugar de `filePath`), e a ponte as volta aos nomes da 1.x. A
   transcrição da 2.x fica nas tabelas `session_v2`, `session_message` e `session_part`, e o leitor do sworn lê as duas
   formas. Na 2.x, segurar o pedido recusa a mensagem, mas o OpenCode mostra `UnexpectedStatus: 500` sem o motivo.
+- **Linha do plano no OpenCode.** O instalador grava o `.opencode/sworn-painel.js` e o põe na lista `plugin` do
+  `.opencode/tui.json`, sem mexer no resto do arquivo. Um `tui.json` com comentário fica como está, e o instalador diz a
+  linha a juntar. A linha se refaz quando a sessão tem atividade, some sem plano, e nada roda com a sessão parada. Provado
+  na 1.19.5: aparece, muda quando a tarefa é marcada e some quando o plano sai. A 2.x não lê o `tui.json` do projeto: na
+  2.6.3 o painel não aparece, e a interface abre sem erro.
 - **Transcrição.** O OpenCode grava num SQLite; o Node precisa de `node:sqlite` (o Node 24.12 tem). Sem ele, a abertura
   avisa que a cobrança do teste vermelho não roda ali e manda atualizar o Node para o 22.13, o 23.4 ou mais novo; nunca
   fica calada.
@@ -182,7 +189,8 @@ Os limites, um a um:
 
 - **Os painéis da interface** (`hooks/mods.tsx`): nenhum dos dois tem onde desenhar.
 - **O `/sworn:parallel` pela ferramenta Workflow:** ela só existe no Claude Code. Fora dele, o playbook manda
-  despachar os subagentes nativos do harness com o mesmo teto de 8.
+  despachar os subagentes nativos do harness com o mesmo teto de 8. A ordem do pedido que lista 3 a 20 tarefas sai
+  pela ponte com esse texto, e o despacho de um subagente de trabalho a cumpre.
 - **`/sworn:effort-high` e `/sworn:effort-low`:** o campo `effort:` de skill só existe no Claude Code; o instalador
   não leva as duas. Por isso a rota da marcha AAA, que pede o `sworn:effort-high` a cada turno, não sai pela ponte.
   O `effort:` de cada papel (`agents/<papel>.md`) vai ao Codex como `model_reasoning_effort` no `.toml` do agente [T],
@@ -193,7 +201,17 @@ Os limites, um a um:
   contexto e o aviso). O Codex recusa com erro a entrada reescrita que vem sem a permissão `allow` [T], e por isso a
   ponte não a manda.
   Fora do Claude Code, conte com o inspetor no modelo que o despacho pedir e com o pedido sem o guia.
-- **O advisor** (a ferramenta do Claude Code que consulta um modelo mais forte no meio da tarefa): pela ponte, o
-  portão de fecho não cobra a consulta a ele, mesmo com o `advisorModel` nas settings do Claude Code.
+- **O advisor** (a ferramenta do Claude Code que consulta um modelo mais forte no meio da tarefa) não existe fora do
+  Claude Code. O sworn o imita com o agente `sworn-advisor`, só quando o `projeto.json` traz a chave `advisor` com o
+  modelo do harness: `"advisor": { "codex": "<modelo>", "opencode": "<provedor>/<modelo>" }`. Com ela, o
+  instalador grava o agente com esse modelo, só de leitura (`.codex/agents/sworn-advisor.toml`,
+  `.opencode/agent/sworn-advisor.md`), e o portão de fecho cobra uma consulta por sessão na entrega com arquivo de
+  código da marcha `aaa` mudado. Sem a chave, nada é gravado nem cobrado, mesmo com o `advisorModel` nas settings do
+  Claude Code. Os limites:
+  - mudou a chave, rode o `instalar.js <harness>` de novo; tirar a chave não apaga o agente já gravado;
+  - o modelo que o harness não conhece falha o despacho: o portão cobra uma vez e deixa entregar;
+  - no Codex conta a consulta cuja resposta voltou com texto (no `wait_agent` ou no fim do subagente);
+  - o custo da consulta não foi medido fora do Claude Code, e a mensagem do portão não o diz;
+  - `"portaoAdvisor": false` desliga a cobrança.
 - **A aprovação do `/hooks` do Codex** não é limite do sworn: é a segurança do Codex, uma vez por caminho de projeto
   e de novo para o gancho que uma versão nova do sworn mudar.

@@ -289,3 +289,124 @@ test('transcricoes (D1024): o resultado que a permissao rejeitou sai com negada,
     't5:undefined', 't6:undefined', 't7:true', 't8:undefined', 't9:undefined']);
   assert.ok(!('negada' in voltas[1]), 'o campo so existe no rejeitado: os outros eventos seguem com a forma de antes');
 });
+
+// #60 (D1030): medido em 1.164 rollouts reais do Codex (2026-12-25): o CommandExecution recusado vem com o status
+// "declined" (1 caso, ao lado de 1.670 "failed" e 9.328 "completed"), e o FileChange que nao entrou, com "failed" (3
+// casos, ao lado de 8.795 "completed"). O recusado era lido como comando que rodou bem, e o que falhou, como edicao.
+test('#60 codex: o comando recusado (declined) nao rodou, e o FileChange que nao entrou nao e edicao', () => {
+  const item = (it) => ({ type: 'event_msg', payload: { type: 'item_completed', item: it } });
+  const caminho = jsonl('codex-recusado.jsonl', [
+    item({ type: 'CommandExecution', id: 'c1', command: ['bash', '-lc', 'node --test'], status: 'declined', aggregated_output: '' }),
+    item({ type: 'FileChange', id: 'f1', status: 'failed', changes: { 'src/a.js': {} } }),
+    item({ type: 'FileChange', id: 'f2', status: 'declined', changes: { 'src/b.js': {} } }),
+    item({ type: 'FileChange', id: 'f3', status: 'completed', changes: { 'src/c.js': {} } }),
+    item({ type: 'CommandExecution', id: 'c2', command: ['bash', '-lc', 'node x.js'], status: 'failed', aggregated_output: 'x' }),
+    item({ type: 'CommandExecution', id: 'c3', command: ['bash', '-lc', 'node y.js'], status: 'completed', aggregated_output: 'y' })
+  ]);
+  const voltas = transcricoes.ler(caminho).eventos.filter((e) => e.tipo === 'resultado')
+    .map((e) => e.id + ':' + e.falhou + ':' + e.negada);
+  assert.deepStrictEqual(voltas, ['c1:true:true', 'f1:true:undefined', 'f2:true:true', 'c2:true:undefined', 'c3:false:undefined']);
+  // o teste recusado nao e teste que passou nem que falhou
+  assert.strictEqual(saude.testesDoTranscript(caminho, PROVA).ultimoTeste, null);
+});
+
+// #60 (D1030): o codigo de saida do aviso de fim se le do fim do resumo; a descricao do comando, entre aspas, e texto
+// livre, e um "exit code 0" dentro dela fazia o comando que falhou contar como o que passou. As duas formas do
+// Claude Code, medidas na transcricao de 2026-12-25: `completed (exit code N)` (309) e `failed with exit code N` (6).
+test('#60: o codigo de saida do aviso de fim vem do fim do resumo, nao da descricao do comando', () => {
+  const aviso = (resumo) => ({ type: 'user', message: { role: 'user', content: '<task-notification>\n<task-id>b1</task-id>\n' +
+    '<tool-use-id>a</tool-use-id>\n<status>x</status>\n<summary>' + resumo + '</summary>\n</task-notification>' } });
+  const codigo = (resumo) => transcricoes.ler(jsonl('aviso-de-fim.jsonl', [aviso(resumo)])).eventos
+    .filter((e) => e.tipo === 'fim_em_segundo_plano').map((e) => e.codigo);
+  assert.deepStrictEqual(codigo('Background command "suite" completed (exit code 0)'), [0]);
+  assert.deepStrictEqual(codigo('Background command "suite" failed with exit code 1'), [1]);
+  assert.deepStrictEqual(codigo('Background command "echo exit code 0" failed with exit code 1'), [1]);
+  assert.deepStrictEqual(codigo('Background command "espera o exit code 0 da suite" completed (exit code 3)'), [3]);
+  assert.deepStrictEqual(codigo('Background command "x" completed (exit code -1)'), [-1]);
+  // o codigo so dentro da descricao nao e o do comando
+  assert.deepStrictEqual(codigo('Background command "le o exit code 0" was stopped'), [null]);
+  assert.deepStrictEqual(codigo('Background command "suite" completed'), [null]);
+});
+
+// #61 (D1030): a linha maior que a cauda de 256 KB (o resultado gigante de uma ferramenta) deixava a leitura vazia:
+// a cauda caia inteira dentro dela, cortada, e nenhuma linha se lia.
+test('#61: a ultima linha maior que a cauda de 256 KB ainda e lida', () => {
+  const grande = 'x'.repeat(300 * 1024);
+  const caminho = jsonl('linha-maior-que-a-cauda.jsonl', [
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'node a.js' } }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: grande }] } }
+  ]);
+  const lida = transcricoes.ler(caminho);
+  const voltas = lida.eventos.filter((e) => e.tipo === 'resultado');
+  assert.strictEqual(voltas.length, 1, 'a linha grande ficou de fora');
+  assert.strictEqual(voltas[0].id, 't1');
+  assert.strictEqual(voltas[0].saida.length, grande.length);
+  // a linha pequena depois da gigante nao segura a cauda curta: sem nada do que se procura, a cauda cresce igual
+  const comRodape = transcricoes.ler(jsonl('gigante-e-rodape.jsonl', [
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'node b.js' } }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: grande }] } },
+    { type: 'system', subtype: 'nota', isSidechain: false }
+  ]));
+  assert.deepStrictEqual(comRodape.eventos.filter((e) => e.tipo === 'resultado').map((e) => e.id), ['t2'], 'a linha pequena do fim segurou a cauda');
+  assert.strictEqual(comRodape.eventos.filter((e) => e.tipo === 'chamada').length, 1);
+  // a cauda sem quebra de linha nenhuma (a linha gigante do fim ainda sem o fim dela) cresce do mesmo jeito
+  const semQuebra = temp('gigante-sem-quebra.jsonl');
+  fs.writeFileSync(semQuebra, [
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't3', name: 'Bash', input: { command: 'node c.js' } }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't3', content: grande }] } }
+  ].map((o) => JSON.stringify(o)).join('\n'));
+  assert.deepStrictEqual(transcricoes.ler(semQuebra).eventos.map((e) => e.tipo + ' ' + e.id), ['chamada t3', 'resultado t3'], 'a cauda sem quebra de linha ficou curta');
+  // a cauda comum segue curta: a linha inteira de antes da cauda continua de fora
+  const muitas = [];
+  for (let i = 0; i < 400; i++) {
+    muitas.push({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'm' + i, name: 'Bash', input: { command: 'y'.repeat(1024) } }] } });
+  }
+  const chamadas = transcricoes.ler(jsonl('cauda-comum.jsonl', muitas)).eventos.filter((e) => e.tipo === 'chamada');
+  assert.ok(chamadas.length > 100 && chamadas.length < 400, String(chamadas.length));
+  assert.strictEqual(chamadas[chamadas.length - 1].id, 'm399');
+});
+
+// #61, revisao cega (ronda 2): o resultado gigante seguido de outro grande (chamadas paralelas da mesma resposta)
+// deixava o pedaco cortado abaixo da metade da cauda, e ela nao crescia: a chamada e o 1o resultado ficavam de fora.
+test('#61: o resultado gigante seguido de outro grande ainda faz a cauda crescer; o pedaco de linha comum, nao', () => {
+  const chamada = (ids) => ({ type: 'assistant', message: { role: 'assistant',
+    content: ids.map((id) => ({ type: 'tool_use', id: id, name: 'Bash', input: { command: 'node ' + id + '.js' } })) } });
+  const volta = (id, kb) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'x'.repeat(kb * 1024) }] } });
+  const lida = transcricoes.ler(jsonl('gigante-e-grande.jsonl', [chamada(['g1', 'g2']), volta('g1', 300), volta('g2', 140)]));
+  assert.deepStrictEqual(lida.eventos.map((e) => e.tipo + ' ' + e.id), ['chamada g1', 'chamada g2', 'resultado g1', 'resultado g2']);
+  // a linha comum (ate 32 KB inteira) cortada no comeco da cauda nao a faz crescer: a janela segue de 256 KB
+  const comum = transcricoes.ler(jsonl('pedaco-comum.jsonl', [chamada(['c1']), volta('c1', 20), volta('c2', 246)]));
+  assert.deepStrictEqual(comum.eventos.map((e) => e.tipo + ' ' + e.id), ['resultado c2']);
+  // revisao cega (ronda 3): o que conta e o tamanho da linha cortada, nao o do pedaco que sobrou dela na cauda. Da
+  // linha de 300 KB sobram 21 KB, e da de 40 KB sobram 30: as duas sao gigantes, e a cauda cresce
+  for (const [nome, kb1, kb2] of [['sobra-pequena-de-gigante.jsonl', 300, 235], ['sobra-de-40.jsonl', 40, 226]]) {
+    const lido = transcricoes.ler(jsonl(nome, [chamada(['e1']), volta('e1', kb1), volta('e2', kb2)]));
+    assert.deepStrictEqual(lido.eventos.map((e) => e.tipo + ' ' + e.id), ['chamada e1', 'resultado e1', 'resultado e2'], nome);
+  }
+  // mutacao (teto da ronda 3): a linha de 1.100 KB ainda e cortada pela cauda ja crescida (1 MB), que cresce de novo
+  const duasVezes = transcricoes.ler(jsonl('cresce-duas-vezes.jsonl', [chamada(['f1']), volta('f1', 1100), volta('f2', 100)]));
+  assert.deepStrictEqual(duasVezes.eventos.map((e) => e.tipo + ' ' + e.id), ['chamada f1', 'resultado f1', 'resultado f2']);
+  // a cauda que comeca bem no comeco de uma linha nao cortou nada, por maior que seja a linha de antes
+  const cheia = JSON.stringify(volta('h2', 1)).length + 1;
+  const exata = volta('h2', 1);
+  exata.message.content[0].content = 'x'.repeat(1024 + 256 * 1024 - cheia);
+  assert.strictEqual(JSON.stringify(exata).length + 1, 256 * 1024, 'a ultima linha ocupa a cauda inteira');
+  const noComeco = transcricoes.ler(jsonl('cauda-no-comeco-da-linha.jsonl', [chamada(['h1']), volta('h1', 300), exata]));
+  assert.deepStrictEqual(noComeco.eventos.map((e) => e.tipo + ' ' + e.id), ['resultado h2']);
+  const noLimite = transcricoes.ler(jsonl('pedaco-grande.jsonl', [chamada(['d1']), volta('d1', 70), volta('d2', 222)]));
+  assert.deepStrictEqual(noLimite.eventos.map((e) => e.tipo + ' ' + e.id), ['chamada d1', 'resultado d1', 'resultado d2']);
+});
+
+// #61 (D1030): o Codex grava a compactacao numa linha de tipo "compacted" (438 em 1.164 rollouts reais, 2026-12-25).
+// Como no Claude Code e no OpenCode (A5-04), o uso de antes dela e o contexto que saiu.
+test('#61 codex: a compactacao zera a medida do contexto, e o uso seguinte vale', () => {
+  const uso = (n) => ({ type: 'event_msg', timestamp: '2026-12-25T10:00:00.000Z',
+    payload: { type: 'token_count', info: { last_token_usage: { input_tokens: n } } } });
+  const compactou = { type: 'compacted', timestamp: '2026-12-25T10:01:00.000Z', payload: { message: 'resumo', window_number: 2 } };
+  const antes = transcricoes.ler(jsonl('codex-sem-compactar.jsonl', [uso(180000)]));
+  assert.strictEqual(antes.formato, 'codex');
+  assert.strictEqual(antes.ultimaChamada.contexto, 180000);
+  assert.strictEqual(transcricoes.ler(jsonl('codex-compactou.jsonl', [uso(180000), compactou])).ultimaChamada, null);
+  assert.strictEqual(transcricoes.ler(jsonl('codex-compactou-e-seguiu.jsonl', [uso(180000), compactou, uso(21000)]))
+    .ultimaChamada.contexto, 21000);
+});

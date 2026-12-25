@@ -516,11 +516,16 @@ function limiaresValidos(limiares) {
   return L;
 }
 
-function soma(contadores, chaves) {
-  // H1 (revisao do A5-80, s372): so numero finito entra; o texto "5" concatenava e o bloqueio virava "0500".
-  return chaves.reduce(function (t, k) {
+// #58 (D1030; F3 da prova ao vivo de 2026-12-24): o gatilho de bloqueios mede o desgaste da sessao, e 6 negacoes da
+// mesma trave numa tarefa minuscula pediam o handoff. Cada portao conta ate este teto: a negacao e uma repeticao.
+const TETO_POR_PORTAO = 2;
+
+function somaDeBloqueios(contadores) {
+  // H1 (revisao do A5-80, s372): so numero finito entra; o texto "5" concatenava e o bloqueio virava "0500". E so o
+  // positivo: o negativo do estado corrompido nao desconta dos outros portoes
+  return BALDES_DE_BLOQUEIO.reduce(function (t, k) {
     const v = contadores && contadores[k];
-    return t + (typeof v === 'number' && isFinite(v) ? v : 0);
+    return t + (typeof v === 'number' && isFinite(v) && v > 0 ? Math.min(v, TETO_POR_PORTAO) : 0);
   }, 0);
 }
 
@@ -573,7 +578,7 @@ function medirTodos(estado, limiares) {
   // H1 (A5-80, s372): typeof tambem nos dois primeiros: o texto "999" no estado passava do limiar.
   const turnos = typeof e.turnosComTrabalho === 'number' ? e.turnosComTrabalho : 0;
   const revisoes = typeof c.revisao_fechada === 'number' ? c.revisao_fechada : 0;
-  const bloqueios = soma(c, BALDES_DE_BLOQUEIO);
+  const bloqueios = somaDeBloqueios(c);
   // Array.isArray, como o typeof abaixo: texto ou objeto no estado corrompido nunca vira aviso.
   const arquivos = Array.isArray(e.arquivosTocados) ? e.arquivosTocados.length : 0;
   // typeof: estado corrompido (objeto, texto) nunca vira aviso.
@@ -590,7 +595,7 @@ function medirTodos(estado, limiares) {
       ' (limiar ' + L.revisoesFechadas + ')'),
     item('bloqueios', 'bloqueios de portao', bloqueios, bloqueios >= L.bloqueios,
       // A5-14 (D735): o que e o bloqueio, para o usuario que le o aviso.
-      bloqueios + ' bloqueios de portao (acoes que o sworn negou) nesta sessao (limiar ' + L.bloqueios + ')'),
+      bloqueios + ' bloqueios de portao (acoes que o sworn negou, ate ' + TETO_POR_PORTAO + ' por portao) nesta sessao (limiar ' + L.bloqueios + ')'),
     item('arquivosTocados', 'arquivos tocados', arquivos, arquivos >= L.arquivosTocados,
       arquivos + ' arquivos tocados (limiar ' + L.arquivosTocados + ')'),
     item('decisoesDoDono', 'decisoes do dono respondidas', decisoes,
@@ -1314,7 +1319,7 @@ function saidasDoTranscript(caminho) {
   return saidas;
 }
 
-module.exports = { LIMIARES_PADRAO, BALDES_DE_BLOQUEIO, contextoDoTranscript, ultimaChamadaDoTranscript, testesDoTranscript, limiaresValidos, medir, acumular, avaliar, avisoDeSaude, instrucaoAoModelo, perguntaSobreSaude,
+module.exports = { LIMIARES_PADRAO, BALDES_DE_BLOQUEIO, TETO_POR_PORTAO, contextoDoTranscript, ultimaChamadaDoTranscript, testesDoTranscript, limiaresValidos, medir, acumular, avaliar, avisoDeSaude, instrucaoAoModelo, perguntaSobreSaude,
   INSTRUCAO_DA_PERGUNTA, ONDE_GRAVAR_O_HANDOFF, ehArquivoDeHandoff, handoffGravadoPeloShell,
   ehArquivoDeCodigo, temBlocoDeCodigo, MOTIVO_HANDOFF_SEM_PROMPT, MOTIVO_PARADA_NO_HANDOFF, PROMPT_PELO_GANCHO, motivoParadaSemDono,
   FOLGA_ANTES_DO_COMPACT, limiarAntesDoCompact, gatilhoDoTamanho, instrucaoNoMeioDoTurno,

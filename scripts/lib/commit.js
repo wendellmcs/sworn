@@ -9,6 +9,7 @@
  * "# sworn: sem-revisao" no comando, so depois do sim do dono. Texto do motivo em ASCII (D532), o do mock.
  */
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const git = require('./git.js');
 // O veredito.js e o briefing.js sao tardios: este modulo entra em todo comando de shell, e eles so servem ao commit.
@@ -340,7 +341,8 @@ function pastaNoDisco(pasta, cwd) {
  * modelo sem `-t` a criam dentro do projeto) seguido de `&&` (com `;`, o mktemp que falha deixa o `$T` vazio, e o
  * `git -C ""` roda na pasta atual), e cada trecho depois, separado por `&&`, `||`, `;`, `|` ou quebra de linha, e um
  * `git -C "$T"` ou `git -C "$T/sub"` e, no resto (lido sem as aspas, que o shell tira), sem outro `-C`, `$`, crase,
- * parentese, chave, barra invertida, `&`, `!`, `--git-dir`, `--work-tree`, `core.worktree` ou `include`: um segundo
+ * parentese, chave, barra invertida, `&`, `!`, `--git-dir`, opcao longa que comece por `--se` (o `--separate-git-dir` e as
+ * formas abreviadas dele), `--work-tree`, `core.worktree` ou `include`: um segundo
  * commit em outra pasta, a variavel reatribuida ou a subida por `..` ficam de fora. Qualquer outra forma, false: quem chama
  * segue com o portao fechado, como antes.
  */
@@ -365,8 +367,9 @@ function commitNaTemporariaNova(comando, ferramenta) {
     // o `&` que sobra roda outro comando em segundo plano; o `!` abre o alias de shell do git; a chave expande
     if (/[$`(){}\\&!]|\s-C\b/.test(resto)) return false;
     // o repositorio apontado por fora da pasta pode ser o do projeto; sem `\b` na frente: o git aceita o `-c` colado
-    // (`-ccore.worktree=..`)
-    return !/--git-dir\b|--work-tree\b|core\.worktree\b|include(?:if)?\./i.test(resto);
+    // (`-ccore.worktree=..`). O `-git-dir` pega o `--git-dir`; o `--se`, o `--separate-git-dir` do init e cada forma
+    // abreviada dele que o git aceita (`--separate-git=`, `--sep`, `--se`: o prefixo que e so dele; `--s` o git recusa)
+    return !/-git-dir\b|--se|--work-tree\b|core\.worktree\b|include(?:if)?\./i.test(resto);
   });
 }
 
@@ -416,6 +419,55 @@ function topo(pasta, falha) {
   if (s === null) return null;
   if (k !== null) toposLidos.set(k, s.trim());
   return s.trim();
+}
+
+/** O caminho real de `p` (o nome curto do Windows e o link viram o caminho de verdade); sem ele, o resolvido. */
+function real(p) {
+  try { return fs.realpathSync.native(p); } catch (e) { return path.resolve(p); } // fail-closed: sem o real, a comparacao do ensaioNaTemporaria nao bate e o portao cobra
+}
+
+/**
+ * #59 (D1030): `topoDoCommit` (a raiz do repositorio do commit, dita pelo git) e um repositorio de ensaio: fica dentro
+ * da pasta temporaria do sistema (`tmp`, para o teste) e nao e o repositorio do projeto (`raiz`), nem o contem, nem
+ * fica dentro dele, nem e uma copia de trabalho ligada dele (`git worktree`: o commit dela entra no repositorio do
+ * projeto). O rascunho gravado nele nao e codigo do projeto, e o commit dele nao pede revisao. Sem o repositorio
+ * resolvido (a pasta que so o shell sabe) ou sem o git dizer de quem e a pasta, false: o portao segue fechado. Isso
+ * vale para as duas pastas: o projeto que nao e repositorio (o disco mostra, `false`) nao segura o ensaio; o projeto
+ * de que o git nao respondeu (`null`) segura, porque so o git diria se o ensaio e copia de trabalho ligada dele.
+ * `comum` existe para o teste; sem ele, o repositorioComum.
+ * limite: o codigo de verdade versionado dentro da pasta temporaria, fora do projeto, sai sem revisao cega.
+ */
+function ensaioNaTemporaria(topoDoCommit, raiz, tmp, comum) {
+  if (typeof topoDoCommit !== 'string' || !topoDoCommit || typeof raiz !== 'string' || !raiz) return false;
+  const t = real(topoDoCommit);
+  if (dentroDoTopo(real(tmp || os.tmpdir()), t) === null) return false;
+  const r = real(raiz);
+  if (chave(r) === chave(t) || dentroDoTopo(t, r) !== null || dentroDoTopo(r, t) !== null) return false;
+  const doCommit = (comum || repositorioComum)(t);
+  if (!doCommit) return false;
+  const doProjeto = (comum || repositorioComum)(r);
+  if (doProjeto === null) return false; // fail-closed: sem a resposta do git, o portao cobra
+  return doProjeto === false || chave(doProjeto) !== chave(doCommit);
+}
+
+/** A pasta do repositorio de `pasta` que as copias de trabalho ligadas dividem (o `.git` do principal), pelo caminho
+ *  real; `false` quando o disco mostra que `pasta` nao esta em repositorio nenhum; `null` sem resposta do git. */
+function repositorioComum(pasta) {
+  const s = git.correr(pasta, ['rev-parse', '--git-common-dir']);
+  if (s !== null && s.trim()) return real(path.resolve(pasta, s.trim()));
+  return semRepositorioNoDisco(pasta) ? false : null;
+}
+
+/** O disco mostra que `pasta` nao esta em repositorio: nem ela nem pasta nenhuma acima tem `.git` (pasta ou arquivo)
+ *  ou `HEAD` (o repositorio sem arvore). Na duvida, false. O `GIT_DIR` do ambiente nao muda a conta de quem chama: com
+ *  ele o git responde o mesmo repositorio para as duas pastas, ou nao responde para a do commit. */
+function semRepositorioNoDisco(pasta) {
+  try {
+    for (let d = fs.realpathSync.native(pasta); ; d = path.dirname(d)) {
+      if (fs.existsSync(path.join(d, '.git')) || fs.existsSync(path.join(d, 'HEAD'))) return false;
+      if (path.dirname(d) === d) return true;
+    }
+  } catch (e) { return false; } // fail-closed: a pasta que nao se le nao prova nada
 }
 
 /** As linhas acrescentadas de um diff do diffContraHead, ou null sem diff (todas contam). */
@@ -905,6 +957,6 @@ function comAprovado(aprovados, arquivo) {
   return semAprovado(aprovados, arquivo).concat([path.resolve(String(arquivo))]);
 }
 
-module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, chamadaGit, temMarca, inspetores, topo, pendentes, motivo,
+module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, ensaioNaTemporaria, chamadaGit, temMarca, inspetores, topo, pendentes, motivo,
   motivoSemResposta, semAprovado, comAprovado, ehTexto, aprovado, comTeto, semTeto, noTeto, chave, dispensadosNoLote,
   hashDoArquivo, comHash, mudouDepois };

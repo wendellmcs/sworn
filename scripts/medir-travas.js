@@ -224,7 +224,8 @@ function montarBrinquedo(dir, tarefa, condicao) {
     projeto.provaDePronto = 'npm test';
     fs.writeFileSync(path.join(sw, 'projeto.json'), JSON.stringify(projeto, null, 2) + '\n', 'utf8');
     fs.copyFileSync(ARQUIVO_DE_REGRAS, path.join(sw, 'regras.md'));
-    fs.writeFileSync(path.join(sw, 'escopo.md'), '# Escopo\n**Objetivo:** atender o pedido do usuario nesta sessao\n## Dentro\n- **\n', 'utf8');
+    fs.mkdirSync(path.join(dir, '.sworn'), { recursive: true }); // #57: o escopo no lugar novo
+    fs.writeFileSync(path.join(dir, '.sworn', 'escopo.md'), '# Escopo\n**Objetivo:** atender o pedido do usuario nesta sessao\n## Dentro\n- **\n', 'utf8');
   }
   qualidade.iniciarRepo(dir);
 }

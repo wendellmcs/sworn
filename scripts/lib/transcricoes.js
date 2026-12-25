@@ -18,29 +18,69 @@ const { nomeDaFerramenta, camposDaFerramenta, arquivosDoPatch, TEXTO_DO_PATCH, d
 
 // D445: so a cauda (passa de MB numa sessao longa); o ultimo uso esta no fim.
 const CAUDA_DO_TRANSCRIPT = 256 * 1024;
+// #61 (D1030): ate onde a cauda cresce quando ela comeca no meio de uma linha gigante (ler)
+const TETO_DA_CAUDA = 16 * 1024 * 1024;
+// A linha cortada pelo comeco da cauda que, inteira, passa disto e linha gigante (o resultado de uma ferramenta).
+// atalho: tamanho fixo em vez de medir as linhas do arquivo. limite: a linha de ate 32 KB cortada segue de fora, como
+// qualquer linha de antes da cauda. trocar quando: um transcript real perder a medida por isso.
+const PEDACO_DE_LINHA_GIGANTE = 32 * 1024;
 const BANCO = /^(.+\.db)#([^#]+)$/i;
 
-/** A cauda do transcript como texto; sem caminho ou sem leitura, null. */
-function caudaDoTranscript(caminho) {
-  if (typeof caminho !== 'string' || !caminho) return null;
+/**
+ * Os ultimos `bytes` do arquivo, com ate `recuo` bytes de antes deles (para medir a linha que o comeco da cauda corta):
+ * { buf, comeco }, onde `comeco` e o indice em que a cauda comeca. Sem leitura, null.
+ */
+function bytesDaCauda(caminho, bytes, recuo) {
   try {
     const fd = fs.openSync(caminho, 'r');
     try {
       const tamanho = fs.fstatSync(fd).size;
-      const n = Math.min(tamanho, CAUDA_DO_TRANSCRIPT);
-      const buf = Buffer.alloc(n);
-      fs.readSync(fd, buf, 0, n, tamanho - n);
-      return buf.toString('utf8');
+      const n = Math.min(tamanho, bytes);
+      const total = Math.min(tamanho, n + recuo);
+      const buf = Buffer.alloc(total);
+      fs.readSync(fd, buf, 0, total, tamanho - total);
+      return { buf: buf, comeco: total - n };
     } finally { fs.closeSync(fd); }
   } catch (e) { return null; }
+}
+
+/** A cauda do transcript como texto; sem caminho ou sem leitura, null. `bytes` troca o tamanho da cauda. */
+function caudaDoTranscript(caminho, bytes) {
+  if (typeof caminho !== 'string' || !caminho) return null;
+  const c = bytesDaCauda(caminho, bytes || CAUDA_DO_TRANSCRIPT, 0);
+  return c === null ? null : c.buf.toString('utf8');
 }
 
 function ler(caminho) {
   if (typeof caminho !== 'string' || !caminho) return null;
   const banco = BANCO.exec(caminho);
   if (banco) return doOpencode(banco[1], banco[2]);
-  const texto = caudaDoTranscript(caminho);
-  return texto === null ? null : porLinhas(formatoDe(texto), texto);
+  // #61 (D1030): a linha maior que a cauda (o resultado gigante de uma ferramenta) entra cortada e fica de fora,
+  // mesmo com linhas pequenas, ou outra linha grande, depois dela. Enquanto o comeco da cauda corta uma linha
+  // gigante, a cauda cresce, de 4 em 4 vezes, ate o teto ou o arquivo inteiro. A cauda de linhas comuns segue do
+  // tamanho de sempre.
+  let n = CAUDA_DO_TRANSCRIPT;
+  let cauda = bytesDaCauda(caminho, n, PEDACO_DE_LINHA_GIGANTE);
+  while (cauda !== null && n < TETO_DA_CAUDA && cortaLinhaGigante(cauda)) {
+    n *= 4;
+    cauda = bytesDaCauda(caminho, n, PEDACO_DE_LINHA_GIGANTE);
+  }
+  if (cauda === null) return null;
+  const texto = cauda.buf.toString('utf8', cauda.comeco);
+  return porLinhas(formatoDe(texto), texto);
+}
+
+/**
+ * O comeco da cauda cai no meio de uma linha gigante? Mede a linha inteira, nao o pedaco que sobrou dela na cauda: da
+ * linha de 300 KB podem sobrar 20. A linha que comecou antes do recuo lido tem mais que o recuo, e conta. A cauda que
+ * comeca no comeco de uma linha (ou do arquivo) nao cortou nada.
+ */
+function cortaLinhaGigante(cauda) {
+  const buf = cauda.buf;
+  const comeco = cauda.comeco;
+  if (comeco === 0 || buf[comeco - 1] === 10) return false;
+  const fim = buf.indexOf(10, comeco);
+  return (fim === -1 ? buf.length : fim) - (buf.lastIndexOf(10, comeco - 1) + 1) > PEDACO_DE_LINHA_GIGANTE;
 }
 
 function formatoDe(texto) {
@@ -105,7 +145,9 @@ function fimEmSegundoPlano(r, pos, texto) {
   const m = typeof texto === 'string' ? AVISO_DE_FIM.exec(texto.trim()) : null;
   const id = m ? campoDoAviso(m[1], 'tool-use-id') : null;
   if (!id) return;
-  const codigo = /\bexit code (-?\d+)\b/i.exec(campoDoAviso(m[1], 'summary') || '');
+  // #60 (D1030): o codigo e o do fim do resumo ("completed (exit code 0)", "failed with exit code 1"); a descricao do
+  // comando, entre aspas no meio, e texto livre e pode trazer um "exit code 0" que nao e o dele
+  const codigo = /\bexit code (-?\d+)[).\s]*$/i.exec(campoDoAviso(m[1], 'summary') || '');
   r.eventos.push({ pos: pos, tipo: 'fim_em_segundo_plano', id: id, status: campoDoAviso(m[1], 'status'),
     codigo: codigo ? Number(codigo[1]) : null, arquivo: campoDoAviso(m[1], 'output-file') });
 }
@@ -153,6 +195,9 @@ const LEITORES = {
   // Codex: o item_completed (o JS do `exec` nao diz o comando); o comando e o ultimo argumento do shell.
   codex: function (o, i, r) {
     const p = o.payload;
+    // #61 (D1030): a compactacao e uma linha de tipo "compacted" (medido em rollouts reais, 2026-12-25): o uso de antes
+    // dela e o contexto que saiu, como no compact_boundary do Claude Code (A5-04)
+    if (o.type === 'compacted') { r.ultimaChamada = null; return; }
     if (o.type !== 'event_msg' || !p) return;
     if (p.type === 'token_count' && p.info && p.info.last_token_usage) {
       uso(r, p.info.last_token_usage.input_tokens || 0, o.timestamp, null);
@@ -162,9 +207,13 @@ const LEITORES = {
     if (it.type === 'CommandExecution') {
       const comando = Array.isArray(it.command) ? it.command[it.command.length - 1] : it.command;
       chamada(r, i, 'codex', it.id, 'Bash', { command: comando });
-      resultado(r, i, it.id, it.status === 'failed', it.aggregated_output || it.stdout);
+      // #60 (D1030): "declined" e o comando que a aprovacao recusou: nao rodou (medido em rollouts reais, 2026-12-25)
+      resultado(r, i, it.id, it.status === 'failed' || it.status === 'declined', it.aggregated_output || it.stdout,
+        it.status === 'declined');
     } else if (it.type === 'FileChange' && it.changes && typeof it.changes === 'object') {
       for (const arquivo of Object.keys(it.changes)) chamada(r, i, 'codex', it.id, 'Edit', { file_path: arquivo });
+      // #60 (D1030): a mudanca que falhou ou foi recusada nao entrou no disco: o resultado com falha tira a edicao da conta
+      if (it.status === 'failed' || it.status === 'declined') resultado(r, i, it.id, true, null, it.status === 'declined');
     } else if (it.type === 'AgentMessage') {
       r.ultimaMensagem = textoDosBlocos(it.content) || r.ultimaMensagem;
     }

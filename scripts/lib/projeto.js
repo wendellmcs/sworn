@@ -22,8 +22,9 @@ const CHAVES = [
 // D1024: `automatico`, true, false ou { peca: false }: desliga as automacoes (lib/automatico.js diz as pecas).
 // D1024: `inferido`, as chaves que a configuracao sozinha preencheu sem ninguem responder (lib/configurar-sozinho.js).
 // D958 P1: `dispensas`, a dispensa de portao com validade (dispensasDe abaixo).
+// D1028: `advisor`, o modelo mais forte do agente sworn-advisor no Codex e no OpenCode (lib/advisor.js).
 const CHAVES_OPCIONAIS = ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao', 'provaDeCoerencia', 'perfil',
-  'dispensas', 'automatico', 'inferido'];
+  'dispensas', 'automatico', 'inferido', 'advisor'];
 const TIPOS_REFERENCIA = ['tela', 'codigo', 'texto'];
 
 // D990: a chave `escopo`, que nunca teve leitor (D104), saiu; no arquivo antigo que a traz, e ignorada. D999: o mesmo
@@ -33,7 +34,7 @@ const TRAVAS = ['fecho', 'destrutivo', 'outraFrente'];
 // Os objetos que o re-init funde por chave em vez de substituir (F1-C01; D503: referencias, por tipo). A4-11:
 // `agentes` tambem, como o skills/init/references/reinit.md promete: o init grava escada e degraus juntos e a
 // subchave posta a mao sobrevive.
-const FUNDE_POR_CHAVE = ['travas', 'marchas', 'limiares', 'referencias', 'agentes', 'automatico'];
+const FUNDE_POR_CHAVE = ['travas', 'marchas', 'limiares', 'referencias', 'agentes', 'automatico', 'advisor'];
 
 /**
  * Plano 082 (p1-33): a fusao por chave de `a` com `b` (b vence), chave a chave como dado. O Object.assign tratava a
@@ -326,6 +327,7 @@ function avisosDeTipo(projeto) {
   }
   if ('perfil' in projeto && !ehPerfil(projeto.perfil)) avisos.push(MOTIVO_PERFIL);
   avisos.push.apply(avisos, require('./automatico.js').erros(projeto.automatico));
+  avisos.push.apply(avisos, require('./advisor.js').erros(projeto.advisor));
   const deQualidade = require('./qualidade.js').avisoDeTipo(projeto);
   if (deQualidade) avisos.push(deQualidade);
   return avisos;
@@ -421,6 +423,7 @@ function validar(obj) {
   const comPerfilValido = ehPerfil(obj.perfil);
   if ('perfil' in obj && !comPerfilValido) erros.push(MOTIVO_PERFIL);
   erros.push.apply(erros, require('./automatico.js').erros(obj.automatico));
+  erros.push.apply(erros, require('./advisor.js').erros(obj.advisor));
   if (!ehObjeto(obj.travas)) {
     erros.push(comPerfilValido ? 'travas tem de ser objeto: {} ou so as travas que mudam o perfil'
       : 'travas tem de ser objeto com as chaves ' + TRAVAS.join(', '));
@@ -436,7 +439,7 @@ function validar(obj) {
     if (chave in obj && typeof obj[chave] !== 'boolean') erros.push(chave + ' tem de ser true ou false');
   }
 
-  if ('limiares' in obj && (obj.limiares === null || typeof obj.limiares !== 'object')) {
+  if ('limiares' in obj && !ehObjeto(obj.limiares)) {
     erros.push('limiares tem de ser objeto');
   }
 

@@ -859,3 +859,55 @@ test('item 6: linhaDoEstagio - uma linha ASCII por estagio, vazia sem estagio', 
   assert.match(fe, /p\.md, tem todas as caixas marcadas/);
   for (const v of [null, undefined, {}, { estagio: 'outro' }, 'aberto']) assert.strictEqual(plano.linhaDoEstagio(v), '', String(v));
 });
+
+// #62 (D1030): o plano-ativo.json pode chegar num clone. Caminho de rede escrito nele nunca se abre: so o
+// stat ja manda a credencial do Windows ao servidor. O que vale e o valor do arquivo, nao a pasta do projeto.
+test('#62: caminho de rede no plano-ativo.json nao vira plano ativo, e o --abrir nao o grava', () => {
+  for (const hostil of ['//servidor-hostil/compart/plano.md', '\\\\servidor-hostil\\compart\\plano.md',
+    '  //servidor-hostil/compart/plano.md', '\\\\?\\UNC\\servidor-hostil\\compart\\plano.md', '//./pipe/x']) {
+    const dir = tmp({});
+    try {
+      fs.mkdirSync(path.dirname(path.join(dir, plano.ATIVO)), { recursive: true });
+      fs.writeFileSync(path.join(dir, plano.ATIVO), JSON.stringify({ arquivo: hostil, sessionId: 's1', tarefa: null }));
+      assert.strictEqual(plano.lerAtivo(dir), null, 'leu o caminho de rede: ' + hostil);
+      assert.strictEqual(plano.caminhoDeRede(hostil), true, hostil);
+      assert.throws(() => plano.abrir(dir, hostil, 's1'), /caminho de rede/, 'o --abrir gravou: ' + hostil);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  // controle: o relativo e o absoluto local seguem valendo
+  const dir = tmp({ 'docs/plano.md': PLANO });
+  try {
+    plano.abrir(dir, 'docs/plano.md', 's1');
+    assert.strictEqual(plano.lerAtivo(dir).arquivo, 'docs/plano.md');
+    const abs = path.join(dir, 'docs', 'plano.md');
+    plano.abrir(dir, abs, 's1');
+    assert.strictEqual(plano.lerAtivo(dir).arquivo, abs.replace(/\\/g, '/'));
+    for (const local of ['docs/plano.md', abs, 'C:/x/plano.md', '/tmp/plano.md', './a//b.md']) {
+      assert.strictEqual(plano.caminhoDeRede(local), false, local);
+    }
+    // o disco desta maquina pelo prefixo longo nao e rede
+    for (const longo of ['\\\\?\\C:\\x\\plano.md', '//?/d:/x/plano.md']) assert.strictEqual(plano.caminhoDeRede(longo), false, longo);
+    // o projeto que mora na rede abre o plano de dentro dele pelo caminho inteiro; o de fora dele segue rede
+    const naRede = '//srv/compart/projeto';
+    assert.strictEqual(plano.caminhoDeRede('//srv/compart/projeto/docs/plano.md', naRede), false, 'o plano de dentro do projeto de rede');
+    for (const fora of ['//srv/compart/projeto2/plano.md', '//srv/compart/projeto/../outro/plano.md',
+      '//outro/compart/projeto/plano.md', '//?/UNC/srv/compart/projeto/plano.md']) {
+      assert.strictEqual(plano.caminhoDeRede(fora, naRede), true, fora);
+    }
+    assert.strictEqual(plano.caminhoDeRede('//srv/compart/projeto/plano.md', dir), true, 'o projeto local nao libera a rede');
+    // o valor que nao e texto vira texto em quem le: a lista com o caminho de rede dentro tambem nao se abre
+    fs.writeFileSync(path.join(dir, plano.ATIVO), JSON.stringify({ arquivo: ['//servidor-hostil/compart/plano.md'], sessionId: 's1' }));
+    assert.strictEqual(plano.lerAtivo(dir), null, 'leu a lista com o caminho de rede');
+    if (process.platform === 'win32') {
+      assert.strictEqual(plano.caminhoDeRede('\\\\SRV\\compart\\Projeto\\plano.md', '\\\\srv\\compart\\projeto'), false, 'barra invertida e caixa');
+      const longo = '\\\\?\\' + abs;
+      plano.abrir(dir, longo, 's1');
+      assert.strictEqual(plano.lerAtivo(dir).arquivo, longo.replace(/\\/g, '/'), 'o prefixo longo do disco local');
+      // \\.\C:\... e esta maquina, e comeca com duas barras: faz as vezes do projeto que mora na rede, sem falar com rede nenhuma
+      const disp = '\\\\.\\' + dir;
+      plano.abrir(disp, disp + '\\docs\\plano.md', 's1');
+      assert.strictEqual(plano.lerAtivo(disp).arquivo, (disp + '\\docs\\plano.md').replace(/\\/g, '/'), 'o plano de dentro do projeto');
+      assert.throws(() => plano.abrir(dir, disp + '\\docs\\plano.md', 's1'), /caminho de rede/, 'de fora do projeto segue recusado');
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

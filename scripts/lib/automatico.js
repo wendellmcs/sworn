@@ -15,11 +15,12 @@ const { caminhoParaShell, causaDoErro, ehObjeto } = require('./texto.js');
 
 const PASTA = '.claude/sworn/automatico';
 // A peca que ja tinha a propria chave de desligar: ela segue valendo.
+// D1029: a do paralelo e a chave do bloco da abertura (lib/paralelismo.js): quem calou o bloco calou a ordem.
 const CHAVE_ANTIGA = { aprender: 'sugerirAprender', radar: 'oferecerRadar', auditar: 'auditarNaAbertura',
-  atalhos: 'atalhosNaAbertura' };
+  atalhos: 'atalhosNaAbertura', paralelo: 'paralelismo' };
 // As pecas que a chave `automatico` aceita. O nome vai na linha que ensina a desligar.
 const PECAS = ['aprender', 'calibrar', 'auditar', 'init', 'marcha', 'prova', 'atualizacao', 'referencia', 'radar', 'elevar',
-  'design', 'atalhos', 'esforco', 'harness', 'modelos', 'vigia'];
+  'design', 'atalhos', 'esforco', 'harness', 'modelos', 'vigia', 'paralelo'];
 
 /**
  * A automacao esta ligada? `automatico: false` desliga todas; `automatico: { peca: false }`, uma. O valor que nao e

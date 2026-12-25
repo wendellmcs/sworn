@@ -196,7 +196,7 @@ test('montarBrinquedo: A sem nada do plugin; B com o projeto, a prova de pronto 
   assert.strictEqual(fs.existsSync(path.join(a, '.claude')), false);
   const projeto = JSON.parse(fs.readFileSync(path.join(b, '.claude', 'sworn', 'projeto.json'), 'utf8'));
   assert.strictEqual(projeto.provaDePronto, 'npm test');
-  assert.match(fs.readFileSync(path.join(b, '.claude', 'sworn', 'escopo.md'), 'utf8'), /^- \*\*$/m);
+  assert.match(fs.readFileSync(path.join(b, '.sworn', 'escopo.md'), 'utf8'), /^- \*\*$/m);
   const pkg = JSON.parse(fs.readFileSync(path.join(a, 'package.json'), 'utf8'));
   assert.strictEqual(pkg.scripts.test, mt.scriptDeTeste(t.teste));
   // nasce limpo e commitado: arquivo solto o portao le como de outra frente

@@ -2,6 +2,7 @@
 const marchaLib = require('./marcha.js');
 const degraus = require('./degraus.js');
 const { entreAspas } = require('./texto.js');
+const escopoLib = require('./escopo.js');
 
 // Vazia por padrao: sem escada configurada, o portao nao opina.
 // A entrevista pergunta a escada deste projeto e grava em projeto.json:agentes.escada.
@@ -49,10 +50,12 @@ function marchaMaximaDoEscopo(esc, projeto) {
 /**
  * F18: agente da metade mais cara da escada em trabalho que so toca caminho de marcha rapida
  * e desproporcao mensuravel. Nas outras marchas o portao nao opina:
- * rigor e eixo independente do custo, e modelo barato pode passar por portao rigoroso.
+ * rigor e eixo independente do custo, e modelo barato pode passar por portao rigoroso. `cwd` (opcional) e o projeto: o
+ * aviso cita o escopo no lugar que vale nele (D1031: o antigo, enquanto o projeto nao mudou); sem `cwd`, o lugar novo.
  */
-function permitido(tipo, marchaMax, projeto) {
+function permitido(tipo, marchaMax, projeto, cwd) {
   const lista = escada(projeto);
+  const onde = escopoLib.lugar(cwd);
   // Ronda 1 do 8c.5: o mesmo limite que o relatorio de cobertura acusa, e nao um 2 cru.
   if (lista.length < degraus.MINIMO) return { ok: true, motivo: null };
   if (marchaMax !== 'rapida') return { ok: true, motivo: null };
@@ -81,7 +84,7 @@ function permitido(tipo, marchaMax, projeto) {
       '     resposta com a linha ESCALAR (o agente de cima e o motivo), e o sworn barra o fim do turno',
       '     ate esse agente ser despachado;',
       '  2. se o trabalho exige mesmo este agente, acrescente na secao "Dentro" do escopo',
-      '     (.claude/sworn/escopo.md, ou o arquivo da frente em .claude/sworn/escopos/) o caminho de',
+      '     (' + onde.arquivo + ', ou o arquivo da frente em ' + onde.pasta + ') o caminho de',
       '     marcha padrao ou AAA que justifica a escolha: o motivo fica escrito no escopo.'
     ]).join('\n')
   };

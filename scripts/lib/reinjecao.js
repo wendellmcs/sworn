@@ -509,7 +509,7 @@ function montar(cwd, sessionId, origem) {
     // sem isto, depois de uma compactacao o agente le "Dentro do escopo" e nao
     // tem como saber que o arquivo que manda e o da frente, nao o escopo.md.
     const arquivo = escopoLib.arquivoEmVigor(cwd, frente);
-    if (frente && arquivo !== escopoLib.ARQUIVO) cabeca.push('Frente: ' + escopoLib.nomeSeguro(frente) + ' (' + arquivo + ')');
+    if (frente && !escopoLib.ehDaRaiz(arquivo)) cabeca.push('Frente: ' + escopoLib.nomeSeguro(frente) + ' (' + arquivo + ')');
     // F2-20: objetivo e itens vem de um arquivo que o dono edita a mao: uma linha so, com teto de tamanho, em ASCII.
     if (esc.objetivo) cabeca.push('Objetivo: ' + umaLinhaAscii(esc.objetivo));
     refazerEscopo = function (quantos) {

@@ -2781,7 +2781,7 @@ function escopoEm(dir, rel, objetivo, dentro) {
 test('D824: o objetivo e o Dentro do escopo em vigor vao para o pedido.md do pacote', () => {
   const dir = repoDeEnsaio();
   try {
-    escopoEm(dir, '.claude/sworn/escopo.md', 'o raiz.txt diz a versao nova', ['raiz.txt', 'sub/**']);
+    escopoEm(dir, '.sworn/escopo.md', 'o raiz.txt diz a versao nova', ['raiz.txt', 'sub/**']);
     const r = rodarCli(dir, 'raiz.txt');
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const saida = JSON.parse(r.stdout);
@@ -2800,30 +2800,30 @@ test('D824: o objetivo longo e o Dentro longo saem cortados, com a marca e o arq
   const dir = repoDeEnsaio();
   try {
     const dentro = Array.from({ length: 205 }, (_, i) => 'pasta' + i + '/**');
-    escopoEm(dir, '.claude/sworn/escopo.md', 'x'.repeat(4100), dentro);
+    escopoEm(dir, '.sworn/escopo.md', 'x'.repeat(4100), dentro);
     const r = rodarCli(dir, 'raiz.txt');
     assert.strictEqual(r.status, 0, r.stdout + r.stderr);
     const pedido = fs.readFileSync(JSON.parse(r.stdout).pedido, 'utf8');
-    assert.match(pedido, /x{4000} \[\.\.\.cortado: o objetivo inteiro esta em \.claude\/sworn\/escopo\.md\]/);
+    assert.match(pedido, /x{4000} \[\.\.\.cortado: o objetivo inteiro esta em \.sworn\/escopo\.md\]/);
     assert.doesNotMatch(pedido, /x{4001}/);
-    assert.match(pedido, /- pasta199\/\*\*\n- \[\.\.\.mais 5 em \.claude\/sworn\/escopo\.md\]/);
+    assert.match(pedido, /- pasta199\/\*\*\n- \[\.\.\.mais 5 em \.sworn\/escopo\.md\]/);
     assert.doesNotMatch(pedido, /pasta200/);
     // no limite exato (4000 caracteres, 200 itens) nada se corta; o emoji conta como um caractere so
-    escopoEm(dir, '.claude/sworn/escopo.md', '\u{1F600}'.repeat(4000), dentro.slice(0, 200));
+    escopoEm(dir, '.sworn/escopo.md', '\u{1F600}'.repeat(4000), dentro.slice(0, 200));
     votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const noLimite = fs.readFileSync(JSON.parse(rodarCli(dir, 'raiz.txt').stdout).pedido, 'utf8');
     assert.ok(noLimite.includes('\u{1F600}'.repeat(4000)), 'os 4000 emojis inteiros');
     assert.doesNotMatch(noLimite, /cortado|\[\.\.\.mais/);
     assert.match(noLimite, /- pasta199\/\*\*\n$/);
     // um acima do limite (4001 caracteres, 201 itens) ja se corta
-    escopoEm(dir, '.claude/sworn/escopo.md', 'y'.repeat(4001), dentro.slice(0, 201));
+    escopoEm(dir, '.sworn/escopo.md', 'y'.repeat(4001), dentro.slice(0, 201));
     votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const umAcima = fs.readFileSync(JSON.parse(rodarCli(dir, 'raiz.txt').stdout).pedido, 'utf8');
     assert.match(umAcima, /y{4000} \[\.\.\.cortado/);
     assert.match(umAcima, /- \[\.\.\.mais 1 em /);
     // o emoji composto (familia, com ZWJ) conta como um so e nao se parte; o item longo do Dentro se corta com marca
     const familia = '\u{1F468}‍\u{1F469}‍\u{1F467}';
-    escopoEm(dir, '.claude/sworn/escopo.md', 'a'.repeat(3999) + familia + 'fim', ['p/' + 'q'.repeat(400), 'r/' + 's'.repeat(298)]);
+    escopoEm(dir, '.sworn/escopo.md', 'a'.repeat(3999) + familia + 'fim', ['p/' + 'q'.repeat(400), 'r/' + 's'.repeat(298)]);
     votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     const composto = fs.readFileSync(JSON.parse(rodarCli(dir, 'raiz.txt').stdout).pedido, 'utf8');
     assert.ok(composto.includes('a'.repeat(3999) + familia + ' [...cortado'), 'o emoji inteiro antes da marca');
@@ -2841,10 +2841,10 @@ test('D824: sem escopo declarado, nada de pedido.md, e a saida diz por que', () 
     const saida = JSON.parse(r.stdout);
     assert.strictEqual(saida.pedido, null);
     // diz o motivo e o passo: declarar o objetivo e o Dentro no arquivo do escopo
-    assert.match(saida.semPedido, /^sem escopo declarado em \.claude\/sworn\/escopo\.md: a lente escopo julga so o que mudou alem do necessario; /);
-    assert.match(saida.semPedido, /declare o \*\*Objetivo:\*\* e a lista "## Dentro" em \.claude\/sworn\/escopo\.md$/);
+    assert.match(saida.semPedido, /^sem escopo declarado em \.sworn\/escopo\.md: a lente escopo julga so o que mudou alem do necessario; /);
+    assert.match(saida.semPedido, /declare o \*\*Objetivo:\*\* e a lista "## Dentro" em \.sworn\/escopo\.md$/);
     assert.ok(!fs.existsSync(path.join(path.dirname(saida.a), 'pedido.md')));
-    assert.match(saida.aviso, / Sem pedido\.md: o escopo em vigor, \.claude\/sworn\/escopo\.md \(sem CLAUDE_CODE_SESSION_ID, nao sei a frente da sessao\), nao declara objetivo nem Dentro; o campo semPedido desta saida diz o que declarar nele\./);
+    assert.match(saida.aviso, / Sem pedido\.md: o escopo em vigor, \.sworn\/escopo\.md \(sem CLAUDE_CODE_SESSION_ID, nao sei a frente da sessao\), nao declara objetivo nem Dentro; o campo semPedido desta saida diz o que declarar nele\./);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -2852,7 +2852,7 @@ test('D824: o escopo que existe e declara pouco: so o Dentro, so o objetivo, ou 
   const dir = repoDeEnsaio();
   try {
     const rodar = (objetivo, dentro) => {
-      escopoEm(dir, '.claude/sworn/escopo.md', objetivo, dentro);
+      escopoEm(dir, '.sworn/escopo.md', objetivo, dentro);
       const r = rodarCli(dir, 'raiz.txt');
       assert.strictEqual(r.status, 0, r.stdout + r.stderr);
       return JSON.parse(r.stdout);
@@ -2868,8 +2868,8 @@ test('D824: o escopo que existe e declara pouco: so o Dentro, so o objetivo, ou 
     const nada = rodar('', []);
     assert.strictEqual(nada.pedido, null);
     assert.ok(!fs.existsSync(path.join(path.dirname(nada.a), 'pedido.md')));
-    assert.match(nada.semPedido, /^sem escopo declarado em \.claude\/sworn\/escopo\.md: /);
-    assert.match(nada.aviso, / Sem pedido\.md: o escopo em vigor, \.claude\/sworn\/escopo\.md /);
+    assert.match(nada.semPedido, /^sem escopo declarado em \.sworn\/escopo\.md: /);
+    assert.match(nada.aviso, / Sem pedido\.md: o escopo em vigor, \.sworn\/escopo\.md /);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -2877,8 +2877,8 @@ test('D824: com a sessao numa frente, o pedido vem do escopo da frente', () => {
   const dir = repoDeEnsaio();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-prep-sessao-'));
   try {
-    escopoEm(dir, '.claude/sworn/escopo.md', 'o escopo geral', ['raiz.txt']);
-    escopoEm(dir, '.claude/sworn/escopos/minha-frente.md', 'o objetivo da frente', ['raiz.txt', 'so-da-frente/**']);
+    escopoEm(dir, '.sworn/escopo.md', 'o escopo geral', ['raiz.txt']);
+    escopoEm(dir, '.sworn/escopos/minha-frente.md', 'o objetivo da frente', ['raiz.txt', 'so-da-frente/**']);
     fs.mkdirSync(path.join(tmp, 'sworn'), { recursive: true });
     let aviso = null;
     const comFrente = (frente) => {
@@ -2892,11 +2892,11 @@ test('D824: com a sessao numa frente, o pedido vem do escopo da frente', () => {
     assert.match(daFrente, /o objetivo da frente/);
     assert.match(daFrente, /^- so-da-frente\/\*\*$/m); // o Dentro tambem vem da frente, nao so o objetivo
     assert.doesNotMatch(daFrente, /o escopo geral/);
-    assert.match(aviso, / pedido\.md vai a lente escopo, com o pedido de \.claude\/sworn\/escopos\/minha-frente\.md \(frente minha-frente\)\./);
+    assert.match(aviso, / pedido\.md vai a lente escopo, com o pedido de \.sworn\/escopos\/minha-frente\.md \(frente minha-frente\)\./);
     // a frente sem arquivo no disco cai no escopo geral, como a trava de escopo faz, e o aviso diz que caiu
     votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     assert.match(comFrente('frente-que-nao-existe'), /o escopo geral/);
-    assert.match(aviso, /com o pedido de \.claude\/sworn\/escopo\.md \(a frente frente-que-nao-existe nao tem arquivo de escopo valido\)\./);
+    assert.match(aviso, /com o pedido de \.sworn\/escopo\.md \(a frente frente-que-nao-existe nao tem arquivo de escopo valido\)\./);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -2907,8 +2907,8 @@ test('D824: sem sessao, ou com o estado ilegivel, o aviso diz que o pedido caiu 
   const dir = repoDeEnsaio();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-prep-sessao-'));
   try {
-    escopoEm(dir, '.claude/sworn/escopo.md', 'o escopo geral', ['raiz.txt']);
-    escopoEm(dir, '.claude/sworn/escopos/minha-frente.md', 'o objetivo da frente', ['raiz.txt']);
+    escopoEm(dir, '.sworn/escopo.md', 'o escopo geral', ['raiz.txt']);
+    escopoEm(dir, '.sworn/escopos/minha-frente.md', 'o objetivo da frente', ['raiz.txt']);
     const semSessao = Object.assign({}, process.env, { SWORN_TMP: tmp }); // o topo do arquivo ja tirou a sessao
     const rodar = (env) => {
       const r = rodarCli(dir, 'raiz.txt', env);
@@ -2918,12 +2918,12 @@ test('D824: sem sessao, ou com o estado ilegivel, o aviso diz que o pedido caiu 
       return saida.aviso;
     };
     assert.match(rodar(semSessao),
-      /com o pedido de \.claude\/sworn\/escopo\.md \(sem CLAUDE_CODE_SESSION_ID, nao sei a frente da sessao\)\./);
+      /com o pedido de \.sworn\/escopo\.md \(sem CLAUDE_CODE_SESSION_ID, nao sei a frente da sessao\)\./);
     // o arquivo da sessao e uma pasta: o estado nao se le, e isso nao some calado
     votarNaUltima(path.join(baseDeRevisao(dir), 'raiz.txt'));
     fs.mkdirSync(path.join(tmp, 'sworn', 'sessao-torta.json'), { recursive: true });
     assert.match(rodar(Object.assign({}, semSessao, { CLAUDE_CODE_SESSION_ID: 'sessao-torta' })),
-      /com o pedido de \.claude\/sworn\/escopo\.md \(o estado da sessao nao tem frente \(ou nao se leu\)\)\./);
+      /com o pedido de \.sworn\/escopo\.md \(o estado da sessao nao tem frente \(ou nao se leu\)\)\./);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -3088,7 +3088,7 @@ test('A3-15: no Windows, nenhum caminho da saida JSON nem do aviso leva barra in
     fs.mkdirSync(path.join(dir, 'ref'));
     fs.writeFileSync(path.join(dir, 'ref', 'topo.md'), 'topo\n', 'utf8');
     comProjeto(dir, { referencias: { texto: ['ref/topo.md', 'ref/sumiu.md'] } });
-    escopoEm(dir, '.claude/sworn/escopo.md', 'o aninhado diz outra coisa', ['sub/**']);
+    escopoEm(dir, '.sworn/escopo.md', 'o aninhado diz outra coisa', ['sub/**']);
     const s = saidaOk(rodarCli(dir, 'sub/aninhado.txt'));
     const caminhos = {
       base: s.base, a: s.a, b: s.b, vereditos: s.vereditos, regua: s.regua, pedido: s.pedido, referencia: s.referencia,

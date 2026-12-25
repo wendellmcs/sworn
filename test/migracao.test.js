@@ -59,7 +59,7 @@ test('T2: projeto aberto em subpasta - a pasta antiga sobe a .claude/sworn/ uma 
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(!existe(base, '.claude/esquadro'), 'a pasta antiga saiu');
     assert.strictEqual(ler(base, '.claude/sworn/referencias/a.md'), '# a\n', 'o conteudo veio junto');
-    assert.ok(existe(base, '.claude/sworn/escopos/frente.md'), 'as subpastas vieram juntas');
+    assert.ok(existe(base, '.sworn/escopos/frente.md'), 'as subpastas vieram juntas');
     assert.ok(!existe(sub, '.claude'), 'nada criado na subpasta');
     const esperado = projeto.replace('.claude/esquadro/referencias/a.md', '.claude/sworn/referencias/a.md')
       .replace('.claude\\\\esquadro\\\\referencias\\\\b.md', '.claude\\\\sworn\\\\referencias\\\\b.md');
@@ -289,4 +289,46 @@ test('P3.2: na home, que nao veio de um clone, o link do dono nao segura a mudan
   ligar(duas, '.claude/sworn');
   assert.match(migracao.migrarCasa(duas, {}, { vigia: true }, duas), /Este aviso sai uma vez so/);
   assert.ok(existe(fora, 'migracao-avisada.json'), 'a marca ficou na pasta que o dono ligou');
+});
+
+// ---------------------------------------------------- #57 (D1031): o escopo sai de .claude/sworn/ e vai para .sworn/
+
+test('#57: a abertura do projeto configurado muda o escopo antigo para .sworn/, diz isso uma vez e ja le o lugar novo', () => {
+  const base = temp('escopo');
+  const casa = temp('casa-escopo');
+  try {
+    escrever(base, '.claude/sworn/projeto.json', '{ "versaoConfig": 1 }\n');
+    escrever(base, '.claude/sworn/escopo.md', '**Objetivo:** tarefa antiga\n\n## Dentro\n- a.js\n');
+    escrever(base, '.claude/sworn/escopos/f1.md', '**Objetivo:** frente um\n\n## Dentro\n- b.js\n');
+    const r = abrir(base, casa, 'e1');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(ler(base, '.sworn/escopo.md'), '**Objetivo:** tarefa antiga\n\n## Dentro\n- a.js\n');
+    assert.ok(existe(base, '.sworn/escopos/f1.md') && !existe(base, '.claude/sworn/escopo.md') &&
+      !existe(base, '.claude/sworn/escopos/f1.md'), 'os dois arquivos mudaram de lugar');
+    assert.strictEqual(linhas(r.stdout, /sworn \(automatico\): mudei o escopo da tarefa de \.claude\/sworn\/ para \.sworn\/ \(2 arquivos\)/).length, 1, r.stdout);
+    assert.match(r.stdout, /Se a tarefa mudou, reescreva \.sworn\/escopo\.md antes de editar\./, 'a heranca ja cita o lugar novo');
+    assert.ok(r.stdout.indexOf('.claude/sworn/escopo.md') === -1, 'nada na abertura manda editar o lugar antigo: ' + r.stdout);
+    const deNovo = abrir(base, casa, 'e2');
+    assert.strictEqual(linhas(deNovo.stdout, /mudei o escopo da tarefa/).length, 0, 'uma vez so: ' + deNovo.stdout);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(casa, { recursive: true, force: true });
+  }
+});
+
+test('#57: com a peca init desligada a abertura nao muda o escopo, e a heranca segue citando o lugar antigo', () => {
+  const base = temp('escopo-off');
+  const casa = temp('casa-escopo-off');
+  try {
+    escrever(base, '.claude/sworn/projeto.json', '{ "versaoConfig": 1, "automatico": { "init": false } }\n');
+    escrever(base, '.claude/sworn/escopo.md', '**Objetivo:** tarefa antiga\n\n## Dentro\n- a.js\n');
+    const r = abrir(base, casa, 'e3');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(existe(base, '.claude/sworn/escopo.md') && !existe(base, '.sworn/escopo.md'));
+    assert.strictEqual(linhas(r.stdout, /mudei o escopo da tarefa/).length, 0, r.stdout);
+    assert.match(r.stdout, /Se a tarefa mudou, reescreva \.claude\/sworn\/escopo\.md antes de editar\./);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.rmSync(casa, { recursive: true, force: true });
+  }
 });

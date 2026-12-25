@@ -8,6 +8,7 @@ const { pathToFileURL } = require('node:url');
 const harnessLib = require('./lib/harness.js');
 const compactacao = require('./lib/compactacao.js');
 const config = require('./lib/config.js');
+const advisorLib = require('./lib/advisor.js');
 const ponte = require('./ponte.js');
 const { semBom } = require('./lib/texto.js');
 
@@ -18,7 +19,8 @@ const { semBom } = require('./lib/texto.js');
  * `.claude/sworn/ligado/<harness>/`) e o passo que falta. Grava no projeto da pasta atual:
  * - codex: `.codex/hooks.json`. O usuario aprova no /hooks (desenho do Codex, D751); o --conferir conta a aprovacao no
  *   `~/.codex/config.toml`. O ponto da compactacao vai no `.codex/config.toml` do projeto (D786, lib/compactacao.js).
- * - opencode: `.opencode/plugins/sworn.js`, que reexporta o `opencode/sworn.mjs`.
+ * - opencode: `.opencode/plugins/sworn.js`, que reexporta o `opencode/sworn.mjs`, e o painel do plano na lateral da TUI
+ *   da 1.x (`.opencode/sworn-painel.js`, posto no `plugin` do `.opencode/tui.json`).
  * No arquivo de instrucoes que o harness carrega sem aprovacao vai um bloco: sem nenhum texto "# sworn - " na abertura,
  * os ganchos estao desligados e o modelo roda o --conferir. As skills ganham a raiz no lugar de ${CLAUDE_PLUGIN_ROOT}
  * (skillsComRaiz), e os agentes de agents/*.md, a forma de cada harness que nomeia agente (gravarAgentes).
@@ -163,13 +165,18 @@ function comBloco(texto, harness, novo) {
   return texto + (texto.endsWith('\n') ? quebra : quebra + quebra) + nosso;
 }
 
-/** Os arquivos de skills/<nome>/ da raiz: [{ nome, rel, arq }]. */
-function arquivosDasSkills(raiz) {
+/** Os arquivos de skills/<nome>/ da raiz: [{ nome, rel, arq }]. #61 (D1030): a pasta que existe e nao se le fica dita em
+ *  `passos`, como a dos agentes (agentesDaRaiz); a que nao existe e so um plugin sem skills. */
+function arquivosDasSkills(raiz, passos) {
   const base = path.join(raiz, 'skills');
   let pastas = [];
   try {
     pastas = fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory());
   } catch (e) {
+    if (e.code !== 'ENOENT') {
+      passos.push('a pasta skills/ não pôde ser lida (' + e.code + '), e as skills do sworn ficaram fora: confira a ' +
+        'permissão dela e rode o instalador de novo');
+    }
     return [];
   }
   const r = [];
@@ -193,7 +200,7 @@ const SO_NO_CLAUDE = ['effort-high', 'effort-low'];
 function skillsComRaiz(harness, projeto, raiz, gravados, passos) {
   const real = barra(path.resolve(raiz));
   const trocar = (t) => t.split(VARIAVEL).join(real);
-  const arquivos = arquivosDasSkills(raiz);
+  const arquivos = arquivosDasSkills(raiz, passos);
   if (harness === 'codex') {
     // a copia do plugin fica fora do projeto: a automacao nao a toca, e quem a ajusta e o instalador rodado a mao
     const fonte = fs.existsSync(path.join(raiz, '.git'));
@@ -235,17 +242,18 @@ const ESFORCOS_DO_CODEX = ['low', 'medium', 'high', 'xhigh', 'max'];
 const ESFORCO_NO_DESPACHO = 'inspector';
 
 /**
- * Os agentes de agents/*.md da raiz: [{ nome, descricao, ferramentas, esforco, corpo }]. Sem a pasta: nenhum. Ficam
+ * Os agentes de agents/*.md da raiz: [{ nome, origem, descricao, ferramentas, esforco, corpo }]. Sem a pasta: nenhum. Ficam
  * fora, com um passo cada: a pasta ou o .md que nao se le; o .md sem o cabecalho (---); e o .md cujo tools: traz a lista nas
  * linhas de baixo, porque o campo so le a mesma linha e a lista vazia liberaria todas as ferramentas.
  */
-function agentesDaRaiz(raiz, passos) {
+function agentesDaRaiz(raiz, passos, pasta, so) {
+  pasta = pasta || 'agents';
   let nomes = [];
   try {
-    nomes = fs.readdirSync(path.join(raiz, 'agents')).filter((n) => n.endsWith('.md'));
+    nomes = fs.readdirSync(path.join(raiz, pasta)).filter((n) => (so ? so === n : n.endsWith('.md')));
   } catch (e) {
     if (e.code !== 'ENOENT') {
-      passos.push('a pasta agents/ não pôde ser lida (' + e.code + '), e nenhum agente foi gravado: confira a ' +
+      passos.push('a pasta ' + pasta + '/ não pôde ser lida (' + e.code + '), e os agentes dela ficaram fora: confira a ' +
         'permissão dela e rode o instalador de novo');
     }
     return [];
@@ -254,15 +262,15 @@ function agentesDaRaiz(raiz, passos) {
   for (const n of nomes) {
     let t;
     try {
-      t = fs.readFileSync(path.join(raiz, 'agents', n), 'utf8');
+      t = fs.readFileSync(path.join(raiz, pasta, n), 'utf8');
     } catch (e) {
-      passos.push('agents/' + n + ' não pôde ser lido (' + e.code + ') e ficou fora: confira o arquivo e rode o ' +
+      passos.push(pasta + '/' + n + ' não pôde ser lido (' + e.code + ') e ficou fora: confira o arquivo e rode o ' +
         'instalador de novo');
       continue;
     }
     const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(t);
     if (!m) {
-      passos.push('agents/' + n + ' não tem o cabeçalho entre --- e ficou fora: conserte e rode o instalador de novo');
+      passos.push(pasta + '/' + n + ' não tem o cabeçalho entre --- e ficou fora: conserte e rode o instalador de novo');
       continue;
     }
     const campo = (k) => {
@@ -271,11 +279,11 @@ function agentesDaRaiz(raiz, passos) {
     };
     const ferramentas = campo('tools').split(',').map((f) => f.trim()).filter(Boolean);
     if (!ferramentas.length && /^tools:/m.test(m[1])) {
-      passos.push('agents/' + n + ' tem tools: sem a lista na mesma linha e ficou fora: escreva tools: Read, Grep');
+      passos.push(pasta + '/' + n + ' tem tools: sem a lista na mesma linha e ficou fora: escreva tools: Read, Grep');
       continue;
     }
-    r.push({ nome: path.basename(n, '.md'), descricao: campo('description'), ferramentas, esforco: campo('effort'),
-      corpo: t.slice(m[0].length) });
+    r.push({ nome: path.basename(n, '.md'), origem: pasta + '/' + n, descricao: campo('description'), ferramentas,
+      esforco: campo('effort'), corpo: t.slice(m[0].length) });
   }
   return r;
 }
@@ -286,23 +294,36 @@ function agentesDaRaiz(raiz, passos) {
  * (name, description, developer_instructions e, com o effort:, model_reasoning_effort, menos no inspetor); OpenCode:
  * .opencode/agent/<nome>.md, subagente, com as ferramentas de escrita negadas. Modelo e voltas sao do Claude Code e
  * ficam fora (o subagente usa o modelo da sessao); o esforco, fora do Codex.
+ * D1028 (#53, passo 3): com o modelo do advisor imitado (a chave `advisor` do projeto.json, lib/advisor.js), o
+ * modelos/advisor.md vira o sworn-advisor, o unico agente com `model`; sem ele, o arquivo nao e gravado.
  * atalho: a string do TOML pelo JSON.stringify. limite: texto sem caractere de controle alem de tab e quebra de linha
  * (o JSON deixa o DEL cru, e o TOML o recusa). trocar quando: um agents/*.md trouxer um.
  */
-function gravarAgentes(harness, projeto, raiz, gravados, passos) {
-  for (const a of agentesDaRaiz(raiz, passos)) {
+function gravarAgentes(harness, projeto, raiz, gravados, passos, modeloDoAdvisor) {
+  const lista = agentesDaRaiz(raiz, passos);
+  if (modeloDoAdvisor) {
+    const ditos = passos.length;
+    const achados = agentesDaRaiz(raiz, passos, advisorLib.ARQUIVO[0], advisorLib.ARQUIVO[1]);
+    for (const a of achados) lista.push(Object.assign(a, { modelo: modeloDoAdvisor }));
+    // o arquivo recusado ja disse o passo dele: "falta" so quando ele nao esta la
+    if (!achados.length && passos.length === ditos) passos.push('o agente do advisor não foi gravado: falta ' + advisorLib.ARQUIVO.join('/') + ' no plugin');
+  }
+  for (const a of lista) {
     const nome = 'sworn-' + a.nome;
+    // o nome do modelo passou pela regra do lib/advisor.js (sem espaco, aspas ou quebra de linha)
+    const modelo = a.modelo ? JSON.stringify(a.modelo) : '';
     const desc = JSON.stringify(a.descricao);
     if (harness === 'codex') {
       const nivel = a.nome === ESFORCO_NO_DESPACHO ? '' : a.esforco;
       const tem = ESFORCOS_DO_CODEX.includes(nivel);
       const esforco = tem ? 'model_reasoning_effort = "' + nivel + '"\n' : '';
       if (nivel && !tem) {
-        passos.push('agents/' + a.nome + '.md tem effort: ' + nivel + ', que o Codex não tem: o agente ficou no ' +
+        passos.push(a.origem + ' tem effort: ' + nivel + ', que o Codex não tem: o agente ficou no ' +
           'esforço padrão dele (escreva um destes, sem aspas: ' + ESFORCOS_DO_CODEX.join(', ') + ')');
       }
       gravar(path.join(projeto, '.codex', 'agents', nome + '.toml'), 'name = ' + JSON.stringify(nome) +
-        '\ndescription = ' + desc + '\ndeveloper_instructions = ' + JSON.stringify(a.corpo) + '\n' + esforco,
+        '\ndescription = ' + desc + (modelo ? '\nmodel = ' + modelo : '') + '\ndeveloper_instructions = ' +
+        JSON.stringify(a.corpo) + '\n' + esforco,
       gravados);
     }
     if (harness === 'opencode') {
@@ -310,7 +331,7 @@ function gravarAgentes(harness, projeto, raiz, gravados, passos) {
         ? NEGADAS_NO_OPENCODE.filter((par) => !par[1].some((f) => a.ferramentas.includes(f))) : [];
       const tools = negadas.length ? 'tools:\n' + negadas.map((par) => '  ' + par[0] + ': false\n').join('') : '';
       gravar(path.join(projeto, '.opencode', 'agent', nome + '.md'), '---\ndescription: ' + desc +
-        '\nmode: subagent\n' + tools + '---\n' + a.corpo, gravados);
+        '\nmode: subagent\n' + (modelo ? 'model: ' + modelo + '\n' : '') + tools + '---\n' + a.corpo, gravados);
     }
   }
 }
@@ -329,6 +350,29 @@ function opcoesDe(opcoes) {
   const o = opcoes || {};
   return { projeto: o.projeto || process.cwd(), home: o.home || os.homedir(), raiz: o.raiz || RAIZ,
     ganchos: o.ganchos, calcular: o.calcular === true };
+}
+
+/** O arquivo do projeto que so repassa um modulo da pasta opencode/ do plugin. */
+const reexporta = (raiz, modulo) => "export { default } from '" +
+  pathToFileURL(path.join(raiz, 'opencode', modulo)).href.replace(/'/g, '%27') + "'\n";
+
+const PAINEL = './sworn-painel.js';
+
+/** #53: o painel do plano na TUI do OpenCode. O tui.json e da pessoa: so ganha a linha que falta; o que nao se le fica. */
+function ligarPainel(projeto, raiz, gravados, passos) {
+  const pasta = path.join(projeto, '.opencode');
+  const arq = path.join(pasta, 'tui.json');
+  const v = lerConfig(arq);
+  const lista = v && (v.plugin === undefined ? [] : v.plugin);
+  if (!Array.isArray(lista)) {
+    passos.push('não consegui ler a lista "plugin" do ' + arq + ': confira se "' + PAINEL + '" está nela e, se faltar, junte. ' +
+      'Sem ele, a lateral do OpenCode fica sem o painel do plano');
+  }
+  const gravou = gravar(path.join(pasta, 'sworn-painel.js'),
+    '// Gravado pelo instalar.js do sworn: o painel do plano na lateral do OpenCode. Para atualizar, rode o instalador.\n' +
+    reexporta(raiz, 'painel.mjs'), gravados);
+  if (!gravou || !Array.isArray(lista) || lista.some((x) => (Array.isArray(x) ? x[0] : x) === PAINEL)) return;
+  gravar(arq, JSON.stringify(Object.assign(v, { plugin: lista.concat(PAINEL) }), null, 2) + '\n', gravados);
 }
 
 /**
@@ -362,12 +406,18 @@ function instalar(harness, opcoes) {
   if (harness === 'opencode') {
     ok = gravar(path.join(projeto, '.opencode', 'plugins', 'sworn.js'),
       '// Gravado pelo instalar.js do sworn: o plugin do sworn no OpenCode. Para atualizar, rode o instalador.\n' +
-      "export { default } from '" + pathToFileURL(path.join(raiz, 'opencode', 'sworn.mjs')).href
-        .replace(/'/g, '%27') + "'\n", gravados);
+      reexporta(raiz, 'sworn.mjs'), gravados);
   }
   if (!ok) return { gravados, passos, parou: true };
   skillsComRaiz(harness, projeto, raiz, gravados, passos);
-  gravarAgentes(harness, projeto, raiz, gravados, passos);
+  const doProjeto = config.carregarProjeto(projeto);
+  const modeloDoAdvisor = advisorLib.modeloDe(doProjeto, harness);
+  // D1028: a chave torta nao grava o agente calada; o texto do erro nunca traz o valor
+  for (const erro of advisorLib.erros(doProjeto ? doProjeto.advisor : undefined)) {
+    passos.push('.claude/sworn/projeto.json: ' + erro + (modeloDoAdvisor ? '' : ' (o agente do advisor não foi gravado)'));
+  }
+  gravarAgentes(harness, projeto, raiz, gravados, passos, modeloDoAdvisor);
+  if (harness === 'opencode') ligarPainel(projeto, raiz, gravados, passos);
 
   const instrucoes = path.join(projeto, INSTRUCOES);
   const texto = lerDoUsuario(instrucoes);

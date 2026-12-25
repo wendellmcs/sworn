@@ -152,8 +152,8 @@ function camposDaFerramenta(harness, nome, args) {
 
 /**
  * apply_patch do Codex: um chamado mexe em N arquivos, e o portao le um file_path so. Cada arquivo vira um Write
- * (Add, Delete com conteudo vazio, destino do Move) ou um Edit (Update, com as linhas de contexto nos dois lados, que
- * e o que a catraca compara). Caminho como veio: relativo ao cwd.
+ * (Add, Delete com conteudo vazio, destino do Move, e a origem do Move marcada como apagada) ou um Edit (Update, com as
+ * linhas de contexto nos dois lados, que e o que a catraca compara). Caminho como veio: relativo ao cwd.
  */
 function arquivosDoPatch(texto) {
   const saida = [];
@@ -166,7 +166,13 @@ function arquivosDoPatch(texto) {
     if (atual.tipo === 'update') {
       saida.push({ tool_name: 'Edit', tool_input: { file_path: atual.arquivo, old_string: atual.velho.join('\n'),
         new_string: atual.novo.join('\n') } });
-      if (atual.destino) escrever(atual.destino, atual.novo.join('\n'));
+      if (atual.destino) {
+        escrever(atual.destino, atual.novo.join('\n'));
+        // #61 (D1030): mover tira a origem do disco: vai marcada como o Delete (A5b), para o portao de escopo saber
+        if (atual.destino !== atual.arquivo) {
+          saida.push({ tool_name: 'Write', tool_input: { file_path: atual.arquivo, content: '', apagar: true } });
+        }
+      }
     }
     atual = null;
   };

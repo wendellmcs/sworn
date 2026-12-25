@@ -203,7 +203,7 @@ test('calibrar sozinho: contar que lanca nao derruba, e nada dispara', () => {
 // mesma sessao) e "recusada" nos contadores do turno, que o fecho descarrega em contadores.json.
 test('091 T6: os tipos de ordem e a chave do contador', () => {
   assert.deepStrictEqual(ordens.TIPOS_DE_ORDEM, ['aprender', 'auditar', 'revisar', 'manual',
-    'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar',
+    'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'paralelo',
     'rapida', 'radar', 'referencia', 'atalhos', 'handoff', 'guias', 'triar', 'agendar']);
   for (const [tipo, skill] of [['rapida', 'effort-low'], ['radar', 'radar'], ['referencia', 'reference'],
     ['atalhos', 'shortcuts'], ['handoff', 'handoff']]) {
@@ -262,7 +262,7 @@ test('091 T6: estado torto nao lanca; tipo desconhecido nao conta', () => {
   ordens.marcarDada(s, 'revisar');
   assert.deepStrictEqual(s.ordensPendentes, ['revisar']);
   assert.deepStrictEqual(s.contadores, { ordem_revisar_dada: 1 });
-  ordens.marcarDada(s, 'paralelo');
+  ordens.marcarDada(s, 'inexistente');
   ordens.marcarCumprida(s, 42);
   assert.deepStrictEqual(s.contadores, { ordem_revisar_dada: 1 });
 });
@@ -281,14 +281,14 @@ test('091 T6: as linhas da auditoria - diferenca contra a foto anterior, os nunc
     '- ordens dos ultimos 7 dias que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
     '  aprender 4/3/-; revisar antes do commit 6/5/1; manual 2/2/-',
     '  nunca disparadas: auditar, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, ' +
-      'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff'
+      'rodar em paralelo, esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff'
   ].concat(NOTA));
   // so o revisar mede a recusa: sem "-", sem a nota
   assert.deepStrictEqual(ordens.linhasDasOrdens({}, { ordem_revisar_dada: 1, ordem_revisar_recusada: 1 }, 1), [
     '- ordens do ultimo dia que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
     '  revisar antes do commit 1/0/1',
     '  nunca disparadas: aprender, auditar, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, ' +
-      'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff'
+      'rodar em paralelo, esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff'
   ]);
   // sem foto anterior (primeira auditoria): desde o comeco
   assert.strictEqual(ordens.linhasDasOrdens(null, agora, null)[0],

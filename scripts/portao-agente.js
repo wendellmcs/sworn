@@ -7,6 +7,24 @@ const escopoLib = require('./lib/escopo.js');
 const custo = require('./lib/custo.js');
 const escalada = require('./lib/escalada.js');
 
+// D1029: o subagente de trabalho que o agente principal despacha cumpre a ordem do paralelo pendente (lib/ordens.js).
+// E contagem, nao portao: a falha aqui nao segura o agente, e o despacho que outro portao da fila negar conta mesmo assim.
+function liberar(e, tipo) {
+  if (!e.agent_id) {
+    try {
+      const pendentes = estado.ler(e.session_id).ordensPendentes;
+      if (Array.isArray(pendentes) && pendentes.indexOf('paralelo') !== -1) {
+        estado.alterar(e.session_id, function (s) {
+          s.ordensPendentes = require('./lib/ordens.js').despachou(s, tipo.trim());
+          return s;
+        });
+      }
+    } catch (err) { // fail-open: a contagem vale menos que o agente liberado
+    }
+  }
+  return io.permitir();
+}
+
 io.blindar(function () {
   io.lerEntrada(function (e) {
     const cwd = config.raizDoProjeto(e.cwd || process.cwd());
@@ -30,7 +48,7 @@ io.blindar(function () {
     }
 
     const projeto = config.carregarProjeto(cwd);
-    if (!projeto) return io.permitir();
+    if (!projeto) return liberar(e, tipo);
 
     // D678 T2: a tabela dos degraus antes da marcha - a chamada errada se conserta primeiro. D785 (2.2): o re-despacho
     // do topo pedido pela escalada leva effort "max", fora da tabela.
@@ -43,8 +61,8 @@ io.blindar(function () {
 
     const esc = escopoLib.carregar(cwd, s.frente);
     const marchaMax = custo.marchaMaximaDoEscopo(esc, projeto);
-    const r = custo.permitido(tipo, marchaMax, projeto);
-    if (r.ok) return io.permitir();
+    const r = custo.permitido(tipo, marchaMax, projeto, cwd);
+    if (r.ok) return liberar(e, tipo);
 
     try { estado.incrementar(e.session_id, 'agente_caro_em_marcha_rapida'); } catch (err) { /* a negacao sai mesmo assim */ }
     io.negarFerramenta(r.motivo);

@@ -15,6 +15,10 @@
  * D1013: a rota do pedido amplo. Revisar ou elevar o projeto inteiro ("o projeto inteiro", "tudo que ele se propoe",
  * "revisao completa", "10x" ou "padrao AAA" com o projeto na frase) traz o /sworn:elevate; em plan mode basta "revise o
  * projeto", porque o dono ja sinalizou trabalho grande. O estreito (um arquivo, a resposta) e o negado ficam fora.
+ * D1029 (pedido 381): a rota do pedido largo. A mensagem com 3 a 20 itens de lista traz a ordem de rodar o
+ * /sworn:parallel direto (pela ponte, de despachar os subagentes do harness). Nao e de uma vez por sessao: sai a cada
+ * pedido largo (A_CADA_PEDIDO), vale um turno (o abrir-turno.js a revoga no pedido seguinte) e nao mexe no esforco baixo.
+ * Cumpre-a o workflow chamado (marcar-trabalho.js) ou o despacho de um subagente de trabalho (portao-agente.js).
  * Nada aqui lanca: entrada torta devolve lista vazia, e o gancho segue como antes.
  */
 const ordens = require('./ordens.js');
@@ -27,7 +31,9 @@ const { ehObjeto } = require('./texto.js');
 const { ehNomeDeTeste } = require('./vermelho-antes.js');
 const { PROJETO_PT, PROJETO_EN } = require('./radar-oferta.js');
 
-const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'rapida'];
+const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'paralelo', 'rapida'];
+// As rotas que nao sao de uma vez por sessao: nao entram em `rotasDadas`, e a chave `automatico` de mesmo nome as cala.
+const A_CADA_PEDIDO = ['paralelo'];
 const TETO_DO_PEDIDO = 20000;
 const TETO_DO_ALVO = 200;
 
@@ -220,9 +226,68 @@ function ehAmplo(f, emPlano) {
   return emPlano && verboLivre(f, PEDIDO_CURTO);
 }
 
+// D1029: o item de lista: o recuo, o marcador, UM espaco e o texto. O item mais recuado que o menos recuado da lista
+// dele ate ali e detalhe do de cima, nao tarefa; a prosa entre duas listas recomeca o recuo. A linha de diff ("-const a",
+// "-    const a") nao tem essa forma, e o "+" fica fora por ser so de diff.
+const ITEM_DE_LISTA = /^[ \t]*(?:[-*\u2022]|\d{1,2}[.)]) (?! )(.*)$/;
+// a cerca do bloco de codigo; a que abre e fecha na mesma linha (```npm test```) nao abre bloco
+const CERCA = /^[ \t]*(```|~~~)/;
+// "- sim" nao e tarefa: o item conta com pelo menos este tanto de texto
+const MIN_DO_ITEM = 12;
+const MIN_DE_ITENS = 3;
+// acima disto a lista e um documento colado, nao um pedido
+const MAX_DE_ITENS = 20;
+// o tab do recuo vale 4 colunas, como no Markdown
+const TAB = '    ';
+const RECUO = /^[ \t]*/;
+// O dono ja disse COMO rodar (pediu ou negou o paralelo, os subagentes ou a fila)? Manda a palavra dele, e a ordem nao
+// sai. Le-se fora dos itens e do codigo: dentro do item, "na ordem de servico" e "rodar os lotes em sequencia" sao texto
+// de tarefa. A negacao nao se le: "nao rode em paralelo" e "rode em paralelo" calam do mesmo jeito, e o erro so cai para
+// o lado de nao dar a ordem (a regra do playbook segue valendo). "agentes" sozinho e assunto ("corrija os agentes do
+// painel"); so com a negacao do proprio idioma ate 3 palavras antes e o modo de rodar ("sem usar os agentes", "don't
+// spawn agents"). O "no" so nega "agents": em portugues e lugar ("no painel dos agentes").
+const COMO_RODAR = new RegExp('\\b(?:em sequencia|sequencial(?:mente)?|uma? por vez|uma? de cada vez|uma? a uma?|' +
+  '(?:nessa|nesta) ordem|na ordem(?! de\\b)|one at a time|one by one|sequentially|in sequence|in (?:this|that) order|' +
+  'in the order(?! of\\b)|paralel\\w*|parallel\\w*|subagent\\w*|(?:sem|nao|n|nunca) (?:\\S+ ){0,3}agentes|' +
+  '(?:without|not|never|don[\'\u2019]?t|no) (?:\\S+ ){0,3}agents)\\b');
+
+// O pedido e largo: de MIN_DE_ITENS a MAX_DE_ITENS itens de lista fora de bloco de codigo, sem o dono ter dito como
+// rodar. Uma passada pelas linhas (com ou sem o \r do Windows no fim); o bloco que abre e nao fecha esconde o resto.
+function ehLargo(t) {
+  let itens = 0;
+  let tarefas = 0;
+  let emCodigo = false;
+  let recuo = -1;
+  const prosa = [];
+  for (const bruta of t.split('\n')) {
+    const linha = bruta.charCodeAt(bruta.length - 1) === 13 ? bruta.slice(0, -1) : bruta;
+    // a linha mais recuada que a base da lista aberta e do item de cima: o detalhe, a continuacao do texto, o codigo dele
+    const largura = RECUO.exec(linha)[0].replace(/\t/g, TAB).length;
+    const doItem = recuo !== -1 && largura > recuo;
+    const cerca = CERCA.exec(linha);
+    if (cerca) {
+      if (linha.indexOf(cerca[1], cerca[0].length) === -1) emCodigo = !emCodigo;
+      if (!doItem) recuo = -1;
+      continue;
+    }
+    if (emCodigo || doItem) continue;
+    const m = ITEM_DE_LISTA.exec(linha);
+    if (!m) {
+      if (linha.trim()) { prosa.push(linha); recuo = -1; }
+      continue;
+    }
+    recuo = largura;
+    itens++;
+    if (itens > MAX_DE_ITENS) return false;
+    if (m[1].trim().length >= MIN_DO_ITEM) tarefas++;
+  }
+  if (tarefas < MIN_DE_ITENS) return false;
+  return !COMO_RODAR.test(prosa.join('\n'));
+}
+
 /**
- * Os tipos que a mensagem do dono pede: diagnosticar, bug, teste, plano, depois elevar. `opcoes.modo` e o
- * permission_mode do gancho: 'plan' baixa a barra do elevar. Nao texto = [].
+ * Os tipos que a mensagem do dono pede: diagnosticar, bug, teste, plano, elevar, depois paralelo (fora do modo plano).
+ * `opcoes.modo` e o permission_mode do gancho: 'plan' baixa a barra do elevar. Nao texto = [].
  */
 function doPedido(prompt, opcoes) {
   if (typeof prompt !== 'string') return [];
@@ -244,6 +309,8 @@ function doPedido(prompt, opcoes) {
   })) tipos.push('plano');
   const emPlano = ehObjeto(opcoes) && opcoes.modo === 'plan';
   if ((t.match(FRASE_SEM_ARQUIVO) || []).some(function (f) { return ehAmplo(f, emPlano); })) tipos.push('elevar');
+  // no modo plano o dono ainda desenha: nada roda
+  if (!emPlano && ehLargo(t)) tipos.push('paralelo');
   return tipos;
 }
 
@@ -304,7 +371,7 @@ function daEdicao(alvo, entrada, projeto) {
 function rotasValidas(s) {
   const lista = Array.isArray(s.rotasDadas) ? s.rotasDadas : [];
   const saida = [];
-  for (const t of lista) if (TIPOS.indexOf(t) !== -1 && saida.indexOf(t) === -1) saida.push(t);
+  for (const t of lista) if (TIPOS.indexOf(t) !== -1 && A_CADA_PEDIDO.indexOf(t) === -1 && saida.indexOf(t) === -1) saida.push(t);
   return saida;
 }
 
@@ -371,6 +438,24 @@ function textoDa(tipo, contexto) {
         'pendencias. Seguem do dono: publicar, tirar o que o usuario ve, a aparencia e gasto acima de US$ 10.'
       : ' que o dono aprova.');
   }
+  if (tipo === 'paralelo') {
+    const cabeca = 'sworn: o pedido lista 3 ou mais itens. Se sao tarefas e 3 ou mais nao dependem uma da outra, ';
+    const pe = ' Se os itens dependem um do outro, ou a lista nao e de tarefas, siga em sequencia. ' +
+      'Desligar: "automatico": { "paralelo": false } no projeto.json.';
+    // pela ponte nao ha a ferramenta Workflow: o paralelo e o subagente do proprio harness
+    if (ordens.naPonte()) {
+      return cabeca + 'despache agora, sem perguntar, um subagente por tarefa na mesma resposta, ate 8 por vez: quem so ' +
+        'le vai no sworn-reader (spawn_agent com agent_type "sworn-reader" no Codex; task com subagent_type ' +
+        '"sworn-reader" no OpenCode); nunca dois editando o mesmo arquivo. Diga numa linha quantos agentes e qual ' +
+        'modelo. O relatorio de cada um e alegacao: confira o critico na fonte.' + pe;
+    }
+    return cabeca + 'rode agora o /sworn:parallel, sem perguntar: a ferramenta Workflow com name "sworn:parallel" e ' +
+      'args com a lista ([{"tarefa": "...", "edita": false}]; "edita": true em quem muda arquivo). Diga numa linha ' +
+      'quantos agentes, qual modelo e o custo. Ele aplica o teto de 8 agentes, o modelo mais barato e a copia isolada ' +
+      'de quem edita, e para sozinho quando as tarefas terminam; com mais de 8 tarefas ele diz quais ficaram de fora: ' +
+      'rode de novo com elas. Sem a ferramenta Workflow, despache os subagentes ' +
+      'na mesma resposta (sworn:reader para quem so le).' + pe;
+  }
   if (tipo === 'rapida') {
     return 'sworn: ' + (alvo || 'este arquivo') + ' esta na marcha rapida do projeto. No inicio de cada turno desta ' +
       'tarefa, ' + carregue('effort-low') + ', mas so se a tarefa inteira for desse tamanho (texto, nome, ajuste): com ' +
@@ -398,6 +483,14 @@ function dar(s, tipos, contexto) {
     if ((tipo === 'aaa' || tipo === 'rapida') && ordens.naPonte()) continue;
     // o esforco baixo vale para o turno inteiro: a sessao que ja recebeu outra rota nao baixa
     if (tipo === 'rapida' && dadas.length) continue;
+    // D1029: a rota de cada pedido nao entra nas dadas nem tira o esforco baixo; a chave do projeto a cala, e o
+    // projeto que nao se leu tambem (ele pode te-la desligado)
+    if (A_CADA_PEDIDO.indexOf(tipo) !== -1) {
+      if (!automatico.ligada(ehObjeto(contexto) ? contexto.projeto : null, tipo)) continue;
+      pendentes = ordens.marcarDada(s, tipo);
+      textos.push(textoDa(tipo, contexto));
+      continue;
+    }
     let texto = textoDa(tipo, contexto);
     // a rota que pede mais, chegando depois, revoga a ordem do esforco baixo, que valia para a tarefa inteira
     const baixa = dadas.indexOf('rapida');
@@ -420,7 +513,7 @@ function jaEntrou(s, nome) {
   const dadas = rotasValidas(s);
   if (typeof nome !== 'string') return dadas;
   for (const tipo of TIPOS) {
-    if (dadas.indexOf(tipo) !== -1 || !ordens.skillCumpre(tipo, nome)) continue;
+    if (A_CADA_PEDIDO.indexOf(tipo) !== -1 || dadas.indexOf(tipo) !== -1 || !ordens.skillCumpre(tipo, nome)) continue;
     // a tarefa cresceu: o esforco baixo nao conta como descumprido. Ele fica em `dadas`, e a proxima rota manda parar
     if (dadas.indexOf('rapida') !== -1) ordens.revogar(s, 'rapida');
     dadas.push(tipo);

@@ -102,9 +102,10 @@ function caminhoTrava(sessionId) {
 }
 
 /** true = travou. false = nao conseguiu no prazo: quem chama grava mesmo assim. */
-function travar(sessionId) {
+function travar(sessionId) { return travarEm(caminhoTrava(sessionId)); }
+
+function travarEm(trava) {
   fs.mkdirSync(raiz(), { recursive: true });
-  const trava = caminhoTrava(sessionId);
   const limite = Date.now() + PRAZO_TRAVA_MS;
   for (;;) {
     try { fs.closeSync(fs.openSync(trava, 'wx')); return true; } catch (e) {
@@ -125,8 +126,29 @@ function travar(sessionId) {
   }
 }
 
-function soltar(sessionId) {
-  try { caminho.apagarArquivo(caminhoTrava(sessionId)); } catch (e) { /* ja foi */ }
+function soltar(sessionId) { soltarEm(caminhoTrava(sessionId)); }
+
+function soltarEm(trava) {
+  try { caminho.apagarArquivo(trava); } catch (e) { /* ja foi */ }
+}
+
+/**
+ * #65 (D1030): a trava da descarga e por projeto, e mora na pasta dos portoes (nada novo no projeto). O nome vem
+ * do caminho real da pasta .claude/sworn do projeto, onde o contadores.json mora (o link de pasta e o nome curto do
+ * Windows caem na mesma trava; sem o real, o caminho escrito); no Windows a caixa nao distingue pasta, entao nao
+ * distingue trava.
+ */
+function caminhoTravaDoProjeto(cwd) {
+  const escrito = path.resolve(String(cwd));
+  let inteiro = escrito;
+  // a trava guarda o contadores.json: vale o caminho real da pasta onde ele mora (dois projetos com a .claude ligada
+  // a mesma pasta dividem a trava); sem ela, o do projeto; a pasta que nao se resolve fica pelo caminho escrito
+  for (const p of [path.join(escrito, '.claude', 'sworn'), escrito]) {
+    try { inteiro = fs.realpathSync.native(p); break; } catch (e) { /* tenta o proximo */ }
+  }
+  const chave = require('node:crypto').createHash('sha256')
+    .update(process.platform === 'win32' ? inteiro.toLowerCase() : inteiro).digest('hex').slice(0, 24);
+  return path.join(raiz(), 'projeto-' + chave + '.contadores.trava');
 }
 
 function alterar(sessionId, fn) {
@@ -349,6 +371,14 @@ function descarregar(cwd, contadores) {
   if (!fs.existsSync(pasta)) return false;
   // P3.2: devolve false, e nao lanca: quem chama e o fecho, e o resto dele nao pode cair por isto
   if (caminho.linkLevaParaFora(cwd, '.claude/sworn/contadores.json')) return false;
+  // #65: ler, somar e gravar e uma descarga por vez por projeto. Sem a trava no prazo grava mesmo assim, como o alterar.
+  // So solta a trava que este processo pos: a que nao veio no prazo e de outro, e fica.
+  let trava = null;
+  try { const t = caminhoTravaDoProjeto(cwd); if (travarEm(t)) trava = t; } catch (e) { trava = null; } // fail-open: a conta vale menos que o fecho
+  try { return descarregarTravado(pasta, contadores); } finally { if (trava) soltarEm(trava); }
+}
+
+function descarregarTravado(pasta, contadores) {
   const arquivo = path.join(pasta, 'contadores.json');
   const bruto = lerTexto(arquivo);
   if (bruto === null) return false;
@@ -373,5 +403,6 @@ function descarregar(cwd, contadores) {
   return true;
 }
 
-module.exports = { caminhoSessao, caminhoTrava, ler, gravar, gravarAtomico, alterar, limpar, limparVelhos,
+module.exports = { caminhoSessao, caminhoTrava, caminhoTravaDoProjeto, travar, soltar, ler, gravar, gravarAtomico, alterar, limpar,
+  limparVelhos,
   IDADE_LIMPEZA_MS, LIMITE_LIMPEZA_MS, CAMPOS_DA_SESSAO, CAMPOS_DO_TURNO, camposDaSessao, incrementar, descarregar };

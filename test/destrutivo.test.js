@@ -3262,7 +3262,10 @@ test('D785/2.4: portao-destrutivo deixa apagar arquivo nomeado no escopo e barra
     const gravarProjeto = (p) => fs.writeFileSync(path.join(sworn, 'projeto.json'), JSON.stringify(p), 'utf8');
     gravarProjeto(projeto);
     // `.claude/**` e `.git/**` no Dentro de proposito: a guarda deles tem de barrar sozinha, sem a do escopo.
-    fs.writeFileSync(path.join(sworn, 'escopo.md'), '# Escopo\n**Objetivo:** 2.4\n## Dentro\n- src/**\n' +
+    // #57: o escopo no lugar novo desde o comeco (a abertura la embaixo mudaria o antigo de lugar no meio do teste)
+    const escopoMd = path.join(dir, '.sworn', 'escopo.md');
+    fs.mkdirSync(path.dirname(escopoMd), { recursive: true });
+    fs.writeFileSync(escopoMd, '# Escopo\n**Objetivo:** 2.4\n## Dentro\n- src/**\n' +
       '- .claude/**\n- .git/**\n## Fora\n- src/vendor/**\n', 'utf8');
     for (const f of ['src/a.js', 'src/b.js', 'src/vendor/v.js', 'src/segredo.txt', 'src/dir/c.js', 'fora.txt',
       'notas/n.md', '.git/config']) {
@@ -3461,10 +3464,10 @@ test('D785/2.4: portao-destrutivo deixa apagar arquivo nomeado no escopo e barra
     assert.strictEqual(chamar('rm -f src/b.js'), 'passa', 'travas.outraFrente false');
     gravarProjeto(projeto);
     // sem escopo declarado: barra
-    fs.renameSync(path.join(sworn, 'escopo.md'), path.join(dir, 'escopo-guardado.md'));
+    fs.renameSync(escopoMd, path.join(dir, 'escopo-guardado.md'));
     assert.notStrictEqual(chamar('rm -f src/a.js'), 'passa', 'sem escopo.md');
     assert.strictEqual(chamar('rm fora.txt'), 'passa', 'A5a: sem escopo declarado, o rm simples segue como antes');
-    fs.renameSync(path.join(dir, 'escopo-guardado.md'), path.join(sworn, 'escopo.md'));
+    fs.renameSync(path.join(dir, 'escopo-guardado.md'), escopoMd);
     assert.strictEqual(chamar('rm -f src/a.js'), 'passa', 'controle: com o escopo de volta, passa');
     // sem projeto.json nao ha escopo: barra
     fs.unlinkSync(path.join(sworn, 'projeto.json'));
@@ -3711,5 +3714,40 @@ test('D987: o texto buscado se le em tempo linear', () => {
     destrutivo.classificar(c);
     destrutivo.temApagar(c);
     assert.ok(comum.cpuDesde(t0) < 1500, 'lento: ' + c.slice(0, 20));
+  }
+});
+
+// ---------------------------------------------------- #57 (D1031): o escopo em .sworn/ nao se apaga pelo proprio escopo
+test('destrutivo (#57): o rm do escopo e das frentes em .sworn/ barra mesmo com o escopo abrindo tudo', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-57d-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-57d-tmp-'));
+  try {
+    fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'),
+      JSON.stringify({ versaoConfig: 1, marchaPadrao: 'padrao' }), 'utf8');
+    for (const f of ['src/a.js', '.sworn/escopos/f.md', '.sworn/handoff/h.md']) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.writeFileSync(path.join(dir, f), 'x', 'utf8');
+    }
+    // o escopo abre tudo de proposito: a guarda tem de barrar sozinha, sem a do escopo
+    fs.writeFileSync(path.join(dir, '.sworn', 'escopo.md'), '# Escopo\n**Objetivo:** 57\n## Dentro\n- **\n', 'utf8');
+    const env = Object.assign({}, process.env, { SWORN_TMP: tmp });
+    const chamar = (comando, ferramenta) => {
+      const o = comum.ganchoEmProcesso('scripts/portao-destrutivo.js', { session_id: 's57d', cwd: dir,
+        tool_name: ferramenta || 'Bash', tool_input: { command: comando } }, { env: env });
+      const h = o && o.hookSpecificOutput;
+      return h && h.permissionDecision === 'deny' ? h.permissionDecisionReason : 'passa';
+    };
+    assert.strictEqual(chamar('rm -f src/a.js'), 'passa', 'controle: o arquivo comum do escopo passa');
+    assert.strictEqual(chamar('rm -f .sworn/handoff/h.md'), 'passa', 'controle: o resto de .sworn/ segue pelo escopo');
+    for (const [c, f] of [['rm -f .sworn/escopo.md', 'Bash'], ['rm .sworn/escopo.md', 'Bash'],
+      ['rm -f .sworn/escopos/f.md', 'Bash'], ['rm -f .SWORN/Escopo.md', 'Bash'],
+      ['Remove-Item -Force .sworn\\escopo.md', 'PowerShell'], ['del .sworn\\escopos\\f.md', 'PowerShell']]) {
+      assert.notStrictEqual(chamar(c, f), 'passa', 'o escopo novo nao se apaga: ' + c);
+    }
+    assert.ok(fs.existsSync(path.join(dir, '.sworn', 'escopo.md')), 'controle: nada foi apagado pelo teste');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });

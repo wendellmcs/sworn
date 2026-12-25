@@ -6,9 +6,9 @@ const planoLib = require('./lib/plano.js');
 const estado = require('./lib/estado.js');
 const flags = require('./lib/flags.js');
 
-const USO = 'uso: plano.js [--abrir <caminho do plano>] [--proxima-decisao <arquivo de decisoes>] [--texto] ' +
+const USO = 'uso: plano.js [--abrir <caminho do plano>] [--proxima-decisao <arquivo de decisoes>] [--texto] [--linha] ' +
   '[--sessao <id>] [--fatia [<id do item>] [--plano <caminho do plano>]]\n';
-const FLAGS_DO_USO = ['--abrir', '--proxima-decisao', '--texto', '--sessao', '--fatia', '--plano'];
+const FLAGS_DO_USO = ['--abrir', '--proxima-decisao', '--texto', '--linha', '--sessao', '--fatia', '--plano'];
 
 // A7 (pedido 12, R1 :14/:15): flag sem valor (ultima da linha, vazia ou seguida de outra flag do USO) caia calada no
 // painel ou no JSON. O molde e o arg() do gerar-skill.js.
@@ -42,7 +42,7 @@ if (iFatia !== -1) {
   const sair = function (msg) { process.stderr.write('sworn: ' + msg + '\n'); process.exit(1); };
   if (process.argv.indexOf('--fatia', iFatia + 1) !== -1) sair('--fatia aparece mais de uma vez; passe-a uma vez so.\n' + USO.trimEnd());
   // Revisao R1 (escopo): o --fatia sai antes do --abrir e do --proxima-decisao, que ficavam sem rodar e sem aviso.
-  const junto = ['--abrir', '--proxima-decisao', '--texto'].filter(function (fl) { return process.argv.indexOf(fl) !== -1; });
+  const junto = ['--abrir', '--proxima-decisao', '--texto', '--linha'].filter(function (fl) { return process.argv.indexOf(fl) !== -1; });
   if (junto.length) sair('--fatia nao se combina com ' + junto.join(' nem ') + '; rode cada um num comando.');
   const prox = process.argv[iFatia + 1];
   if (typeof prox === 'string' && prox.trim() === '') {
@@ -106,6 +106,14 @@ function planoDaFatia(sair) {
   return { rel: achado.arquivo, abs: planoLib.caminhoDoPlano(cwd, achado.arquivo) };
 }
 
+// #53: cada modo sai antes do outro; junto do --linha, um deles ficaria sem rodar e sem aviso.
+const pedeLinha = process.argv.indexOf('--linha') !== -1;
+const comLinha = ['--abrir', '--proxima-decisao', '--texto'].filter(function (fl) { return process.argv.indexOf(fl) !== -1; });
+if (pedeLinha && comLinha.length) {
+  process.stderr.write('sworn: --linha nao se combina com ' + comLinha.join(' nem ') + '; rode cada um num comando.\n');
+  process.exit(1);
+}
+
 if (decisoes) {
   // D460: ausente segue dando 1 (projeto sem decisao ainda), mas avisa: caminho errado gravava "D1" calado
   const alvo = path.resolve(process.cwd(), decisoes);
@@ -134,10 +142,22 @@ if (abrirEm) {
 
 const ativo = planoLib.lerAtivo(cwd);
 
+// #53: a linha do plano da sessao, para o painel do OpenCode (opencode/painel.mjs). Sem plano, vazia e saida 0.
+if (pedeLinha) {
+  // O plano-ativo.json pode vir num clone, e o painel roda isto sozinho: caminho de rede ou de fora nao se abre.
+  const fora = ativo && typeof ativo.arquivo === 'string' && !planoLib.dentroDoProjeto(cwd, ativo.arquivo);
+  const sessao = sessaoDaFlag || process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || null;
+  const frente = sessao ? estado.ler(sessao).frente : null;
+  process.stdout.write((fora ? '' : planoLib.linhaDoPlanoDaSessao(cwd, frente)) + '\n');
+  process.exit(0);
+}
+
 // Bloco M / M2: o painel em texto, para o comando do mod. Saida 0 sempre: ler mal nao derruba nada.
 if (process.argv.indexOf('--texto') !== -1) {
   // D442/3: o painel cita o caminho real deste script no "como abrir".
   const eu = __filename;
+  // #57: os textos do painel citam a pasta de frentes em vigor neste projeto (a de .sworn/, ou a antiga).
+  const pastaDasFrentes = require('./lib/escopo.js').lugar(cwd).pasta;
   // D442/10: arquivo presente que nao da plano (JSON quebrado, lista, sem "arquivo" texto) nao e "nenhum plano ativo".
   if (!(ativo && typeof ativo.arquivo === 'string' && ativo.arquivo) && fs.existsSync(path.join(cwd, planoLib.ATIVO))) {
     process.stdout.write(planoLib.painelIlegivel(eu) + '\n');
@@ -149,7 +169,7 @@ if (process.argv.indexOf('--texto') !== -1) {
     const sessao = sessaoDaFlag || process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || null;
     const achado = planoLib.acharPlanoDaFrente(cwd, sessao ? estado.ler(sessao).frente : null);
     if (achado && achado.varias) {
-      process.stdout.write(planoLib.painelVariasFrentes(achado.varias, eu) + '\n');
+      process.stdout.write(planoLib.painelVariasFrentes(achado.varias, eu, pastaDasFrentes) + '\n');
       process.exit(0);
     }
     if (achado && achado.ilegivel) {
@@ -157,7 +177,7 @@ if (process.argv.indexOf('--texto') !== -1) {
       process.exit(0);
     }
     if (achado && !achado.arquivo) {
-      process.stdout.write(planoLib.painelFrenteSemPlano(achado.frente, eu) + '\n');
+      process.stdout.write(planoLib.painelFrenteSemPlano(achado.frente, eu, pastaDasFrentes) + '\n');
       process.exit(0);
     }
     if (achado && !planoLib.dentroDoProjeto(cwd, achado.arquivo)) {
@@ -191,7 +211,7 @@ if (process.argv.indexOf('--texto') !== -1) {
       process.exit(0);
     }
   }
-  process.stdout.write(planoLib.painelTexto(alvo, tarefasDoPainel, eu) + '\n');
+  process.stdout.write(planoLib.painelTexto(alvo, tarefasDoPainel, eu, pastaDasFrentes) + '\n');
   process.exit(0);
 }
 

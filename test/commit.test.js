@@ -347,6 +347,9 @@ function comVariavel(nome, valor, fn) {
   }
 }
 
+/** As variaveis que fazem o os.tmpdir() do gancho responder `pasta` (#59): o repositorio fora dela nao e de ensaio. */
+const FORA_DA_TEMPORARIA = function (pasta) { return { TEMP: pasta, TMP: pasta, TMPDIR: pasta }; };
+
 const lerEstado = function (tmp) { return JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'c1.json'), 'utf8')); };
 
 const negou = function (r) {
@@ -443,6 +446,14 @@ const TEMPORARIA_NO_PORTAO = [
   // o repositorio apontado a mao pode ser o do projeto
   'T=$(mktemp -d) && git -C "$T" --git-dir=.git commit -m x',
   'T=$(mktemp -d) && git -C "$T" --git""-dir=.git commit -m x',
+  // revisao cega (ronda 2): o init com --separate-git-dir poe o repositorio da temporaria onde o comando disser
+  'T=$(mktemp -d) && git -C "$T" init --separate-git-dir=../.git && git -C "$T" commit -m x',
+  'T=$(mktemp -d) && git -C "$T" init --separate""-git-dir ../.git && git -C "$T" commit -m x',
+  // revisao cega (ronda 3): o git aceita a opcao longa abreviada ate o prefixo que e so dela (`--se`, conferido no git real)
+  'T=$(mktemp -d) && git -C "$T" init --separate-git=../.git && git -C "$T" commit -m x',
+  'T=$(mktemp -d) && git -C "$T" init --separate ../.git && git -C "$T" commit -m x',
+  'T=$(mktemp -d) && git -C "$T" init --se=../.git && git -C "$T" commit -m x',
+  'T=$(mktemp -d) && git -C "$T" init -q --s""ep=../.git && git -C "$T" commit -m x',
   'T=$(mktemp -d) && git -C "$T" -c include.path=../x commit -m x',
   'T=$(mktemp -d) && git -C "$T" --work-tree=.. commit -am x',
   'T=$(mktemp -d) && git -C "$T" -c core.workTree=.. commit -am x',
@@ -777,7 +788,9 @@ test('A9-03: arquivo tocado em outro repositorio nao barra o commit deste; barra
       tool_input: { file_path: path.join(outro, 'src', 'grande.js') } });
     const aqui = commitar(dir, tmp, 'git commit -m x');
     assert.ok(!negou(aqui), 'o arquivo do outro repositorio barrou este commit: ' + JSON.stringify(aqui.json));
-    const la = commitar(dir, tmp, 'git -C "' + outro + '" commit -m x');
+    // #59 (D1030): o outro repositorio do teste mora na pasta temporaria do sistema, e o de ensaio dela nao pede
+    // revisao; com a temporaria apontada para outra pasta, ele e um repositorio comum, e o commit de la segue barrado
+    const la = commitar(dir, tmp, 'git -C "' + outro + '" commit -m x', null, FORA_DA_TEMPORARIA(tmp));
     assert.ok(negou(la), 'o commit no outro repositorio passou sem revisao: ' + JSON.stringify(la.json));
   });
 });
@@ -1726,4 +1739,113 @@ test('P4.1: topo pergunta a raiz ao git uma vez por repositorio, e a falha nao f
     return commit.topo(w);
   });
   assert.ok(/w1$/.test(ligados[0]) && /w2$/.test(ligados[1]), ligados.join(' | '));
+});
+
+// #59 (D1030), F7 da prova ao vivo de 2026-12-24: o rascunho gravado num repositorio de ensaio da pasta temporaria
+// contava como codigo sem revisao e barrava o commit desse ensaio. O repositorio da temporaria que nao e o do projeto
+// fica fora da revisao; o do projeto (que no teste tambem mora na temporaria) e a pasta que so o shell sabe seguem cobrados.
+test('#59: o commit no repositorio de ensaio da temporaria passa; o do projeto e a pasta incerta seguem cobrados', () => {
+  comRepo(function (dir, tmp) {
+    const ensaio = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-ensaio-'));
+    try {
+      comum.repo(ensaio, { 'a.js': 'x\n' });
+      fs.writeFileSync(path.join(ensaio, 'rascunho.js'), 'const a = 1;\n');
+      hook('marcar-trabalho.js', dir, tmp, { hook_event_name: 'PostToolUse', tool_name: 'Write',
+        tool_input: { file_path: path.join(ensaio, 'rascunho.js') } });
+      const barra = ensaio.replace(/\\/g, '/');
+      const noEnsaio = ['git -C "' + barra + '" commit -m x', 'cd "' + barra + '" && git commit -m x'];
+      for (const c of noEnsaio) {
+        const r = commitar(dir, tmp, c);
+        assert.strictEqual(r.status, 0, r.stderr);
+        assert.ok(!negou(r), c + ': negou ' + JSON.stringify(r.json));
+      }
+      // o mesmo repositorio, com a temporaria do sistema noutra pasta, e um repositorio comum: cobrado
+      assert.ok(negou(commitar(dir, tmp, noEnsaio[0], null, FORA_DA_TEMPORARIA(tmp))), 'fora da temporaria, passou');
+      // o rascunho do ensaio nao entra na conta do commit do projeto
+      assert.ok(!negou(commitar(dir, tmp, 'git commit -m x')), 'o rascunho do ensaio barrou o commit do projeto');
+      // a pasta que so o shell sabe: sem saber o repositorio, o rascunho conta
+      assert.ok(negou(commitar(dir, tmp, 'git -C "$X" commit -m x')), 'a pasta incerta passou');
+      tocar(dir, tmp, 'src/grande.js');
+      const p = commitar(dir, tmp, 'git commit -m x');
+      assert.ok(negou(p), 'o projeto que mora na temporaria passou sem revisao');
+      assert.match(motivo(p), /src\/grande\.js/);
+      assert.doesNotMatch(motivo(p), /rascunho/);
+      // o codigo do projeto sem revisao nao segura o commit do ensaio, que e outro repositorio
+      assert.ok(!negou(commitar(dir, tmp, noEnsaio[0])), 'o arquivo do projeto barrou o commit do ensaio');
+      // a copia de trabalho ligada (git worktree) do projeto, posta na temporaria, commita no repositorio do projeto
+      const ligada = path.join(ensaio, 'ligada');
+      assert.strictEqual(spawnSync('git', ['worktree', 'add', '--detach', ligada], { cwd: dir }).status, 0);
+      fs.writeFileSync(path.join(ligada, 'src', 'da-ligada.js'), 'const b = 2;\n');
+      hook('marcar-trabalho.js', dir, tmp, { hook_event_name: 'PostToolUse', tool_name: 'Write',
+        tool_input: { file_path: path.join(ligada, 'src', 'da-ligada.js') } });
+      const w = commitar(dir, tmp, 'git -C "' + ligada.replace(/\\/g, '/') + '" commit -m x');
+      assert.ok(negou(w), 'a copia ligada do projeto, na temporaria, passou sem revisao');
+      assert.match(motivo(w), /da-ligada\.js/);
+    } finally {
+      spawnSync('git', ['worktree', 'remove', '--force', path.join(ensaio, 'ligada')], { cwd: dir });
+      fs.rmSync(ensaio, { recursive: true, force: true });
+    }
+  });
+});
+
+test('#59: ensaioNaTemporaria so vale para o repositorio dentro da temporaria que nao e o do projeto nem o contem', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-ensaio-u-'));
+  try {
+    const dentro = function (rel) { const p = path.join(tmp, 't', rel); fs.mkdirSync(p, { recursive: true }); return p; };
+    const temporaria = path.join(tmp, 't');
+    const ensaio = dentro('ensaio');
+    const projeto = dentro('projeto');
+    const fora = path.join(tmp, 'fora');
+    fs.mkdirSync(fora);
+    // o git de cada pasta, de mentira: cada uma e o proprio repositorio
+    const cadaUma = function (p) { return p; };
+    const eq = function (topo, raiz, pasta, comum) { return commit.ensaioNaTemporaria(topo, raiz, pasta, comum || cadaUma); };
+    assert.strictEqual(eq(ensaio, fora, temporaria), true);
+    assert.strictEqual(eq(ensaio, projeto, temporaria), true);
+    // o projeto fora de repositorio (false: o disco mostra que nao ha) nao segura o ensaio; o ensaio sem resposta do
+    // git segue cobrado, e o projeto sem resposta do git (null) tambem: so o git diria se o ensaio e copia ligada dele
+    assert.strictEqual(eq(ensaio, projeto, temporaria, function (p) { return /ensaio$/.test(p) ? p : false; }), true);
+    assert.strictEqual(eq(ensaio, projeto, temporaria, function (p) { return /ensaio$/.test(p) ? p : null; }), false);
+    assert.strictEqual(eq(ensaio, projeto, temporaria, function (p) { return /ensaio$/.test(p) ? false : p; }), false);
+    assert.strictEqual(eq(ensaio, projeto, temporaria, function (p) { return /ensaio$/.test(p) ? null : p; }), false);
+    // a copia de trabalho ligada: o mesmo repositorio do projeto
+    assert.strictEqual(eq(ensaio, projeto, temporaria, function () { return path.join(projeto, '.git'); }), false);
+    // o repositorio do commit e o do projeto, contem o projeto, ou fica dentro dele
+    assert.strictEqual(eq(projeto, projeto, temporaria), false);
+    // o proprio repositorio do projeto (o caso de todo commit do projeto que mora na temporaria) nao gasta git
+    assert.strictEqual(eq(projeto, projeto, temporaria, function () { throw new Error('perguntou ao git'); }), false);
+    assert.strictEqual(eq(projeto, dentro('projeto/sub'), temporaria), false);
+    assert.strictEqual(eq(dentro('projeto/ensaio'), projeto, temporaria), false);
+    // fora da temporaria, a propria temporaria, e sem repositorio resolvido
+    assert.strictEqual(eq(fora, projeto, temporaria), false);
+    assert.strictEqual(eq(temporaria, fora, temporaria), false);
+    assert.strictEqual(eq(null, projeto, temporaria), false);
+    assert.strictEqual(eq(ensaio, undefined, temporaria), false);
+    // o nome que so comeca igual ao da temporaria nao esta dentro dela
+    assert.strictEqual(eq(dentro('../t2/ensaio'), fora, temporaria), false);
+    // sem a temporaria dada, vale a do sistema
+    assert.strictEqual(commit.ensaioNaTemporaria(ensaio, fora, undefined, cadaUma), true);
+    // sem o git de mentira, a pasta que nao e repositorio nao passa
+    assert.strictEqual(commit.ensaioNaTemporaria(ensaio, fora, temporaria), false);
+    // com o git de verdade: o ensaio e repositorio; o projeto sem .git nenhum acima nao o segura, e o projeto cujo
+    // .git o git nao le (resposta nenhuma) segura
+    const deVerdade = dentro('real');
+    comum.repo(deVerdade, { 'a.txt': 'a\n' });
+    assert.strictEqual(commit.ensaioNaTemporaria(deVerdade, fora, temporaria), true);
+    fs.writeFileSync(path.join(fora, '.git'), 'isto nao e um gitfile\n');
+    assert.strictEqual(commit.ensaioNaTemporaria(deVerdade, fora, temporaria), false, 'o git do projeto nao respondeu, e o ensaio passou');
+    fs.rmSync(path.join(fora, '.git'));
+    // o .git numa pasta acima do projeto tambem deixa a resposta com o git
+    const sub = path.join(fora, 'sub');
+    fs.mkdirSync(sub);
+    assert.strictEqual(commit.ensaioNaTemporaria(deVerdade, sub, temporaria), true);
+    fs.writeFileSync(path.join(fora, '.git'), 'isto nao e um gitfile\n');
+    assert.strictEqual(commit.ensaioNaTemporaria(deVerdade, sub, temporaria), false);
+    // o repositorio sem arvore que o git nao leu (so o HEAD sobrou) tambem nao prova que o projeto nao e repositorio
+    fs.rmSync(path.join(fora, '.git'));
+    fs.writeFileSync(path.join(fora, 'HEAD'), 'ref: refs/heads/main\n');
+    assert.strictEqual(commit.ensaioNaTemporaria(deVerdade, fora, temporaria), false, 'o HEAD solto na pasta do projeto nao segurou');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

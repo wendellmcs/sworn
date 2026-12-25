@@ -274,8 +274,9 @@ test('A5-13/14/15: aviso de troca e motivo do handoff em palavras claras', () =>
   // s335 (revisao, microcopy): no alarme, compactar e o atalho opcional, nao uma contradicao com o "nada".
   assert.ok(saude.avisoDeSaude(['x (limiar 1)'], true).split('\n').indexOf('Faca assim: nada e obrigatorio; para ' +
     'baixar o custo ja, compacte a conversa (/compact).') !== -1);
-  const r = saude.avaliar({ contadores: { fora_do_escopo: 6 } }, { bloqueios: 6 });
-  assert.ok(r.gatilhos.indexOf('6 bloqueios de portao (acoes que o sworn negou) nesta sessao (limiar 6)') !== -1,
+  // #58 (D1030): cada portao conta ate 2 vezes, e o aviso diz
+  const r = saude.avaliar({ contadores: { fora_do_escopo: 2, cd_solto: 2, comando_destrutivo: 2 } }, { bloqueios: 6 });
+  assert.ok(r.gatilhos.indexOf('6 bloqueios de portao (acoes que o sworn negou, ate 2 por portao) nesta sessao (limiar 6)') !== -1,
     r.gatilhos.join(' | '));
   const m = saude.MOTIVO_HANDOFF_SEM_PROMPT;
   assert.ok(!/Voce gravou|tis\)|portao de fecho|O portao/.test(m), m);
@@ -1921,4 +1922,35 @@ test('D1024: a edicao rejeitada sem a marca de erro nao conta como edicao', () =
   // controle: a edicao aceita depois da prova deixa a prova pendente
   r = le(base.concat([edita('e2', '/p/a.js'), res('e2', 'ok')]));
   assert.strictEqual(r.provaPendente, true);
+});
+
+// #58 (D1030; F3 da prova ao vivo de 2026-12-24): 6 negacoes do mesmo portao numa tarefa minuscula pediam o handoff.
+// O sinal e de desgaste da sessao, e a mesma trave batida de novo fala daquela trave: cada portao conta ate 2 vezes
+// (a negacao e uma repeticao). O balde no estado segue com o numero inteiro.
+test('#58: o mesmo portao conta ate 2 vezes no gatilho de bloqueios', () => {
+  const bloqueios = function (contadores) {
+    return saude.medir({ contadores: contadores }, { bloqueios: 6 }).find(function (g) { return g.chave === 'bloqueios'; });
+  };
+  let b = bloqueios({ fora_do_escopo: 6 });
+  assert.strictEqual(b.valor, 2);
+  assert.strictEqual(b.cruzou, false, 'o mesmo portao, 6 vezes, pediu o handoff');
+  b = bloqueios({ cd_solto: 29, comando_destrutivo: 21 });
+  assert.strictEqual(b.valor, 4);
+  assert.strictEqual(b.cruzou, false);
+  // tres portoes repetidos, ou seis diferentes, seguem pedindo
+  b = bloqueios({ cd_solto: 2, comando_destrutivo: 5, fora_do_escopo: 2 });
+  assert.strictEqual(b.valor, 6);
+  assert.strictEqual(b.cruzou, true);
+  b = bloqueios({ cd_solto: 1, comando_destrutivo: 1, fora_do_escopo: 1, sem_escopo: 1, intocavel: 1, sem_manual: 1 });
+  assert.strictEqual(b.valor, 6);
+  assert.strictEqual(b.cruzou, true);
+  // a primeira negacao e a repeticao contam inteiras
+  assert.strictEqual(bloqueios({ cd_solto: 1 }).valor, 1);
+  assert.strictEqual(bloqueios({ cd_solto: 2 }).valor, 2);
+  assert.strictEqual(bloqueios({ cd_solto: 3 }).valor, 2);
+  // o texto do aviso diz a regra, para o numero nao desmentir a lista de portoes da sessao
+  assert.strictEqual(b.texto, '6 bloqueios de portao (acoes que o sworn negou, ate 2 por portao) nesta sessao (limiar 6)');
+  assert.strictEqual(saude.TETO_POR_PORTAO, 2);
+  // numero negativo ou quebrado no estado corrompido nao desconta dos outros portoes
+  assert.strictEqual(bloqueios({ cd_solto: -5, comando_destrutivo: 2, sem_escopo: 0.5 }).valor, 2.5);
 });

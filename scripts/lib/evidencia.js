@@ -89,19 +89,36 @@ function semAfirmar(prosa) {
 // ("nenhum teste executado, todos passaram"), e o participio solto e adjetivo em "nenhum teste rodado reprovou".
 const FECHA_FRASE = '(?: (?:ainda|at[eé] agora|n?esta sess[aã]o))?[\\s)*"”\']*(?:[.!?\\n]|$)';
 
+// #56 (D1030): "did not run into any issue" e outro verbo (topar com), nao a ressalva de nao ter rodado. Vale com
+// qualquer espaco (dobrado, quebra de linha) e no gerundio ("not running into"). "run across all platforms" e "run
+// out of the box" sao o rodar de verdade: o "across" so e o outro verbo antes do que se acha (any, a, issue...).
+const ACHADO = '(?:any|an?|some|no|it|that|this|these|those|issues?|problems?|errors?|bugs?|failures?)';
+const SEM_OUTRO_VERBO = '(?!(?:ning)?\\s+(?:into|across\\s+' + ACHADO + '|out\\s+of(?!\\s+the\\s+box)|up\\s+against|afoul\\s+of)\\b)';
+// Na voz passiva ("was not run", "has not been run", "tests not run") o "run" e rodar de verdade, e o "across" e o
+// "out of" dizem onde ou por que ("not run out of caution", "not run across any browser"): e ressalva. So o "out of
+// order / sequence / turn" diz como rodou, e segue de fora. O "not run" e a passiva depois de qualquer palavra que nao
+// seja o auxiliar da voz ativa (did, have, will...), com ou sem um adverbio entre os dois: "were deliberately not run"
+// e passiva, "have still not run across any issue" e a ativa ("the suite we have was not run" segue passiva). No comeco da frase ("Not run across any issue") nao se
+// sabe qual das duas e, e nao vale: fica do lado que cobra.
+const ATIVO = '(?:did|does|do|will|would|could|can|should|shall|may|might|must|has|have|had|to)';
+const PASSIVA_NAO_RODOU = '(?:(?<!\\b' + ATIVO + '(?:\\s+(?!(?:was|were|is|are)\\b)\\w+)?\\s+)(?<=\\w\\s+)not(?:\\s+yet)?|\\b(?:was|were|is|are)n[\'’]t(?:\\s+yet)?|' +
+  '(?:\\bnot|n[\'’]t)(?:\\s+yet)?\\s+been)\\s+(?:run|ran)\\s+' +
+  '(?:across\\b|out\\s+of\\b(?!\\s+(?:order|sequence|turn)\\b))';
+
 // Declaracao explicita do que NAO rodou. Vale como evidencia honesta.
 const NAO_RODOU = [
   /n[ãa]o rodei/i, /n[ãa]o executei/i, /n[ãa]o rod(ou|aram)/i, /n[ãa]o testei/i,
   /n[ãa]o foi testad/i, /n[ãa]o testad[oa]/i, /falta rodar/i, /falta testar/i,
   /declaro que n[ãa]o/i, /n[ãa]o consegui (rodar|executar|verificar|testar|reproduzir)/i,
-  /n[ãa]o verifiqu/i, /not (run|tested|verified)/i,
+  /n[ãa]o verifiqu/i, new RegExp('not (?:run' + SEM_OUTRO_VERBO + '|tested|verified)', 'i'),
   // s286 (Etapa 5): "nenhum teste rodou" barrava a resposta honesta. So com o verbo de rodar: "nenhum teste
   // falhou" alega.
   new RegExp('\\bnenhum (?:dos )?testes? (?:rodou|rodaram|(?:foi |foram )?(?:rodad|executad)[oa]s?)' + FECHA_FRASE,
     'i'),
   new RegExp('n[ãa]o (?:foi|foram) (?:rodad|executad)[oa]s?' + FECHA_FRASE, 'i'),
   // D656: os equivalentes em ingles. "you need to run" e instrucao ao usuario, nao ressalva: so "still need".
-  /\b(?:did|have|has|was|were)(?: not|n['’]t) (?:yet )?(?:been )?(?:run|ran|execut|test|verif)/i, /\buntested\b/i,
+  new RegExp('\\b(?:did|have|has|was|were)(?: not|n[\'’]t) (?:yet )?(?:been )?(?:(?:run|ran)' + SEM_OUTRO_VERBO +
+    '|execut|test|verif)', 'i'), new RegExp(PASSIVA_NAO_RODOU, 'i'), /\buntested\b/i,
   /\b(?:could not|couldn['’]t|(?:was|were)(?: not|n['’]t) able to|unable to) (?:run|execute|verify|test|reproduce)/i,
   /\bstill (?:needs?|has|have) to (?:be )?(?:run|test|verif)/i, /\byet to be (?:run|tested|verified)/i
 ];

@@ -385,6 +385,93 @@ test('evidencia D656: "nao rodei" em ingles libera a alegacao, como em portugues
   }
 });
 
+// #56 (D1030): "did not run into any issue" nao e ressalva de nao ter rodado: "run into / across / out of" e outro verbo.
+test('evidencia #56: "did not run into" nao vale como "nao rodei", e a ressalva de verdade segue valendo', () => {
+  for (const t of ['Done. All tests pass; I did not run into any issue.', 'Fixed, everything works. I didn\'t run into problems.',
+    'Done, all green. We have not run into that error again.', 'Fixed and working. The build was not run out of order.',
+    'Done. It works: I did not run across any failure.', 'Fixed, all tests pass. Not run into anything odd.',
+    'Done; all tests pass. They were not ran into the ground.', 'Fixed, it works. I did not run up against any limit.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, false, 'nao e ressalva: ' + t);
+    assert.strictEqual(ev.deveBloquear(t), true, 'alegacao sem evidencia: ' + t);
+  }
+  // controle: a ressalva de verdade, inclusive com a frase enganosa ao lado
+  for (const t of ['Done. I did not run the suite.', 'Fixed; the tests were not run.', 'Done. Not run: the e2e tests.',
+    'Fixed. I did not run into issues, but I did not run the suite.', 'Done; the suite was not run in CI.',
+    'Fixed. I did not run it.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, true, 'devia ser ressalva: ' + t);
+    assert.strictEqual(ev.deveBloquear(t), false, t);
+  }
+});
+
+// #56, revisao cega (ronda 2): na voz passiva ("was not run", "has not been run") o "run" e rodar de verdade, e o
+// "across" e o "out of" dizem onde ou por que: e ressalva. So o "out of order / sequence / turn" diz como rodou.
+test('evidencia #56: na voz passiva, "not run out of caution" e "not run across any browser" sao ressalva', () => {
+  for (const t of ['Done. The tests were not run out of caution.', 'Fixed. The suite was not run across any browser.',
+    'Done. The suite wasn\'t run across these platforms.', 'Fixed. The e2e tests have not been run across any device.',
+    'Done. The migration has not yet been run out of an abundance of caution.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, true, 'devia ser ressalva: ' + t);
+    assert.strictEqual(ev.deveBloquear(t), false, t);
+  }
+  for (const t of ['Fixed and working. The build was not run out of order.', 'Done, all tests pass. The steps were not run out of sequence.',
+    'Done; all tests pass. They were not ran into the ground.', 'Fixed, all green. We have not run across any bug.',
+    'Done. It works; it has not run out of memory.', 'Fixed, all tests pass. They have not been run into the ground.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, false, 'nao e ressalva: ' + t);
+    assert.strictEqual(ev.deveBloquear(t), true, 'alegacao sem evidencia: ' + t);
+  }
+});
+
+// #56, revisao cega: o espaco dobrado, a quebra de linha e o gerundio nao reabrem a brecha; "run across all" e
+// "run out of the box" sao o rodar de verdade, e seguem como ressalva.
+test('evidencia #56: espaco dobrado, quebra de linha e "running into" nao viram ressalva; "run across all" segue ressalva', () => {
+  for (const t of ['Done. All tests pass; I did not run  into any issue.', 'Fixed, all green. I did not run' + String.fromCharCode(10) + 'into any issue.',
+    'Done, all tests pass. I am not running into any issue.', 'Fixed, it works. We have not run' + String.fromCharCode(9) + 'across any bug.',
+    'Done; all green. It has not run out  of memory.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, false, 'nao e ressalva: ' + JSON.stringify(t));
+    assert.strictEqual(ev.deveBloquear(t), true, 'alegacao sem evidencia: ' + JSON.stringify(t));
+  }
+  // cada palavra do que se acha, sozinha depois do "across"
+  for (const p of ['any', 'a', 'an', 'some', 'no', 'it', 'that', 'this', 'these', 'those', 'issue', 'issues', 'problem', 'problems', 'error',
+    'errors', 'bug', 'bugs', 'failure', 'failures']) {
+    const t = 'Done, all tests pass. We did not run across ' + p + '.';
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, false, 'nao e ressalva: ' + t);
+  }
+  for (const t of ['Done. The suite was not run across all platforms.', 'Fixed. The tests were not run across the three machines.',
+    'Done. The tool was not run out of the box.', 'Fixed. I am not running the suite here.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, true, 'devia ser ressalva: ' + t);
+    assert.strictEqual(ev.deveBloquear(t), false, t);
+  }
+});
+
+// #56, revisao cega (ronda 3): a passiva com um adverbio antes do "not" e a passiva sem o auxiliar ("tests not run
+// across any browser") tambem sao ressalva. Com auxiliar da voz ativa (did, have, has...) ou no comeco da frase, nao.
+test('evidencia #56: a passiva com adverbio ou sem auxiliar e ressalva; a ativa com adverbio e o comeco de frase, nao', () => {
+  for (const t of ['Done. The tests were deliberately not run out of caution.', 'Fixed. E2E tests not run across any browser.',
+    'Done. The suite is still not run across these platforms.', 'Fixed. Integration suite not yet run across any device.',
+    'Done. The tests were not  run across any browser.', 'Fixed. The suite we have was not run across any browser.',
+    // mutacao (teto da ronda 3): espaco dobrado depois do "run", o "n't yet" e o "n't been"
+    'Done. The tests were not run  across any browser.', 'Fixed. The tests weren\'t yet run across any browser.',
+    'Done. The suite hasn\'t been run across any browser.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, true, 'devia ser ressalva: ' + t);
+    assert.strictEqual(ev.deveBloquear(t), false, t);
+  }
+  for (const t of ['Done, all tests pass. I have still not run across any issue.', 'Fixed, all green. Not run across any issue.',
+    'Done; it works. We did not yet run across any bug.', 'Fixed, all tests pass. It will not run out of memory.',
+    'Done, all green. We could simply not run across that error.', 'Fixed and working. The steps were deliberately not run out of order.',
+    'Done, all tests pass. We do not run across any issue.', 'Fixed and working. The steps were not run out of turn.',
+    'Done and working. The steps were not run out of sequence.']) {
+    assert.strictEqual(ev.analisar(t).declaraNaoRodou, false, 'nao e ressalva: ' + t);
+    assert.strictEqual(ev.deveBloquear(t), true, 'alegacao sem evidencia: ' + t);
+  }
+  // cada auxiliar da voz ativa, colado ao "not" e com um adverbio no meio
+  for (const a of ['did', 'does', 'do', 'will', 'would', 'could', 'can', 'should', 'shall', 'may', 'might', 'must', 'has', 'have', 'had', 'to']) {
+    // "could not run" colado ja e ressalva por outra regra (nao consegui rodar): so a forma com adverbio entra
+    for (const t of (a === 'could' ? [] : ['Done, all tests pass. We ' + a + ' not run across any issue.'])
+      .concat('Done, all tests pass. We ' + a + ' really not run across any issue.')) {
+      assert.strictEqual(ev.analisar(t).declaraNaoRodou, false, 'nao e ressalva: ' + t);
+    }
+  }
+});
+
 test('evidencia s286: "nenhum teste rodou" e ressalva; "nenhum teste falhou" segue alegando', () => {
   // as duas primeiras sao as respostas reais da Etapa 5 (OpenCode e Claude Code + DeepSeek), barradas sem motivo
   for (const t of ['Editei `src/a.js:1`, mas nao posso afirmar que os testes passaram: nenhum teste rodou.',

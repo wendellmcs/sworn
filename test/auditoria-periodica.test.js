@@ -647,7 +647,7 @@ test('091 T6: nada a cortar, com ordens na janela - so a retroalimentacao, sem a
       'sworn: auditoria automatica (a cada 7 dias): nada a cortar.',
       '- ordens dos ultimos 7 dias que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
       '  aprender 2/2/-',
-      '  nunca disparadas: auditar, revisar antes do commit, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, ' +
+      '  nunca disparadas: auditar, revisar antes do commit, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, rodar em paralelo, ' +
       'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff',
       '  ("-": o sworn so ve a recusa no commit sem revisao; nas outras, ' +
         'a ordem que o Claude nao cumpriu foi ignorada ou',
@@ -671,7 +671,7 @@ test('091 T6: com o que cortar, a retroalimentacao entra entre a lista e a ordem
         'Junte ou corte itens.',
       '- ordens desde o comeco que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
       '  revisar antes do commit 2/1/1',
-      '  nunca disparadas: aprender, auditar, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, ' +
+      '  nunca disparadas: aprender, auditar, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, rodar em paralelo, ' +
       'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff',
       ORDEM_DO_MOCK
     ].join('\n'));

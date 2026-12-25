@@ -442,7 +442,7 @@ let origemDoPedido = null;
     }
   }
   const relEscopo = escopoLib.arquivoEmVigor(raizProjeto, frente);
-  if (frente && relEscopo === escopoLib.ARQUIVO) semFrente = 'a frente ' + frente + ' nao tem arquivo de escopo valido';
+  if (frente && escopoLib.ehDaRaiz(relEscopo)) semFrente = 'a frente ' + frente + ' nao tem arquivo de escopo valido';
   // a frente que caiu para o escopo geral se diz: o inspetor nao julga contra o pedido de outra tarefa sem saber
   origemDoPedido = relEscopo + (semFrente ? ' (' + semFrente + ')' : ' (frente ' + frente + ')');
   const esc = escopoLib.carregar(raizProjeto, frente);

@@ -300,7 +300,10 @@ test('push: o cd do Git Bash (/c/...) antes do push e do commit e a pasta do Win
   fs.writeFileSync(path.join(dir, 'y.js'), 'y\n');
   fs.mkdirSync(path.join(tmp, 'sworn'), { recursive: true });
   fs.writeFileSync(path.join(tmp, 'sworn', 'P.json'), JSON.stringify({ arquivosTocados: [path.join(outro, 'x.js'), path.join(dir, 'y.js')] }));
-  const commit = portao(dir, 'cd "' + doGitBash(outro) + '"; git add x.js && git commit -q -m x', env);
+  // #59 (D1030): os dois repositorios do teste moram na pasta temporaria do sistema, e o de ensaio dela nao pede
+  // revisao; com a temporaria apontada para outra pasta, o do cd e um repositorio comum, e o commit dele segue cobrado
+  const foraDaTemporaria = comum.ambiente({ SWORN_TMP: tmp, TEMP: tmp, TMP: tmp, TMPDIR: tmp });
+  const commit = portao(dir, 'cd "' + doGitBash(outro) + '"; git add x.js && git commit -q -m x', foraDaTemporaria);
   assert.ok(negou(commit), 'o commit no repositorio do cd devia cobrar a revisao do x.js');
   assert.ok(motivoDe(commit).includes('/x.js"') && !motivoDe(commit).includes('y.js'), motivoDe(commit));
 });

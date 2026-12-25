@@ -181,8 +181,11 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   if (commit.commitNaTemporariaNova(comando, e.tool_name)) return null;
   const pasta = commit.pastaDoComando(comando, e.tool_name);
   const design = require('./lib/design.js');
+  const topoDoCommit = commit.topo(commit.pastaNoDisco(pasta, cwd));
+  // #59 (D1030): o repositorio de ensaio da pasta temporaria, que nao e o do projeto, nao pede revisao
+  if (commit.ensaioNaTemporaria(topoDoCommit, raiz)) return null;
   const lista = commit.pendentes(tocadosDoCommit(s, raiz), s.revisadosAprovados, raiz,
-    commit.topo(commit.pastaNoDisco(pasta, cwd)),
+    topoDoCommit,
     function (rel) { return design.ehArquivoDeEstilo(rel, projeto); },
     require('./lib/atalhos.js').marcas(projeto), s.revisadosNoTeto, s.revisadosHash);
   if (!lista.length) return null;

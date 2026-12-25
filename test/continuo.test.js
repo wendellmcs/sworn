@@ -67,7 +67,7 @@ test('D468: com a chave, revisoes, decisoes, commits, turnos e arquivos nao disp
   }
   assert.deepStrictEqual(c.CALADOS.slice().sort(),
     ['arquivosTocados', 'commits', 'decisoesDoDono', 'revisoesFechadas', 'turnosComTrabalho']);
-  assert.strictEqual(saude.avaliar({ contadores: { cd_solto: 6 } }, null, true).disparou, true, 'bloqueios seguem');
+  assert.strictEqual(saude.avaliar({ contadores: { cd_solto: 2, fora_do_escopo: 2, comando_destrutivo: 2 } }, null, true).disparou, true, 'bloqueios seguem');
   assert.strictEqual(saude.avaliar({ tokensDeContexto: 260000 }, null, true).disparou, true, 'tamanho segue');
   assert.strictEqual(saude.avaliar({ avisouSaude: true, tokensDeContexto: 460000 }, null, true).alarme, true, 'alarme segue');
   // so o booleano true cala

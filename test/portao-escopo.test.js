@@ -94,7 +94,7 @@ test('portao-escopo: marcha padrao sem escopo.md e negada', () => {
 test('portao-escopo: arquivo dentro do escopo declarado passa', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n## Fora de escopo\n- o resto');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n## Fora de escopo\n- o resto');
     const r = rodar(entrada(dir, 'src/a.js'), tmp);
     liberou(r);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -104,7 +104,7 @@ test('portao-escopo: arquivo dentro do escopo declarado passa', () => {
 test('portao-escopo: arquivo FORA do escopo declarado e negado (C8)', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n## Fora de escopo\n- o resto');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n## Fora de escopo\n- o resto');
     const r = rodar(entrada(dir, 'src/b.js'), tmp);
     assert.strictEqual(negou(r), true);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -119,7 +119,7 @@ test('portao-escopo A2-07: na worktree do subagente, o escopo do projeto vale pe
   comTmp((tmp) => {
     const dir = montarProjeto();
     comum.repo(dir, { '.gitignore': '.claude/\n', 'src/a.js': 'a\n', 'lib/dup.js': 'd\n' });
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n');
     const wt = path.join(dir, '.claude', 'worktrees', 'agent-x');
     const add = spawnSync('git', ['-C', dir, 'worktree', 'add', '-q', wt], { encoding: 'utf8' });
     try {
@@ -149,7 +149,7 @@ test('portao-escopo A2-07: na worktree do subagente, o escopo do projeto vale pe
 test('portao-escopo: intocavel e negado mesmo estando no escopo (C10)', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- segredos/**\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- segredos/**\n');
     const r = rodar(entrada(dir, 'segredos/chave.env'), tmp);
     assert.strictEqual(negou(r), true);
     assert.ok(r.json.hookSpecificOutput.permissionDecisionReason.includes('intocavel'));
@@ -163,7 +163,7 @@ test('portao-escopo D35: o escopo.md passa pelo passe livre (fixture que discrim
     // exige escopo ('**' casa tudo) e nao ha 'rapida' nem passe livre de sobra
     // para o teste passar por outro caminho que nao o que ele diz cobrir.
     const dir = montarProjeto({ marchas: { aaa: [], padrao: ['**'], rapida: [] } });
-    const r = rodar(entrada(dir, '.claude/sworn/escopo.md'), tmp);
+    const r = rodar(entrada(dir, '.sworn/escopo.md'), tmp);
     liberou(r);
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -184,7 +184,7 @@ test('portao-escopo D35: projeto.json NAO tem passe livre - cai na regra normal'
 test('portao-escopo D35: contadores.json NAO tem passe livre', () => {
   comTmp((tmp) => {
     const dir = montarProjeto({ marchas: { aaa: [], padrao: ['**'], rapida: [] } });
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n');
     const r = rodar(entrada(dir, '.claude/sworn/contadores.json'), tmp);
     assert.strictEqual(negou(r), true);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -194,8 +194,8 @@ test('portao-escopo D35: contadores.json NAO tem passe livre', () => {
 test('portao-escopo: reescrever escopo.md que ja existe conta ampliacao (desenho §5)', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n');
-    rodar(entrada(dir, '.claude/sworn/escopo.md'), tmp);
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n');
+    rodar(entrada(dir, '.sworn/escopo.md'), tmp);
     process.env.SWORN_TMP = tmp;
     delete require.cache[require.resolve('../scripts/lib/estado.js')];
     const estado = require('../scripts/lib/estado.js');
@@ -211,7 +211,7 @@ test('portao-escopo D34: criar escopo.md do zero ja conta ampliacao', () => {
     // sem escopo.md no disco: a CRIACAO e que tem de ser contada, nao so a reescrita.
     const r = rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopo.md'), content: '## Dentro\n- **\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopo.md'), content: '## Dentro\n- **\n' }
     }, tmp);
     liberou(r);
     process.env.SWORN_TMP = tmp;
@@ -226,7 +226,7 @@ test('portao-escopo D34: criar escopo.md do zero ja conta ampliacao', () => {
 test('portao-escopo D34: encolher o escopo NAO conta ampliacao', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n- test/**\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n- test/**\n');
 
     // F10: semeia um contador de outra trava ANTES do cenario, para o estado da
     // sessao existir de verdade. Sem isto, "contadores ausente" podia significar
@@ -239,7 +239,7 @@ test('portao-escopo D34: encolher o escopo NAO conta ampliacao', () => {
 
     const r = rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopo.md'), content: '## Dentro\n- src/**\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopo.md'), content: '## Dentro\n- src/**\n' }
     }, tmp);
     liberou(r);
     process.env.SWORN_TMP = tmp;
@@ -261,7 +261,7 @@ test('portao-escopo D38: escopo.md com caixa trocada nao escapa do passe livre',
     const dir = montarProjeto();
     const r = rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'Escopo.md'), content: '## Dentro\n- **\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'Escopo.md'), content: '## Dentro\n- **\n' }
     }, tmp);
     liberou(r);
     process.env.SWORN_TMP = tmp;
@@ -320,7 +320,7 @@ test('portao-escopo D37: entrada hostil faz o portao LIBERAR, nunca travar (R6)'
 test('D244/defeito 7: arquivo declarado Fora e negado mesmo casando Dentro', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md',
+    escrever(dir, '.sworn/escopo.md',
       '# Escopo\r\n**Objetivo:** x\r\n## Dentro\r\n- src/**\r\n## Fora de escopo\r\n- src/legado/** (nao mexer)\r\n');
     escrever(dir, 'src/legado/x.js', 'velho');
     escrever(dir, 'src/novo.js', 'velho');
@@ -334,7 +334,7 @@ test('D244/defeito 7: arquivo declarado Fora e negado mesmo casando Dentro', () 
 test('D244/defeito 7: Fora vale tambem em marcha rapida', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n## Fora de escopo\n- docs/ata.md\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n## Fora de escopo\n- docs/ata.md\n');
     escrever(dir, 'docs/ata.md', 'velho');
     assert.ok(negou(rodar(entrada(dir, 'docs/ata.md'), tmp)));
   });
@@ -343,7 +343,7 @@ test('D244/defeito 7: Fora vale tambem em marcha rapida', () => {
 test('D244/defeito 7: a abertura avisa que o escopo e herdado, com objetivo e data', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '# Escopo\n**Objetivo:** fechar a tarefa antiga\n## Dentro\n- src/a.js\n');
+    escrever(dir, '.sworn/escopo.md', '# Escopo\n**Objetivo:** fechar a tarefa antiga\n## Dentro\n- src/a.js\n');
     const r = comum.ganchoComoProcesso(path.join('scripts', 'abertura.js'),
       { session_id: 'her', cwd: dir, source: 'startup' },
       { env: Object.assign({}, process.env, { SWORN_TMP: tmp }) });
@@ -381,16 +381,16 @@ test('escopo por frente: Write em escopos/omni.md libera sem escopo previo e gra
     const dir = montarProjeto();
     const r = rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopos', 'omni.md'), content: '## Dentro\n- src/a.js\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopos', 'omni.md'), content: '## Dentro\n- src/a.js\n' }
     }, tmp);
     liberou(r);
     assert.strictEqual(lerEstado(tmp, 's1').frente, 'omni');
 
-    escrever(dir, '.claude/sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
+    escrever(dir, '.sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
     liberou(rodar(entrada(dir, 'src/a.js'), tmp));
     const fora = rodar(entrada(dir, 'src/b.js'), tmp);
     assert.strictEqual(negou(fora), true);
-    assert.ok(fora.json.hookSpecificOutput.permissionDecisionReason.includes('.claude/sworn/escopos/omni.md'),
+    assert.ok(fora.json.hookSpecificOutput.permissionDecisionReason.includes('.sworn/escopos/omni.md'),
       fora.json.hookSpecificOutput.permissionDecisionReason);
     fs.rmSync(dir, { recursive: true, force: true });
   });
@@ -399,10 +399,10 @@ test('escopo por frente: Write em escopos/omni.md libera sem escopo previo e gra
 test('escopo por frente: ampliar o Dentro do arquivo da frente conta escopo_ampliado, encolher nao', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
+    escrever(dir, '.sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
     liberou(rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopos', 'omni.md'), content: '## Dentro\n- src/a.js\n- src/b.js\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopos', 'omni.md'), content: '## Dentro\n- src/a.js\n- src/b.js\n' }
     }, tmp));
     assert.strictEqual(lerEstado(tmp, 's1').contadores.escopo_ampliado, 1);
 
@@ -411,10 +411,10 @@ test('escopo por frente: ampliar o Dentro do arquivo da frente conta escopo_ampl
     delete require.cache[require.resolve('../scripts/lib/estado.js')];
     require('../scripts/lib/estado.js').incrementar('s2', 'sem_escopo');
     delete process.env.SWORN_TMP;
-    escrever(dir, '.claude/sworn/escopos/outra.md', '## Dentro\n- src/c.js\n- src/d.js\n');
+    escrever(dir, '.sworn/escopos/outra.md', '## Dentro\n- src/c.js\n- src/d.js\n');
     liberou(rodar({
       session_id: 's2', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopos', 'outra.md'), content: '## Dentro\n- src/c.js\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopos', 'outra.md'), content: '## Dentro\n- src/c.js\n' }
     }, tmp));
     const s2 = lerEstado(tmp, 's2');
     assert.ok(s2.contadores, 'o estado precisa existir de verdade');
@@ -426,8 +426,8 @@ test('escopo por frente: ampliar o Dentro do arquivo da frente conta escopo_ampl
 test('escopo por frente: sessao sem vinculo continua regida pelo escopo.md de hoje', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/geral.js\n');
-    escrever(dir, '.claude/sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/geral.js\n');
+    escrever(dir, '.sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
     const semVinculo = rodar({
       session_id: 'sv1', cwd: dir, tool_name: 'Write', tool_input: { file_path: path.join(dir, 'src', 'a.js') }
     }, tmp);
@@ -445,15 +445,15 @@ test('escopo por frente: duas frentes simultaneas nao se liberam uma a outra', (
     // os arquivos das duas frentes precisam existir DE VERDADE no disco: o
     // portao so simula a escrita que esta acontecendo agora (a do proprio
     // arquivo de frente), nao o resultado dela - por isso escreve-se antes.
-    escrever(dir, '.claude/sworn/escopos/a.md', '## Dentro\n- src/so-a.js\n');
-    escrever(dir, '.claude/sworn/escopos/b.md', '## Dentro\n- src/so-b.js\n');
+    escrever(dir, '.sworn/escopos/a.md', '## Dentro\n- src/so-a.js\n');
+    escrever(dir, '.sworn/escopos/b.md', '## Dentro\n- src/so-b.js\n');
     liberou(rodar({
       session_id: 'sA', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopos', 'a.md'), content: '## Dentro\n- src/so-a.js\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopos', 'a.md'), content: '## Dentro\n- src/so-a.js\n' }
     }, tmp));
     liberou(rodar({
       session_id: 'sB', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopos', 'b.md'), content: '## Dentro\n- src/so-b.js\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopos', 'b.md'), content: '## Dentro\n- src/so-b.js\n' }
     }, tmp));
     assert.strictEqual(lerEstado(tmp, 'sA').frente, 'a');
     assert.strictEqual(lerEstado(tmp, 'sB').frente, 'b');
@@ -462,7 +462,7 @@ test('escopo por frente: duas frentes simultaneas nao se liberam uma a outra', (
       session_id: 'sA', cwd: dir, tool_name: 'Write', tool_input: { file_path: path.join(dir, 'src', 'so-b.js') }
     }, tmp);
     assert.strictEqual(negou(aTentaB), true, 'a sessao A nao pode gravar o que so a frente B libera');
-    assert.ok(aTentaB.json.hookSpecificOutput.permissionDecisionReason.includes('.claude/sworn/escopos/a.md'),
+    assert.ok(aTentaB.json.hookSpecificOutput.permissionDecisionReason.includes('.sworn/escopos/a.md'),
       aTentaB.json.hookSpecificOutput.permissionDecisionReason);
     const bTentaA = rodar({
       session_id: 'sB', cwd: dir, tool_name: 'Write', tool_input: { file_path: path.join(dir, 'src', 'so-a.js') }
@@ -482,8 +482,8 @@ test('escopo por frente: duas frentes simultaneas nao se liberam uma a outra', (
 test('escopo por frente: frente aposentada (arquivo movido para fora de escopos/) volta a valer o escopo.md', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/geral.js\n');
-    const arquivoFrente = escrever(dir, '.claude/sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/geral.js\n');
+    const arquivoFrente = escrever(dir, '.sworn/escopos/omni.md', '## Dentro\n- src/a.js\n');
     liberou(rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write', tool_input: { file_path: arquivoFrente, content: '## Dentro\n- src/a.js\n' }
     }, tmp));
@@ -501,7 +501,7 @@ test('escopo por frente: nome de frente invalido e negado sem gravar vinculo, e 
     const dir = montarProjeto();
     const r = rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopos', 'onda 8.md'), content: '## Dentro\n- src/a.js\n' }
+      tool_input: { file_path: path.join(dir, '.sworn', 'escopos', 'onda 8.md'), content: '## Dentro\n- src/a.js\n' }
     }, tmp);
     assert.strictEqual(negou(r), true);
     assert.ok(r.json.hookSpecificOutput.permissionDecisionReason.includes('nome de frente invalido'),
@@ -517,7 +517,7 @@ test('escopo por frente: nome de frente invalido e negado sem gravar vinculo, e 
 test('F6-04: o que o escopo declara "Fora" conta em fora_declarado; o que so nao esta no "Dentro" segue em fora_do_escopo', () => {
   comTmp((tmp) => {
     const dir = montarProjeto();
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n## Fora de escopo\n- src/proibido.js\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n## Fora de escopo\n- src/proibido.js\n');
     const declarado = rodar({
       session_id: 'sd', cwd: dir, tool_name: 'Write', tool_input: { file_path: path.join(dir, 'src', 'proibido.js') }
     }, tmp);
@@ -527,7 +527,7 @@ test('F6-04: o que o escopo declara "Fora" conta em fora_declarado; o que so nao
     assert.strictEqual(sd.contadores.fora_do_escopo, undefined, 'declarado Fora nao conta mais em fora_do_escopo');
 
     // Controle do lado oposto: arquivo que so nao esta no "Dentro" (marcha padrao) segue no balde de sempre.
-    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n');
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n');
     const naoListado = rodar({
       session_id: 'sf', cwd: dir, tool_name: 'Write', tool_input: { file_path: path.join(dir, 'src', 'b.js') }
     }, tmp);
@@ -547,7 +547,7 @@ test('F2-16: frente vinculada cuja pasta e link para FORA do projeto nao libera 
     try {
       fs.writeFileSync(path.join(fora, 'x.md'), '## Dentro\n- src/a.js\n', 'utf8');
       try {
-        fs.symlinkSync(fora, path.join(dir, '.claude', 'sworn', 'escopos'), 'junction');
+        fs.symlinkSync(fora, path.join(dir, '.sworn', 'escopos'), 'junction');
       } catch (e) {
         t.skip('nao deu para criar link neste disco/usuario (' + (e && e.code) + ')');
         return;
@@ -555,7 +555,7 @@ test('F2-16: frente vinculada cuja pasta e link para FORA do projeto nao libera 
       // Vincula a sessao a frente x (escrever o arquivo da frente tem o passe livre).
       liberou(rodar({
         session_id: 'sl', cwd: dir, tool_name: 'Write',
-        tool_input: { file_path: path.join(dir, '.claude', 'sworn', 'escopos', 'x.md'), content: '## Dentro\n- src/a.js\n' }
+        tool_input: { file_path: path.join(dir, '.sworn', 'escopos', 'x.md'), content: '## Dentro\n- src/a.js\n' }
       }, tmp));
       assert.strictEqual(lerEstado(tmp, 'sl').frente, 'x');
       // O escopo "de fora" lista src/a.js, mas nao pode ser lido: sem escopo valido, a marcha padrao nega.
@@ -573,7 +573,7 @@ test('escopo por frente: a mesma pasta em caixa alta continua liberando e vincul
     const dir = montarProjeto();
     liberou(rodar({
       session_id: 's1', cwd: dir, tool_name: 'Write',
-      tool_input: { file_path: path.join(dir, '.claude', 'Sworn', 'Escopos', 'omni.md'), content: '## Dentro\n- src/a.js\n' }
+      tool_input: { file_path: path.join(dir, '.Sworn', 'Escopos', 'omni.md'), content: '## Dentro\n- src/a.js\n' }
     }, tmp));
     assert.strictEqual(lerEstado(tmp, 's1').frente, 'omni');
     fs.rmSync(dir, { recursive: true, force: true });
@@ -609,7 +609,7 @@ test('D420/PT-03: estado inalteravel nao libera sem_escopo, fora_do_escopo, fora
     try {
       // padrao sem escopo.md
       assert.ok(negou(rodar(entrada(dir, 'src/a.js'), tmp)), 'sem_escopo passou');
-      escrever(dir, '.claude/sworn/escopo.md',
+      escrever(dir, '.sworn/escopo.md',
         '## Dentro\n- src/a.js\n- src/novo/**\n## Fora de escopo\n- docs/ata.md\n');
       escrever(dir, 'src/b.js', 'velho');
       assert.ok(negou(rodar(entrada(dir, 'src/b.js'), tmp)), 'fora_do_escopo passou');
@@ -624,7 +624,7 @@ test('D420/PT-03: estado inalteravel nao libera Edit que afrouxa catraca', () =>
   comEstadoIngravavel((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n');
       escrever(dir, 'src/a.js', 'velho');
       const base = rodar({
         session_id: 's1', cwd: dir, tool_name: 'Edit',
@@ -642,7 +642,7 @@ test('D420/PT-03: estado inalteravel nao libera Edit que afrouxa catraca', () =>
 
 // ---------------------------------------------------- S2/L1-7 e L1-8: falha de estado nao fica calada
 
-const ARQ_FRENTE = '.claude/sworn/escopos/omni.md';
+const ARQ_FRENTE = '.sworn/escopos/omni.md';
 
 function escreverFrente(dir, tmp) {
   return rodar({
@@ -689,7 +689,7 @@ test('S2/L1-8: contador que nao grava deixa rastro - na negacao (motivo) e na li
       // liberacao: ampliar o escopo.md conta escopo_ampliado; segue liberado, com aviso
       const l = rodar({
         session_id: 's1', cwd: dir, tool_name: 'Write',
-        tool_input: { file_path: path.join(dir, '.claude/sworn/escopo.md'), content: '## Dentro\n- src/a.js\n' }
+        tool_input: { file_path: path.join(dir, '.sworn/escopo.md'), content: '## Dentro\n- src/a.js\n' }
       }, tmp);
       liberou(l);
       assert.ok(l.json && typeof l.json.systemMessage === 'string' && l.json.systemMessage.includes('contador'),
@@ -708,7 +708,7 @@ test('S2/L1-8: contador gravavel - negacao e liberacao saem sem rastro de falha 
         n.json.hookSpecificOutput.permissionDecisionReason);
       const l = rodar({
         session_id: 's1', cwd: dir, tool_name: 'Write',
-        tool_input: { file_path: path.join(dir, '.claude/sworn/escopo.md'), content: '## Dentro\n- src/a.js\n' }
+        tool_input: { file_path: path.join(dir, '.sworn/escopo.md'), content: '## Dentro\n- src/a.js\n' }
       }, tmp);
       liberou(l);
       assert.strictEqual(l.json, null, JSON.stringify(l.json));
@@ -863,7 +863,7 @@ test('TS-01 (lote 3, D423): trava 7 - arquivo NOVO no escopo sem busca nega; Gre
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n- src/nomeado.js\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n- src/nomeado.js\n');
       escrever(dir, 'src/velho.js', 'velho');
       // sem busca: nega, e pelo motivo da trava 7 (nao por outra via)
       const sem = rodar(comSessao(entrada(dir, 'src/novo/x.js'), 'ts01-sem'), tmp);
@@ -888,7 +888,7 @@ test('TS-02 (lote 3, D423): trava 8 - Edit que SOBE teto ou DESCE piso nega; mes
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n');
       escrever(dir, 'src/a.js', 'velho');
       const sobe = rodar(editar(dir, 'src/a.js', '"teto": 3', '"teto": 8'), tmp);
       assert.ok(negou(sobe), 'subir teto de 3 para 8 tinha de negar');
@@ -916,7 +916,7 @@ test('A2-02: trava 8 compara o arquivo inteiro - Write por cima, Edit so do nume
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.js\n');
       escrever(dir, 'src/a.js', '{ "teto": 200, "nome": "a" }\n');
       const w = entrada(dir, 'src/a.js');
       w.tool_input.content = '{ "teto": 800, "nome": "a" }\n';
@@ -945,7 +945,7 @@ test('A12-02: NotebookEdit passa pelo portao de escopo - fora do escopo e intoca
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.ipynb\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.ipynb\n');
       escrever(dir, 'src/a.ipynb', '{}');
       escrever(dir, 'src/b.ipynb', '{}');
       const nb = (rel) => ({ session_id: 'a1202', cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'NotebookEdit',
@@ -972,7 +972,7 @@ test('A2-03: valor fora do sistema que ja estava no old_string nao barra o Edit;
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.css\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.css\n');
       escrever(dir, '.claude/sworn/design.json', DESIGN_BRANCO);
       escrever(dir, 'src/a.css', '.a { padding: 13px; color: red }\n');
       liberou(rodar(editar(dir, 'src/a.css', '.a { padding: 13px; color: red }', '.a { padding: 13px; color: #ffffff }', 'a203-ctx'), tmp));
@@ -987,7 +987,7 @@ test('TS-03 (lote 3, D423): token_fora_do_sistema - Write (content) e Edit (new_
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/app.css\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/app.css\n');
       escrever(dir, '.claude/sworn/design.json',
         JSON.stringify({ cores: ['#ff6600', '#ffffff'], raios: ['4px'], espacos: ['4px', '8px'], sombras: [], antiReferencias: [] }));
       escrever(dir, 'src/app.css', '.a { color: #ff6600; }\n');
@@ -1014,7 +1014,7 @@ test('E2 (D827): o desvio declarado no design.json libera o valor so na tela del
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n');
       escrever(dir, '.claude/sworn/design.json', JSON.stringify({ cores: ['#ff6600'], raios: [], espacos: [], sombras: [],
         antiReferencias: [], desvios: [{ arquivos: ['src/checkout/**'], motivo: 'marca do banco', cores: ['#0050aa'] }] }));
       // Os dois arquivos ja existem: a escrita e edicao (arquivo novo e outra trava, a 7).
@@ -1059,7 +1059,7 @@ function carregarSkill(dir, tmp, skill, extra) {
 
 function projetoAaa(extra) {
   const dir = montarProjeto(extra);
-  escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+  escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n');
   escrever(dir, 'src/auth/login.js', 'x');
   escrever(dir, 'src/app.js', 'x');
   return dir;
@@ -1157,7 +1157,7 @@ test('L2-s103-04: Write por cima desconta o valor fora que ja estava no arquivo;
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.css\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/a.css\n');
       escrever(dir, '.claude/sworn/design.json', DESIGN_BRANCO);
       escrever(dir, 'src/a.css', '.a { padding: 13px; color: red }\n');
       liberou(rodar(escritaInteira(dir, 'src/a.css', '.a { padding: 13px; color: #ffffff }\n', 'l04-ok'), tmp));
@@ -1236,13 +1236,13 @@ test('L2-s103-07: escopo.md acima de 1 MB conta vazio; regrava-lo igual conta am
     try {
       const cheio = (bytes) => '## Dentro\n- src/**\n\n<!-- ' + 'x'.repeat(bytes) + ' -->\n';
       const pequeno = cheio(1000);
-      escrever(dir, '.claude/sworn/escopo.md', pequeno);
-      liberou(rodar(escritaInteira(dir, '.claude/sworn/escopo.md', pequeno, 'l07-e1'), tmp));
+      escrever(dir, '.sworn/escopo.md', pequeno);
+      liberou(rodar(escritaInteira(dir, '.sworn/escopo.md', pequeno, 'l07-e1'), tmp));
       assert.strictEqual((lerEstado(tmp, 'l07-e1').contadores || {}).escopo_ampliado, undefined,
         'regravar o mesmo escopo pequeno nao amplia');
       const grande = cheio(1024 * 1024);
-      escrever(dir, '.claude/sworn/escopo.md', grande);
-      liberou(rodar(escritaInteira(dir, '.claude/sworn/escopo.md', grande, 'l07-e2'), tmp));
+      escrever(dir, '.sworn/escopo.md', grande);
+      liberou(rodar(escritaInteira(dir, '.sworn/escopo.md', grande, 'l07-e2'), tmp));
       assert.strictEqual(lerEstado(tmp, 'l07-e2').contadores.escopo_ampliado, 1,
         'o escopo acima de 1 MB nao se le e o Dentro inteiro conta como novo');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -1319,7 +1319,7 @@ test('item 9: outline none e animacao sem o par de acessibilidade avisam no addi
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n');
       escrever(dir, 'src/a.css', '.a { color: red; }\n');
       const foco = rodar(editar(dir, 'src/a.css', '.a { color: red; }', '.a { color: red; outline: none; }', 'i9-1'), tmp);
       liberou(foco);
@@ -1359,7 +1359,7 @@ test('item 9: o par no arquivo, o valor que ja estava e o Write com o par calam 
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n');
       escrever(dir, 'src/b.css', '.b { color: red; }\n.b:focus-visible { outline: 2px solid; }\n' +
         '@media (prefers-reduced-motion: reduce) { * { animation: none; } }\n');
       const comPar = rodar(editar(dir, 'src/b.css', '.b { color: red; }', '.b { color: red; outline: none; transition: color .2s; }', 'i9-3'), tmp);
@@ -1391,7 +1391,7 @@ test('item 9: sem projeto.json e com design.json o aviso sai igual', () => {
       const r = rodar(escritaInteira(sem, 'src/a.css', '.a { outline: none; }\n', 'i9-7'), tmp);
       liberou(r);
       assert.match(avisoA11y(r), /outline/);
-      escrever(com, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(com, '.sworn/escopo.md', '## Dentro\n- src/**\n');
       escrever(com, '.claude/sworn/design.json', DESIGN_BRANCO);
       escrever(com, 'src/a.css', '');
       const d = rodar(escritaInteira(com, 'src/a.css', '.a { outline: none; transition: color .2s; }\n', 'i9-8'), tmp);
@@ -1411,7 +1411,7 @@ test('item 9: o Edit que apaga o unico :focus avisa, e a mensagem diz a declarac
   comTmp((tmp) => {
     const dir = montarProjeto();
     try {
-      escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/**\n');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/**\n');
       escrever(dir, 'src/f.css', '.f { color: red; }\n.f:focus-visible { outline: 2px solid; }\n' +
         '@media (prefers-reduced-motion: reduce) { .f { transition: none; } }\n');
       const apaga = rodar(editar(dir, 'src/f.css', '.f:focus-visible { outline: 2px solid; }', '.f { outline: none; }', 'i9-9'), tmp);
@@ -1473,7 +1473,7 @@ function projetoComHistorico(extra) {
     git(['add', '-A']);
     git(['commit', '-q', '-m', 'c' + i]);
   }
-  escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/q.js\n- src/a.js\n## Fora de escopo\n- o resto');
+  escrever(dir, '.sworn/escopo.md', '## Dentro\n- src/q.js\n- src/a.js\n## Fora de escopo\n- o resto');
   return dir;
 }
 
@@ -1512,5 +1512,35 @@ test('item 7: com "avisoDeAreaQuente": false o arquivo quente passa calado', () 
       liberou(r);
       assert.strictEqual(avisoQuente(r), '');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+// ---------------------------------------------------- #57 (D1031): o escopo sai de .claude/sworn/ e vai para .sworn/
+
+test('portao-escopo (#57): no projeto sem escopo, o passe livre e do .sworn/escopo.md e da frente em .sworn/escopos/; o lugar antigo nao tem mais', () => {
+  comTmp((tmp) => {
+    const dir = montarProjeto({ marchas: { aaa: [], padrao: ['**'], rapida: [] } });
+    liberou(rodar(entrada(dir, '.sworn/escopo.md'), tmp));
+    assert.strictEqual(negou(rodar(entrada(dir, '.claude/sworn/escopo.md'), tmp)), true, 'o arquivo antigo ja nao e o escopo');
+    assert.strictEqual(negou(rodar(entrada(dir, '.claude/sworn/escopos/velha.md'), tmp)), true, 'nem a pasta antiga e de frentes');
+    assert.strictEqual(lerEstado(tmp, 's1').frente || null, null, 'a edicao negada nao vincula a sessao');
+    liberou(rodar(entrada(dir, '.sworn/escopos/nova.md'), tmp));
+    assert.strictEqual(lerEstado(tmp, 's1').frente, 'nova', 'a frente do lugar novo vincula');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+test('portao-escopo (#57): o projeto que so tem o escopo antigo segue com o passe livre nele, e o lugar novo ainda nao vale', () => {
+  comTmp((tmp) => {
+    const dir = montarProjeto({ marchas: { aaa: [], padrao: ['**'], rapida: [] } });
+    escrever(dir, '.claude/sworn/escopo.md', '## Dentro\n- src/a.js\n');
+    liberou(rodar(entrada(dir, '.claude/sworn/escopo.md'), tmp));
+    liberou(rodar(entrada(dir, '.claude/sworn/escopos/velha.md'), tmp));
+    assert.strictEqual(lerEstado(tmp, 's1').frente, 'velha');
+    const novo = rodar(entrada(dir, '.sworn/escopos/nova.md'), tmp);
+    assert.strictEqual(negou(novo), true, 'a pasta nova nao e a de frentes enquanto o projeto nao mudou');
+    assert.strictEqual(lerEstado(tmp, 's1').frente, 'velha', 'o vinculo nao mudou');
+    liberou(rodar(entrada(dir, 'src/a.js'), tmp));
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

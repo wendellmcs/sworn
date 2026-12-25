@@ -80,7 +80,7 @@ first edit. Ask the questions of Step 4 behind each one, with the current value 
 
 **Before Step 1, read [`references/reinit.md`](references/reinit.md) with the `Read` tool and follow it
 until Step 8.** It holds the rules that apply only in a re-init: what to ask again and what to keep, the two lists to
-show before any `Write`, why `regras.md` is not overwritten, and the scope to declare in `.claude/sworn/escopo.md`
+show before any `Write`, why `regras.md` is not overwritten, and the scope to declare in `.sworn/escopo.md`
 (`.claude/sworn/projeto.json`, `.claude/sworn/regras.md` and, if 5b writes it, `.claude/sworn/design.json` in its
 "Dentro" section) before any `Write` in `.claude/sworn/`, and how to undo it in Step 8. **Without `projeto.json`,
 this is a first init: do not read that file, go on to Step 1.**
@@ -722,13 +722,13 @@ the cause. Option 2: write nothing and say the command.
 
 **If you added lines to the `escopo.md` (or to the front file) of another task — in Step 0b of a
 re-init, or in Step 7b of a first init — remove them now**, after the last `Write` in `.claude/sworn/`, and say that you removed them.
-**If `.claude/sworn/escopo.md` did not exist and init created it, remove the whole file**,
+**If `.sworn/escopo.md` did not exist and init created it, remove the whole file**,
 also after the last `Write`, and tell the owner that you removed it: left behind, it starts restricting the `padrao` gear
 for the next task. Deleting a file is a command, not `Write`/`Edit`; use
-`rm .claude/sworn/escopo.md` (in PowerShell, `Remove-Item .claude\sworn\escopo.md`), **without `-f`,
-`-r` or `-Force`** — the destructive gate blocks those options, and a plain `rm` of one file goes through (measured
-with `classificar` from `scripts/lib/destrutivo.js`). If the gate blocks it anyway, do not insist and do not
-empty the file (an empty file still exists): tell the owner the path and ask them to delete it.
+`rm .sworn/escopo.md` (in PowerShell, `Remove-Item .sworn\escopo.md`), **without `-f`,
+`-r` or `-Force`**. While that scope is in force the destructive gate blocks the command: the scope never authorizes
+deleting itself. Then do not insist and do not empty the file (an empty file still exists): tell the owner the path
+and ask them to delete it.
 
 Finish with a short table: which lock stayed on, what it blocks, and how to turn it off
 (`travas.<nome>: false` in `projeto.json`). The number in parentheses is what appears in the message
@@ -739,17 +739,17 @@ frente de trabalho".
 | Lock | What it blocks | How to turn off |
 |---|---|---|
 | `fecho` | Closing the turn claiming success without pasting evidence ("trava 3") | `travas.fecho: false` |
-| `escopo` | Writing outside the scope declared in `.claude/sworn/escopo.md` ("trava 4") | **no switch** — see below |
+| `escopo` | Writing outside the scope declared in `.sworn/escopo.md` ("trava 4") | **no switch** — see below |
 | `destrutivo` | A destructive command **and** a loose `cd` in Bash or PowerShell ("trava 5"; the key turns both off together) | `travas.destrutivo: false` |
 | `outraFrente` | Writing to a file that was already modified when the session opened, **and** that is not in the declared scope ("trava 5") | `travas.outraFrente: false` |
 | *cost routing* | Dispatching an agent from the **expensive half** of the ladder on work whose declared scope only touches paths of `rapida` gear | **not a lock** — leave `agentes.escada` with fewer than two names |
 
-**`escopo.md` does not come out of this command.** It is written per task, in `.claude/sworn/escopo.md`,
+**`escopo.md` does not come out of this command.** It is written per task, in `.sworn/escopo.md`,
 saying what is inside and what is outside that work, and the gate teaches its shape the first time it denies. Say so,
 otherwise the `escopo` row of the table cites a file the user has never seen.
 
 **With more than one front of work active in the same project**, each can have its own
-file in `.claude/sworn/escopos/<frente>.md` (same format as `escopo.md`). Editing that file
+file in `.sworn/escopos/<frente>.md` (same format as `escopo.md`). Editing that file
 binds the session to that front; without a binding, the general `escopo.md` stays in force.
 
 **The last row is not a lock, and say so.** There is no `travas.custo`: the cost gate goes quiet

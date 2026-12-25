@@ -519,8 +519,8 @@ test('R1: varias frentes - o painel diz o que e frente e como ligar a sessao a u
   const t = planoLib.painelVariasFrentes([{ frente: 'fa', arquivo: 'a.md' }, { frente: 'fb', arquivo: 'b.md' }], null);
   assert.ok(LIMPO.test(t) && semTagSolta(t), JSON.stringify(t));
   assert.ok(t.indexOf('Nenhum plano ativo, e esta sessão não está ligada a nenhuma frente (frente = linha de trabalho com ' +
-    'arquivo próprio em .claude/sworn/escopos/). Frentes com plano:\n\n- fa: a.md\n- fb: b.md\n\n') === 0, t);
-  assert.ok(t.indexOf('Para escolher, edite o arquivo da frente que você quer, `.claude/sworn/escopos/<frente>.md` ' +
+    'arquivo próprio em .sworn/escopos/). Frentes com plano:\n\n- fa: a.md\n- fb: b.md\n\n') === 0, t);
+  assert.ok(t.indexOf('Para escolher, edite o arquivo da frente que você quer, `.sworn/escopos/<frente>.md` ' +
     '(qualquer edição liga esta sessão a ela), e rode /sworn-plan de novo. Ou abra um plano: `node ') !== -1, t);
 });
 

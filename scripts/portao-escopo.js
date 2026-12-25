@@ -306,7 +306,8 @@ io.blindar(function () {
     // [a-zA-Z0-9_-] e negado sem gravar nada: sem isto o arquivo seria escrito
     // com um nome e o leitor procuraria outro, e a sessao acharia que esta
     // vinculada sem estar.
-    const frenteAlvo = escopoLib.frenteDoAlvo(alvo);
+    // #57: so a pasta em vigor no projeto (a de .sworn/, ou a antiga enquanto o projeto nao mudou) e pasta de frentes.
+    const frenteAlvo = escopoLib.frenteDoAlvo(alvo, cwd);
     if (frenteAlvo && !frenteAlvo.valido) {
       incrementar(e.session_id, 'frente_invalida');
       return negar(escopoLib.motivoNomeDeFrente(alvo));
@@ -317,7 +318,7 @@ io.blindar(function () {
     // ficariam gravaveis sem portao e sem contagem.
     // D38: comparacao sem diferenciar caixa - o sistema de arquivos nao diferencia,
     // e "Escopo.md" nao pode escapar do passe livre so por causa da letra.
-    if (alvo.toLowerCase() === escopoLib.ARQUIVO || frenteAlvo) {
+    if (alvo.toLowerCase() === escopoLib.lugar(cwd).arquivo || frenteAlvo) {
       // D34: conta a ampliacao tambem na CRIACAO, e so quando a lista "Dentro" cresce.
       // fail-closed: o escopo que nao se le (ou passa de 1 MB) conta vazio, e todo o Dentro novo conta como ampliacao
       const lido = lerMedido(path.join(cwd, alvo), BYTES_DO_ESCOPO);

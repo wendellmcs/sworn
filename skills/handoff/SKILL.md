@@ -72,7 +72,7 @@ does not run, write the file by hand with the sections below.
 
 **In a configured project, the scope gate (lock 4) can deny this Write**, and the Edit of the plan further below. Before
 writing, put `.sworn/handoff/**` (and the plan's path, if you will mark boxes in it) under "Dentro" in the scope in force
-(`.claude/sworn/escopo.md`, or the front's file in `.claude/sworn/escopos/`), with `Edit`, the reason on the same line,
+(`.sworn/escopo.md`, or the front's file in `.sworn/escopos/`), with `Edit`, the reason on the same line,
 without erasing the rest. The gate allows the edit of the scope file itself, but counts the expansion and flags it at the
 close-out of the turn. If that edit is also denied, or the scope belongs to another task and the owner does not authorize
 the expansion, write nothing: skip the check below and the plan marks, paste the handoff text in the chat, in a code

@@ -16,12 +16,18 @@ const RAIZ = path.join(__dirname, '..');
 const ASCII = /^[\x0a\x20-\x7e]*$/;
 
 test('roteador: os tipos e a skill de cada um', () => {
-  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'rapida']);
+  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'paralelo', 'rapida']);
   for (const tipo of roteador.TIPOS) assert.ok(ordens.TIPOS_DE_ORDEM.indexOf(tipo) !== -1, tipo + ' nao e ordem');
   assert.deepStrictEqual(roteador.TIPOS.map(function (t) { return ordens.SKILL_DA_ORDEM[t]; }),
-    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined, 'elevate', 'effort-low']);
-  // cada skill nomeada existe no plugin; a rota sem skill (a de defeito e a de teste) e cumprida pelo teste visto vermelho
+    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined, 'elevate', undefined, 'effort-low']);
+  // cada skill nomeada existe no plugin; a rota sem skill (a de defeito e a de teste) e cumprida pelo teste visto vermelho,
+  // e a do paralelo (D1029), pelo workflow do plugin
   for (const tipo of roteador.TIPOS) {
+    if (ordens.WORKFLOW_DA_ORDEM[tipo]) {
+      assert.ok(!ordens.SKILL_DA_ORDEM[tipo] && ordens.CUMPRE_O_VERMELHO.indexOf(tipo) === -1, tipo + ' tem um so jeito de cumprir');
+      assert.ok(fs.existsSync(path.join(RAIZ, 'workflows', ordens.WORKFLOW_DA_ORDEM[tipo] + '.js')), tipo);
+      continue;
+    }
     if (!ordens.SKILL_DA_ORDEM[tipo]) {
       assert.ok(ordens.CUMPRE_O_VERMELHO.indexOf(tipo) !== -1, tipo + ' sem skill e sem o vermelho que a cumpre');
       continue;
@@ -833,8 +839,8 @@ test('roteador D1024: a marcha rapida pede o esforco baixo so quando nada mais p
   assert.ok(r.textos[0].indexOf('sworn:effort-low') !== -1 && ASCII.test(r.textos[0]), r.textos[0]);
   assert.match(r.textos[0], /so se a tarefa inteira/);
   assert.ok(r.textos[0].includes('"automatico": { "esforco": false }'), 'diz como desligar: ' + r.textos[0]);
-  // a sessao que ja recebeu rota mais pesada nao baixa o esforco
-  for (const antes of roteador.TIPOS.filter(function (t) { return t !== 'rapida'; })) {
+  // a sessao que ja recebeu rota mais pesada nao baixa o esforco (a do paralelo, D1029, nao fica na sessao: vale um turno)
+  for (const antes of roteador.TIPOS.filter(function (t) { return t !== 'rapida' && t !== 'paralelo'; })) {
     assert.deepStrictEqual(roteador.dar({ rotasDadas: [antes] }, ['rapida'], {}).textos, [], antes);
   }
   // a rota mais pesada que chega depois revoga a ordem do esforco baixo, uma vez, sem contar a revogada como descumprida
@@ -921,4 +927,298 @@ test('rota D1013 no abrir-turno: o permission_mode plan baixa a barra; o subagen
     assert.ok(contexto(turno('e3', 'revise o projeto inteiro e melhore 10x', 'default')).indexOf('sworn:elevate') !== -1);
     assert.strictEqual(contexto(turno('e4', 'revise o projeto inteiro', 'plan', { agent_id: 'a1' })).indexOf('sworn:elevate'), -1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// D1029 (pedido 381, #64): o pedido largo (3 ou mais itens de lista) traz a ordem de rodar o /sworn:parallel direto.
+// Nao e rota de uma vez por sessao: sai a cada pedido largo, vale um turno e nao mexe no esforco baixo.
+const LARGO = 'faca isto:\n- revise o modulo de login\n- confira os textos da ajuda\n- conte os testes sem dono';
+
+test('roteador D1029: doPedido acha o pedido largo pela lista de 3 ou mais itens', () => {
+  for (const frase of [
+    LARGO,
+    'preciso de:\n1. revisar o modulo de login\n2. conferir os textos da ajuda\n3. contar os testes sem dono',
+    '1) revisar o modulo de login\n2) conferir os textos da ajuda\n3) contar os testes sem dono',
+    '* review the login module\n* check the help texts\n* count the orphan tests\n* list the dead files',
+    // a negacao de outra coisa nao desliga
+    'nao pergunte nada:\n- revise o modulo de login\n- confira os textos da ajuda\n- conte os testes sem dono',
+    // a mensagem com fim de linha do Windows
+    LARGO.replace(/\n/g, '\r\n'),
+    // a fila e a negacao se leem fora dos itens: o "no" do portugues e a "ordem de servico" sao texto de tarefa
+    LARGO + '\n- corrigir no painel o nome do agente',
+    LARGO + '\n- corrigir o total na ordem de servico',
+    'corrija no agente de revisao e na ordem de servico:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    LARGO + '\n- documentar como rodar os lotes em sequencia',
+    'fix the total in the order of service screen:\n* review the login module\n* check the help texts\n* count the orphan tests',
+    // "agente" e "agentes" sao assunto da tarefa, nao o modo de rodar
+    'corrija os agentes do painel:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'nao mexa no agente de revisao:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    // o "no" do portugues antes de "agentes" e lugar, nao negacao; e a negacao a mais de 3 palavras fala de outra coisa
+    'corrija no painel dos agentes:\n' + LARGO, 'nao quebre a tela dos agentes:\n' + LARGO,
+    'do not break the page of agents:\n' + LARGO,
+    // o detalhe com 4 espacos de recuo e detalhe, nao prosa
+    LARGO + '\n    - nao mexer nos agentes de revisao',
+    // a segunda lista, depois de prosa ou de um bloco de codigo, tem o recuo dela
+    '- o site usa node vinte\n```\nnpm test\n```\n  - corrigir a tela de login\n  - refazer o rodape do site\n' +
+      '  - traduzir o README inteiro',
+    'contexto:\n- o site usa node vinte\n\ntarefas:\n  - corrigir a tela de login\n  - refazer o rodape do site\n' +
+      '  - traduzir o README inteiro',
+    // a cerca que abre e fecha na mesma linha nao esconde o resto
+    '```npm test```\n' + LARGO,
+    // a linha recuada debaixo do item e texto dele, como o proprio item: a fila ali e assunto da tarefa
+    '- corrigir o login do site\n  rodar os lotes em sequencia\n- refazer o rodape do site\n- traduzir o README inteiro',
+    // o item mais recuado que o primeiro e detalhe do de cima: nao conta como tarefa nem estoura o teto
+    LARGO + '\n  - so os de unidade agora\n\t- e os de ponta a ponta tambem' + '\n   - mais um detalhe deste item'.repeat(18),
+    // 20 itens ainda sao pedido
+    Array.from({ length: 20 }, function (_, i) { return '- revise o arquivo numero ' + i + ' do modulo'; }).join('\n')
+  ]) assert.deepStrictEqual(roteador.doPedido(frase), ['paralelo'], frase);
+  for (const frase of [
+    'faca isto:\n- revise o modulo de login\n- confira os textos da ajuda',
+    // item curto demais nao e tarefa
+    '- sim\n- nao\n- talvez\n- depois',
+    // o dono pediu a fila
+    LARGO + '\num por vez, nessa ordem', 'em sequencia:\n' + LARGO, 'do these one at a time:\n' + LARGO,
+    'nao rode em paralelo:\n' + LARGO, 'sem subagentes.\n' + LARGO, "don't run agents in parallel\n" + LARGO,
+    'no agents, please.\n' + LARGO, 'no parallel runs here\n' + LARGO,
+    // os agentes negados com ate 3 palavras no meio, cada negacao no idioma dela
+    'sem usar os agentes:\n' + LARGO, 'nao use nenhum dos agentes:\n' + LARGO, 'n quero agentes nisso:\n' + LARGO,
+    'nunca chame agentes para isso:\n' + LARGO, 'without using any agents:\n' + LARGO, 'do not spawn agents here:\n' + LARGO,
+    "don't use the agents:\n" + LARGO, 'dont use agents:\n' + LARGO, 'never use agents for this:\n' + LARGO,
+    'no more agents for this:\n' + LARGO, 'do not use any more agents:\n' + LARGO, 'don\u2019t use agents:\n' + LARGO,
+    // o dono ja disse como rodar, pedindo ou negando o paralelo ou a fila: manda a palavra dele, e a negacao nao se le
+    'nao quero que voce faca em sequencia:\n' + LARGO.slice(LARGO.indexOf('\n') + 1), 'nao faca em sequencia e sim em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'sem perguntar rode em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1), 'nao esqueca de rodar em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'nao deixe de usar os subagentes:\n' + LARGO.slice(LARGO.indexOf('\n') + 1), 'rode no modo paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    "don't forget to run them in parallel:\n* review the login module\n* check the help texts\n* count the orphan tests",
+    'nao precisa ter pressa faca um por vez:\n' + LARGO.slice(LARGO.indexOf('\n') + 1), 'sem rodar nada em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'without running them in parallel:\n' + LARGO.slice(LARGO.indexOf('\n') + 1), 'n rode em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'no need to run in parallel:\n' + LARGO.slice(LARGO.indexOf('\n') + 1), 'nao precisa perguntar rode em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    // a linha de texto e o bloco de codigo recuados debaixo do item nao recomecam o recuo: os detalhes seguem detalhes
+    '- corrigir o login do site\n  acontece nestes navegadores:\n  - no chrome do windows\n  - no firefox do linux',
+    '- corrigir o login do site\n  ```\n  npm test\n  ```\n  - no chrome do windows\n  - no firefox do linux',
+    // a frase de antes nao muda a leitura
+    'nao tenha pressa. faca um por vez:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'nao tenha pressa\nfaca um por vez:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'nao quero nada disso rodando em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1), 'sem rodar em paralelo:\n' + LARGO.slice(LARGO.indexOf('\n') + 1),
+    'faca nessa ordem:\n' + LARGO, 'siga nesta ordem:\n' + LARGO,
+    'na ordem:\n' + LARGO, 'in the order given:\n* review the login module\n* check the help texts\n* count the orphan tests', 'in this order:\n* review the login module\n* check the help texts\n* count the orphan tests',
+    'em sequencia:\r\n' + LARGO.replace(/\n/g, '\r\n'), 'faca em sequencia, nao em paralelo:\n' + LARGO,
+    // uma tarefa com dois detalhes e uma tarefa so (o detalhe recuado por espaco ou por tab)
+    '- refazer a tela de login\n  - botao de entrar azul\n  - campo de senha maior',
+    '- refazer a tela de login\n\t- botao de entrar azul\n\t- campo de senha maior',
+    // o primeiro item veio mais recuado que os outros: a base e o menor recuo da lista
+    '  - refazer a tela de login\n- refazer o rodape do site\n  - botao de entrar azul\n  - campo de senha maior',
+    // a linha em branco entre os itens nao recomeca o recuo
+    '- refazer a tela de login\n\n  - botao de entrar azul\n\n  - campo de senha maior',
+    // o tab recua mais que dois espacos
+    '  - refazer a tela de login\n\t- botao de entrar azul\n\t- campo de senha maior',
+    // a lista dentro do bloco de codigo e dado colado, e o diff tambem: o sinal dele vem colado ao codigo ou seguido de
+    // varios espacos, e o item de lista e o marcador, UM espaco e o texto
+    'veja a saida:\n```\n- revise o modulo de login\n- confira os textos da ajuda\n- conte os testes sem dono\n```',
+    '-const a = 1;\n-const b = 2;\n-const c = 3;\n-const d = 4;',
+    '-    const total = soma(a);\n-    const media = total / n;\n-    return media + desvio;',
+    // 21 itens sao um documento colado, nao um pedido
+    Array.from({ length: 21 }, function (_, i) { return '- revise o arquivo numero ' + i + ' do modulo'; }).join('\n')
+  ]) assert.deepStrictEqual(roteador.doPedido(frase), [], frase);
+  // no modo plano o dono ainda esta desenhando: nada roda
+  assert.deepStrictEqual(roteador.doPedido(LARGO, { modo: 'plan' }), []);
+  // junto com outra rota, as duas
+  assert.deepStrictEqual(roteador.doPedido('o login quebrou.\n' + LARGO), ['bug', 'paralelo']);
+});
+
+// O doPedido le ate 20 mil caracteres. A lista, a negacao e a fila repetidas ate esse teto nao podem custar o quadrado
+// do tamanho; a medida e a do teste da pilha (G4h): CPU, o menor de 3 voltas, depois de uma chamada de aquecimento.
+test('roteador D1029: a lista longa, a negacao e a fila repetidas se leem em tempo linear', () => {
+  const textos = [
+    ['1100 itens', '- revise o modulo\n'.repeat(1100), []],
+    ['uma linha de item com 10 mil palavras', '- ' + 'a '.repeat(9990), []],
+    ['5 mil negacoes', 'nao '.repeat(4900) + '\n' + LARGO, ['paralelo']],
+    ['1100 filas', 'nao em sequencia '.repeat(1100) + '\n' + LARGO, []],
+    ['o paralelo depois de 9 mil palavras', 'nao ' + 'a '.repeat(9000) + 'em paralelo\n' + LARGO, []],
+    ['uma linha com 19 mil espacos', ' '.repeat(19000) + 'x\n' + LARGO, ['paralelo']],
+    ['5 mil cercas', '```\n'.repeat(4990), []]
+  ];
+  roteador.doPedido('aquecimento:\n' + LARGO);
+  for (const [nome, texto, esperado] of textos) {
+    let menor = Infinity;
+    for (let volta = 0; volta < 3; volta++) {
+      const inicio = process.cpuUsage();
+      assert.deepStrictEqual(roteador.doPedido(texto), esperado, nome);
+      menor = Math.min(menor, comum.cpuDesde(inicio));
+    }
+    assert.ok(menor < 100, nome + ': ' + menor.toFixed(0) + ' ms');
+  }
+});
+
+test('roteador D1029: a ordem do paralelo manda rodar direto, diz como desligar, e a chave do projeto a cala', () => {
+  const dar = function (projeto, s) { return roteador.dar(s || {}, ['paralelo'], { projeto: projeto }); };
+  const r = dar({});
+  const t = r.textos[0];
+  assert.ok(ASCII.test(t) && t.indexOf('sworn: ') === 0, t);
+  for (const pedaco of ['/sworn:parallel', 'sem perguntar', 'Workflow', '"sworn:parallel"', 'quantos agentes', 'custo',
+    'ficaram de fora', 'rode de novo',
+    'dependem', 'em sequencia', '"automatico": { "paralelo": false }']) assert.ok(t.indexOf(pedaco) !== -1, pedaco + ': ' + t);
+  assert.ok(t.length < 900, 'a ordem cabe em 900 caracteres: ' + t.length);
+  assert.deepStrictEqual(r.pendentes, ['paralelo']);
+  // nao e rota de uma vez: nao entra nas dadas, e o pedido largo seguinte a recebe de novo
+  assert.deepStrictEqual(r.dadas, []);
+  const s = { rotasDadas: ['paralelo', 'plano'] };
+  assert.deepStrictEqual(dar({}, s).dadas, ['plano']);
+  assert.strictEqual(dar({}, s).textos.length, 1);
+  // quem desligou: a peca, o automatico inteiro, a chave antiga do bloco do paralelo; e o projeto que nao se leu
+  for (const p of [{ automatico: { paralelo: false } }, { automatico: false }, { paralelismo: false }, null, undefined]) {
+    assert.deepStrictEqual(dar(p), { dadas: [], pendentes: [], textos: [] }, JSON.stringify(p));
+  }
+  assert.strictEqual(dar({ automatico: { elevar: false } }).textos.length, 1);
+  // nao tira o esforco baixo de quem ja o tinha, nem o impede de entrar depois
+  const baixa = { rotasDadas: ['rapida'], ordensPendentes: ['rapida'] };
+  const rb = dar({}, baixa);
+  assert.deepStrictEqual(rb.dadas, ['rapida']);
+  assert.deepStrictEqual(rb.pendentes, ['rapida', 'paralelo']);
+  assert.strictEqual(rb.textos[0].indexOf('effort-low'), -1, rb.textos[0]);
+  assert.deepStrictEqual(roteador.dar({ rotasDadas: [], ordensPendentes: ['paralelo'] }, ['rapida'], { alvo: 'a.md' }).dadas, ['rapida']);
+  assert.strictEqual(ordens.ROTULO.paralelo, 'rodar em paralelo');
+  // o workflow chamado pela ferramenta Skill nao vira rota da sessao nem revoga o esforco baixo
+  const pelaSkill = { rotasDadas: ['rapida'], ordensPendentes: ['rapida', 'paralelo'] };
+  assert.deepStrictEqual(roteador.jaEntrou(pelaSkill, 'sworn:parallel'), ['rapida']);
+  assert.deepStrictEqual(pelaSkill.ordensPendentes, ['rapida', 'paralelo']);
+  assert.strictEqual(pelaSkill.contadores, undefined);
+});
+
+test('roteador D1029 pela ponte: a ordem manda despachar os subagentes do harness, sem a ferramenta Workflow', () => {
+  const antes = process.env.SWORN_PONTE;
+  try {
+    process.env.SWORN_PONTE = '1';
+    const t = roteador.dar({}, ['paralelo'], { projeto: {} }).textos[0];
+    assert.ok(ASCII.test(t), t);
+    assert.strictEqual(t.indexOf('Workflow'), -1, t);
+    for (const pedaco of ['sem perguntar', 'sworn-reader', 'spawn_agent', 'subagent_type', 'ate 8', 'mesmo arquivo',
+      'em sequencia', '"automatico": { "paralelo": false }']) assert.ok(t.indexOf(pedaco) !== -1, pedaco + ': ' + t);
+    assert.ok(t.length < 900, 'a ordem cabe em 900 caracteres: ' + t.length);
+  } finally {
+    if (antes === undefined) delete process.env.SWORN_PONTE; else process.env.SWORN_PONTE = antes;
+  }
+});
+
+test('ordens D1029: o workflow do plugin cumpre a ordem do paralelo; o despacho de trabalho tambem, o de revisao nao', () => {
+  assert.deepStrictEqual(ordens.WORKFLOW_DA_ORDEM, { paralelo: 'parallel' });
+  assert.ok(fs.existsSync(path.join(RAIZ, 'workflows', ordens.WORKFLOW_DA_ORDEM.paralelo + '.js')));
+  for (const nome of ['sworn:parallel', 'parallel']) {
+    const s = { ordensPendentes: ['paralelo', 'plano'] };
+    assert.deepStrictEqual(ordens.marcarCumprida(s, nome), ['plano'], nome);
+    assert.strictEqual(s.contadores.ordem_paralelo_cumprida, 1, nome);
+  }
+  for (const nome of ['paralelo', 'sworn:paralelo', 'outro:parallel', 'sworn:parallel2', 'sworn:review']) {
+    const s = { ordensPendentes: ['paralelo'] };
+    assert.deepStrictEqual(ordens.marcarCumprida(s, nome), ['paralelo'], nome);
+  }
+  for (const tipo of ['sworn:reader', 'sworn-reader', 'general-purpose', 'Explore', 'worker']) {
+    const s = { ordensPendentes: ['revisar', 'paralelo'] };
+    assert.deepStrictEqual(ordens.despachou(s, tipo), ['revisar'], tipo);
+    assert.strictEqual(s.contadores.ordem_paralelo_cumprida, 1, tipo);
+  }
+  for (const tipo of ['sworn:inspector', 'sworn-inspector', 'sworn:refuter', 'sworn-refuter', 'sworn:advisor', 'sworn-advisor', '', null, 7]) {
+    const s = { ordensPendentes: ['paralelo'] };
+    assert.deepStrictEqual(ordens.despachou(s, tipo), ['paralelo'], String(tipo));
+    assert.strictEqual(s.contadores, undefined, String(tipo));
+  }
+  // sem a ordem pendente, o despacho nao conta nada; estado torto nao lanca
+  const livre = { ordensPendentes: ['plano'] };
+  assert.deepStrictEqual(ordens.despachou(livre, 'sworn:reader'), ['plano']);
+  assert.strictEqual(livre.contadores, undefined);
+  for (const s of [null, undefined, 'x', 3]) assert.deepStrictEqual(ordens.despachou(s, 'sworn:reader'), []);
+});
+
+test('rota D1029 nos ganchos: o pedido largo traz a ordem a cada vez; o Workflow a cumpre; o turno seguinte a revoga', () => {
+  const dir = comum.temporaria('sworn-rota-paralelo-');
+  try {
+    const turno = function (id, prompt, extra) {
+      return contexto(processo(dir, 'abrir-turno.js', Object.assign({ session_id: id, cwd: dir, hook_event_name: 'UserPromptSubmit',
+        prompt: prompt }, extra || {})));
+    };
+    const fluxo = function (id, nome, extra) {
+      return processo(dir, 'marcar-trabalho.js', Object.assign({ session_id: id, cwd: dir, hook_event_name: 'PostToolUse',
+        tool_name: 'Workflow', tool_input: { name: nome, args: ['a', 'b', 'c'] } }, extra || {}));
+    };
+    assert.ok(turno('p1', LARGO).indexOf('/sworn:parallel') !== -1);
+    assert.deepStrictEqual(lerEstado(dir, 'p1').ordensPendentes, ['paralelo']);
+    assert.strictEqual(lerEstado(dir, 'p1').contadores.ordem_paralelo_dada, 1);
+    assert.deepStrictEqual(lerEstado(dir, 'p1').rotasDadas, []);
+    // outro workflow, ou o do subagente, nao cumpre
+    fluxo('p1', 'outro:parallel');
+    fluxo('p1', 'sworn:parallel', { agent_id: 'a1' });
+    assert.deepStrictEqual(lerEstado(dir, 'p1').ordensPendentes, ['paralelo']);
+    fluxo('p1', 'sworn:parallel');
+    assert.deepStrictEqual(lerEstado(dir, 'p1').ordensPendentes, []);
+    assert.strictEqual(lerEstado(dir, 'p1').contadores.ordem_paralelo_cumprida, 1);
+    // o pedido largo seguinte recebe de novo
+    assert.ok(turno('p1', LARGO).indexOf('/sworn:parallel') !== -1);
+    assert.strictEqual(lerEstado(dir, 'p1').contadores.ordem_paralelo_dada, 2);
+    // a ordem vale um turno: a mensagem seguinte, sem lista, a revoga (ninguem a cumpriu, e ela nao segue cobrando)
+    assert.strictEqual(turno('p1', 'obrigado, pode seguir').indexOf('/sworn:parallel'), -1);
+    assert.deepStrictEqual(lerEstado(dir, 'p1').ordensPendentes, []);
+    assert.strictEqual(lerEstado(dir, 'p1').contadores.ordem_paralelo_revogada, 1);
+    // o subagente nao recebe; o modo plano nao recebe
+    assert.strictEqual(turno('p2', LARGO, { agent_id: 'a1' }).indexOf('/sworn:parallel'), -1);
+    assert.strictEqual(turno('p3', LARGO, { permission_mode: 'plan' }).indexOf('/sworn:parallel'), -1);
+    // o despacho de um subagente de trabalho cumpre; o de um agente da revisao (aqui o refutador), nao
+    const despacho = function (id, tipo) {
+      return processo(dir, 'portao-agente.js', { session_id: id, cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Agent',
+        tool_input: { subagent_type: tipo, prompt: 'conte os testes' } });
+    };
+    turno('p4', LARGO);
+    despacho('p4', 'sworn:refuter');
+    assert.deepStrictEqual(lerEstado(dir, 'p4').ordensPendentes, ['paralelo']);
+    // o despacho de dentro de um subagente nao e o agente principal repartindo o trabalho
+    processo(dir, 'portao-agente.js', { session_id: 'p4', cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Agent',
+      agent_id: 'a1', tool_input: { subagent_type: 'sworn:reader', prompt: 'conte os testes' } });
+    assert.deepStrictEqual(lerEstado(dir, 'p4').ordensPendentes, ['paralelo']);
+    despacho('p4', 'sworn:reader');
+    assert.deepStrictEqual(lerEstado(dir, 'p4').ordensPendentes, []);
+    assert.strictEqual(lerEstado(dir, 'p4').contadores.ordem_paralelo_cumprida, 1);
+    // o workflow chamado pela ferramenta Skill tambem cumpre, e nao vira rota da sessao
+    turno('p5', LARGO);
+    skill(dir, 'p5', 'sworn:parallel');
+    assert.deepStrictEqual(lerEstado(dir, 'p5').ordensPendentes, []);
+    assert.strictEqual(lerEstado(dir, 'p5').contadores.ordem_paralelo_cumprida, 1);
+    assert.deepStrictEqual(lerEstado(dir, 'p5').rotasDadas, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('rota D1029 no projeto configurado: o despacho que o portao do agente libera cumpre; o que ele nega, nao', () => {
+  const dir = comum.temporaria('sworn-rota-paralelo-cfg-');
+  try {
+    fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ marchaPadrao: 'padrao',
+      marchas: { aaa: [], padrao: [], rapida: [] }, agentes: { degraus: [{ agente: 'general-purpose', apelido: 'sonnet' }] } }));
+    const despacho = function (entrada) {
+      return processo(dir, 'portao-agente.js', { session_id: 'c1', cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Agent',
+        tool_input: entrada });
+    };
+    const saida = contexto(processo(dir, 'abrir-turno.js', { session_id: 'c1', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: LARGO }));
+    assert.ok(saida.indexOf('/sworn:parallel') !== -1, saida);
+    const negado = despacho({ model: 'opus', prompt: 'p' });
+    assert.strictEqual(negado.hookSpecificOutput.permissionDecision, 'deny', JSON.stringify(negado));
+    assert.deepStrictEqual(lerEstado(dir, 'c1').ordensPendentes, ['paralelo']);
+    const liberado = despacho({ model: 'sonnet', prompt: 'p' });
+    assert.ok(!liberado || !liberado.hookSpecificOutput || liberado.hookSpecificOutput.permissionDecision !== 'deny', JSON.stringify(liberado));
+    assert.deepStrictEqual(lerEstado(dir, 'c1').ordensPendentes, []);
+    assert.strictEqual(lerEstado(dir, 'c1').contadores.ordem_paralelo_cumprida, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('rota D1029 no abrir-turno: o projeto que desligou o paralelo, ou que nao se leu, nao recebe a ordem', () => {
+  const com = function (nome, conteudo) {
+    const dir = comum.temporaria('sworn-rota-paralelo-' + nome + '-');
+    try {
+      if (conteudo !== null) {
+        fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), conteudo);
+      }
+      return contexto(processo(dir, 'abrir-turno.js', { session_id: 'q1', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: LARGO }));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  assert.ok(com('sem', null).indexOf('/sworn:parallel') !== -1, 'sem projeto.json a ordem sai, como o bloco do paralelo');
+  assert.strictEqual(com('peca', JSON.stringify({ automatico: { paralelo: false } })).indexOf('/sworn:parallel'), -1);
+  assert.strictEqual(com('antiga', JSON.stringify({ paralelismo: false })).indexOf('/sworn:parallel'), -1);
+  assert.strictEqual(com('torto', '{ quebrado').indexOf('/sworn:parallel'), -1, 'o que nao se leu pode ter desligado');
 });

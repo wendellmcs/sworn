@@ -213,8 +213,8 @@ test('A2-50/51/52: os avisos dizem como o agente pede o de cima, onde editar o e
   const r = custo.permitido('especialista', 'rapida', PROJETO);
   const sozinho = r.motivo.replace(/\n\s+/g, ' ');
   assert.ok(/ESCALAR/.test(sozinho) && /barra o fim do turno/.test(sozinho), r.motivo);
-  assert.ok(sozinho.includes('secao "Dentro" do escopo (.claude/sworn/escopo.md, ou o arquivo da frente em ' +
-    '.claude/sworn/escopos/)'), r.motivo);
+  assert.ok(sozinho.includes('secao "Dentro" do escopo (.sworn/escopo.md, ou o arquivo da frente em ' +
+    '.sworn/escopos/)'), r.motivo);
   assert.ok(!/escala sozinho|fica visivel/.test(r.motivo), r.motivo);
   const t = custo.chamadaDaTabela('desenvolvedor', { model: 'opus' }, COM_DEGRAUS);
   assert.ok(!/vence/.test(t.motivo), t.motivo);

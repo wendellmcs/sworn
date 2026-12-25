@@ -106,7 +106,7 @@ const PONTOS = [
     arquivos: ['scripts/antes-do-compact.js', 'scripts/autorizar-paralelo.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/lib/acerto.js', 'scripts/lib/admissao.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/ambiente.js', 'scripts/lib/apagar-no-temp.js', 'scripts/lib/area-quente.js', 'scripts/lib/busca-do-programa.js', 'scripts/lib/commit.js', 'scripts/lib/entrega-pedida.js', 'scripts/lib/glob.js', 'scripts/lib/handoff-curto.js', 'scripts/lib/harness.js', 'scripts/lib/harness-sozinho.js', 'scripts/lib/marcha.js',
                'scripts/lib/pastas.js', 'scripts/lib/plataforma.js', 'scripts/lib/projeto.js', 'scripts/lib/prova-no-fecho.js', 'scripts/lib/replay.js', 'scripts/lib/saude.js', 'scripts/lib/shell.js',
                'scripts/lib/toques.js', 'scripts/lib/varredura.js', 'scripts/lib/vermelho-antes.js', 'scripts/marcar-trabalho.js', 'scripts/medir-qualidade.js',
-               'scripts/preparar-revisao.js'],
+               'scripts/lib/estado.js', 'scripts/ponte.js', 'scripts/preparar-revisao.js'],
     comoSeProva: 'rodando a suite naquele sistema: quem responde e o proprio Node',
     ressalva: 'a CONSEQUENCIA da deducao e injetavel e esta exercitada - ver tabela_de_plataforma ' +
               'e barra_invertida. O que nao se prova aqui e a deducao em si.'
@@ -125,7 +125,7 @@ const PONTOS = [
     classe: INJETAVEL,
     titulo: 'Onde o estado de sessao e gravado',
     arquivos: ['scripts/admissao.js', 'scripts/capturar-tela.js', 'scripts/lib/apagar-no-temp.js', 'scripts/lib/armadilhas-shell.js', 'scripts/lib/estado.js', 'scripts/lib/ordens.js', 'scripts/lib/pastas.js',
-               'scripts/lib/replay.js', 'scripts/preparar-revisao.js'],
+               'scripts/lib/commit.js', 'scripts/lib/replay.js', 'scripts/preparar-revisao.js'],
     comoSeProva: 'SWORN_TMP sobrepoe a pasta temporaria do sistema, e a suite inteira usa essa porta; no pastas.js e no ordens.js, ' +
                  'a do proprio Node, que TEMP no Windows e TMPDIR fora dele sobrepoem',
     ressalva: 'o caminho PADRAO, quando ninguem sobrepoe, e diferente nos tres sistemas ' +
@@ -166,7 +166,7 @@ const PONTOS = [
     titulo: 'Caminho relativo remontado pelo separador do sistema',
     arquivos: ['scripts/antes-do-compact.js', 'scripts/apurar-ronda.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/drift.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/area-quente.js', 'scripts/lib/armadilhas-shell.js', 'scripts/lib/briefing.js', 'scripts/lib/cicatriz.js',
                'scripts/lib/busca.js', 'scripts/lib/caminho.js', 'scripts/lib/citacao.js', 'scripts/lib/commit.js', 'scripts/lib/contrato.js', 'scripts/lib/harness.js', 'scripts/lib/harness-sozinho.js', 'scripts/lib/ligacoes.js', 'scripts/lib/replay.js', 'scripts/lib/shell.js', 'scripts/medir-qualidade.js',
-               'scripts/medir-travas.js', 'scripts/revisar-plano.js', 'scripts/vigentes.js'],
+               'scripts/medir-travas.js', 'scripts/ponte.js', 'scripts/revisar-plano.js', 'scripts/vigentes.js'],
     comoSeProva: 'rodando a suite naquele sistema: o separador e o do proprio Node',
     ressalva: 'no Windows a troca vira barra normal; fora dele e identidade. ' +
               'A suite so exercita o lado do Windows.'
@@ -179,7 +179,7 @@ const PONTOS = [
       'scripts/abertura.js', 'scripts/antes-do-compact.js', 'scripts/apurar-ronda.js', 'scripts/capturar-tela.js', 'scripts/conferir-depois.js', 'scripts/conjunto.js', 'scripts/handoff-curto.js', 'scripts/portao-fecho.js',
       'scripts/lib/acerto.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/ambiente.js', 'scripts/lib/area-quente.js', 'scripts/lib/briefing.js', 'scripts/lib/cegar.js', 'scripts/lib/fatia.js',
       'scripts/instalar.js', 'scripts/lib/busca.js', 'scripts/lib/handoff-curto.js', 'scripts/lib/harness.js', 'scripts/lib/harness-sozinho.js', 'scripts/lib/citacao.js', 'scripts/lib/git.js', 'scripts/lib/glob.js',
-      'scripts/lib/guias-modelo.js', 'scripts/lib/injetado.js', 'scripts/lib/instrucoes.js', 'scripts/lib/molde.js', 'scripts/lib/ordens.js', 'scripts/lib/pastas.js', 'scripts/lib/plano.js', 'scripts/lib/plataforma.js',
+      'scripts/lib/guias-modelo.js', 'scripts/lib/injetado.js', 'scripts/lib/instrucoes.js', 'scripts/lib/molde.js', 'scripts/lib/ordens.js', 'scripts/lib/pastas.js', 'scripts/lib/plano.js', 'scripts/lib/plataforma.js', 'scripts/lib/escopo.js',
       'scripts/lib/projeto.js', 'scripts/lib/reabertura-curta.js', 'scripts/lib/retomar.js', 'scripts/lib/sanitacao.js', 'scripts/lib/saude.js', 'scripts/lib/shell.js', 'scripts/lib/so-le.js',
       'scripts/lib/toques.js', 'scripts/lib/veredito.js', 'scripts/lib/vermelho-antes.js', 'scripts/modelos.js', 'scripts/preparar-revisao.js', 'scripts/recibo-da-prova.js'
     ],

@@ -4,13 +4,63 @@ const path = require('node:path');
 const glob = require('./glob.js');
 const textoLib = require('./texto.js');
 
-const ARQUIVO = '.claude/sworn/escopo.md';
+// #57 (D1031): o escopo mora em .sworn/, fora de .claude/, que o Claude Code trata como pasta sensivel (no modo -p a
+// gravacao do escopo era negada; no interativo, perguntada). O projeto que ainda so tem o lugar antigo segue lido por
+// ele (`lugar`), ate a abertura da sessao mudar os arquivos (lib/configurar-sozinho.js:migrarEscopo).
+const ARQUIVO = '.sworn/escopo.md';
 
 // Escopo por frente: um projeto pode ter varias frentes de trabalho ao mesmo
 // tempo, cada uma com o seu arquivo nesta pasta. Editar o arquivo da frente
 // vincula a sessao a ela; sem vinculo, vale o escopo.md de sempre.
-const PASTA_FRENTES = '.claude/sworn/escopos/';
+const PASTA_FRENTES = '.sworn/escopos/';
+const ARQUIVO_ANTIGO = '.claude/sworn/escopo.md';
+const PASTA_ANTIGA = '.claude/sworn/escopos/';
+const NOVO = { arquivo: ARQUIVO, pasta: PASTA_FRENTES };
+const ANTIGO = { arquivo: ARQUIVO_ANTIGO, pasta: PASTA_ANTIGA };
 const NOME_DE_FRENTE = /^[a-zA-Z0-9_-]+$/;
+
+/** `abs` e arquivo de dentro do projeto (o link vale pelo que aponta)? A pasta com esse nome, o link quebrado e o
+ *  link que leva para fora do projeto (a leitura da frente ja o recusa) nao sao. */
+function eArquivo(cwd, abs) {
+  try { return fs.statSync(abs).isFile() && !destinoForaDoProjeto(cwd, abs); } catch (e) { return false; }
+}
+
+/** Ha escopo no lugar `l`: o escopo.md, ou ao menos um .md na pasta de frentes; pasta vazia nao. Com `soArquivo`, a
+ *  pasta com nome de escopo, o link quebrado e o link para fora do projeto tambem nao contam. */
+function temEscopo(cwd, l, soArquivo) {
+  const raiz = path.join(cwd, l.arquivo);
+  if (soArquivo ? eArquivo(cwd, raiz) : fs.existsSync(raiz)) return true;
+  const pasta = path.join(cwd, l.pasta);
+  try {
+    return fs.readdirSync(pasta).some(function (n) { return n.toLowerCase().slice(-3) === '.md' && (!soArquivo || eArquivo(cwd, path.join(pasta, n))); });
+  } catch (e) { return false; }
+}
+
+/**
+ * Onde mora o escopo do projeto em `cwd`, { arquivo, pasta }: o lugar novo, e o antigo so quando ele tem escopo e o
+ * novo nao. Os dois valem juntos (escopo.md e frentes do mesmo lugar): com escopo nos dois, o antigo inteiro nao se le.
+ * No lugar novo so arquivo conta: a pasta com nome de escopo nao esconde o antigo. No antigo, o que nao se le segue
+ * contando, e quem le diz que nao leu (o painel do plano, a abertura).
+ */
+function lugar(cwd) {
+  if (typeof cwd !== 'string' || !cwd) return Object.assign({}, NOVO);
+  return Object.assign({}, !temEscopo(cwd, NOVO, true) && temEscopo(cwd, ANTIGO, false) ? ANTIGO : NOVO);
+}
+
+/** `rel` e o escopo.md da raiz (o de sempre, no lugar novo ou no antigo), e nao o arquivo de uma frente? */
+function ehDaRaiz(rel) { return rel === ARQUIVO || rel === ARQUIVO_ANTIGO; }
+
+/**
+ * #57: `rel` e do escopo (o escopo.md da raiz, a pasta de frentes ou algo dentro dela), no lugar novo ou no antigo,
+ * sem olhar a caixa? O portao destrutivo usa: o escopo nao autoriza apagar a si mesmo (fora de `.claude/` ele perdeu
+ * a guarda que essa pasta dava).
+ */
+function ehDoEscopo(rel) {
+  const baixo = String(rel).replace(/\\/g, '/').toLowerCase();
+  return [NOVO, ANTIGO].some(function (l) {
+    return baixo === l.arquivo || baixo === l.pasta.slice(0, -1) || baixo.indexOf(l.pasta) === 0;
+  });
+}
 
 // O nome de frente que de fato vale no disco: o que vem do estado (arquivo em disco)
 // e saneado na mesma classe do session_id (lib/estado.js:caminhoSessao).
@@ -80,13 +130,16 @@ function parse(texto) {
  * arquivo de UMA frente: prefixo da pasta e extensao comparados sem diferenciar
  * caixa (mesma razao da comparacao do escopo.md em portao-escopo.js), o nome no
  * meio nao pode ser vazio nem ter barra. Devolve `{ nome, valido }` com o nome
- * na caixa original, ou `null` fora da pasta de frentes.
+ * na caixa original, ou `null` fora da pasta de frentes. #57: com `cwd`, so a pasta em vigor no projeto e pasta de
+ * frentes (a sessao vinculada a um arquivo da outra nao o acharia na leitura); sem ele, as duas.
  */
-function frenteDoAlvo(alvoRelativo) {
+function frenteDoAlvo(alvoRelativo, cwd) {
   const alvo = String(alvoRelativo == null ? '' : alvoRelativo);
   const baixo = alvo.toLowerCase();
-  if (baixo.indexOf(PASTA_FRENTES) !== 0 || baixo.slice(-3) !== '.md') return null;
-  const nome = alvo.slice(PASTA_FRENTES.length, alvo.length - 3);
+  const pasta = (cwd ? [lugar(cwd).pasta] : [PASTA_FRENTES, PASTA_ANTIGA])
+    .filter(function (p) { return baixo.indexOf(p) === 0; })[0];
+  if (!pasta || baixo.slice(-3) !== '.md') return null;
+  const nome = alvo.slice(pasta.length, alvo.length - 3);
   if (!nome || nome.indexOf('/') !== -1) return null;
   return { nome: nome, valido: NOME_DE_FRENTE.test(nome) };
 }
@@ -112,14 +165,15 @@ function ehDeFora(cwd, abs) {
  * (lib/estado.js:caminhoSessao).
  */
 function arquivoEmVigor(cwd, frente) {
-  if (!frente) return ARQUIVO;
+  const l = lugar(cwd);
+  if (!frente) return l.arquivo;
   const seguro = nomeSeguro(frente);
   try {
-    const rel = PASTA_FRENTES + seguro + '.md';
+    const rel = l.pasta + seguro + '.md';
     // F2-16: a frente cujo destino REAL fica fora do projeto nao vale (como frente que sumiu do disco).
     if (fs.existsSync(path.join(cwd, rel)) && !ehDeFora(cwd, path.join(cwd, rel))) return rel;
   } catch (e) { /* cai no escopo.md */ }
-  return ARQUIVO;
+  return l.arquivo;
 }
 
 function carregar(cwd, frente) {
@@ -358,7 +412,7 @@ function resumoDoObjetivo(objetivo, detalhe) {
 function linhaDoVinculo(cwd, frente) {
   if (!frente) return null;
   const arquivo = arquivoEmVigor(cwd, frente);
-  if (arquivo === ARQUIVO) return null;
+  if (ehDaRaiz(arquivo)) return null;
   return 'sworn: esta sessao esta vinculada a frente ' + nomeSeguro(frente) + ' (' + arquivo +
     ') - objetivo: ' + objetivoDaFrente(path.join(cwd, arquivo), null, arquivo) +
     '. Se a tarefa mudou, reescreva ' + arquivo + ' antes de editar.';
@@ -366,12 +420,13 @@ function linhaDoVinculo(cwd, frente) {
 
 /** A linha do escopo.md herdado (com a data dele), ou null quando ele nao existe. */
 function linhaDaHeranca(cwd) {
+  const rel = lugar(cwd).arquivo;
   let st;
-  try { st = fs.statSync(path.join(cwd, ARQUIVO)); } catch (e) { st = null; }
+  try { st = fs.statSync(path.join(cwd, rel)); } catch (e) { st = null; }
   if (!st) return null;
   // F2-05: o escopo.md que existe e nao se le diz que nao se leu (como a frente); F2-16: o que resolve para
   // fora do projeto nao e lido, e a linha diz isso em vez de mostrar o objetivo de um arquivo de fora.
-  const abs = path.join(cwd, ARQUIVO);
+  const abs = path.join(cwd, rel);
   const objetivo = ehDeFora(cwd, abs)
     ? 'nao se leu o arquivo (o destino fica fora do projeto)'
     : objetivoDaFrente(abs, 'do escopo');
@@ -380,7 +435,7 @@ function linhaDaHeranca(cwd) {
   const quando = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' +
     p2(d.getHours()) + ':' + p2(d.getMinutes());
   return 'sworn: escopo herdado de ' + quando + ' - objetivo: ' + objetivo +
-    '. Se a tarefa mudou, reescreva ' + ARQUIVO + ' antes de editar.';
+    '. Se a tarefa mudou, reescreva ' + rel + ' antes de editar.';
 }
 
 /**
@@ -388,10 +443,10 @@ function linhaDaHeranca(cwd) {
  * sumia da lista. Link entra se o que ele aponta e arquivo; link quebrado e link para pasta
  * ficam fora, como a pasta chamada x.md.
  */
-function ehArquivo(cwd, e) {
+function ehArquivo(cwd, e, pastaDasFrentes) {
   if (e.isFile()) return true;
   if (!e.isSymbolicLink()) return false;
-  const caminho = path.join(cwd, PASTA_FRENTES, e.name);
+  const caminho = path.join(cwd, pastaDasFrentes, e.name);
   try {
     if (!fs.statSync(caminho).isFile()) return false;
     // 0.3.3, item 22: o link so vale se o destino REAL fica dentro do projeto; senao a linha do objetivo
@@ -412,22 +467,23 @@ function ehArquivo(cwd, e) {
  */
 function blocoDeFrentes(cwd, frente) {
   // F2-17: a pasta inteira que e link para fora do projeto: lista vazia, e uma linha diz por que.
+  const l = lugar(cwd);
   let pastaDeFora = false;
   try {
-    const pasta = path.join(cwd, PASTA_FRENTES);
+    const pasta = path.join(cwd, l.pasta);
     fs.statSync(pasta);
     pastaDeFora = destinoForaDoProjeto(cwd, pasta);
   } catch (e) { pastaDeFora = false; }
   if (pastaDeFora) {
-    return 'sworn: a pasta ' + PASTA_FRENTES + ' aponta para fora do projeto, entao nenhuma frente foi lida.';
+    return 'sworn: a pasta ' + l.pasta + ' aponta para fora do projeto, entao nenhuma frente foi lida.';
   }
   let nomes = [];
   try {
-    nomes = fs.readdirSync(path.join(cwd, PASTA_FRENTES), { withFileTypes: true })
-      .filter(function (e) { return e.name.toLowerCase().slice(-3) === '.md' && ehArquivo(cwd, e); })
+    nomes = fs.readdirSync(path.join(cwd, l.pasta), { withFileTypes: true })
+      .filter(function (e) { return e.name.toLowerCase().slice(-3) === '.md' && ehArquivo(cwd, e, l.pasta); })
       .map(function (e) { return e.name; });
   } catch (e) { nomes = []; }
-  if (frente && arquivoEmVigor(cwd, frente) !== ARQUIVO) {
+  if (frente && !ehDaRaiz(arquivoEmVigor(cwd, frente))) {
     // 0.3.2, item 14: sai da lista SO o arquivo vinculado - o de nome exato, se ha; senao o de
     // mesma grafia sem caixa (o existsSync de arquivoEmVigor so o achou porque o disco nao
     // diferencia caixa). Em disco que diferencia, Foo.md e foo.md sao duas frentes.
@@ -443,9 +499,9 @@ function blocoDeFrentes(cwd, frente) {
   const linhas = ['sworn: frentes de trabalho existentes:'];
   for (const n of nomes) {
     const nome = n.slice(0, n.length - 3);
-    linhas.push('  - ' + ascii(nome) + ': ' + objetivoDaFrente(path.join(cwd, PASTA_FRENTES, n), null, PASTA_FRENTES + ascii(n)));
+    linhas.push('  - ' + ascii(nome) + ': ' + objetivoDaFrente(path.join(cwd, l.pasta, n), null, l.pasta + ascii(n)));
   }
-  linhas.push('Editar o arquivo da frente vincula esta sessao a ela; sem vinculo vale ' + ARQUIVO + '.');
+  linhas.push('Editar o arquivo da frente vincula esta sessao a ela; sem vinculo vale ' + l.arquivo + '.');
   return linhas.join('\n');
 }
 
@@ -500,7 +556,7 @@ function motivoOutraSessao(alvo, arquivo, msAtras) {
 }
 
 module.exports = {
-  ARQUIVO, PASTA_FRENTES, parse, carregar, dentro, declaradoFora, ascii, asciiEmUmaLinha, conteudoDepois, ampliou,
+  ARQUIVO, PASTA_FRENTES, ARQUIVO_ANTIGO, PASTA_ANTIGA, lugar, ehDaRaiz, ehDoEscopo, parse, carregar, dentro, declaradoFora, ascii, asciiEmUmaLinha, conteudoDepois, ampliou,
   avisoHeranca, frenteDoAlvo, arquivoEmVigor, nomeSeguro,
   motivoSemEscopo, motivoFora, motivoDeclaradoFora, motivoIntocavel, motivoOutraFrente, motivoOutraSessao, motivoNomeDeFrente
 };

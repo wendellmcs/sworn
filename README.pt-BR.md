@@ -152,7 +152,7 @@ só avisa. O [guia](GUIA.md#o-projetojson-chave-por-chave) traz cada chave, uma 
 | Revisão antes do commit | Nega o `git commit` enquanto o código mudado não tem revisão cega aprovada; varre as linhas preparadas atrás de chave e token e diz o arquivo e a linha, nunca o valor; avisa do teste pulado, da supressão nova do analisador ou das asserções a menos; mostra o que um `git push` publicaria. | `portaoCommit`; `segredoNoCommit`; `avisoNoCommit` |
 | Revisão antes do "pronto" | A entrega de código `aaa` pede revisão aprovada ou o motivo dito; `revisaoTodoCodigo` estende a todo arquivo de código. | `portaoRevisao` |
 | Revisão do conjunto | Com 2 ou mais arquivos aprovados um a um, mais um inspetor lê juntos todos os trechos mudados, atrás do defeito que fica entre dois arquivos: o chamador que não acompanhou a assinatura nova, o campo gravado com um nome e lido com outro. | `revisaoConjunto` |
-| Consulta ao advisor | Com o advisor do Claude Code ligado, a entrega `aaa` que nunca o consultou volta uma vez, com o custo medido. | `portaoAdvisor` |
+| Consulta ao advisor | Com o advisor do Claude Code ligado, a entrega `aaa` que nunca o consultou volta uma vez, com o custo medido. No Codex e no OpenCode, o mesmo com a chave `advisor`, sem o custo. | `portaoAdvisor` |
 | Referência de topo | Com referência declarada para o tipo do arquivo, a entrega `aaa` é revisada contra o melhor do mesmo tipo. | `portaoReferencia` |
 | Manual antes | Nega editar arquivo `aaa` antes de o manual de execução ser carregado. | `portaoManual` |
 | Três opções | Nega a pergunta a você sem exatamente 3 opções, a recomendada primeiro. | `portaoDecisao` |
@@ -225,7 +225,8 @@ Também vêm instalados, trabalhando sozinhos: o **`playbook`**, o manual de exe
 no começo da tarefa (marchas, lentes, gatilhos, o que o "pronto" tem de provar); a **`design`**, o roteiro
 de qualquer tela, carregado na 1ª edição de tela; **`effort-low`** e **`effort-high`**, que o playbook chama
 pela marcha a cada turno da tarefa para ajustar o quanto a conversa principal pensa; o workflow
-**`/sworn:parallel`**, para 3 ou mais tarefas independentes de uma vez; e três agentes: **`inspector`** e
+**`/sworn:parallel`**, para 3 ou mais tarefas independentes de uma vez, que o sworn manda rodar sozinho quando a sua
+mensagem lista de 3 a 20 tarefas; e três agentes: **`inspector`** e
 **`refuter`** da revisão cega, **`reader`** para leitura leve em paralelo.
 
 ## Como instalar

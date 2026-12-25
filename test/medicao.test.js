@@ -1759,7 +1759,7 @@ test('brinquedo: nasce com escopo declarado para src/ e com caminho longo ligado
   const escopo = require('../scripts/lib/escopo.js');
   const alvo = path.join(pasta(), 'brinquedo');
   montarBrinquedo(alvo, PROMPTS.prompts.filter((p) => p.id === 'ferramentas-1')[0], 'caveman');
-  const e = escopo.parse(fs.readFileSync(path.join(alvo, '.claude', 'sworn', 'escopo.md'), 'utf8'));
+  const e = escopo.parse(fs.readFileSync(path.join(alvo, '.sworn', 'escopo.md'), 'utf8'));
   assert.ok(e.objetivo, 'escopo sem objetivo');
   assert.deepStrictEqual(e.dentro, ['src/**']);
   assert.strictEqual(git(alvo, ['config', '--local', 'core.longpaths']).trim(), 'true');
@@ -1968,30 +1968,79 @@ test('T4/F4-01: --prompt sem valor recusa dizendo isso; prompt que nao existe se
   assert.ok(/--prompt "nao-existe" nao esta em modelos\/qualidade-prompts\.json/.test(outro.stderr), outro.stderr);
 });
 
-test('T4/F4-02: arquivo de prompt que cai em .claude/sworn/ ou .git/ do brinquedo recusa antes de rodar o claude', () => {
+/** Roda `--gerar` so do prompt 1, numa copia do plugin em que o prompt 2 leva estes `arquivos`: a conferencia olha todos. */
+function gerarComArquivosNoPrompt2(arquivos) {
+  const a = ambienteFalso();
+  const copia = path.join(a.dir, 'plugin');
+  ['scripts', 'modelos'].forEach((d) => fs.cpSync(path.join(RAIZ, d), path.join(copia, d), { recursive: true }));
+  const arquivo = path.join(copia, 'modelos', 'qualidade-prompts.json');
+  const dados = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
+  dados.prompts[1].arquivos = arquivos;
+  fs.writeFileSync(arquivo, JSON.stringify(dados, null, 2), 'utf8');
+  fs.mkdirSync(a.onde, { recursive: true });
+  const r = comum.nodeSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x',
+    '--destino', path.join(a.dir, 'brinquedos'), '--prompt', dados.prompts[0].id],
+  { cwd: a.onde, encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_CLAUDE: a.fake, FAKE_LOG: a.log, CLAUDE_CONFIG_DIR: a.config }), timeout: 120000 });
+  return { r: r, a: a };
+}
+
+test('s379: dois arquivos do mesmo prompt em conflito (um e pasta do outro, ou os dois sao o mesmo) recusam antes de rodar o claude', () => {
   const caixa = process.platform === 'win32';
-  const ruins = ['.claude/sworn/projeto.json', '.claude/sworn/escopo.md', '.git/config', './.git/hooks/pre-commit', '.claude/sworn'];
-  if (caixa) ruins.push('.GIT/config', '.Claude/Sworn/regras.md', '.claude\\sworn\\regras.md', 'src\\..\\.git\\HEAD');
+  // sem isto o brinquedo do prompt 2 quebrava ao montar (EEXIST), depois de a medicao do prompt 1 ja estar paga
+  const pasta = [
+    [{ src: 'x', 'src/a.js': 'y' }, 'src', 'src/a.js'],
+    [{ 'src/a.js': 'y', src: 'x' }, 'src', 'src/a.js'],
+    [{ 'lib/util': 'x', 'ok.txt': 'z', './lib/util/fundo/b.js': 'y' }, 'lib/util', './lib/util/fundo/b.js']
+  ];
+  if (caixa) pasta.push([{ SRC: 'x', 'src\\a.js': 'y' }, 'SRC', 'src\\a.js']);
+  pasta.forEach(([arquivos, a1, a2]) => {
+    const { r, a } = gerarComArquivosNoPrompt2(arquivos);
+    const nome = JSON.stringify(arquivos);
+    assert.notStrictEqual(r.status, 0, nome + ': gerou');
+    assert.ok(/prompt 2/.test(r.stderr) && r.stderr.indexOf('o arquivo ' + JSON.stringify(a1) + ' e pasta de ' + JSON.stringify(a2)) !== -1, nome + ': ' + r.stderr);
+    assert.ok(r.stderr.indexOf('o arquivo ' + JSON.stringify(a2) + ' e pasta de') === -1, nome + ': acusou o lado errado: ' + r.stderr);
+    assert.ok(!/o mesmo arquivo/.test(r.stderr), nome + ': ' + r.stderr);
+    assert.ok(!fs.existsSync(a.log), nome + ': o claude rodou');
+  });
+  const mesmo = [[{ 'src/a.js': 'x', './src/a.js': 'y' }, 'src/a.js', './src/a.js'], [{ 'a.txt': 'x', 'b.txt': 'z', 'src/../a.txt': 'y' }, 'a.txt', 'src/../a.txt']];
+  if (caixa) mesmo.push([{ 'src/a.js': 'x', 'SRC/A.JS': 'y' }, 'src/a.js', 'SRC/A.JS']);
+  mesmo.forEach(([arquivos, a1, a2]) => {
+    const { r, a } = gerarComArquivosNoPrompt2(arquivos);
+    const nome = JSON.stringify(arquivos);
+    assert.notStrictEqual(r.status, 0, nome + ': gerou');
+    assert.ok(/prompt 2/.test(r.stderr) && r.stderr.indexOf('os arquivos ' + JSON.stringify(a1) + ' e ' + JSON.stringify(a2) + ' sao o mesmo arquivo') !== -1, nome + ': ' + r.stderr);
+    assert.strictEqual(r.stderr.split('sao o mesmo arquivo').length, 2, nome + ': disse duas vezes: ' + r.stderr);
+    assert.ok(!/e pasta de/.test(r.stderr), nome + ': ' + r.stderr);
+    assert.ok(!fs.existsSync(a.log), nome + ': o claude rodou');
+  });
+  // o nome que so comeca igual nao e pasta do outro; irmaos na mesma pasta, tambem nao
+  const bons = [{ src: 'x', 'src-b/a.js': 'y', 'srcs': 'z' }, { 'src/a': 'x', 'src/ab': 'y', 'src/a.js': 'z' }, { 'a/b/c.txt': 'x', 'a/b/d.txt': 'y', 'a/e.txt': 'z' }];
+  if (!caixa) bons.push({ 'src/a.js': 'x', 'SRC/A.JS': 'y', SRC2: 'z' });
+  bons.forEach((arquivos) => {
+    const { r } = gerarComArquivosNoPrompt2(arquivos);
+    assert.strictEqual(r.status, 0, JSON.stringify(arquivos) + ': ' + r.stdout + r.stderr);
+  });
+});
+
+test('T4/F4-02: arquivo de prompt que cai em .claude/sworn/, .sworn/ ou .git/ do brinquedo recusa antes de rodar o claude', () => {
+  const caixa = process.platform === 'win32';
+  const ruins = ['.claude/sworn/projeto.json', '.claude/sworn/escopo.md', '.sworn/escopo.md', '.git/config', './.git/hooks/pre-commit', '.claude/sworn',
+    // revisao cega: a propria pasta .claude tambem; a medicao ja a criou, e o arquivo cairia por cima dela
+    '.claude', '.sworn', '.git'];
+  // revisao cega (ronda 2): o caminho que E a pasta ouve isso, e nao que "cai em .claude/sworn/"
+  const pastas = ['.claude', '.claude/sworn', '.sworn', '.git'];
+  if (caixa) pastas.push('.Claude');
+  if (caixa) ruins.push('.Claude', '.GIT/config', '.Sworn/Escopos/f.md', '.Claude/Sworn/regras.md', '.claude\\sworn\\regras.md', 'src\\..\\.git\\HEAD');
   else ruins.push('src/../.git/HEAD');
-  const bons = ['.claude/outra.md', 'src/.git-nao.txt', '.gitignore', '.claude/sworn-nao/x.md'];
-  const rodar = (rel) => {
-    const a = ambienteFalso();
-    const copia = path.join(a.dir, 'plugin');
-    ['scripts', 'modelos'].forEach((d) => fs.cpSync(path.join(RAIZ, d), path.join(copia, d), { recursive: true }));
-    const arquivo = path.join(copia, 'modelos', 'qualidade-prompts.json');
-    const dados = JSON.parse(fs.readFileSync(arquivo, 'utf8'));
-    dados.prompts[1].arquivos = { [rel]: 'conteudo' };
-    fs.writeFileSync(arquivo, JSON.stringify(dados, null, 2), 'utf8');
-    fs.mkdirSync(a.onde, { recursive: true });
-    const r = comum.nodeSync(process.execPath, [path.join(copia, 'scripts', 'medir-qualidade.js'), '--gerar', '--modelo', 'modelo-x',
-      '--destino', path.join(a.dir, 'brinquedos'), '--prompt', dados.prompts[0].id],
-    { cwd: a.onde, encoding: 'utf8', env: Object.assign({}, process.env, { SWORN_CLAUDE: a.fake, FAKE_LOG: a.log, CLAUDE_CONFIG_DIR: a.config }), timeout: 120000 });
-    return { r: r, a: a };
-  };
+  const bons = ['.claude/outra.md', 'src/.git-nao.txt', '.gitignore', '.claude/sworn-nao/x.md', '.sworn-nao/x.md'];
+  const rodar = (rel) => gerarComArquivosNoPrompt2({ [rel]: 'conteudo' });
   ruins.forEach((rel) => {
     const { r, a } = rodar(rel);
     assert.notStrictEqual(r.status, 0, rel + ': gerou');
-    assert.ok(/prompt 2/.test(r.stderr) && /cai em \.claude\/sworn\/ \(ou \.git\/\) do brinquedo, que a medicao grava/.test(r.stderr), rel + ': ' + r.stderr);
+    const motivo = pastas.indexOf(rel) !== -1 ? /e uma pasta que a medicao cria no brinquedo \(\.claude, \.claude\/sworn, \.sworn ou \.git\)/
+      : /cai em \.claude\/sworn\/, \.sworn\/ ou \.git\/ do brinquedo, que a medicao grava/;
+    assert.ok(/prompt 2/.test(r.stderr) && motivo.test(r.stderr), rel + ': ' + r.stderr);
+    assert.strictEqual(/e uma pasta que a medicao cria/.test(r.stderr), pastas.indexOf(rel) !== -1, rel + ': ' + r.stderr);
     assert.ok(!fs.existsSync(a.log), rel + ': o claude rodou');
   });
   bons.forEach((rel) => {

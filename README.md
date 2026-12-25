@@ -152,7 +152,7 @@ only warns. The [guide](GUIA.md#o-projetojson-chave-por-chave) (in Portuguese) l
 | Review before commit | Denies `git commit` while changed code has no approved blind review; scans the staged lines for keys and tokens and names the file and line, never the value; warns about skipped tests, new linter suppressions or fewer assertions; shows what a `git push` would publish. | `portaoCommit`; `segredoNoCommit`; `avisoNoCommit` |
 | Review before "done" | A delivery of `aaa` code needs an approved review or a stated reason; `revisaoTodoCodigo` extends it to every code file. | `portaoRevisao` |
 | Review of the whole change | With 2 or more files approved one by one, one more inspector reads all the changed parts together, looking for the defect that sits between two files: a caller that missed a new signature, a field written under one name and read under another. | `revisaoConjunto` |
-| Advisor consult | With Claude Code's advisor on, an `aaa` delivery that never consulted it goes back once, with the measured cost. | `portaoAdvisor` |
+| Advisor consult | With Claude Code's advisor on, an `aaa` delivery that never consulted it goes back once, with the measured cost. On Codex and OpenCode, the same with the `advisor` key set, without the cost. | `portaoAdvisor` |
 | Top reference | With a reference declared for the file type, an `aaa` delivery is reviewed against the best of its kind. | `portaoReferencia` |
 | Manual first | Denies editing an `aaa` file before the execution manual was loaded. | `portaoManual` |
 | Three options | Denies a question to you without exactly 3 options, the recommended one first. | `portaoDecisao` |
@@ -226,7 +226,7 @@ Also installed, working on their own: **`playbook`**, the execution manual the a
 a task (gears, lenses, triggers, what "done" must prove); **`design`**, the checklist for any screen,
 loaded at the first screen edit; **`effort-low`** and **`effort-high`**, which the playbook calls each turn of the task, by gear, to set
 how hard the main conversation thinks; the **`/sworn:parallel`** workflow, for 3 or more independent tasks at
-once; and three agents: **`inspector`** and **`refuter`** for the blind review, **`reader`** for light
+once, which sworn orders by itself when your message lists 3 to 20 tasks; and three agents: **`inspector`** and **`refuter`** for the blind review, **`reader`** for light
 parallel reading.
 
 ## Install

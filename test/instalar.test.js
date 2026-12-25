@@ -651,7 +651,7 @@ test('instalar.js: harness desconhecido, ou que saiu do sworn (D1025), sai com 2
 });
 
 /** O plugin do OpenCode com a ponte de mentira: grava cada chamada e responde o que `responder` devolver. */
-async function plugin(responder, lerGanchos) {
+async function plugin(responder, lerGanchos, opcoes = {}) {
   const mod = await import(pathToFileURL(path.join(RAIZ, 'opencode', 'sworn.mjs')).href);
   const chamadas = [];
   const prompts = [];
@@ -670,8 +670,14 @@ async function plugin(responder, lerGanchos) {
       if (a.path.id === 'ses_sem_servidor') throw new Error('servidor fora');
       if (a.path.id === 'ses_prompt_erro') return { error: { name: 'BadRequestError' } };
       prompts.push(a);
+    },
+    // #55: o reenvio que nao espera o turno acabar (o da 1.19.5); a marca separa-o do `prompt` no que o teste le.
+    promptAsync: async (a) => {
+      if (a.path.id === 'ses_sem_servidor') throw new Error('servidor fora');
+      prompts.push(Object.assign({ assincrono: true }, a));
     }
   } };
+  if (opcoes.semAssincrono) delete client.session.promptAsync;
   const ganchos = await mod.criar(rodar, lerGanchos)({ client, directory: 'C:\\dev\\proj' });
   return { ganchos, chamadas, prompts };
 }
@@ -803,6 +809,94 @@ test('opencode: o reenvio que falhou, e a sessao apagada, nao deixam marca', asy
   await o.ganchos.event({ event: { type: 'session.deleted', properties: { info: { id: 'ses_topo' } } } });
   await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('falta a prova'));
   assert.strictEqual(abriuTurno(o).length, 2);
+});
+
+// #55 (D1030): no `opencode run` sozinho o processo acaba antes de o reenvio do session.idle chegar. O fim do passo
+// (a parte step-finish) com reason "stop" vem antes: o fecho roda ali, sincrono, e o motivo volta no mesmo passo.
+const FIM_DO_PASSO = (id, reason = 'stop', type = 'step-finish') => ({ event: { type: 'message.part.updated',
+  properties: { part: { type, reason, sessionID: id } } } });
+const OCIOSA = (id) => ({ event: { type: 'session.idle', properties: { sessionID: id } } });
+const fechos = (o) => o.chamadas.filter((c) => c.script === 'portao-fecho');
+
+test('opencode (#55): o fim do passo com reason stop roda o fecho e reenvia no mesmo passo; o session.idle do turno nao repete', async () => {
+  const o = await plugin(FECHO_BARRA);
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  const andando = o.ganchos.event(FIM_DO_PASSO('ses_topo'));
+  assert.deepStrictEqual(o.prompts, [{ assincrono: true, path: { id: 'ses_topo' }, body: partes('falta a prova') }],
+    'o reenvio sai antes de qualquer espera: depois dela o processo do `opencode run` ja acabou');
+  await andando;
+  assert.deepStrictEqual(fechos(o).map((c) => [c.bruta.hook_event_name, c.bruta.properties]),
+    [['session.idle', { sessionID: 'ses_topo' }]], 'o fecho recebe o fim de turno de sempre');
+  await o.ganchos.event(OCIOSA('ses_topo'));
+  assert.deepStrictEqual([fechos(o).length, o.prompts.length], [1, 1], 'o session.idle do mesmo turno nao confere de novo');
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 1, 'o reenvio e reconhecido, como o do session.idle');
+  await o.ganchos.event(OCIOSA('ses_topo'));
+  assert.strictEqual(fechos(o).length, 2, 'o turno que acaba sem o fim do passo (abortado) segue conferido no session.idle');
+});
+
+// Revisao cega (D1030): a marca do passo conferido vale ate a mensagem seguinte da sessao. A continuacao que o reenvio
+// abre e que acaba sem outro "stop" (cortada no tamanho, com erro) nao pode fechar calada no session.idle.
+test('opencode (#55): a continuacao do reenvio que acaba sem outro stop segue conferida no session.idle', async () => {
+  const o = await plugin(FECHO_BARRA);
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  await o.ganchos.event(FIM_DO_PASSO('ses_topo'));
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 1, 'o reenvio continua o turno');
+  await o.ganchos.event(FIM_DO_PASSO('ses_topo', 'length'));
+  await o.ganchos.event(OCIOSA('ses_topo'));
+  assert.strictEqual(fechos(o).length, 2, 'a marca do passo barrado nao vale para a continuacao');
+  // a mensagem nova do dono tambem encerra a marca do passo anterior
+  const novo = await plugin((s) => (s === 'abrir-turno' ? JSON.stringify({ contexto: 'TURNO' }) : ''));
+  await novo.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  await novo.ganchos.event(FIM_DO_PASSO('ses_topo'));
+  await novo.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('outro pedido'));
+  await novo.ganchos.event(OCIOSA('ses_topo'));
+  assert.strictEqual(fechos(novo).length, 2, 'o turno novo que acaba sem o fim do passo segue conferido');
+});
+
+test('opencode (#55): o fim do passo nao roda o fecho com outro motivo, outra parte, sessao filha ou sessao que este processo nao viu', async () => {
+  const o = await plugin(FECHO_BARRA);
+  await o.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  await o.ganchos['chat.message']({ sessionID: 'ses_filha' }, partes('faca isto'));
+  await o.ganchos.event(FIM_DO_PASSO('ses_topo', 'tool-calls'));
+  await o.ganchos.event(FIM_DO_PASSO('ses_topo', 'stop', 'text'));
+  await o.ganchos.event(FIM_DO_PASSO('ses_filha'));
+  await o.ganchos.event(FIM_DO_PASSO('ses_nunca_vista'));
+  await o.ganchos.event({ event: { type: 'message.part.updated', properties: {} } });
+  assert.deepStrictEqual([fechos(o).length, o.prompts.length], [0, 0]);
+  await o.ganchos.event(OCIOSA('ses_filha'));
+  assert.strictEqual(fechos(o).length, 0, 'a filha segue sem fecho');
+  await o.ganchos.event(OCIOSA('ses_nunca_vista'));
+  assert.deepStrictEqual([fechos(o).length, o.prompts.map((p) => p.assincrono)], [1, [undefined]],
+    'a sessao que o processo nao viu abrir fica com o session.idle');
+});
+
+test('opencode (#55): sem o promptAsync no client o fecho fica no session.idle; o fecho que passa nao reenvia nem repete', async () => {
+  const velho = await plugin(FECHO_BARRA, undefined, { semAssincrono: true });
+  await velho.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  await velho.ganchos.event(FIM_DO_PASSO('ses_topo'));
+  assert.strictEqual(fechos(velho).length, 0);
+  await velho.ganchos.event(OCIOSA('ses_topo'));
+  assert.deepStrictEqual([fechos(velho).length, velho.prompts.length], [1, 1]);
+
+  const passa = await plugin((s) => (s === 'abrir-turno' ? JSON.stringify({ contexto: 'TURNO' }) : ''));
+  await passa.ganchos['chat.message']({ sessionID: 'ses_topo' }, partes('pedido'));
+  await passa.ganchos.event(FIM_DO_PASSO('ses_topo'));
+  await passa.ganchos.event(OCIOSA('ses_topo'));
+  assert.deepStrictEqual([fechos(passa).length, passa.prompts.length], [1, 0]);
+});
+
+test('opencode (#55): o reenvio do fim do passo que falha diz o motivo e nao deixa marca', async () => {
+  const o = await plugin(FECHO_BARRA);
+  await stderrDe(() => o.ganchos['chat.message']({ sessionID: 'ses_sem_servidor' }, partes('pedido')));
+  const dito = await stderrDe(() => o.ganchos.event(FIM_DO_PASSO('ses_sem_servidor')));
+  assert.match(dito, /o reenvio do motivo do fecho falhou \(servidor fora\).*Mande-o na conversa: falta a prova/);
+  await o.ganchos['chat.message']({ sessionID: 'ses_sem_servidor' }, partes('falta a prova'));
+  assert.strictEqual(abriuTurno(o).length, 2, 'colado pelo dono, o motivo abre turno');
+  await o.ganchos.event({ event: { type: 'session.deleted', properties: { info: { id: 'ses_sem_servidor' } } } });
+  await stderrDe(() => o.ganchos.event(OCIOSA('ses_sem_servidor')));
+  assert.strictEqual(fechos(o).length, 2, 'a sessao apagada perde a marca de turno conferido');
 });
 
 test('opencode: o chat.message da sessao filha leva a marca subagente; a de topo, nao; a consulta que falha segue sem ela', async () => {
@@ -1363,4 +1457,19 @@ test('opencode 2: contexto sem onde entrar (system ou resultado que nao e objeto
   await o.ganchos['session.context'](mais);
   assert.ok(!mais.system.some((t) => /^GUARDADO/.test(t.text)), JSON.stringify(mais.system));
   o.parar();
+});
+
+// #61 (D1030): a pasta skills/ que existe e nao se le virava lista vazia, calada: o harness ficava sem as skills e o
+// instalador dizia que estava tudo gravado. A pasta que nao existe segue sem aviso (plugin sem skills).
+test('#61 instalar: a pasta skills/ que nao se le fica dita nos passos; a que nao existe, nao', () => {
+  for (const h of harnessLib.HARNESSES) {
+    const torta = Object.assign(pastas(), { raiz: path.join(TMP, 'sworn-skills-tortas-' + h) });
+    fs.mkdirSync(torta.raiz, { recursive: true });
+    fs.writeFileSync(path.join(torta.raiz, 'skills'), 'nao e pasta\n');
+    const r = instalar.instalar(h, torta);
+    assert.ok(r.passos.some((s) => s.includes('skills/') && s.includes('não pôde ser lida')), h + ': ' + r.passos.join('\n'));
+    const sem = Object.assign(pastas(), { raiz: path.join(TMP, 'sworn-sem-skills-' + h) });
+    fs.mkdirSync(sem.raiz, { recursive: true });
+    assert.ok(!instalar.instalar(h, sem).passos.some((s) => s.includes('não pôde ser lida')), h);
+  }
 });

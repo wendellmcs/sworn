@@ -7,8 +7,9 @@
 //   novo, como `compact`, e a poe no resumo;
 // - contexto do pos-ferramenta: no fim da saida da ferramenta;
 // - segurar (prompt): throw no chat.message (a provar na Etapa 5);
-// - bloquear (Stop): o OpenCode nao tem fim de turno que segure; no session.idle da sessao de topo o motivo volta
-//   como prompt novo (com o servidor vivo; no `opencode run` sozinho o reenvio nao chega);
+// - bloquear (Stop): o OpenCode nao tem fim de turno que segure; o motivo volta como prompt novo, na sessao de topo.
+//   #55 (D1030): no fim do passo com reason "stop" (a parte step-finish), com o fecho rodando sincrono e o reenvio no
+//   mesmo passo, o `opencode run` sozinho segura o turno (sonda na 1.19.5: 9 de 9); o session.idle e a reserva;
 // - esforco do inspetor (D1023): um nivel acima do da sessao, no chat.params (1.x) e no `context` (2.x);
 // - aviso (systemMessage): sem canal ao usuario aqui (vai a matriz).
 // Falha da ponte ou do client do OpenCode libera (R6) e fica dita no stderr, como no ponte.js. O .opencode/plugins/sworn.js do projeto,
@@ -104,6 +105,20 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
     // D1022 (#52): o motivo do fecho reenviado volta pelo chat.message; aqui ele se reconhece, por sessao.
     const reenviado = new Map();
     const filhas = new Map(); // sessao -> e filha (subagente)?
+    // Sessoes cujo ultimo passo o fim do passo ja conferiu: o session.idle dele nao repete. A mensagem seguinte da
+    // sessao (o reenvio do fecho ou o pedido novo) encerra a marca: o que vem depois dela ainda nao foi conferido.
+    const conferido = new Set();
+    const reenviar = async (id, texto, enviar) => {
+      reenviado.set(id, texto);
+      try {
+        const r = await enviar.call(client.session, { path: { id }, body: { parts: [{ type: 'text', text: texto }] } });
+        if (r && r.error) throw r.error; // o erro HTTP, como no `consultar`
+      } catch (e) {
+        reenviado.delete(id);
+        dizer('o reenvio do motivo do fecho', e, 'o portao de fecho barrou, mas o motivo nao chegou ao modelo. ' +
+          'Mande-o na conversa: ' + texto);
+      }
+    };
     const consultar = async (id) => {
       const s = await client.session.get({ path: { id } });
       // O SDK devolve o erro HTTP em `error`, sem lancar.
@@ -148,6 +163,7 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
       },
       'chat.message': async (input, output) => {
         const id = input && input.sessionID;
+        conferido.delete(id);
         // O reenvio continua o turno que o fecho segurou: abrir outro apagaria a marca de que ele ja barrou.
         const partes = (output && Array.isArray(output.parts) && output.parts) || [];
         if (reenviado.has(id) && partes.some((p) => p && p.text === reenviado.get(id))) { reenviado.delete(id); return; }
@@ -180,26 +196,29 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
           turno.delete(apagada);
           reenviado.delete(apagada);
           filhas.delete(apagada);
+          conferido.delete(apagada);
+          return;
+        }
+        // #55: so a sessao que este processo viu abrir como de topo (o chat.message ja a consultou), e nenhuma espera
+        // antes do reenvio: depois de uma, o `opencode run` ja saiu do laco e o motivo nao chega.
+        const parte = event && event.type === 'message.part.updated' && event.properties && event.properties.part;
+        if (parte && parte.type === 'step-finish' && parte.reason === 'stop' && filhas.get(parte.sessionID) === false &&
+            typeof client.session.promptAsync === 'function') {
+          conferido.add(parte.sessionID);
+          const d = decidir('session.idle', { properties: { sessionID: parte.sessionID } });
+          if (d.bloquear !== undefined) await reenviar(parte.sessionID, d.bloquear, client.session.promptAsync);
           return;
         }
         if (!event || event.type !== 'session.idle') return;
         const id = event.properties && event.properties.sessionID;
+        if (conferido.delete(id)) return;
         let s;
         try {
           s = await consultar(id);
         } catch (e) { dizer('a consulta da sessao (session.get)', e, TURNO_SEM_FECHO); return; }
         if (s.parentID) return;
         const d = decidir('session.idle', { properties: event.properties });
-        if (d.bloquear === undefined) return;
-        reenviado.set(id, d.bloquear);
-        try {
-          const r = await client.session.prompt({ path: { id }, body: { parts: [{ type: 'text', text: d.bloquear }] } });
-          if (r && r.error) throw r.error; // o erro HTTP, como no `consultar`
-        } catch (e) {
-          reenviado.delete(id);
-          dizer('o reenvio do motivo do fecho', e, 'o portao de fecho barrou, mas o motivo nao chegou ao modelo. ' +
-            'Mande-o na conversa: ' + d.bloquear);
-        }
+        if (d.bloquear !== undefined) await reenviar(id, d.bloquear, client.session.prompt);
       }
     };
   };

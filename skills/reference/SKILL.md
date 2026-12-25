@@ -143,7 +143,7 @@ Não li: <o que ficou de fora da leitura>.
   what was left out.
 
 With `projeto.json` on disk, the scope gate (lock 4) may deny the Write of the sheet: before
-writing it, put `.claude/sworn/referencias/**` under "Dentro" in `.claude/sworn/escopo.md` (or in the
+writing it, put `.claude/sworn/referencias/**` under "Dentro" in `.sworn/escopo.md` (or in the
 front's file), with the reason. If the scope edit is also denied, or the owner does not authorize it,
 stop and show the sheet in the chat: nothing is written, do not write through another path that works around the gate, and
 Step 4 does not happen.

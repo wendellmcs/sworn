@@ -29,12 +29,12 @@ it by hand.
 **Before any `Write` in `.claude/sworn/` (the `projeto.json` of Step 7, the `design.json` of
 5b if you are going to write it, the `regras.md` of Step 6 if it no longer exists), declare the scope.** Three
 terms, in plain words: the **scope gate** ("trava 4" in the gate's message) is the protection that only lets a file be written
-if the declared scope of the task covers it; the **scope** is the file `.claude/sworn/escopo.md`,
+if the declared scope of the task covers it; the **scope** is the file `.sworn/escopo.md`,
 the list of what this task may edit; and the **gear** is the level of rigor that `projeto.json` gives to
 each path (`padrao` requires a declared scope, `rapida` does not; Step 5 details it). In a re-init the
 `projeto.json` is already on disk, so the gate is up — and in `padrao` gear, with no scope, it
 **denies** those `Write`s (the same trap Step 7e describes for the catalog).
-**Tell the owner, in plain words, that you are going to create or extend `.claude/sworn/escopo.md` only so you can
+**Tell the owner, in plain words, that you are going to create or extend `.sworn/escopo.md` only so you can
 write the configuration, which lines you are adding, and that you will take back whatever you add to a scope that
 already belonged to another task.**
 
@@ -43,13 +43,13 @@ First put `.claude/sworn/projeto.json` and `.claude/sworn/regras.md` in the "Den
 Step 5 recommends (`rapida`: `**/*.md`, `docs/**`) does **not** cover `.json`, and the map
 may not even exist. The gate always lets `escopo.md` and the front file (below) through, without requiring a
 scope: you can edit them before any other `Write`. If
-`.claude/sworn/escopo.md` already exists (it belongs to another task in use), **add** those lines to its
+`.sworn/escopo.md` already exists (it belongs to another task in use), **add** those lines to its
 "Dentro" section with `Edit`, without deleting the rest; **a line that is already there is not added, and it is
 not yours to remove**. Only create the file if it does not exist — and, if init
 created it, it is just scaffolding so the configuration can be written: **Step 8 removes it** (a leftover
 scope file starts restricting the `padrao` gear after init). If it exists but
 has no "Dentro" section, create the section. If the session is bound to a front (the own scope of a
-parallel line of work, in `.claude/sworn/escopos/<frente>.md`; see "With more than one front" in Step 8 of
+parallel line of work, in `.sworn/escopos/<frente>.md`; see "With more than one front" in Step 8 of
 `SKILL.md`), that is the file you add to.
 
 **In Step 8, before closing, remove again the lines you added** (with `Edit`, only the ones you added; the file

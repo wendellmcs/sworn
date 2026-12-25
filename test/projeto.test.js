@@ -611,7 +611,7 @@ test('D442/5: re-init aceita as chaves de liga/desliga em vez de ignorar', () =>
 // nada muda. Por tipo (tela, codigo, texto), cada um uma lista de caminho ou URL - por isso fora de conferirCaminhos.
 test('D503: referencias e opcional e aceita listas de caminho ou URL por tipo', () => {
   assert.deepStrictEqual(projeto.CHAVES_OPCIONAIS, ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao',
-    'provaDeCoerencia', 'perfil', 'dispensas', 'automatico', 'inferido']);
+    'provaDeCoerencia', 'perfil', 'dispensas', 'automatico', 'inferido', 'advisor']);
   assert.deepStrictEqual(projeto.TIPOS_REFERENCIA, ['tela', 'codigo', 'texto']);
   assert.strictEqual(projeto.CHAVES.indexOf('referencias'), -1, 'opcional nao entra nas obrigatorias');
   const com = copia({ referencias: { tela: ['docs/ref.png', 'https://exemplo.com/painel'], codigo: [], texto: ['README.md'] } });
@@ -996,4 +996,12 @@ test('D1024: inferido e lista de texto, e a chave respondida no re-init sai dela
   const todas = projeto.atualizar(antigo, { quemDecide: 'y', marchas: { aaa: ['a/**'] } }, '2026-12-24');
   assert.ok(!('inferido' in todas.config));
   assert.ok(todas.mudou.indexOf('inferido') !== -1);
+});
+
+// D1028 (achado da revisao cega): a lista passava por objeto, e o limiar lido por chave ficava calado no padrao.
+test('projeto: limiares que nao e objeto reprova, lista inclusive', () => {
+  for (const ruim of [[], [1], null, 'x', 5]) {
+    assert.ok(projeto.validar(copia({ limiares: ruim })).erros.indexOf('limiares tem de ser objeto') !== -1, JSON.stringify(ruim));
+  }
+  assert.strictEqual(projeto.validar(copia({ limiares: {} })).ok, true);
 });

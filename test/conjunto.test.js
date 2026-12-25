@@ -381,3 +381,37 @@ test('D1022 pelo fecho: "sem essa revisao" libera; a da entrega vale para o turn
   turnoNovo(q, false);
   assert.ok(cobraConjunto(fecho(tmp, 'cu4', q.dir, ENTREGA)), 'a entrega de verdade cobra');
 });
+
+// #66 (D1030): depois do commit, o fecho cobrava o conjunto dos arquivos ja commitados, e o conjunto.js, que compara
+// contra o HEAD, respondia "pular": a cobranca nao tinha como ser cumprida. As duas pecas juntas: o comando que o
+// fecho imprime, rodado como ele manda, tem de calar o fecho seguinte.
+test('#66 pelo fecho: o comando que o fecho imprime, depois do commit, pula e cala a cobranca seguinte', () => {
+  const tmp = comum.pasta('conjunto-fecho66');
+  const p = preparado(tmp, 'cf66', {});
+  comum.repo(p.dir, {});
+  comum.git(p.dir, ['add', '-A']);
+  comum.git(p.dir, ['commit', '-q', '-m', 'tudo commitado']);
+  const r = fecho(tmp, 'cf66', p.dir, ENTREGA);
+  assert.ok(r.json && r.json.decision === 'block', 'o fecho cobra o conjunto: ' + r.stdout);
+  const linha = r.json.reason.split('\n').filter(function (l) { return /--preparar/.test(l); })[0];
+  const args = linha.slice(linha.indexOf('--preparar')).trim().split(' ');
+  assert.deepStrictEqual(args, ['--preparar', 'src/a.js', 'src/b.js']);
+  // o comando do fecho, com a sessao que o harness poe no ambiente
+  const pulou = conjunto(p.dir, tmp, args, 'cf66');
+  assert.strictEqual(pulou.status, 0, pulou.stderr);
+  assert.strictEqual(pulou.json.pular, true, pulou.stdout);
+  assert.strictEqual(pulou.json.aviso, undefined, 'a sessao foi marcada: ' + pulou.stdout);
+  // sessao nova do fecho para o teto de repeticao nao liberar no lugar do conjunto
+  const s = lerEstado(tmp, 'cf66');
+  for (const abs of p.abs) assert.strictEqual(s.conjuntoAprovado[abs], commit.hashDoArquivo(abs), abs);
+  comSessao(p, function (x) { x.conjuntoCobrado = {}; x.editouCodigo = true; });
+  calado(fecho(tmp, 'cf66', p.dir, ENTREGA), 'depois do pular');
+  // sem a sessao, o conjunto avisa que o fecho segue cobrando
+  const q = preparado(tmp, 'cf66b', {});
+  comum.repo(q.dir, {});
+  comum.git(q.dir, ['add', '-A']);
+  comum.git(q.dir, ['commit', '-q', '-m', 'tudo commitado']);
+  const semSessao = conjunto(q.dir, tmp, ['--preparar', 'src/a.js', 'src/b.js']);
+  assert.strictEqual(semSessao.json.pular, true, semSessao.stdout);
+  assert.match(String(semSessao.json.aviso), /--sessao/);
+});

@@ -294,10 +294,26 @@ function deduzirPeloEscopo(itens, objetivo) {
   return nova;
 }
 
+// #62 (D1030): caminho de rede (\\servidor\pasta, //servidor/pasta, \\?\UNC\...) escrito num arquivo do projeto. O
+// plano-ativo.json pode vir num clone, e no Windows so o stat ja manda a credencial ao servidor. A conta e sobre
+// o valor escrito: o projeto que mora numa pasta de rede segue abrindo o plano pelo caminho relativo, e tambem pelo
+// inteiro quando o plano fica dentro dele (`cwd`): ai a sessao ja fala com aquele servidor. O prefixo longo do disco
+// desta maquina (\\?\C:\...) nao e rede.
+const REDE = /^[\\/]{2}/;
+const LONGO_LOCAL = /^[\\/]{2}\?[\\/][A-Za-z]:[\\/]/;
+function caminhoDeRede(arquivo, cwd) {
+  if (typeof arquivo !== 'string') return false;
+  const a = arquivo.trim();
+  if (!REDE.test(a) || LONGO_LOCAL.test(a)) return false;
+  return !(typeof cwd === 'string' && dentroDoProjeto(cwd, a)); // so o projeto que mora na rede tem a rede dentro dele
+}
+
 function lerAtivo(cwd) {
   try {
     // D442/10: JSON gravado no Windows costuma vir com BOM (D124); sem semBom o plano valido sumia calado.
     const o = JSON.parse(semBom(fs.readFileSync(path.join(cwd, ATIVO), 'utf8')));
+    // O valor que nao e texto (a lista com o caminho dentro) vira texto em quem le: a conta e sobre esse texto.
+    if (o && typeof o === 'object' && o.arquivo != null && caminhoDeRede(String(o.arquivo), cwd)) return null;
     return o && typeof o === 'object' ? o : null;
   } catch (e) { return null; }
 }
@@ -308,6 +324,10 @@ function abrir(cwd, arquivoDoPlano, sessionId) {
     sessionId: String(sessionId || 'sem-sessao'),
     tarefa: null
   };
+  if (caminhoDeRede(String(arquivoDoPlano), cwd)) {
+    throw new Error('Não abri ' + String(arquivoDoPlano).trim() + ': caminho de rede não vira plano ativo. Copie o ' +
+      'plano para dentro do projeto, ou use a letra da unidade mapeada, e rode de novo; o plano não foi aberto.');
+  }
   // A7-03: o plano que nao existe (ou e pasta) nao vira plano ativo; antes o painel abria um plano que nao se le.
   const doPlanoAbs = caminhoDoPlano(cwd, arquivoDoPlano);
   let st = null;
@@ -426,14 +446,15 @@ function objetivoDoArquivo(abs) {
  * entra com `ilegivel` (antes sumia da lista calada).
  */
 function frentesComPlano(cwd) {
-  const pasta = path.join(cwd, escopoLib.PASTA_FRENTES);
+  const rel = escopoLib.lugar(cwd).pasta; // #57: a pasta em vigor (a nova, ou a antiga do projeto que ainda nao mudou)
+  const pasta = path.join(cwd, rel);
   let nomes = [];
   try {
     nomes = fs.readdirSync(pasta).filter(function (n) { return n.toLowerCase().slice(-3) === '.md'; }).sort();
   } catch (e) { nomes = []; }
   return nomes.map(function (n) {
     const objetivo = objetivoDoArquivo(path.join(pasta, n));
-    if (objetivo === null) return { frente: n.slice(0, -3), arquivo: null, ilegivel: escopoLib.PASTA_FRENTES + n };
+    if (objetivo === null) return { frente: n.slice(0, -3), arquivo: null, ilegivel: rel + n };
     return { frente: n.slice(0, -3), arquivo: planoNoDisco(cwd, objetivo), objetivo: objetivo };
   }).filter(function (f) { return f.arquivo || f.ilegivel; });
 }
@@ -447,19 +468,20 @@ function frentesComPlano(cwd) {
 function acharPlanoDaFrente(cwd, frenteVinculada) {
   if (frenteVinculada) {
     const rel = escopoLib.arquivoEmVigor(cwd, frenteVinculada);
-    if (rel !== escopoLib.ARQUIVO) {
+    if (!escopoLib.ehDaRaiz(rel)) {
       const objetivo = objetivoDoArquivo(path.join(cwd, rel));
       if (objetivo === null) return { frente: escopoLib.nomeSeguro(frenteVinculada), arquivo: null, ilegivel: rel };
       return { frente: escopoLib.nomeSeguro(frenteVinculada), arquivo: planoNoDisco(cwd, objetivo), objetivo: objetivo };
     }
   }
-  const absRaiz = path.join(cwd, escopoLib.ARQUIVO);
+  const relRaiz = escopoLib.lugar(cwd).arquivo;
+  const absRaiz = path.join(cwd, relRaiz);
   const daRaiz = objetivoDoArquivo(absRaiz);
   // R1 da revisao cega (estados): escopo.md presente que nao se le e dito, como o da frente; ausente e normal.
-  if (daRaiz === null && fs.existsSync(absRaiz)) return { escopo: escopoLib.ARQUIVO, arquivo: null, ilegivel: escopoLib.ARQUIVO };
+  if (daRaiz === null && fs.existsSync(absRaiz)) return { escopo: relRaiz, arquivo: null, ilegivel: relRaiz };
   // Plano declarado ali que nao existe no disco segue sendo o desta sessao: o painel diz que nao o le (como na frente).
   const planoDaRaiz = daRaiz ? planoNoDisco(cwd, daRaiz) : null;
-  if (planoDaRaiz) return { escopo: escopoLib.ARQUIVO, arquivo: planoDaRaiz, objetivo: daRaiz };
+  if (planoDaRaiz) return { escopo: relRaiz, arquivo: planoDaRaiz, objetivo: daRaiz };
   const lista = frentesComPlano(cwd);
   if (lista.length === 1) return Object.assign({ semVinculo: true }, lista[0]);
   if (lista.length > 1) return { varias: lista };
@@ -537,14 +559,16 @@ function codigo(v) {
   return cerca + folga + s + folga + cerca;
 }
 
-/** D476: varias frentes com plano e a sessao sem vinculo - lista e diz como escolher. */
-function painelVariasFrentes(lista, script) {
+/** D476: varias frentes com plano e a sessao sem vinculo - lista e diz como escolher. #57: `pasta` e a pasta de
+ *  frentes em vigor no projeto (`escopoLib.lugar(cwd).pasta`); sem ela, a nova. */
+function painelVariasFrentes(lista, script, pasta) {
+  const frentes = pasta || escopoLib.PASTA_FRENTES;
   const linhas = ['Nenhum plano ativo, e esta sessão não está ligada a nenhuma frente (frente = linha de trabalho com ' +
-    'arquivo próprio em ' + escopoLib.PASTA_FRENTES + '). Frentes com plano:', ''];
+    'arquivo próprio em ' + frentes + '). Frentes com plano:', ''];
   for (const f of lista) {
     linhas.push('- ' + limpo(f.frente) + ': ' + (f.arquivo ? limpo(f.arquivo) : '(o arquivo da frente não se lê)'));
   }
-  linhas.push('', 'Para escolher, edite o arquivo da frente que você quer, ' + codigo(escopoLib.PASTA_FRENTES + '<frente>.md') +
+  linhas.push('', 'Para escolher, edite o arquivo da frente que você quer, ' + codigo(frentes + '<frente>.md') +
     ' (qualquer edição liga esta sessão a ela), e rode /sworn-plan de novo. Ou abra um plano: ' +
     codigo(comandoDeAbrir(script)));
   return linhas.join('\n');
@@ -558,9 +582,9 @@ function painelFrenteIlegivel(frente, rel) {
 }
 
 /** D476: a frente vinculada nao declara plano no Objetivo. P2 #4: cita as duas formas que o leitor aceita. */
-function painelFrenteSemPlano(frente, script) {
+function painelFrenteSemPlano(frente, script, pasta) {
   return 'A frente ' + limpo(frente) + ' não declara plano no Objetivo (o parágrafo ' + codigo('**Objetivo:**') + ' de ' +
-    escopoLib.PASTA_FRENTES + limpo(frente) + '.md). Anote no fim dele ' + codigo('Plano: <caminho>') + ' (ou ' +
+    (pasta || escopoLib.PASTA_FRENTES) + limpo(frente) + '.md). Anote no fim dele ' + codigo('Plano: <caminho>') + ' (ou ' +
     codigo('plano `<caminho>.md`') + ', entre crases), ou abra um plano: ' + codigo(comandoDeAbrir(script));
 }
 
@@ -688,7 +712,7 @@ function avisoDeLinhasSemId(semId) {
  * anexa `sessoesDoPlano` (sessoesDoPlano do texto do plano; sem ele, as sessoes saem "nao contadas"); `tarefas` e
  * deduzirPeloEscopo(parseItens(texto), objetivo) - sem a deducao, a tabela sem marca sai toda [?].
  */
-function painelTexto(ativo, tarefas, script) {
+function painelTexto(ativo, tarefas, script, pasta) {
   if (!ativo || !ativo.arquivo) {
     return 'Nenhum plano ativo nesta sessão: não há .claude/sworn/plano-ativo.json nem plano anotado na frente ou no ' +
       'escopo. Para abrir um: ' + codigo(comandoDeAbrir(script));
@@ -704,7 +728,7 @@ function painelTexto(ativo, tarefas, script) {
     const conta = contaDoPlano(lista, feitas.length);
     titulo += faltam.length ? ' — ' + conta : ' — concluído (' + conta + ')';
   }
-  const blocos = ['**' + titulo + '**', origemDoPlano(ativo)];
+  const blocos = ['**' + titulo + '**', origemDoPlano(ativo, pasta)];
   if (!lista.length) {
     blocos.push('O plano não tem cabeçalhos ' + codigo('### Tarefa N: título') + ' (nem Item/Etapa/Onda/Fase N) nem ' +
       'tabela de etapas (1ª coluna "Etapa"): o painel não consegue contar as tarefas. Para contar, escreva as tarefas ' +
@@ -765,12 +789,12 @@ function painelTexto(ativo, tarefas, script) {
  * D502 / P2 #1 / P2 #2: a linha fraca do painel - de onde veio o plano e o caminho dele. Escopo da raiz (sessao sem
  * vinculo), frente (e, sem vinculo, como ligar) ou plano-ativo.json (o dono; pode ter sido editado a mao).
  */
-function origemDoPlano(ativo) {
+function origemDoPlano(ativo, pasta) {
   const arquivo = limpo(ativo.arquivo);
   if (ativo.escopo) return 'anotado no escopo desta sessão (' + limpo(ativo.escopo) + ') · ' + arquivo;
   if (ativo.frente) {
     return 'frente ' + limpo(ativo.frente) + ' · ' + arquivo + (ativo.semVinculo ? ' · esta sessão não está ligada a ' +
-      'ela; para ligar, edite ' + escopoLib.PASTA_FRENTES + limpo(ativo.frente) + '.md' : '');
+      'ela; para ligar, edite ' + (pasta || escopoLib.PASTA_FRENTES) + limpo(ativo.frente) + '.md' : '');
   }
   return 'plano ativo (dono: ' + limpo(ativo.sessionId || 'sem-sessao') + ') · ' + arquivo;
 }
@@ -1033,5 +1057,5 @@ module.exports = {
   linhaDoPlanoDaSessao, proximaDecisao, alegaEtapaConcluida, motivoSubitemAberto, painelTexto, painelIlegivel,
   comandoDeAbrir, planoDoObjetivo, planosCitados, acharPlanoDaFrente, painelVariasFrentes, painelFrenteSemPlano,
   sessoesDoPlano, estimativaDeSessoes, painelFrenteIlegivel, deduzirPeloEscopo, dentroDoProjeto, painelPlanoFora,
-  painelQueFalhou, painelNaoLeu, caminhoDoPlano, TETO_DO_PLANO, causaDoDisco
+  painelQueFalhou, painelNaoLeu, caminhoDoPlano, caminhoDeRede, TETO_DO_PLANO, causaDoDisco
 };

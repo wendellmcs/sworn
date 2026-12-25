@@ -142,8 +142,12 @@ io.blindar(function () {
           try {
             const roteador = require('./lib/roteador.js');
             const tipos = roteador.doPedido(e.prompt, { modo: e.permission_mode });
-            const rota = roteador.dar(s, tipos, { modo: e.permission_mode, projeto: tipos.indexOf('elevar') === -1 ? null
-              : projetoOuVazio(e.cwd, projetoDoTurno) });
+            // D1029: a ordem do paralelo vale um turno. Chegou outro pedido do dono sem ela cumprida: sai revogada, e
+            // nao segue cobrando. Limite: quem roda o paralelo so no turno seguinte nao conta como cumprida.
+            s.ordensPendentes = require('./lib/ordens.js').revogar(s, 'paralelo');
+            const leOProjeto = tipos.indexOf('elevar') !== -1 || tipos.indexOf('paralelo') !== -1;
+            const rota = roteador.dar(s, tipos, { modo: e.permission_mode, projeto: leOProjeto
+              ? projetoOuVazio(e.cwd, projetoDoTurno) : null });
             s.rotasDadas = rota.dadas;
             s.ordensPendentes = rota.pendentes;
             textosDaRota = rota.textos;

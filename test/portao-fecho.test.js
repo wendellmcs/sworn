@@ -3255,7 +3255,7 @@ test('F1c: com provaDeCoerencia, a prova focada so vale com o grupo de coerencia
   });
 });
 
-test('H15(b): pela ponte o advisor nunca esta ligado - ele so existe no Claude Code', () => {
+test('H15(b): pela ponte, sem a chave advisor do projeto, o advisor nao esta ligado', () => {
   const advisor = require('../scripts/lib/advisor.js');
   comTmp((tmp) => {
     const dir = path.join(tmp, 'proj');

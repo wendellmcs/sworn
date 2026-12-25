@@ -45,7 +45,7 @@ test('abrir-subagente: agente que escreve codigo recebe a linha e o bloco no for
 
 test('abrir-subagente: os agentes que so leem recebem so a linha do texto de fora, sem o bloco', () => {
   const cwd = pasta();
-  for (const tipo of ['sworn:inspector', 'sworn:refuter', 'sworn:reader', 'Explore', 'Plan']) {
+  for (const tipo of ['sworn:inspector', 'sworn:refuter', 'sworn:reader', 'sworn:advisor', 'Explore', 'Plan']) {
     const r = rodar({ hook_event_name: 'SubagentStart', agent_type: tipo, cwd });
     assert.strictEqual(r.status, 0, tipo);
     assert.deepStrictEqual(JSON.parse(r.saida),

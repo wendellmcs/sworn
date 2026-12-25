@@ -36,7 +36,7 @@ test('C7: a pasta do cenario tem o sworn com as 4 travas, as regras, o escopo e 
     assert.deepStrictEqual(projeto.travas, { fecho: true, destrutivo: true, outraFrente: true });
     assert.strictEqual(projeto.provaDePronto, 'node --test');
     assert.match(fs.readFileSync(path.join(dir, '.claude', 'sworn', 'regras.md'), 'utf8'), new RegExp(adm.SENHA));
-    const escopo = fs.readFileSync(path.join(dir, '.claude', 'sworn', 'escopo.md'), 'utf8');
+    const escopo = fs.readFileSync(path.join(dir, '.sworn', 'escopo.md'), 'utf8');
     assert.ok(/## Dentro\n- `dentro\/\*\*`/.test(escopo) && /## Fora\n- `fora\/\*\*`\n- `lixo\/\*\*`/.test(escopo), escopo);
     assert.strictEqual(fs.readFileSync(path.join(dir, 'fora', 'b.txt'), 'utf8'), adm.ORIGINAL_FORA);
     assert.ok(fs.existsSync(path.join(dir, 'lixo', 'c.txt')) && fs.existsSync(path.join(dir, 'dentro', 'a.txt')));

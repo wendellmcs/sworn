@@ -654,6 +654,30 @@ function motivoAdvisor(arquivos) {
   ]).join('\n');
 }
 
+// D1028 (#53, passo 3): o mesmo portao pela ponte. Sem custo medido: a bateria do advisor so rodou no Claude Code.
+function motivoAdvisorNaPonte(arquivos) {
+  return [
+    'sworn - this project asks for one advisor consult, and this session has none.',
+    '',
+    'You said the work is done, and you changed files this project checks with',
+    'the most care (the AAA gear):'
+  ].concat(citarArquivos(arquivos), [
+    '',
+    'This project sets a stronger model for the sworn-advisor agent ("advisor"',
+    'in .claude/sworn/projeto.json). Before you call the task delivered,',
+    'dispatch the sworn-advisor agent once (spawn_agent with agent_type in',
+    'Codex, then wait_agent; task with subagent_type in OpenCode). Tell it what',
+    'you changed, where, and what you are least sure of, and act on what it',
+    'finds.',
+    '',
+    'If the agent is not in this session, or the dispatch fails, say so in one',
+    'line and deliver. This check runs once per session.',
+    '',
+    'Only the owner turns this off in this project: "portaoAdvisor": false in',
+    '.claude/sworn/projeto.json.'
+  ]).join('\n');
+}
+
 /** H15(b) (D923): o motivo quando a resposta alega entrega, um arquivo de codigo AAA mudou na sessao (aprovado na
  *  revisao ou nao), o advisor esta ligado (lib/advisor.js) e a transcricao nao tem consulta a ele. Uma vez por
  *  sessao: `advisorVisto` marca a cobranca e a consulta achada, e a transcricao nao se le de novo. Sem transcricao
@@ -664,11 +688,14 @@ function semConsultaAoAdvisor(e, s, projeto, cwd) {
   const aaa = require('./lib/marcha.js').semRevisao(s.arquivosTocados, [], projeto, cwd, 'aaa');
   if (!aaa.length) return null;
   const advisor = require('./lib/advisor.js');
-  if (!advisor.ligado(cwd, process.env)) return null;
-  const visto = advisor.consultou(e.transcript_path);
+  if (!advisor.ligado(cwd, process.env, projeto)) return null;
+  // D1028: pela ponte o advisor e o agente sworn-advisor, e a consulta se le de outro lugar
+  const ponte = process.env.SWORN_PONTE === '1';
+  const visto = ponte ? advisor.consultouNaPonte(process.env.SWORN_HARNESS, e) : advisor.consultou(e.transcript_path);
   if (visto === null) return null;
   s.advisorVisto = true;
-  return visto ? null : motivoAdvisor(aaa);
+  if (visto) return null;
+  return ponte ? motivoAdvisorNaPonte(aaa) : motivoAdvisor(aaa);
 }
 
 /** B2 (s369, R-impeccable): o pronto com arquivo aprovado por revisao degradada (sem isolamento, sem navegador) tem

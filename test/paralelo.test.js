@@ -41,6 +41,19 @@ test('paralelo: meta e literal puro com name, description e a fase que o corpo u
   assert.deepStrictEqual(usados.filter((u) => titulos.indexOf(u) === -1), [], 'phase() sem entrada no meta');
 });
 
+test('paralelo: o quando usar manda rodar direto, sem aceite de custo (D1029)', () => {
+  const t = texto();
+  const meta = t.slice(0, t.indexOf('\n}\n') + 2);
+  const quando = /^  whenToUse: '([^']+)',$/m.exec(meta);
+  assert.ok(quando, 'whenToUse numa linha, entre aspas simples');
+  assert.ok(!/accept|approv|consent|permission|after the user/i.test(quando[1]), 'nao espera o dono aceitar o custo: ' + quando[1]);
+  assert.match(quando[1], /^Three or more tasks that do not depend on each other/);
+  assert.match(quando[1], /run it directly/);
+  assert.match(quando[1], /how many agents/);
+  assert.match(quando[1], /model/);
+  assert.match(quando[1], /cost/);
+});
+
 test('paralelo: o script nao usa o que o runtime proibe (relogio, acaso, modulo, disco)', () => {
   const t = texto();
   for (const re of [/Date\.now\(/, /Math\.random\(/, /new Date\(\)/, /\bimport\s*\(/, /\brequire\(/, /\bprocess\./, /\bfs\./]) {

@@ -83,6 +83,8 @@ test('harness: apply_patch com Update, Move e Delete', () => {
   assert.deepStrictEqual(r.map((e) => [e.tool_name, e.tool_input]), [
     ['Edit', { file_path: 'a.txt', old_string: 'fica\num', new_string: 'fica\nUM' }],
     ['Write', { file_path: 'c.txt', content: 'fica\nUM' }],
+    // #61 (D1030): o Move to tira a origem do disco, e ela vai marcada como o Delete
+    ['Write', { file_path: 'a.txt', content: '', apagar: true }],
     // A5b (s369): o Delete vai marcado como apagar, para o portao de escopo
     ['Write', { file_path: 'velho.txt', content: '', apagar: true }]
   ]);
@@ -581,4 +583,24 @@ test('opencode 2: nome de ferramenta que e chave do Object.prototype segue o pro
     assert.strictEqual(harness.daOpencode2(nome, {}).tool, nome, nome);
   }
   assert.strictEqual(harness.daOpencode2('shell', {}).tool, 'bash');
+});
+
+// #61 (D1030): o "Move to" do patch tira o arquivo de origem do disco, e so o Delete ia marcado como apagar: o portao
+// de escopo via a origem como editada, nunca como apagada.
+test('#61 harness: o Move to do apply_patch marca a origem como apagada', () => {
+  const bruta = fixture('codex-PreToolUse-apply_patch');
+  bruta.tool_input.command = ['*** Begin Patch', '*** Update File: src/a.txt', '*** Move to: src/c.txt', '@@', ' fica',
+    '-um', '+UM', '*** Update File: src/b.txt', '@@', '-x', '+y', '*** End Patch'].join('\n');
+  const r = harness.normalizar('codex', bruta, 'PreToolUse');
+  assert.deepStrictEqual(r.map((e) => [e.tool_name, e.tool_input]), [
+    ['Edit', { file_path: 'src/a.txt', old_string: 'fica\num', new_string: 'fica\nUM' }],
+    ['Write', { file_path: 'src/c.txt', content: 'fica\nUM' }],
+    ['Write', { file_path: 'src/a.txt', content: '', apagar: true }],
+    // o Update sem Move to segue so edicao
+    ['Edit', { file_path: 'src/b.txt', old_string: 'x', new_string: 'y' }]
+  ]);
+  // mover para o mesmo caminho nao apaga nada
+  bruta.tool_input.command = ['*** Begin Patch', '*** Update File: src/a.txt', '*** Move to: src/a.txt', '@@', '-um', '+UM',
+    '*** End Patch'].join('\n');
+  assert.ok(!harness.normalizar('codex', bruta, 'PreToolUse').some((e) => e.tool_input.apagar === true));
 });

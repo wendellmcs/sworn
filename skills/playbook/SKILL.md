@@ -286,7 +286,8 @@ The short version of this rule also goes out in the opening of every session; to
   dispatch. Rigor remains an axis separate from cost. A subagent pays for its own opening: work of a few calls is
   cheaper in the main conversation.
 - **3 or more independent tasks: run `/sworn:parallel` directly**, without asking, and say in one line how many agents,
-  which model and the approximate cost.
+  which model and the approximate cost. A request that lists 3 to 20 tasks brings this order by itself, for that turn;
+  if the items depend on each other, or the list is not of tasks, go in sequence.
 
 When to keep a task in the main conversation, how to call `sworn:parallel`, and the way outside Claude Code (no Workflow
 tool there): [08-conversa-e-decisao.md](references/08-conversa-e-decisao.md), section 1.

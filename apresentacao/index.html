@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.106.0</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.107.0</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -380,7 +380,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Respostas diretas</p><p>Seis regras de resposta, a cada abertura.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #2F6F4E"><p class="k">Menos código</p><p>Escada de 7 degraus antes de escrever código.</p></div>
-    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E"><p class="k">Em paralelo</p><p>Até 8 ajudantes, com um leitor leve e barato.</p></div>
+    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E"><p class="k">Em paralelo</p><p>Pedido em lista roda sozinho, com até 8 ajudantes.</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Aprender</p><p>Sua correção vira regra, com um desfazer.</p></div>
     <div class="card tight rise" style="--i:4; border-top:6px solid #2F6F4E"><p class="k">Pedidos anotados</p><p>Cada pedido seu é numerado e cobrado.</p></div>
     <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79"><p class="k">Seu idioma</p><p>Responde no idioma em que você escreveu.</p></div>
@@ -588,17 +588,17 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <section id="evidencia-suite" class="dark">
   <p class="eyebrow">Evidência · 2 de 4 · os testes do próprio sworn</p>
   <div class="row" style="align-items:baseline; gap:36px">
-    <p class="hero" style="color:#F59E0B">4.907</p>
+    <p class="hero" style="color:#F59E0B">5.003</p>
     <p class="statement" style="font-size:64px">testes automáticos. <span class="hl">0 falham.</span></p>
   </div>
   <div style="flex:1"></div>
   <div class="grid4" style="gap:20px">
     <div class="card rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">17/17</p><p class="cap" style="color:#B8C0CC">testes de ponta a ponta, com o Claude Code de verdade</p></div>
-    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">192</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 80 programas e 136 módulos</p></div>
-    <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">49</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 31 negam, 18 só contam</p></div>
+    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">194</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 80 programas e 136 módulos</p></div>
+    <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">50</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 32 negam, 18 só contam</p></div>
     <div class="card rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">3</p><p class="cap" style="color:#B8C0CC">sistemas de IA em que os 4 testes essenciais passam: o Claude Code, o Codex e o OpenCode</p></div>
   </div>
-  <aside>Todo o sworn é testado por ele mesmo: 4.907 testes, nenhum falhando (11 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros dois sistemas de IA: Codex e OpenCode.</aside>
+  <aside>Todo o sworn é testado por ele mesmo: 5.003 testes, nenhum falhando (13 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros dois sistemas de IA: Codex e OpenCode.</aside>
 </section>
 <section id="evidencia-casos" style="gap:24px">
   <p class="eyebrow">Evidência · 3 de 4 · uso real</p>
@@ -758,8 +758,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.020</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">171</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.026</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">172</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -769,7 +769,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.020 decisões registradas, cada uma com o motivo, e 171 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.026 decisões registradas, cada uma com o motivo, e 172 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -788,18 +788,18 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.106.0</p>
-  <p class="title" style="font-size:52px">O sworn conclui sozinho, diz o que fez e se desfaz</p>
+  <p class="eyebrow">O que há de novo · versão 0.107.0</p>
+  <p class="title" style="font-size:52px">O pedido em lista roda em paralelo sozinho, e o escopo mora em .sworn/</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O sworn conclui sozinho, e um comando desfaz</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A sua correção vira regra sem pergunta</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O limiar de troca de chat se ajusta ao seu projeto sozinho</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A auditoria da abertura tira sozinha o que se prova</p></div>
-    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O projeto se configura sozinho</p></div>
-    <div class="card tight rise" style="--i:5"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A prova de pronto roda sozinha no fim do turno</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O pedido que lista tarefas roda em paralelo sozinho</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O plano à vista no OpenCode 1.x</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O advisor no Codex e no OpenCode</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O escopo da tarefa mudou de lugar: agora é .sworn/escopo.md</p></div>
+    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O escopo não autoriza apagar a si mesmo</p></div>
+    <div class="card tight rise" style="--i:5"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O /sworn:parallel não pede mais o aceite de custo</p></div>
   </div>
-  <p class="small">E mais 21 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.106.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <p class="small">E mais 8 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
+  <aside>As novidades da versão 0.107.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>
@@ -874,8 +874,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="grid4" style="gap:18px">
     <div class="card tight rise" style="--i:0; background:#FBEBD3; border:none"><p class="k">a casa</p><h3>Claude Code</h3><p class="num mid" style="font-size:48px">nativo</p><p class="cap">tudo, inclusive com o modelo DeepSeek: 4/4</p></div>
     <div class="card tight rise" style="--i:1"><p class="k">OpenAI</p><h3>Codex</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">os ganchos precisam ser aprovados uma vez</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">código aberto</p><h3>OpenCode</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">o fim segura no servidor e, na 2.x, no run</p></div>
-    <div class="card tight rise" style="--i:3; background:#F1ECDF; border:none"><p class="k">só no Claude Code</p><p>Os painéis, os ajudantes em paralelo, o ajuste de esforço, o aviso antes de compactar e a conferência da entrega do ajudante.</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">código aberto</p><h3>OpenCode</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">o fim segura no servidor e no run sozinho</p></div>
+    <div class="card tight rise" style="--i:3; background:#F1ECDF; border:none"><p class="k">só no Claude Code</p><p>Os painéis, o ajuste de esforço, o aviso antes de compactar e a conferência da entrega do ajudante. O paralelo, fora dele, usa os ajudantes do próprio sistema.</p></div>
   </div>
   <p class="small">Testado no Windows 11 com Node 24.12. Precisa do Node.js instalado. Linux e macOS ainda não foram testados.</p>
   <aside>O sworn nasceu para o Claude Code, onde tudo funciona. Ele também foi adaptado e testado em outros dois sistemas de IA que trabalham no terminal, o Codex e o OpenCode. Nos dois, os quatro testes essenciais passaram: as regras chegam, a escrita fora do combinado e o comando perigoso são negados, e o “pronto” sem prova é barrado. Algumas partes, como os painéis, só existem no Claude Code. Cada cartão traz a ressalva principal daquele sistema.</aside>

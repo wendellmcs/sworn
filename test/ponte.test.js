@@ -561,3 +561,98 @@ test('ponte (processo): ler o SKILL.md do playbook pelo OpenCode carrega o manua
   const outro = ler('oc-skill-outra', path.join(RAIZ, 'skills', 'playbook', 'references', 'x.md'));
   assert.notStrictEqual(outro.manualCarregado, true, JSON.stringify(outro));
 });
+
+// #63 (D1030): no plugin do OpenCode a ponte roda no Bun, e o node era chamado so pelo nome. No Windows o processo
+// novo procura o programa primeiro na pasta atual, que e a do projeto: um node.exe posto ali rodava no lugar.
+test('#63: fora do node, a ponte chama o node pelo caminho inteiro do PATH, nunca pelo nome no Windows', (t) => {
+  const nome = process.platform === 'win32' ? 'node.exe' : 'node';
+  const bin = path.join(TMP, 'bin63');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, nome), '');
+  const caminhos = ['', '.', 'rel', path.join(TMP, 'nada63'), bin].join(path.delimiter);
+  // o proprio node segue valendo pelo execPath
+  assert.strictEqual(ponte.nodeDaPonte(process.execPath, '', process.platform), process.execPath);
+  for (const outro of [path.join(TMP, 'bun.exe'), path.join(TMP, 'opencode'), path.join(TMP, 'node-falso.exe')]) {
+    assert.strictEqual(ponte.nodeDaPonte(outro, caminhos, process.platform), path.join(bin, nome), outro);
+  }
+  // so entradas relativas (a pasta do projeto entre elas): nao ha node, em sistema nenhum. Fora do Windows o nome solto
+  // tambem olharia a pasta atual quando o PATH traz `.` ou um item vazio.
+  const antes = process.cwd();
+  process.chdir(bin);
+  try {
+    assert.strictEqual(ponte.nodeDaPonte(path.join(TMP, 'bun.exe'), ['.', '', 'bin63'].join(path.delimiter), 'win32'), null);
+    assert.strictEqual(ponte.nodeDaPonte(path.join(TMP, 'bun'), ['.', ''].join(path.delimiter), 'linux'), null);
+    assert.strictEqual(ponte.nodeDaPonte(path.join(TMP, 'bun.exe'), undefined, 'win32'), null);
+  } finally { process.chdir(antes); }
+  if (process.platform === 'win32') {
+    assert.strictEqual(ponte.nodeDaPonte(path.join(TMP, 'bun.exe'), '"' + bin + '"', 'win32'), path.join(bin, nome),
+      'o PATH do Windows aceita a pasta entre aspas');
+  }
+  // a pasta chamada node (ou node.exe) nao e o programa: a busca segue para a proxima entrada, ou nao acha
+  const pastaFalsa = path.join(TMP, 'falso63');
+  fs.mkdirSync(path.join(pastaFalsa, nome), { recursive: true });
+  assert.strictEqual(ponte.acharNode(pastaFalsa, process.platform), null, 'a pasta chamada ' + nome + ' valeu como o node');
+  assert.strictEqual(ponte.acharNode([pastaFalsa, bin].join(path.delimiter), process.platform), path.join(bin, nome));
+  // sem node achado, o portao nao roda e a ponte diz: nada e chamado pelo nome
+  let chamou = 0;
+  const erros = [];
+  t.mock.method(process.stderr, 'write', (s) => { erros.push(String(s)); return true; });
+  const saida = ponte.executar(path.join(TMP, 'portao-x.js'), { cwd: TMP }, 10, () => { chamou++; return { stdout: 'x' }; }, 'opencode', null);
+  t.mock.restoreAll();
+  assert.strictEqual(saida, null);
+  assert.strictEqual(chamou, 0, 'chamou o node sem caminho');
+  assert.ok(erros.some((e) => /portao-x/.test(e) && /node/.test(e) && /PATH/.test(e)), erros.join(''));
+  // com o caminho, e ele o programa chamado
+  let programa = null;
+  ponte.executar(path.join(TMP, 'portao-x.js'), { cwd: TMP }, 10, (p) => { programa = p; return { stdout: '' }; }, 'opencode', path.join(bin, nome));
+  assert.strictEqual(programa, path.join(bin, nome));
+  ponte.executar(path.join(TMP, 'portao-x.js'), { cwd: TMP }, 10, (p) => { programa = p; return { stdout: '' }; });
+  assert.ok(path.isAbsolute(programa), 'o padrao e caminho inteiro: ' + programa);
+});
+
+// #63, revisao cega (ronda 2): fora do Windows o arquivo chamado node sem permissao de execucao nao e o programa, e a
+// busca segue para a proxima pasta do PATH, como a do shell. No Windows a permissao de execucao nao existe: nao se confere.
+test('#63: fora do Windows o node sem permissao de execucao nao vale; no Windows a permissao nao se confere', (t) => {
+  const semX = path.join(TMP, 'bin63-sem-x');
+  const comX = path.join(TMP, 'bin63-com-x');
+  for (const pasta of [semX, comX]) {
+    fs.mkdirSync(pasta, { recursive: true });
+    for (const nome of ['node', 'node.exe']) fs.writeFileSync(path.join(pasta, nome), '');
+  }
+  const vistos = [];
+  t.mock.method(fs, 'accessSync', (p, modo) => {
+    vistos.push([p, modo]);
+    if (String(p).indexOf('bin63-sem-x') !== -1) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+  });
+  try {
+    assert.strictEqual(ponte.acharNode([semX, comX].join(path.delimiter), 'linux'), path.join(comX, 'node'));
+    assert.strictEqual(ponte.acharNode(semX, 'linux'), null, 'o node sem permissao de execucao valeu');
+    assert.deepStrictEqual(vistos[0], [path.join(semX, 'node'), fs.constants.X_OK]);
+    vistos.length = 0;
+    assert.strictEqual(ponte.acharNode([semX, comX].join(path.delimiter), 'win32'), path.join(semX, 'node.exe'));
+    assert.deepStrictEqual(vistos, [], 'no Windows a permissao de execucao nao se confere');
+  } finally { t.mock.restoreAll(); }
+});
+
+// #61 (D1030): o portao que saiu com codigo diferente de 0 sem dizer nada quebrou antes de responder. Valia como "rodou
+// calado": a abertura que quebrava assim era dada por feita e nao ganhava a segunda chance.
+test('#61 ponte: o portao que sai com codigo diferente de 0 e sem resposta nao rodou; com resposta, vale a resposta', (t) => {
+  const ditos = [];
+  t.mock.method(process.stderr, 'write', (s) => { ditos.push(String(s)); return true; });
+  const saiu = (status, stdout) => () => ({ status: status, stdout: stdout, stderr: '' });
+  assert.strictEqual(ponte.executar('abertura.js', {}, 1, saiu(1, '')), null);
+  assert.strictEqual(ditos.length, 1);
+  assert.ok(/abertura/.test(ditos[0]) && /codigo 1/.test(ditos[0]), ditos[0]);
+  assert.strictEqual(ponte.executar('abertura.js', {}, 1, saiu(0, '')), '', 'o portao que rodou calado segue valendo');
+  const nega = '{"hookSpecificOutput":{"permissionDecision":"deny"}}';
+  assert.strictEqual(ponte.executar('portao-escopo.js', {}, 1, saiu(2, nega)), nega);
+  assert.strictEqual(ponte.executar('x.js', {}, 1, saiu(null, '')), '', 'sem codigo (o falso do teste) nao e falha');
+  assert.strictEqual(ditos.length, 1);
+  // morto por sinal (sem codigo, sem erro do spawn) e sem resposta: tambem nao rodou, e fica dito
+  const morto = (stdout) => () => ({ status: null, signal: 'SIGKILL', stdout: stdout, stderr: '' });
+  assert.strictEqual(ponte.executar('abertura.js', {}, 1, morto('')), null);
+  assert.strictEqual(ditos.length, 2);
+  assert.ok(/abertura/.test(ditos[1]) && /SIGKILL/.test(ditos[1]) && !/codigo null/.test(ditos[1]), ditos[1]);
+  assert.strictEqual(ponte.executar('portao-escopo.js', {}, 1, morto(nega)), nega, 'com resposta, vale a resposta');
+  assert.strictEqual(ditos.length, 2);
+});

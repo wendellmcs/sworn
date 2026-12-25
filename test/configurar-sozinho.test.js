@@ -61,6 +61,16 @@ test('D1024: a primeira edicao grava projeto.json valido e regras.md, diz o que 
   assert.ok(!ha(dir, PROJETO));
 });
 
+test('conjunto (D1031): a linha da configuracao manda declarar o escopo no lugar que vale no projeto', () => {
+  // sem escopo nenhum, o lugar novo; com escopo so no antigo (a mudanca so roda na abertura do projeto ja configurado), o antigo
+  assert.match(agir(edicao(repo())), /declare o escopo da tarefa em \.sworn\/escopo\.md\. Para ajustar/);
+  const velho = repo();
+  gravar(velho, '.claude/sworn/escopo.md', '**Objetivo:** x\n\n## Dentro\n- a.js\n');
+  const t = agir(edicao(velho));
+  assert.match(t, /declare o escopo da tarefa em \.claude\/sworn\/escopo\.md\. Para ajustar/);
+  assert.ok(!/ em \.sworn\/escopo\.md/.test(t), t);
+});
+
 test('D1024: a pasta de dentro configura a raiz do repositorio, e o regras.md que ja existe fica', () => {
   const dir = repo({ 'sub/b.js': '1' });
   gravar(dir, REGRAS, '- ao a -> b\n');
@@ -396,4 +406,125 @@ test('D1024: o projeto.json gravado por outra sessao durante a varredura fica co
   gravar(semMarcha, PROJETO, JSON.stringify({ versaoConfig: 1, marchas: { aaa: [], padrao: [], rapida: [] } }));
   assert.strictEqual(durante(semMarcha, dela), '');
   assert.strictEqual(fs.readFileSync(path.join(semMarcha, PROJETO), 'utf8'), dela, 'a marcha passou por cima');
+});
+
+// ---------------------------------------------------- #57 (D1031): o escopo sai de .claude/sworn/ e vai para .sworn/
+
+const { migrarEscopo } = require('../scripts/lib/configurar-sozinho.js');
+const ESC57 = (objetivo) => '**Objetivo:** ' + objetivo + '\n\n## Dentro\n- a.js\n';
+const ANTIGO57 = '.claude/sworn/escopo.md';
+const NOVO57 = '.sworn/escopo.md';
+function configurado(arquivos, projeto) {
+  return repo(Object.assign({ [PROJETO]: JSON.stringify(Object.assign({ versaoConfig: 1 }, projeto)) }, arquivos));
+}
+function texto(dir, rel) { return fs.readFileSync(path.join(dir, rel), 'utf8'); }
+// Revisao cega (D1031): o projeto que fica no lugar antigo ouve por que, em frase fixa, sem nome nem texto do repositorio
+const ITEM57 = 'sworn: o escopo da tarefa segue em .claude/sworn/ e nao mudou sozinho para .sworn/: um item dele nao e arquivo comum ' +
+  'do projeto (link, pasta no lugar de arquivo, arquivo de mais de 1 MB ou sem leitura). Mude a mao quando puder.';
+const DEMAIS57 = 'sworn: o escopo da tarefa segue em .claude/sworn/ e nao mudou sozinho para .sworn/: ha mais de 200 frentes. ' +
+  'Mude a mao quando puder.';
+
+test('#57: o escopo e as frentes do lugar antigo mudam para .sworn/, com a linha dita, e o desfazer os devolve', () => {
+  const dir = configurado({ [ANTIGO57]: ESC57('raiz'), '.claude/sworn/escopos/f1.md': ESC57('um'),
+    '.claude/sworn/escopos/f2.md': ESC57('dois'), '.claude/sworn/escopos/notas.txt': 'fica' });
+  const s = sessao();
+  const t = migrarEscopo(dir, ler(dir), s);
+  assert.match(t, /sworn \(automatico\): mudei o escopo da tarefa de \.claude\/sworn\/ para \.sworn\/ \(3 arquivos\)/);
+  assert.match(t, /Desfazer: .*desfazer\.js.* Desligar: "init": false/);
+  assert.strictEqual(texto(dir, NOVO57), ESC57('raiz'));
+  assert.strictEqual(texto(dir, '.sworn/escopos/f1.md'), ESC57('um'));
+  assert.strictEqual(texto(dir, '.sworn/escopos/f2.md'), ESC57('dois'));
+  assert.ok(!ha(dir, ANTIGO57) && !ha(dir, '.claude/sworn/escopos/f1.md') && !ha(dir, '.claude/sworn/escopos/f2.md'));
+  assert.ok(ha(dir, '.claude/sworn/escopos/notas.txt'), 'o que nao e frente fica onde estava');
+  assert.strictEqual(migrarEscopo(dir, ler(dir), sessao()), '', 'ja mudado: nada a fazer');
+  const n = automatico.acoes(dir).filter((a) => a.assunto === 'escopo')[0].n;
+  assert.strictEqual(automatico.desfazer(dir, n).ok, true);
+  assert.strictEqual(texto(dir, ANTIGO57), ESC57('raiz'));
+  assert.ok(!ha(dir, NOVO57) && !ha(dir, '.sworn/escopos/f1.md'));
+  assert.strictEqual(migrarEscopo(dir, ler(dir), sessao()), '', 'o que a pessoa desfez nao volta');
+  assert.ok(ha(dir, ANTIGO57) && !ha(dir, NOVO57));
+  fs.writeFileSync(path.join(dir, '.claude/sworn/escopos/f3.md'), 'x'.repeat(1024 * 1024 + 1));
+  assert.strictEqual(migrarEscopo(dir, ler(dir), sessao()), '', 'quem desfez tambem nao ouve o aviso do que nao muda');
+});
+
+test('#57: nao muda com a peca desligada, sem escopo antigo, nem com escopo ja no lugar novo', () => {
+  const desligada = configurado({ [ANTIGO57]: ESC57('raiz') }, { automatico: { init: false } });
+  assert.strictEqual(migrarEscopo(desligada, ler(desligada), sessao()), '');
+  assert.ok(ha(desligada, ANTIGO57) && !ha(desligada, NOVO57));
+  const tudoDesligado = configurado({ [ANTIGO57]: ESC57('raiz') }, { automatico: false });
+  assert.strictEqual(migrarEscopo(tudoDesligado, ler(tudoDesligado), sessao()), '');
+  assert.ok(ha(tudoDesligado, ANTIGO57) && !ha(tudoDesligado, NOVO57));
+  const semProjeto = configurado({ [ANTIGO57]: ESC57('raiz') });
+  assert.strictEqual(migrarEscopo(semProjeto, null, sessao()), '', 'sem o projeto.json lido, nao mexe');
+  assert.ok(ha(semProjeto, ANTIGO57));
+  const semAntigo = configurado({});
+  assert.strictEqual(migrarEscopo(semAntigo, ler(semAntigo), sessao()), '');
+  assert.ok(!ha(semAntigo, NOVO57));
+  const comNovo = configurado({ [ANTIGO57]: ESC57('velho'), [NOVO57]: ESC57('novo') });
+  assert.strictEqual(migrarEscopo(comNovo, ler(comNovo), sessao()), '');
+  assert.strictEqual(texto(comNovo, NOVO57), ESC57('novo'));
+  assert.strictEqual(texto(comNovo, ANTIGO57), ESC57('velho'), 'o antigo que sobrou nao se apaga sozinho');
+});
+
+test('#57 (caso hostil): a pasta de frentes antiga que e link para fora do projeto nao e copiada, e nada muda', () => {
+  const dir = configurado({ [ANTIGO57]: ESC57('raiz') });
+  const fora = comum.pasta('configurar-fora');
+  fs.writeFileSync(path.join(fora, 'segredo.md'), '**Objetivo:** texto de fora do projeto\n');
+  try { fs.symlinkSync(fora, path.join(dir, '.claude', 'sworn', 'escopos'), 'junction'); } catch (e) { return; }
+  assert.strictEqual(migrarEscopo(dir, ler(dir), sessao()), ITEM57, 'com um arquivo que nao e do projeto no meio, nada muda');
+  assert.ok(ha(dir, ANTIGO57) && !ha(dir, NOVO57) && !ha(dir, '.sworn/escopos/segredo.md'));
+  assert.ok(ha(fora, 'segredo.md'), 'o arquivo de fora segue onde estava');
+});
+
+test('#57 (caso hostil): frente grande demais ou escopo.md que e pasta: nada muda', () => {
+  const grande = configurado({ [ANTIGO57]: ESC57('raiz'), '.claude/sworn/escopos/f1.md': 'x'.repeat(1024 * 1024 + 1) });
+  assert.strictEqual(migrarEscopo(grande, ler(grande), sessao()), ITEM57);
+  assert.ok(ha(grande, ANTIGO57) && !ha(grande, NOVO57) && !ha(grande, '.sworn/escopos/f1.md'));
+  const pasta = configurado({ '.claude/sworn/escopos/f1.md': ESC57('um') });
+  fs.mkdirSync(path.join(pasta, ANTIGO57), { recursive: true });
+  assert.strictEqual(migrarEscopo(pasta, ler(pasta), sessao()), ITEM57);
+  assert.ok(ha(pasta, '.claude/sworn/escopos/f1.md') && !ha(pasta, '.sworn/escopos/f1.md'));
+});
+
+test('#57: com uma frente ja no lugar novo, o escopo.md antigo que sobrou nao se mistura a ela', () => {
+  const dir = configurado({ [ANTIGO57]: ESC57('velho'), '.claude/sworn/escopos/f2.md': ESC57('dois'), '.sworn/escopos/f1.md': ESC57('um') });
+  assert.strictEqual(migrarEscopo(dir, ler(dir), sessao()), '', 'o lugar novo ja vale: nada muda sozinho');
+  assert.ok(ha(dir, ANTIGO57) && ha(dir, '.claude/sworn/escopos/f2.md'));
+  assert.ok(!ha(dir, NOVO57) && !ha(dir, '.sworn/escopos/f2.md'));
+});
+
+// Revisao cega (ronda 2): o limite conta as frentes, como o aviso diz; o escopo.md da raiz nao entra na conta
+test('#57 (caso hostil): frentes demais (201) nao mudam; com 200, mais o escopo.md, mudam', () => {
+  const frentes = (n) => {
+    const o = { [ANTIGO57]: ESC57('raiz') };
+    for (let i = 1; i <= n; i++) o['.claude/sworn/escopos/f' + i + '.md'] = ESC57('f' + i);
+    return o;
+  };
+  const demais = configurado(frentes(201));
+  assert.strictEqual(migrarEscopo(demais, ler(demais), sessao()), DEMAIS57);
+  assert.ok(ha(demais, ANTIGO57) && !ha(demais, NOVO57) && !ha(demais, '.sworn/escopos/f1.md'));
+  const noLimite = configurado(frentes(200));
+  assert.match(migrarEscopo(noLimite, ler(noLimite), sessao()), /\(201 arquivos\)/);
+  assert.ok(!ha(noLimite, ANTIGO57) && ha(noLimite, NOVO57) && ha(noLimite, '.sworn/escopos/f200.md'));
+});
+
+test('#57: quem desligou a peca, ou nao tem o projeto.json lido, nao ouve o aviso do que nao mudou; a gravacao que falha lanca', () => {
+  const grande = (projeto) => configurado({ [ANTIGO57]: ESC57('raiz'), '.claude/sworn/escopos/f1.md': 'x'.repeat(1024 * 1024 + 1) }, projeto);
+  const desligada = grande({ automatico: { init: false } });
+  assert.strictEqual(migrarEscopo(desligada, ler(desligada), sessao()), '');
+  const semProjeto = grande();
+  assert.strictEqual(migrarEscopo(semProjeto, null, sessao()), '');
+  // o lugar novo que nao se grava (um arquivo chamado .sworn no caminho): o erro sobe a quem chama, que o diz
+  const travado = configurado({ [ANTIGO57]: ESC57('raiz'), '.sworn': 'isto e um arquivo\n' });
+  assert.throws(() => migrarEscopo(travado, ler(travado), sessao()));
+  assert.strictEqual(texto(travado, ANTIGO57), ESC57('raiz'), 'o antigo segue inteiro');
+});
+
+test('#57 (caso hostil): a frente que e link para um arquivo de dentro do projeto nao e copiada, e nada muda', () => {
+  const dir = configurado({ [ANTIGO57]: ESC57('raiz'), 'segredo.env': 'CHAVE=1\n' });
+  fs.mkdirSync(path.join(dir, '.claude', 'sworn', 'escopos'), { recursive: true });
+  // no Windows o link de arquivo pede privilegio: sem ele este caso nao roda aqui
+  try { fs.symlinkSync(path.join(dir, 'segredo.env'), path.join(dir, '.claude', 'sworn', 'escopos', 'f1.md'), 'file'); } catch (e) { return; }
+  assert.strictEqual(migrarEscopo(dir, ler(dir), sessao()), ITEM57);
+  assert.ok(ha(dir, ANTIGO57) && !ha(dir, NOVO57) && !ha(dir, '.sworn/escopos/f1.md'));
 });

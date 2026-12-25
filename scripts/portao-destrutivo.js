@@ -113,6 +113,8 @@ function apagaSoNoEscopo(e, comando, raiz, projeto, recusados) {
       const naWorktree = caminho.naWorktreeDoClaude(bruto);
       const alvo = naWorktree ? naWorktree.rel : bruto;
       if (!alvo || /^\.claude(\/|$)|(^|\/)\.git(\/|$)/i.test(alvo)) return false;
+      // #57: o escopo saiu de .claude/ e levou a guarda junto: ele nao autoriza apagar a si mesmo nem as frentes
+      if (escopoLib.ehDoEscopo(alvo)) return false;
       if (glob.casaAlgum(projeto.intocaveis, alvo) || escopoLib.declaradoFora(alvo, esc)) return false;
       if (!escopoLib.dentro(alvo, esc)) return false;
       // a foto da abertura e o git do projeto principal; a worktree e outra copia, que ela nao descreve

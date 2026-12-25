@@ -76,7 +76,7 @@ test('medir x avaliar: os gatilhos do avaliar sao exatamente os textos que o med
     {},
     { contadores: { revisao_fechada: 2 } },
     { turnosComTrabalho: 15, arquivosTocados: new Array(25).fill('x'), decisoesDoDono: 3, commitsFeitos: 3 },
-    { contadores: { fora_do_escopo: 6 } },
+    { contadores: { fora_do_escopo: 2, cd_solto: 2, comando_destrutivo: 2 } },
     { turnosComTrabalho: 14, contadores: { revisao_fechada: 1 }, decisoesDoDono: 2 }
   ];
   for (const e of casos) {
@@ -235,7 +235,7 @@ test('pedido 71 (D544): troca de chat em N, na unidade do sinal mais perto; disp
   assert.strictEqual(curta({ tokensDeContexto: 70400 }, true), 'troca de chat em 179 mil tokens', 'arredonda para baixo');
   assert.strictEqual(curta({ tokensDeContexto: 249500 }, true), 'troca de chat em 500 tokens', 'menos de mil');
   assert.strictEqual(curta({ tokensDeContexto: 260000 }, true), 'troque de chat → /sworn:handoff', 'disparou');
-  assert.strictEqual(curta({ tokensDeContexto: 1000, contadores: { fora_do_escopo: 5 } }, true),
+  assert.strictEqual(curta({ tokensDeContexto: 1000, contadores: { fora_do_escopo: 2, cd_solto: 2, sem_escopo: 1 } }, true),
     'troca de chat em 1 ação negada pelo sworn', 'o bloqueio mais perto que o contexto');
   assert.strictEqual(curta({ decisoesDoDono: 2, tokensDeContexto: 1000 }, false), 'troca de chat em 1 decisão sua',
     'sem o modo continuo: o mais perto dos 7');

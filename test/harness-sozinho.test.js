@@ -474,3 +474,48 @@ test('instalar: o arquivo do harness salvo com BOM e lido, e a linha de comando 
   assert.doesNotMatch(f.stdout, /: gravados|confira com/);
   assert.strictEqual(ler(d.raiz, '.codex/hooks.json'), '{ torto');
 });
+
+// #61 (D1030): tres achados da revisao da D1025, registrados sem conserto.
+test('#61: a pasta de rede pelo prefixo longo, a entrada do PATH entre aspas e o CODEX_HOME sao reconhecidos', () => {
+  const casa = comum.pasta('hs61-casa');
+  const fora = comum.pasta('hs61-fora');
+  const programa = process.platform === 'win32' ? 'codex.exe' : 'codex';
+  if (process.platform === 'win32') {
+    // o Windows escreve a mesma pasta de rede de duas formas, e o Codex pode gravar a longa
+    assert.strictEqual(sozinho.comparavel('\\\\?\\UNC\\Srv\\Dados\\Proj\\'), sozinho.comparavel('\\\\srv\\dados\\proj'));
+    assert.strictEqual(sozinho.comparavel('\\\\?\\C:\\Dev\\Proj'), sozinho.comparavel('c:/dev/proj'));
+    assert.notStrictEqual(sozinho.comparavel('\\\\?\\UNC\\srv\\dados\\proj'), sozinho.comparavel('c:\\srv\\dados\\proj'));
+    // a entrada entre aspas vale no PATH do Windows: o sistema tira as aspas antes de procurar
+    gravar(fora, 'bin/' + programa, '');
+    assert.strictEqual(sozinho.naMaquina('codex', { PATH: '"' + path.join(fora, 'bin') + '"' }, casa), true);
+    // Revisao cega (D1030): as aspas guardam o ponto e virgula de dentro da pasta, e valem tambem no meio da entrada
+    gravar(fora, 'com;ponto/' + programa, '');
+    assert.strictEqual(sozinho.naMaquina('codex', { PATH: 'C:\\nada;"' + path.join(fora, 'com;ponto') + '";C:\\outra' }, casa), true);
+    assert.strictEqual(sozinho.naMaquina('codex', { PATH: path.join(fora, 'com;ponto') }, casa), false, 'sem aspas, o ponto e virgula corta');
+    assert.strictEqual(sozinho.naMaquina('codex', { PATH: fora + '\\"bin"' }, casa), true);
+  }
+  assert.strictEqual(sozinho.naMaquina('codex', { PATH: path.join(fora, 'nada') }, casa), false);
+  // CODEX_HOME: a pasta pessoal do Codex fora de ~/.codex (o lib/esforco.js ja a le)
+  const outra = comum.pasta('hs61-codex');
+  assert.strictEqual(sozinho.naMaquina('codex', { PATH: '', CODEX_HOME: outra }, casa), true);
+  assert.strictEqual(sozinho.naMaquina('opencode', { PATH: '', CODEX_HOME: outra }, casa), false, 'o CODEX_HOME so fala do Codex');
+  assert.strictEqual(sozinho.naMaquina('codex', { PATH: '', CODEX_HOME: path.join(outra, 'nao-existe') }, casa), false);
+  // a pasta relativa nao vale: resolvida contra o projeto, seria a que o repositorio planta
+  assert.strictEqual(sozinho.naMaquina('codex', { PATH: '', CODEX_HOME: '.' }, casa), false);
+  if (process.platform === 'win32') {
+    // Revisao cega (D1030): o Windows aceita a barra normal, e a pasta escrita assim e a mesma; sem a letra do disco, nao
+    assert.strictEqual(sozinho.naMaquina('codex', { PATH: '', CODEX_HOME: outra.replace(/\\/g, '/') }, casa), true);
+    assert.strictEqual(sozinho.pastaDoCodex({ CODEX_HOME: 'D:/codex/casa' }, casa), 'D:\\codex\\casa');
+    assert.strictEqual(sozinho.pastaDoCodex({ CODEX_HOME: '/codex' }, casa), path.join(casa, '.codex'));
+    assert.strictEqual(sozinho.pastaDoCodex({ CODEX_HOME: '//srv/dados/codex' }, casa), path.join(casa, '.codex'), 'a de rede nao se sonda');
+  }
+  const raiz = comum.pasta('hs61-proj');
+  gravar(outra, 'config.toml', "[projects.'" + raiz + "']\ntrust_level = \"trusted\"\n");
+  assert.strictEqual(sozinho.confiadoNoCodex(raiz, casa, { CODEX_HOME: outra }), true);
+  assert.strictEqual(sozinho.confiadoNoCodex(raiz, casa, {}), false, 'sem o CODEX_HOME, vale o ~/.codex, que nao tem a lista');
+  // o CODEX_HOME manda: a lista de ~/.codex nao vale quando o Codex usa outra pasta
+  gravar(casa, '.codex/config.toml', "[projects.'" + raiz + "']\ntrust_level = \"trusted\"\n");
+  const semLista = comum.pasta('hs61-codex-sem-lista');
+  assert.strictEqual(sozinho.confiadoNoCodex(raiz, casa, { CODEX_HOME: semLista }), false);
+  assert.strictEqual(sozinho.confiadoNoCodex(raiz, casa, {}), true);
+});

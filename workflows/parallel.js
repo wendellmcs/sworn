@@ -1,7 +1,7 @@
 export const meta = {
   name: 'parallel',
   description: 'Runs independent tasks in parallel, with an agent cap, a cheap model and isolation for those that edit',
-  whenToUse: 'Three or more tasks that do not depend on each other, after the user has accepted the cost',
+  whenToUse: 'Three or more tasks that do not depend on each other: run it directly, and say in one line how many agents, which model and the cost',
   phases: [{ title: 'Tasks', detail: 'one agent per task, up to the cap' }],
 }
 

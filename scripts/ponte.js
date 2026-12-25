@@ -7,6 +7,7 @@ const { spawnSync } = require('node:child_process');
 require('./lib/busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 const harnessLib = require('./lib/harness.js');
 const agentesLib = require('./lib/agentes.js');
+const advisorLib = require('./lib/advisor.js');
 const estado = require('./lib/estado.js');
 const transcricoes = require('./lib/transcricoes.js');
 const texto = require('./lib/texto.js');
@@ -31,8 +32,37 @@ const { linkLevaParaFora } = require('./lib/caminho.js');
  * do projeto, se o instalar.js criou a pasta; o `instalar.js --conferir` le.
  */
 const GANCHOS = path.join(__dirname, '..', 'hooks', 'hooks.json');
-// No plugin do OpenCode a ponte roda dentro do processo dele (Bun), e o execPath nao e o node.
-const NODE = /^node(\.exe)?$/i.test(path.basename(process.execPath)) ? process.execPath : 'node';
+/**
+ * #63 (D1030): o node do PATH, por inteiro (o mesmo do opencode/painel.mjs). Chamado so pelo nome, o Windows
+ * procura o programa primeiro na pasta atual, a do projeto: um node.exe posto ali rodava no lugar dos portoes.
+ * So vale o que e arquivo e, fora do Windows, tem permissao de execucao: a pasta chamada node nao e o programa, e a
+ * busca segue para a entrada seguinte.
+ */
+function acharNode(caminhos, plataforma) {
+  const nome = plataforma === 'win32' ? 'node.exe' : 'node';
+  // O PATH do Windows aceita a pasta entre aspas; fora dele a aspa faz parte do nome.
+  const lista = plataforma === 'win32' ? String(caminhos || '').replace(/"/g, '') : String(caminhos || '');
+  const pasta = lista.split(path.delimiter).find(function (d) {
+    try {
+      if (!path.isAbsolute(d) || !fs.statSync(path.join(d, nome)).isFile()) return false;
+      // fora do Windows o arquivo sem permissao de execucao nao e o programa: a busca segue, como a do shell
+      if (plataforma !== 'win32') fs.accessSync(path.join(d, nome), fs.constants.X_OK);
+      return true;
+    } catch (e) { return false; } // fail-closed: o que nao se le nao e o node
+  });
+  return pasta ? path.join(pasta, nome) : null;
+}
+
+/**
+ * No plugin do OpenCode a ponte roda dentro do processo dele (Bun), e o execPath nao e o node. Sem node de caminho
+ * inteiro no PATH: null (o portao nao roda, e a ponte diz). Fora do Windows o nome solto tambem acharia o node da
+ * pasta atual, a do projeto, quando o PATH traz `.` ou um item vazio: por isso nem la ele e chamado pelo nome.
+ */
+function nodeDaPonte(execPath, caminhos, plataforma) {
+  if (/^node(\.exe)?$/i.test(path.basename(String(execPath || '')))) return execPath;
+  return acharNode(caminhos, plataforma);
+}
+const NODE = nodeDaPonte(process.execPath, process.env.PATH || process.env.Path, process.platform);
 
 function lerGanchos() {
   return JSON.parse(fs.readFileSync(GANCHOS, 'utf8')).hooks || {};
@@ -94,7 +124,16 @@ function lerEstado(chave) {
 }
 
 function gravarEstado(chave, dados) {
+  let travou = false;
   try {
+    // D1028: os dois mapas do Codex so crescem. Sob a trava do estado.js, junta com o disco e grava: a marca que outro
+    // gancho da mesma sessao gravou enquanto este rodava fica (dois subagentes que terminam juntos, o que abre no meio
+    // do portao). Sem a trava no prazo (2 s) grava mesmo assim, como o estado.alterar faz.
+    travou = estado.travar(chave);
+    const disco = lerEstado(chave);
+    for (const mapa of ['agentes', 'responderam']) {
+      if (texto.ehObjeto(disco[mapa])) dados[mapa] = Object.assign({}, disco[mapa], dados[mapa]);
+    }
     const destino = estado.caminhoSessao(chave);
     fs.mkdirSync(path.dirname(destino), { recursive: true });
     estado.gravarAtomico(destino, JSON.stringify(dados));
@@ -102,6 +141,8 @@ function gravarEstado(chave, dados) {
     // R2 s303: o valor lancado pode nao ser Error (D735); o causaDoErro cobre null e texto.
     process.stderr.write('sworn: o estado da ponte nao gravou: ' + texto.causaDoErro(e) + '; a decisao do portao ' +
       'segue.\n');
+  } finally {
+    if (travou) estado.soltar(chave);
   }
 }
 
@@ -148,25 +189,41 @@ function transcricaoDe(harness, sessao, casa, dados) {
  * Roda o portao como o Claude Code roda: node, a entrada no stdin, o cwd do projeto, o timeout do hooks.json.
  * `gerar` troca o spawnSync (teste).
  */
-function executar(caminho, entrada, timeout, gerar) {
+function executar(caminho, entrada, timeout, gerar, harness, node) {
   const g = gerar || spawnSync;
+  const programa = node === undefined ? NODE : node;
+  if (!programa) { // fail-open: sem node de caminho inteiro o portao nao roda, como o spawn negado (R1 s285)
+    process.stderr.write('sworn: o portao ' + path.basename(caminho, '.js') + ' nao rodou: nao achei o node numa pasta ' +
+      'de caminho inteiro do PATH, e pelo nome ele nao e chamado. Ponha a pasta do node no PATH e abra o harness de novo.\n');
+    return null;
+  }
   const cwd = typeof entrada.cwd === 'string' && pastaExiste(entrada.cwd) ? entrada.cwd : undefined;
   // H6a (D891): o portao sabe que roda pela ponte; o recibo-da-prova.js nao troca a saida fora do Claude Code
-  const r = g(NODE, [caminho], { input: JSON.stringify(entrada), encoding: 'utf8', cwd: cwd,
+  const r = g(programa, [caminho], { input: JSON.stringify(entrada), encoding: 'utf8', cwd: cwd,
     timeout: (Number(timeout) || 10) * 1000, windowsHide: true,
-    env: Object.assign({}, process.env, { SWORN_PONTE: '1' }) });
+    env: Object.assign({}, process.env, { SWORN_PONTE: '1', SWORN_HARNESS: typeof harness === 'string' ? harness : '' }) });
   if (r.stderr) process.stderr.write(r.stderr);
   dizerSeFalhou(caminho, r);
   // nao rodou: quem chama distingue do portao que rodou calado. O que respondeu e so depois estourou o tempo vale.
-  if (r.error && !r.stdout) return null;
+  // #61 (D1030): o que saiu com codigo diferente de 0 sem responder quebrou antes da resposta: tambem nao rodou, e a
+  // abertura que quebra assim ganha a segunda chance. Com resposta, vale a resposta, seja qual for o codigo.
+  if ((r.error || quebrou(r)) && !r.stdout) return null;
   return typeof r.stdout === 'string' ? r.stdout : '';
 }
 
 // R1 s285: o portao que nao rodou (timeout, spawn negado) libera, como a falha da ponte (R6), mas fica dito no stderr.
 function dizerSeFalhou(caminho, r) {
-  if (!r || !r.error || r.stdout) return;
+  if (!r || r.stdout || !(r.error || quebrou(r))) return;
   process.stderr.write('sworn: o portao ' + path.basename(caminho, '.js') + ' nao rodou (' +
-    (r.error.code || r.error.message) + ') e o gancho seguiu sem ele.\n');
+    (r.error ? r.error.code || r.error.message : typeof r.status === 'number' ? 'saiu com o codigo ' + r.status + ' sem responder' :
+      'foi encerrado pelo sinal ' + r.signal + ' sem responder') +
+    ') e o gancho seguiu sem ele.\n');
+}
+
+/** O processo do portao terminou com codigo diferente de 0, ou foi morto por um sinal. Sem codigo e sem sinal (o falso
+ *  do teste), nao. */
+function quebrou(r) {
+  return typeof r.status === 'number' ? r.status !== 0 : typeof r.signal === 'string' && r.signal !== '';
 }
 
 /**
@@ -177,10 +234,13 @@ function dizerSeFalhou(caminho, r) {
 function foraDoPapel(e, pasta) {
   const m = typeof e.agent_type === 'string' ? /^sworn:([\w-]+)$/.exec(e.agent_type) : null;
   if (!m) return '';
-  const rel = 'agents/' + m[1] + '.md';
+  // D1028: o advisor imitado mora fora de agents/ (o Claude Code nao o carrega), ao lado dela
+  const fora = m[1] === 'advisor';
+  const rel = (fora ? advisorLib.ARQUIVO[0] : 'agents') + '/' + m[1] + '.md';
   let f;
   try {
-    f = agentesLib.frontmatter(fs.readFileSync(path.join(pasta, m[1] + '.md'), 'utf8'));
+    f = agentesLib.frontmatter(fs.readFileSync(fora ? path.join(pasta, '..', advisorLib.ARQUIVO[0], advisorLib.ARQUIVO[1])
+      : path.join(pasta, m[1] + '.md'), 'utf8'));
   } catch (err) {
     if (err.code === 'ENOENT') return '';
     f = { ok: false };
@@ -246,7 +306,7 @@ function rodar(harness, script, bruta, opcoes) {
 
   const chave = 'ponte-' + harness + '-' + entradas[0].session_id;
   const s = lerEstado(chave);
-  const antes = JSON.stringify(s);
+  let antes = JSON.stringify(s);
   // Etapa 4b (sonda s279): o subagente do Codex manda o prompt dele no session_id do pai, com agent_id e agent_type.
   // Nao e pedido do usuario (no Claude Code o subagente nao dispara o UserPromptSubmit): a ponte guarda o tipo, que o
   // wait_agent nao traz, e nao roda o portao.
@@ -258,9 +318,23 @@ function rodar(harness, script, bruta, opcoes) {
   const agentes = s.agentes && typeof s.agentes === 'object' ? s.agentes : {};
   for (const e of entradas) {
     const guardado = Object.prototype.hasOwnProperty.call(agentes, e.agent_id);
+    // D1028: o lib/advisor.js conta a consulta por esta marca; quem terminou sem texto nao respondeu, nos dois caminhos
+    const respondeu = (texto.mensagemDoSubagente(e) || '').trim() !== '';
     if (e.tool_name === 'SubagentHandback' && guardado) {
       e.agent_type = agentes[e.agent_id];
+      if (respondeu) s.responderam = Object.assign({}, s.responderam, { [e.agent_id]: true });
     }
+    // com os modelos novos do Codex a resposta do subagente vem no SubagentStop, na sessao do pai e com o tipo no
+    // proprio evento (sonda de 2026-12-24)
+    if (evento === 'SubagentStop' && respondeu && typeof e.agent_id === 'string' && typeof e.agent_type === 'string') {
+      s.agentes = Object.assign({}, s.agentes, { [e.agent_id]: e.agent_type });
+      s.responderam = Object.assign({}, s.responderam, { [e.agent_id]: true });
+    }
+  }
+  // gravada ja, antes do portao rodar: o subagente que abrir enquanto isso grava o tipo dele por cima do estado novo
+  if (JSON.stringify(s) !== antes) {
+    gravarEstado(chave, s);
+    antes = JSON.stringify(s);
   }
   let abreAgora = false;
   // D786 passo 4: a compactacao do OpenCode roda a abertura de novo (a do compact manda reler o handoff).
@@ -285,8 +359,8 @@ function rodar(harness, script, bruta, opcoes) {
   const roda = o.executar || executar;
   const caminho = path.join(__dirname, script + '.js');
   const timeout = Math.max.apply(null, grupos.map((g) => Number(g.timeout) || 10));
-  const saidas = entradas.map((e) => roda(caminho, e, timeout));
-  // A abertura que nao rodou (tempo esgotado) tem mais uma chance; na segunda falha para, para nao atrasar cada mensagem.
+  const saidas = entradas.map((e) => roda(caminho, e, timeout, undefined, harness));
+  // A abertura que nao rodou (tempo esgotado, saida com erro ou sinal sem resposta) tem mais uma chance; na segunda falha para, para nao atrasar cada mensagem.
   if (abreAgora) s.abriu[script] = saidas.includes(null) && s.abriu[script] !== 'falhou' ? 'falhou' : true;
   const decisao = harnessLib.juntar(saidas.map((t) => harnessLib.lerSaida(t || '')));
   if (emula) s.bloqueouStop = decisao.bloquear !== undefined;
@@ -316,4 +390,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { rodar, executar, lerGanchos, scriptDoGancho, scriptsDe };
+module.exports = { rodar, executar, lerGanchos, scriptDoGancho, scriptsDe, acharNode, nodeDaPonte };

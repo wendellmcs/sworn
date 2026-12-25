@@ -145,6 +145,9 @@ test('fiacao: portao-agente nega o agente do topo em escopo so de marcha rapida 
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(/agente caro demais para um trabalho simples/i.test(r.stdout), r.stdout);
     assert.ok(r.stdout.includes('especialista'), r.stdout);
+    // conjunto (D1031): o aviso manda editar o escopo que vale neste projeto, que ainda mora no lugar antigo
+    assert.ok(r.stdout.includes('(.claude/sworn/escopo.md, ou o arquivo da frente em .claude/sworn/escopos/)'), r.stdout);
+    assert.ok(!r.stdout.includes('(.sworn/escopo.md'), r.stdout);
 
     const s = lerSessao(dir, 'fa2');
     assert.strictEqual(s.contadores.agente_caro_em_marcha_rapida, 1, JSON.stringify(s));
@@ -2696,7 +2699,7 @@ test('hooks.json: cada evento chama os scripts certos, com o matcher, a ordem e 
       ['AskUserQuestion', 'portao-decisao.js 10']
     ],
     PostToolUse: [
-      ['Write|Edit|NotebookEdit|Grep|Glob|Read|AskUserQuestion|Skill', 'marcar-trabalho.js 10'],
+      ['Write|Edit|NotebookEdit|Grep|Glob|Read|AskUserQuestion|Skill|Workflow', 'marcar-trabalho.js 10'],
       // F3a (D828): no shell, o marcar-trabalho e o conferir-depois rodam num processo so
       ['Bash|PowerShell', 'depois-do-shell.js 15'],
       // R1 (D939): o retorno da web que fala com o modelo ganha o aviso de que o texto de fora e dado

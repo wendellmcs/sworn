@@ -19,32 +19,55 @@ const { caminhoParaShell } = require('./texto.js');
 // segundo rastro, fora daqui: a lista de projetos confiados dele (confiadoNoCodex).
 const RASTRO = { codex: ['.codex'],
   opencode: ['.opencode', 'opencode.json', 'opencode.jsonc'] };
-// A pasta pessoal do harness: o app do Codex, por exemplo, nao poe o programa no PATH.
-const PESSOAL = { codex: ['.codex'], opencode: ['.config/opencode'] };
+// A pasta pessoal do harness, a partir da pasta da pessoa: o app do Codex, por exemplo, nao poe o programa no PATH.
+// A do Codex muda com o CODEX_HOME (pastaDoCodex).
+const PESSOAL = { opencode: ['.config/opencode'] };
+
+/** #61 (D1030): a pasta pessoal do Codex. O CODEX_HOME vale quando e caminho inteiro de um disco desta maquina (o
+ *  relativo cairia no projeto, e o de rede nao se sonda); senao, ~/.codex. O lib/esforco.js le a mesma variavel.
+ *  No Windows a barra normal vale como a invertida (D:/codex e D:\codex). */
+function pastaDoCodex(env, casa) {
+  const bruto = env && typeof env.CODEX_HOME === 'string' ? env.CODEX_HOME : '';
+  const c = process.platform === 'win32' ? bruto.replace(/\//g, '\\') : bruto;
+  return c && path.isAbsolute(c) && local(c) ? c : path.join(casa, '.codex');
+}
+
+/** As pastas do PATH. No Windows as aspas guardam o ponto e virgula de dentro da pasta, e o sistema as tira, onde
+ *  estiverem na entrada, antes de procurar (#61, D1030). */
+function entradasDoPath(texto, windows) {
+  if (!windows) return texto.split(path.delimiter);
+  return (texto.match(/(?:"[^"]*"|[^;"])+/g) || []).map(function (e) { return e.replace(/"/g, ''); });
+}
 
 /** O harness esta nesta maquina? So olha o disco, sem rodar nada; a pasta relativa do PATH nao conta (o projeto a planta). */
 function naMaquina(h, env, casa) {
-  if ((PESSOAL[h] || []).some(function (p) { return fs.existsSync(path.join(casa, p)); })) return true;
-  const fins = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', '.ps1', ''] : [''];
-  return String(env.PATH || env.Path || '').split(path.delimiter).some(function (dir) {
+  const pessoais = (PESSOAL[h] || []).map(function (p) { return path.join(casa, p); });
+  if (h === 'codex') pessoais.push(pastaDoCodex(env, casa));
+  if (pessoais.some(function (p) { return fs.existsSync(p); })) return true;
+  const windows = process.platform === 'win32';
+  const fins = windows ? ['.exe', '.cmd', '.bat', '.ps1', ''] : [''];
+  return entradasDoPath(String(env.PATH || env.Path || ''), windows).some(function (dir) {
     return path.isAbsolute(dir) && fins.some(function (f) { return fs.existsSync(path.join(dir, h + f)); });
   });
 }
 
 /** A forma de comparar duas pastas de projeto: sem a barra do fim e, no Windows, sem o prefixo de caminho longo, com
- *  a barra normal e sem caixa (o Codex grava a letra da unidade como a recebeu). */
+ *  a barra normal e sem caixa (o Codex grava a letra da unidade como a recebeu). #61 (D1030): a pasta de rede no
+ *  prefixo longo (\\?\UNC\servidor\pasta) e a mesma \\servidor\pasta. */
 function comparavel(p) {
   const t = String(p).replace(/[\\/]+$/, '');
-  return process.platform === 'win32' ? t.replace(/^\\\\\?\\/, '').replace(/\\/g, '/').toLowerCase() : t;
+  if (process.platform !== 'win32') return t;
+  return t.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '').replace(/\\/g, '/').toLowerCase();
 }
 
 /** A pessoa ja abriu o Codex neste projeto e confiou nele: a tabela [projects.'<pasta>'] do config.toml pessoal, com
  *  trust_level = "trusted". So leitura, e so a comparacao de texto: a pasta escrita la nunca e aberta.
- *  limite: a pasta de cima confiada, ou escrita por outro caminho (link, nome curto), nao vale; fica o instalar.js. */
-function confiadoNoCodex(raiz, casa) {
+ *  limite: a pasta de cima confiada, ou escrita por outro caminho (link, nome curto), nao vale; fica o instalar.js.
+ *  #61 (D1030): a lista e a da pasta pessoal que o Codex usa (pastaDoCodex), nao sempre a de ~/.codex. */
+function confiadoNoCodex(raiz, casa, env) {
   try {
     let nesta = false;
-    for (const l of fs.readFileSync(path.join(casa, '.codex', 'config.toml'), 'utf8').split(/\r?\n/)) {
+    for (const l of fs.readFileSync(path.join(pastaDoCodex(env, casa), 'config.toml'), 'utf8').split(/\r?\n/)) {
       if (/^\s*\[/.test(l)) {
         const m = /^\s*\[projects\.(?:'([^']*)'|("(?:[^"\\]|\\.)*"))\]\s*(?:#.*)?$/.exec(l);
         nesta = !!m && comparavel(m[2] ? JSON.parse(m[2]) : m[1]) === comparavel(raiz);
@@ -60,7 +83,7 @@ function confiadoNoCodex(raiz, casa) {
 function rastroDe(h, o) {
   const r = RASTRO[h].find(function (x) { return fs.existsSync(path.join(o.raiz, x)); });
   if (r) return 'o projeto tem ' + r;
-  return h === 'codex' && confiadoNoCodex(o.raiz, o.casa) ? 'este projeto esta na lista de projetos confiados dele' : null;
+  return h === 'codex' && confiadoNoCodex(o.raiz, o.casa, o.env) ? 'este projeto esta na lista de projetos confiados dele' : null;
 }
 
 /** O caminho e de um disco desta maquina? O de rede (\\servidor\pasta) nao se sonda: o instalado.json de um clone o traria. */
@@ -179,4 +202,4 @@ function ligar(o) {
   return linhas;
 }
 
-module.exports = { ligar, RASTRO };
+module.exports = { ligar, RASTRO, naMaquina, comparavel, confiadoNoCodex, pastaDoCodex };

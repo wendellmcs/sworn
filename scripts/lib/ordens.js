@@ -229,11 +229,12 @@ function motivoSemManual(alvo) {
  * "Dada" conta uma vez por pendencia (`s.ordensPendentes`, campo da sessao): o commit negado de novo e a mesma ordem.
  * Recusa so tem sinal no commit (a marca sem-revisao); nas outras, a auditoria mostra "-".
  */
-// G4a (D928): as 8 da segunda linha sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
-// o defeito, G4i, o teste, e D1013, o pedido de revisar ou elevar o projeto inteiro). D1024: as 5 da terceira linha e, na
+// G4a (D928): as 9 da segunda linha sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
+// o defeito, G4i, o teste, D1013, o pedido de revisar ou elevar o projeto inteiro, e D1029, o pedido largo, que pede o
+// paralelo). D1024: as 5 da terceira linha e, na
 // etapa 6, as 3 de manutencao (SCRIPT_DA_ORDEM), que so a abertura do repositorio do sworn da.
 const TIPOS_DE_ORDEM = ['aprender', 'auditar', 'revisar', 'manual',
-  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar',
+  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'paralelo',
   'rapida', 'radar', 'referencia', 'atalhos', 'handoff',
   'guias', 'triar', 'agendar'];
 // A skill que cumpre cada ordem: o tipo fica em portugues (e a chave guardada no contadores.json), a skill e o
@@ -243,6 +244,11 @@ const SKILL_DA_ORDEM = { aprender: 'learn', auditar: 'audit', revisar: 'review',
   tela: 'design', plano: 'review-plan', etapa: 'drift', diagnosticar: 'diagnose', aaa: 'effort-high',
   elevar: 'elevate', rapida: 'effort-low', radar: 'radar', referencia: 'reference', atalhos: 'shortcuts',
   handoff: 'handoff' };
+// D1029: a ordem que um workflow do plugin cumpre (workflows/<nome>.js, chamado pela ferramenta Workflow ou pela Skill,
+// com ou sem o "sworn:"). Nao ha skills/<nome>/SKILL.md: por isso fica fora da SKILL_DA_ORDEM, que o comoCarregar le.
+const WORKFLOW_DA_ORDEM = { paralelo: 'parallel' };
+// Os agentes da revisao (o inspetor, o refutador e o advisor): despachar um deles nao e repartir o trabalho.
+const AGENTE_DE_REVISAO = /^sworn[:-](?:inspector|refuter|advisor)$/;
 const MANUAL = /padrao|^(sworn:)?playbook$/i;
 const PLAYBOOK = /^(sworn:)?playbook$/i;
 const FASES = ['dada', 'cumprida', 'recusada'];
@@ -251,6 +257,7 @@ const GUARDADAS = FASES.concat('revogada');
 const ROTULO = { revisar: 'revisar antes do commit', tela: 'design da tela', plano: 'revisar o plano',
   etapa: 'conferir a etapa com o plano', diagnosticar: 'diagnosticar a sessao', aaa: 'esforco alto',
   bug: 'reproduzir o defeito', teste: 'teste vermelho primeiro', elevar: 'revisao completa',
+  paralelo: 'rodar em paralelo',
   rapida: 'esforco baixo', radar: 'projetos parecidos', referencia: 'referencia de topo', atalhos: 'revisar os atalhos',
   handoff: 'handoff', guias: 'conferir os guias dos modelos', triar: 'triar a ficha da semana',
   agendar: 'conferir a tarefa agendada do vigia' };
@@ -332,6 +339,8 @@ function revogar(s, tipo) {
 function skillCumpre(tipo, nome) {
   if (typeof nome !== 'string' || CUMPRE_O_VERMELHO.indexOf(tipo) !== -1 || temScript(tipo)) return false;
   if (tipo === 'manual') return MANUAL.test(nome);
+  const fluxo = Object.prototype.hasOwnProperty.call(WORKFLOW_DA_ORDEM, tipo) ? WORKFLOW_DA_ORDEM[tipo] : null;
+  if (fluxo) return nome === fluxo || nome === 'sworn:' + fluxo;
   const skill = SKILL_DA_ORDEM[tipo];
   return nome === tipo || (!!skill && (nome === skill || nome === 'sworn:' + skill));
 }
@@ -352,6 +361,15 @@ function marcarCumprida(s, nome) {
   if (!ehObjeto(s)) return [];
   if (typeof nome !== 'string') return pendentes(s);
   return cumprirSe(s, function (tipo) { return tipo !== 'revisar' && skillCumpre(tipo, nome); });
+}
+
+/** D1029: o agente principal despachou o subagente `agente` (o tipo dele). O que nao e de revisao cumpre a ordem do
+ *  paralelo pendente: fora do Claude Code nao ha o workflow, e repartir o trabalho e despachar. Limite: e contagem, nao
+ *  portao; um despacho so ja conta, e nao se confere se as tarefas eram mesmo independentes. */
+function despachou(s, agente) {
+  if (!ehObjeto(s)) return [];
+  if (typeof agente !== 'string' || !agente || AGENTE_DE_REVISAO.test(agente)) return pendentes(s);
+  return cumprirSe(s, function (tipo) { return tipo === 'paralelo'; });
 }
 
 /** G4h e G4i: um teste rodou e falhou (o vermelho de verdade do recibo-da-prova.js): cumpre as de CUMPRE_O_VERMELHO. */
@@ -566,7 +584,7 @@ function linhasDoUso(antes, agora, dias) {
 
 module.exports = {
   ARQUIVO_INIT_RECUSADO, calibrarSozinho, avisoDoInit, recusadas, recusarInit, initRecusado, naPonte, naPastaDoSworn, comoCarregar, motivoSemManual,
-  TIPOS_DE_ORDEM, SKILL_DA_ORDEM, CUMPRE_O_VERMELHO, SCRIPT_DA_ORDEM, ordensDoComando, comandoRodou,
+  TIPOS_DE_ORDEM, SKILL_DA_ORDEM, WORKFLOW_DA_ORDEM, CUMPRE_O_VERMELHO, SCRIPT_DA_ORDEM, ordensDoComando, comandoRodou, despachou,
   ROTULO, MANUAL, chaveDaOrdem, skillCumpre, marcarDada, marcarCumprida, revogar, vermelhoVisto, marcarRecusada, cumprirRevisar, encerrarRevisar, skillsDoPlugin, marcarUso,
   totaisDasOrdens, linhasDasOrdens, linhasDoUso, arquivoDaRecusa, deltaEntre, janelaDe, pedidosDaRevisao
 };

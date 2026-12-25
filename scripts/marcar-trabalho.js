@@ -94,7 +94,7 @@ function ordemNoMeioDoTurno(e, gravouAgora) {
   return primeira && !gravouAgora ? saude.instrucaoNoMeioDoTurno(gatilho.texto) : null;
 }
 
-// PostToolUse no matcher do hooks.json (Write, Edit, NotebookEdit, Grep, Glob, Read, Skill, AskUserQuestion; Bash e
+// PostToolUse no matcher do hooks.json (Write, Edit, NotebookEdit, Grep, Glob, Read, Skill, Workflow, AskUserQuestion; Bash e
 // PowerShell chegam pelo depois-do-shell.js): houve trabalho real
 // neste turno (o AskUserQuestion so conta a decisao do dono; perguntar nao e trabalho).
 io.blindar(function () {
@@ -115,6 +115,13 @@ io.blindar(function () {
       if (nome === 'askuserquestion') {
         const n = contarRespostas(e.tool_response);
         if (n) s.decisoesDoDono = (s.decisoesDoDono || 0) + n;
+        return s;
+      }
+
+      // D1029: o workflow do plugin que o agente principal chamou cumpre a ordem pendente dele (o /sworn:parallel, a
+      // do pedido largo: lib/ordens.js). Chamar o workflow nao e trabalho a provar: sai antes de ligar trabalhoReal.
+      if (nome === 'workflow') {
+        if (!e.agent_id) s.ordensPendentes = require('./lib/ordens.js').marcarCumprida(s, (e.tool_input || {}).name);
         return s;
       }
 

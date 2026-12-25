@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.107.0 — o pedido em lista roda em paralelo sozinho, e o escopo mora em `.sworn/`
+
+**Novo**
+
+- **O pedido que lista tarefas roda em paralelo sozinho.** Quando a sua mensagem traz uma lista de 3 a 20 itens, o sworn
+  manda a IA rodar o `/sworn:parallel` na hora, sem perguntar; fora do Claude Code, manda despachar os subagentes do
+  harness. A IA segue em sequência se os itens dependem um do outro. Quando você já disse como rodar
+  ("um por vez", "em paralelo", "sem subagentes"), vale a sua palavra e a ordem não sai; `"automatico": { "paralelo":
+  false }` a desliga. Não mexe no ultracode da sessão.
+- **O plano à vista no OpenCode 1.x.** A lateral da interface do terminal mostra em que tarefa o plano está e qual é a
+  próxima, como a faixa do Claude Code. O instalador liga sozinho. No OpenCode 2.x ela não aparece.
+- **O advisor no Codex e no OpenCode.** A chave nova `advisor` do `projeto.json` diz um modelo mais forte por harness. Com
+  ela, o instalador grava o agente `sworn-advisor`, só de leitura, e a entrega com arquivo `aaa` mudado que não o consultou
+  volta uma vez por sessão. Sem a chave, nada muda. O custo dessa consulta não foi medido fora do Claude Code.
+
+**Mudado**
+
+- **O escopo da tarefa mudou de lugar: agora é `.sworn/escopo.md`.** O Claude Code trata `.claude/` como pasta sensível:
+  perguntava a cada gravação do escopo e negava no modo `-p`. As frentes ficam em `.sworn/escopos/`. Na abertura da sessão
+  o sworn muda sozinho o escopo que estava em `.claude/sworn/`, diz em uma linha, e um comando desfaz. Sessão aberta numa
+  versão anterior do plugin não acha o escopo mudado: abra um chat novo nela. Com `"automatico": { "init": false }` nada
+  muda de lugar, e o escopo antigo segue valendo.
+- **O escopo não autoriza apagar a si mesmo.** O `rm` do `.sworn/escopo.md` e das frentes é barrado mesmo com o escopo
+  abrindo tudo, como já era dentro de `.claude/`. Quem apaga o arquivo é você.
+- **O `/sworn:parallel` não pede mais o aceite de custo.** Ele roda direto e diz quantos agentes, qual modelo e o custo. O
+  gasto segue limitado a 8 agentes por disparo, no modelo mais barato que resolve.
+- **O aviso de troca de chat por bloqueios conta cada portão até 2 vezes.** Antes, 6 negações da mesma trava numa tarefa
+  pequena já pediam o handoff.
+- **Commit de ensaio na pasta temporária não pede revisão cega.** Vale só para repositório que não é o do projeto, nem cópia
+  ligada dele.
+
+**Corrigido**
+
+- **No OpenCode 1.x, o portão de fecho segura também no `opencode run` sozinho.** Antes a entrega sem prova passava nesse
+  modo. Provado ao vivo no OpenCode 1.19.5, 3 de 3.
+- **Segurança: a ponte dos outros harnesses chama o `node` pelo caminho inteiro.** Um `node.exe` posto na pasta do projeto
+  não roda mais no lugar do verdadeiro. Sem `node` de caminho inteiro no PATH, os portões não rodam e a ponte diz.
+- **Segurança: caminho de rede vindo de arquivo do repositório não é aberto** ao ler o plano ativo.
+- **"did not run into" não passa mais por frase de "não rodei".** A entrega que alega sucesso sem evidência volta.
+- **Duas sessões do mesmo projeto que fecham o turno juntas não perdem mais a contagem de uso.**
+- **No Codex:** o arquivo movido por `apply_patch` conta a origem como apagada, e o comando recusado é lido como recusado.
+
 ## 0.106.0 — o sworn conclui sozinho, diz o que fez e se desfaz
 
 **Mudado**

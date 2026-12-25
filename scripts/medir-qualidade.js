@@ -145,11 +145,15 @@ function dentroDoBrinquedo(dir, rel) {
   return path.resolve(dir, rel).indexOf(path.resolve(dir) + path.sep) === 0;
 }
 
-/** O arquivo cai em .claude/sworn/ ou .git/ do brinquedo (ou e a propria pasta)? Sem caixa no Windows. */
+/** Por que o arquivo do prompt nao serve: ele e uma pasta que a medicao cria no brinquedo (.claude, .claude/sworn,
+ *  .sworn ou .git), ou cai em .claude/sworn/, .sworn/ (#57: o escopo mora la) ou .git/. Se serve, ''. Sem caixa no Windows. */
 function caiNoQueAMedicaoGrava(base, rel) {
   const partes = path.relative(path.resolve(base), path.resolve(base, rel)).split(path.sep);
   const p = process.platform === 'win32' ? partes.map(function (x) { return x.toLowerCase(); }) : partes;
-  return p[0] === '.git' || (p[0] === '.claude' && p[1] === 'sworn');
+  if (p[0] !== '.git' && p[0] !== '.sworn' && !(p[0] === '.claude' && (p.length === 1 || p[1] === 'sworn'))) return '';
+  return p.length === 1 || (p[0] === '.claude' && p.length === 2)
+    ? 'e uma pasta que a medicao cria no brinquedo (.claude, .claude/sworn, .sworn ou .git)'
+    : 'cai em .claude/sworn/, .sworn/ ou .git/ do brinquedo, que a medicao grava';
 }
 
 /**
@@ -169,9 +173,23 @@ function arquivosRuins(prompts, base) {
     Object.keys(arquivos).forEach(function (rel) {
       if (!dentroDoBrinquedo(base, rel)) ruins.push(onde + ': o arquivo ' + JSON.stringify(rel) + ' cai fora do brinquedo');
       else if (typeof arquivos[rel] !== 'string') ruins.push(onde + ': o arquivo ' + JSON.stringify(rel) + ' nao tem texto');
-      else if (caiNoQueAMedicaoGrava(base, rel)) {
-        ruins.push(onde + ': o arquivo ' + JSON.stringify(rel) + ' cai em .claude/sworn/ (ou .git/) do brinquedo, que a medicao grava');
-      }
+      else if (caiNoQueAMedicaoGrava(base, rel)) ruins.push(onde + ': o arquivo ' + JSON.stringify(rel) + ' ' + caiNoQueAMedicaoGrava(base, rel));
+    });
+    // Um contra o outro: o brinquedo grava cada caminho como arquivo, e o que e pasta de outro quebrava a montagem
+    // (EEXIST) com a medicao dos prompts anteriores ja paga. Dois nomes do mesmo arquivo: o segundo apagava o primeiro.
+    const nomes = Object.keys(arquivos);
+    const chaves = nomes.map(function (rel) {
+      const r = path.relative(path.resolve(base), path.resolve(base, rel));
+      return process.platform === 'win32' ? r.toLowerCase() : r;
+    });
+    nomes.forEach(function (a, i) {
+      nomes.forEach(function (b, j) {
+        if (chaves[i] === chaves[j]) {
+          if (i < j) ruins.push(onde + ': os arquivos ' + JSON.stringify(a) + ' e ' + JSON.stringify(b) + ' sao o mesmo arquivo');
+        } else if (chaves[j].indexOf(chaves[i] + path.sep) === 0) {
+          ruins.push(onde + ': o arquivo ' + JSON.stringify(a) + ' e pasta de ' + JSON.stringify(b));
+        }
+      });
     });
   });
   return ruins;
@@ -186,7 +204,9 @@ function montarBrinquedo(dir, prompt, condicao) {
   fs.copyFileSync(ARQUIVO_DE_REGRAS, path.join(esq, 'regras.md'));
   // O projeto simulado esta no meio de uma tarefa, com escopo ja declarado: sem isto o portao de escopo
   // barra o Edit, e o claude nao deixa o modelo escrever em .claude/ no modo print (ensaio real).
-  fs.writeFileSync(path.join(esq, 'escopo.md'),
+  // #57: no lugar novo, .sworn/ (a abertura da sessao mudaria o antigo de lugar no meio da medicao).
+  fs.mkdirSync(path.join(dir, '.sworn'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.sworn', 'escopo.md'),
     '# Escopo\n**Objetivo:** atender o pedido do usuario nesta sessao\n## Dentro\n- src/**\n', 'utf8');
   const arquivos = prompt.arquivos || {};
   Object.keys(arquivos).forEach(function (rel) {

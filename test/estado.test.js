@@ -525,3 +525,98 @@ test('D1006 estado: a trava velha que nao se apaga cai no prazo, sem girar, e a 
   assert.strictEqual(r.stdout, '1', r.stderr);
   assert.strictEqual(fs.existsSync(trava), true, 'a trava de outro nao e deste processo para soltar');
 });
+
+// #65, revisao cega: sem a trava no prazo a descarga grava mesmo assim, mas a trava e de quem a pos, e fica.
+test('#65: a descarga que nao trava no prazo grava e nao apaga a trava de outro processo', () => {
+  comTmp(function (estado) {
+    const proj = comum.temporaria('sworn-proj-');
+    try {
+      fs.mkdirSync(path.join(proj, '.claude', 'sworn'), { recursive: true });
+      const trava = estado.caminhoTravaDoProjeto(proj);
+      fs.mkdirSync(path.dirname(trava), { recursive: true });
+      fs.writeFileSync(trava, '');
+      assert.strictEqual(estado.descarregar(proj, { a: 1 }), true);
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'sworn', 'contadores.json'), 'utf8')), { a: 1 });
+      assert.strictEqual(fs.existsSync(trava), true, 'a trava de outro processo foi apagada');
+    } finally {
+      fs.rmSync(proj, { recursive: true, force: true });
+    }
+  });
+});
+
+// #65, revisao cega (ronda 2): a trava guarda o contadores.json. Dois projetos com a .claude ligada pelo dono a mesma
+// pasta gravam no mesmo arquivo, e dividem a trava.
+test('#65: dois projetos com a .claude ligada a mesma pasta dividem a trava da descarga', (t) => {
+  comTmp(function (estado) {
+    const a = comum.temporaria('sworn-proj-');
+    const b = comum.temporaria('sworn-proj-');
+    const c = comum.temporaria('sworn-proj-');
+    const dividida = comum.temporaria('sworn-claude-');
+    const links = [path.join(a, '.claude'), path.join(b, '.claude')];
+    try {
+      fs.mkdirSync(path.join(dividida, 'sworn'));
+      fs.mkdirSync(path.join(c, '.claude', 'sworn'), { recursive: true });
+      try { links.forEach(function (l) { fs.symlinkSync(dividida, l, 'junction'); }); } catch (e) {
+        t.skip('nao deu para criar link neste disco/usuario (' + (e && e.code) + ')');
+        return;
+      }
+      assert.strictEqual(estado.caminhoTravaDoProjeto(a), estado.caminhoTravaDoProjeto(b));
+      // controle: o projeto com a sua propria .claude/sworn tem a sua trava
+      assert.notStrictEqual(estado.caminhoTravaDoProjeto(c), estado.caminhoTravaDoProjeto(a));
+    } finally {
+      links.forEach(function (l) { try { fs.unlinkSync(l); } catch (e) { try { fs.rmdirSync(l); } catch (x) { /* nao foi criado */ } } });
+      [a, b, c, dividida].forEach(function (p) { fs.rmSync(p, { recursive: true, force: true }); });
+    }
+  });
+});
+
+// #65, revisao cega: o mesmo projeto aberto por dois caminhos (um link de pasta) tem uma trava so.
+test('#65: a trava do projeto sai do caminho real, e o link de pasta cai na mesma trava', () => {
+  comTmp(function (estado) {
+    const proj = comum.temporaria('sworn-proj-');
+    const link = proj + '-link';
+    try {
+      fs.symlinkSync(proj, link, 'junction');
+      assert.strictEqual(estado.caminhoTravaDoProjeto(link), estado.caminhoTravaDoProjeto(proj));
+      // a pasta que nao existe segue com trava propria, pelo caminho escrito
+      assert.notStrictEqual(estado.caminhoTravaDoProjeto(proj), estado.caminhoTravaDoProjeto(proj + '-outro'));
+    } finally {
+      try { fs.unlinkSync(link); } catch (e) { try { fs.rmdirSync(link); } catch (x) { /* nao foi criado */ } }
+      fs.rmSync(proj, { recursive: true, force: true });
+    }
+  });
+});
+
+// #65 (D1030): duas sessoes do mesmo projeto que fecham o turno juntas liam o mesmo contadores.json, somavam cada
+// uma a sua parte e a que gravava por ultimo apagava a soma da outra. A descarga agora e uma por vez por projeto.
+test('#65: descargas de varios processos no mesmo projeto somam todas, sem perder nenhuma', async () => {
+  const base = comum.temporaria('sworn-teste-');
+  const proj = comum.temporaria('sworn-proj-');
+  const PROCESSOS = 4;
+  const VEZES = 40;
+  try {
+    fs.mkdirSync(path.join(proj, '.claude', 'sworn'), { recursive: true });
+    const { spawn } = require('node:child_process');
+    const um = () => new Promise((resolve, reject) => {
+      const p = spawn(process.execPath, ['-e',
+        'const e = require(process.argv[1]); let ok = 0; for (let i = 0; i < ' + VEZES + '; i++) { if (e.descarregar(process.argv[2], { a: 1, b: 2 })) ok++; } process.stdout.write(String(ok));',
+        path.join(__dirname, '..', 'scripts', 'lib', 'estado.js'), proj],
+      { env: Object.assign({}, process.env, { SWORN_TMP: base }), windowsHide: true });
+      let saida = '';
+      p.stdout.on('data', (d) => { saida += d; });
+      p.on('error', reject);
+      p.on('close', (codigo) => resolve({ codigo, saida }));
+    });
+    const feitos = await Promise.all(Array.from({ length: PROCESSOS }, um));
+    for (const f of feitos) assert.deepStrictEqual(f, { codigo: 0, saida: String(VEZES) });
+    const dados = JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'sworn', 'contadores.json'), 'utf8'));
+    assert.deepStrictEqual(dados, { a: PROCESSOS * VEZES, b: 2 * PROCESSOS * VEZES });
+    // a trava nao fica no projeto nem sobra na pasta dos portoes
+    assert.deepStrictEqual(fs.readdirSync(path.join(proj, '.claude', 'sworn')).sort(), ['contadores.json']);
+    const sobras = fs.existsSync(path.join(base, 'sworn')) ? fs.readdirSync(path.join(base, 'sworn')).filter((n) => /trava/.test(n)) : [];
+    assert.deepStrictEqual(sobras, []);
+  } finally {
+    fs.rmSync(proj, { recursive: true, force: true });
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});

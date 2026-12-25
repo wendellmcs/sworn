@@ -232,11 +232,19 @@ io.blindar(function () {
     }
     // as ordens se leem antes do montar e da marca zerada abaixo, que as consome
     if (compactDaConversa) ordensDaReabertura = require('./lib/reinjecao.js').ordensDoCompact(cwd, e.session_id);
+    // #57 (D1031): o escopo que ainda mora em .claude/sworn/ muda para .sworn/ ANTES da reinjecao, que ja cita o lugar
+    // novo; a linha do que mudou sai depois do texto dela, que tem de comecar pela ordem do handoff. A lib so lanca
+    // quando a gravacao falha, e ai o escopo pode ter ficado num lugar ou no outro: a linha diz como saber.
+    let escopoMudou = '';
+    try { escopoMudou = require('./lib/configurar-sozinho.js').migrarEscopo(cwd, projeto, e.session_id); } catch (erro) {
+      escopoMudou = 'sworn: a mudanca do escopo para .sworn/ falhou (' + causa(erro) + '). Vale o .sworn/escopo.md quando ele existe; senao, o .claude/sworn/escopo.md.';
+    }
     // o subagente compactado recebe so as regras: o estado e a ordem sao da conversa
     const texto = require('./lib/reinjecao.js').montar(cwd, e.session_id, compactDaConversa || e.source !== 'compact' ? e.source : 'subagente');
     if (texto) process.stdout.write(texto);
     if (semEstado) process.stdout.write((texto ? '\n' : '') + semEstado);
     if (semMarca) process.stdout.write((texto || semEstado ? '\n' : '') + semMarca);
+    if (escopoMudou) process.stdout.write('\n' + escopoMudou + '\n');
     // D786 passo 3: a ordem do handoff (se houve) saiu no texto acima e a marca se consome; a conversa compactada cabe
     // de novo, entao o aviso de saude e o alarme rearmam, so pelo tamanho quando ja houve aviso (saude.avaliar).
     if (compactDaConversa) {

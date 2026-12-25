@@ -125,7 +125,7 @@ In user mode, the card goes to `.claude/sworn/radar/<AAAA-MM-DD>.md` (today's da
 each deepened one gets a line in `.claude/sworn/radar/estudados.md` — a line is never erased.
 With `projeto.json` on disk, the scope gate (the lock, called "trava 4" in the messages, which only lets you write
 what the task's declared scope covers) may deny these Writes: first, put `.claude/sworn/radar/**`
-in the "Dentro" list (what is inside the scope) of `.claude/sworn/escopo.md` (or of the front's file),
+in the "Dentro" list (what is inside the scope) of `.sworn/escopo.md` (or of the front's file),
 with the reason. If the scope edit is also denied, or the owner doesn't authorize, show the card in the
 chat and don't write by any other path.
 
