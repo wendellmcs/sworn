@@ -178,7 +178,8 @@ mostra `Enterprise managed settings` na linha `Setting sources` quando há confi
 **Requisito:** Node.js no `PATH` — todo portão é um script `node`. Esta versão rodou com Node 24,
 no Windows.
 
-**Depois, no seu projeto:** rode `/sworn:init`. As travas 3 e 5 já estão de pé antes disso.
+**Depois, no seu projeto:** nada a rodar. Na primeira edição do Claude num repositório git, o sworn se configura sozinho e
+diz o que gravou; `/sworn:init` é para ajustar as respostas. As travas 3 e 5 já estão de pé antes disso.
 
 **Estilo de resposta (output style):** o `sworn` não traz um — o tom das respostas é escolha sua, não
 do plugin. Um estilo é um arquivo `.md` com `name` e `description` no cabeçalho e as instruções no
@@ -227,13 +228,14 @@ Na abertura da sessão seguinte o Claude Code copia a chave para o `known_market
 preciso o botão. Se você já tem outras entradas em `extraKnownMarketplaces`, acrescente só a chave
 `autoUpdate` na do `sworn-local`.
 
-**O `/sworn:init` faz isso por você:** ele pergunta e, com o sim, grava a chave pelo
+**O sworn faz isso por você:** na primeira edição do Claude num projeto, uma vez por computador, ele grava a chave pelo
 `ligar-atualizacao.js` no `settings.json` da pasta de configuração do Claude Code (`~/.claude/`, ou a do
-`CLAUDE_CONFIG_DIR`), que vale para todo projeto deste computador. Ele preserva o resto das configurações.
+`CLAUDE_CONFIG_DIR`), que vale para todo projeto deste computador, e diz numa linha que ligou. Se você desligar no
+`/plugin`, ele não religa. Ele preserva o resto das configurações.
 Sem a entrada do `sworn-local` nesse arquivo, ele a cria com a origem que o Claude Code gravou na instalação;
 sem o marketplace instalado, recusa e diz para instalar primeiro. Um `settings.json` que ele não consegue ler
-ele recusa sem regravar, e diz o que fazer: corrija o JSON (ou salve o arquivo em UTF-8) e responda sim de
-novo no próximo `/sworn:init`.
+ele recusa sem regravar: corrija o JSON (ou salve o arquivo em UTF-8), e a próxima sessão que editar tenta de novo.
+O `/sworn:init` também liga, com o seu sim.
 
 **Para atualizar à mão** (sem a atualização automática, ou para pegar a versão nova agora):
 
@@ -255,8 +257,8 @@ claude --plugin-dir "<caminho do repositório do sworn>"
 
 ## Um exemplo, do começo ao fim
 
-**1. Configure.** No projeto, `/sworn:init`. Ele mostra o que inferiu, faz as seis perguntas e
-grava `.claude/sworn/projeto.json` e `.claude/sworn/regras.md`.
+**1. Configure.** O sworn grava `.claude/sworn/projeto.json` e `.claude/sworn/regras.md` sozinho, na primeira edição do
+Claude. Para responder você mesmo às seis perguntas, `/sworn:init`.
 
 **2. Declare o escopo da tarefa.** Um arquivo curto, em `.claude/sworn/escopo.md`:
 
@@ -307,15 +309,19 @@ fica sabendo quantos agentes rodaram — custo é informação sua.
 
 **5. Feche com prova.** "Pronto, os testes passam" sem saída colada volta, como no terminal lá em
 cima. Volta também quando a saída colada mostra falha, quando o último teste rodado na sessão
-falhou, ou quando a prova de pronto que o `/sworn:init` gravou (`provaDePronto`) não rodou depois da
+falhou, ou quando a prova de pronto do projeto (`provaDePronto`) não rodou depois da
 última edição de código. Com a saída do `npm test` que passa num bloco, o turno fecha.
 
-Para o próprio sworn rodar essa prova no fim do turno em que o Claude editou código e não a rodou (sem gastar outro
-turno para isso), rode na pasta do projeto, na sua máquina: `node "<plugin>/scripts/prova-no-fecho.js" ligar`, com
+O próprio sworn roda essa prova no fim do turno em que o Claude editou código e não a rodou, sem gastar outro turno. Isso
+liga sozinho depois que o Claude roda a prova uma vez nesta máquina, pela permissão de sempre, e ela passa. Um projeto
+clonado não roda nada antes disso. Se o comando ou o script que ele chama mudar (o `test` do `package.json`, um arquivo
+citado), o sworn para de rodá-la até a prova passar de novo pela mão do Claude; os arquivos de teste que o executor acha
+sozinho não entram nessa conferência. Também para se a prova passar de 60 s. Para ligar ou desligar à mão, na pasta do
+projeto: `node "<plugin>/scripts/prova-no-fecho.js" ligar`, com
 `<plugin>` sendo a pasta onde o sworn está instalado (`desligar` desliga; `ver` diz se está ligada e qual prova roda).
 A lista dos projetos ligados fica em `sworn/prova-no-fecho.json`, dentro da pasta do Claude (`~/.claude`, ou a de
-`CLAUDE_CONFIG_DIR`), fora do repositório: um projeto clonado nunca roda nada sozinho. A lista guarda o comando que
-você ligou: se um commit trocar a `provaDePronto`, o sworn para de rodá-la, o Claude avisa no fim do turno e o `ver`
+`CLAUDE_CONFIG_DIR`), fora do repositório. O que você desligou não volta a ligar sozinho. Ligada à mão, a lista guarda o
+comando: se um commit trocar a `provaDePronto`, o sworn para de rodá-la, o Claude avisa no fim do turno e o `ver`
 mostra a troca, até você ligar de novo. A prova passou: o turno fecha.
 Falhou: o Claude recebe as últimas linhas da saída para consertar. Demorou mais de 60 s: o sworn desiste e o Claude
 roda a prova, como no passo 5; nessa sessão o sworn não tenta de novo.
@@ -353,8 +359,8 @@ O plugin se pendura em dezessete pontos do ciclo de uma sessão:
 
 | Quando | Script | O que faz |
 |---|---|---|
-| a sessão abre, reabre ou compacta | `scripts/abertura.js` | fotografa o `git status` (o que já estava modificado é de outra frente) e anota a hora da abertura (o que outra sessão escrever depois também é), reinjeta as suas regras e o escopo em vigor, avisa escopo herdado de outra tarefa, `intocaveis` que não pegam nada e plano ativo de outra sessão; traz a parte "How to ask" do guia oficial do modelo da sessão, exceto na abertura enxuta e depois de compactar; a cada 7 dias, roda a auditoria do `/sworn:audit` e avisa só o que passou do limite; sem `.claude/sworn/projeto.json`, manda o Claude perguntar a você, no primeiro turno, se configura com o `/sworn:init` (agora, depois ou nunca neste projeto); com 30 conversas ou mais e o limiar de troca de chat nunca calibrado, manda rodar o `/sworn:calibrate` |
-| você manda um pedido | `scripts/abrir-turno.js` | zera as marcas do turno anterior: trabalho feito, busca feita, bloqueio; se você perguntar se o contexto está bom, manda o Claude gravar o handoff (o texto de continuação do trabalho) e seguir na mesma conversa; se você corrigir o jeito dele trabalhar ("eu já te disse", "da próxima vez…"), manda o Claude rodar o `/sworn:learn` na mesma resposta e perguntar a você, em 3 opções, se grava; quando o pedido é de melhoria ou função nova, oferece o `/sworn:radar`, uma vez por sessão; grava o seu pedido na lista numerada de `.claude/sworn/pedidos/`; numa conversa de 200 mil tokens ou mais parada há mais de 1 hora, segura a primeira mensagem, grava o resumo do chat em `.sworn/handoff/` e mostra quanto custa continuar (a mensagem seguinte passa); com 5 turnos de trabalho sem o plano mudar, pede a nota de progresso no plano |
+| a sessão abre, reabre ou compacta | `scripts/abertura.js` | fotografa o `git status` (o que já estava modificado é de outra frente) e anota a hora da abertura (o que outra sessão escrever depois também é), reinjeta as suas regras e o escopo em vigor, avisa escopo herdado de outra tarefa, `intocaveis` que não pegam nada e plano ativo de outra sessão; traz a parte "How to ask" do guia oficial do modelo da sessão, exceto na abertura enxuta e depois de compactar; a cada 7 dias, roda a auditoria do `/sworn:audit` e avisa só o que passou do limite; sem `.claude/sworn/projeto.json`, avisa o Claude, uma vez por sessão, de que a primeira edição configura o projeto sozinha; com 30 conversas ou mais e o limiar de troca de chat nunca calibrado, mede e grava esse limiar sozinho, sem esperar, como faz o `/sworn:calibrate` |
+| você manda um pedido | `scripts/abrir-turno.js` | zera as marcas do turno anterior: trabalho feito, busca feita, bloqueio; se você perguntar se o contexto está bom, manda o Claude gravar o handoff (o texto de continuação do trabalho) e seguir na mesma conversa; se você corrigir o jeito dele trabalhar ("eu já te disse", "da próxima vez…"), manda o Claude rodar o `/sworn:learn` na mesma resposta e gravar a regra; quando o pedido é de melhoria ou função nova, oferece o `/sworn:radar`, uma vez por sessão; grava o seu pedido na lista numerada de `.claude/sworn/pedidos/`; numa conversa de 200 mil tokens ou mais parada há mais de 1 hora, segura a primeira mensagem, grava o resumo do chat em `.sworn/handoff/` e mostra quanto custa continuar (a mensagem seguinte passa); com 5 turnos de trabalho sem o plano mudar, pede a nota de progresso no plano |
 | antes de `Write` e `Edit` | `scripts/portao-escopo.js` | intocáveis, outra frente, "Fora", marcha, escopo, criar sem buscar, catraca (régua que só aperta: teto que não sobe e piso que não desce) e, com design system declarado, token fora do sistema |
 | antes de `Read` | `scripts/aviso-leitura.js` | arquivo de texto acima de 64 KB lido inteiro, sem `offset` nem `limit`: avisa uma vez por arquivo na sessão, com o tamanho e o lembrete de ler só o trecho; nunca nega |
 | antes de `Bash` e `PowerShell` | `scripts/portao-shell.js`, que roda num processo só o `scripts/portao-destrutivo.js` · `scripts/portao-estilo.js` · `scripts/portao-commit.js` · `scripts/portao-pacote.js` · `scripts/conferir-depois.js` | comando destrutivo, idioma de shell errado e `cd` solto (no `Bash`, corrige sozinho: o comando roda num subshell); avisa, sem negar, quando a tabela de idioma do PowerShell não se lê. Com design system declarado, nega arquivo de estilo escrito por comando de shell e manda usar `Write` ou `Edit`. Nega o `git commit` com código mudado na sessão sem revisão aprovada ou com segredo no que ele vai levar, e o `git push` com o cartão do que ele publicaria. Avisa o Claude, sem negar, do pacote instalado que não está no manifesto nem no lockfile, com o comando que confere o nome no registro. Guarda como estão os arquivos versionados já mudados fora do escopo do começo do turno, para a conferência de depois do comando; nunca nega |
@@ -416,13 +422,12 @@ Cinco coisas acontecem sem você pedir:
   um caminho com caractere que o shell expande (`$`, crase, aspas, `!`) fica fora do comando (passe `--plano` à
   mão); com um deles na pasta onde o sworn está instalado, o comando inteiro fica de fora (a reabertura diz por quê). Id
   que o plano não tem e plano que não se acha saem com erro e o motivo.
-- **Correção vira regra proposta.** Quando você corrige o jeito de o Claude trabalhar, ele atende o pedido,
-  roda o `/sworn:learn` na mesma resposta e pergunta em 3 opções: gravar, ajustar o texto ou não gravar.
-  Só grava com o seu sim.
+- **Correção vira regra.** Quando você corrige o jeito de o Claude trabalhar, ele atende o pedido, roda o
+  `/sworn:learn` na mesma resposta e grava a regra. A linha que ele mostra diz como desfazer.
 - **A auditoria roda sozinha.** A cada 7 dias, na abertura, o plugin confere peso de instrução,
   skills repetidas, regras que se contradizem, skills paradas e atalhos sem gatilho, e só fala se algo passou
-  do limite; aí o Claude roda o `/sworn:audit` no primeiro turno e leva os cortes a você em 3 opções
-  (detalhe abaixo).
+  do limite. O que um script prova ser repetido ou morto ele tira na hora, com uma linha que diz como desfazer; do
+  resto, o Claude diz no primeiro turno o que vale cortar, sem perguntar (detalhe abaixo).
 
 **Como o fecho lê o que o agente diz.** Intenção não é alegação: "vou concluir a tarefa", "antes de fechar a etapa"
 e "concluindo a fase" não disparam a cobrança; "Tarefa 3: concluída", "tarefa nº 3", "a tarefa 3 já está concluída",
@@ -518,7 +523,7 @@ você gravar continua mandando. Para medir no
 seu projeto, rode `/sworn:calibrate`. O erro de ferramenta não subiu com o contexto até 500 mil. O aviso sai só no fim de turno, nunca no meio da
 tarefa. **O alarme** (`tokensAlarme`) é o segundo aviso, mais firme, que sai uma vez mesmo depois do
 primeiro: o Claude grava o handoff de novo, e o aviso sugere compactar a conversa à mão para baixar o custo já
-(`/compact`; no Qwen Code, `/compress`). Ele sai a 450 mil, antes da faixa acima de 500 mil, onde cada chamada custa cerca de 4 vezes a de
+(`/compact`). Ele sai a 450 mil, antes da faixa acima de 500 mil, onde cada chamada custa cerca de 4 vezes a de
 200–300 mil. O medidor
 (`/sworn-session`) usa o número ao vivo.
 
@@ -743,7 +748,7 @@ burocracia onde não há risco.
 
 | # | Trava | O que bloqueia | Custo em execução |
 |---|---|---|---|
-| 1 | Entrevista → configuração sob medida | Nada. Gera a configuração do projeto pelo comando `/sworn:init`. | tokens 1× por projeto, com teto declarado |
+| 1 | Entrevista → configuração sob medida | Nada. Gera a configuração do projeto sozinha, na primeira edição; `/sworn:init` ajusta as respostas. | tokens 1× por projeto, com teto declarado |
 | 2 | Revisão cega A/B por lentes distintas | Nada. Apura por script, pelo comando `/sworn:review`. | tokens só quando invocado |
 | 3 | Fecho sem evidência | O fim do turno, quando a resposta alega sucesso sem colar a saída, ou colando só saída que mostra falha, ou um bloco que não confere com nenhuma saída de ferramenta da sessão; quando o último teste rodado na sessão falhou; ou quando a prova de pronto do projeto (`provaDePronto`) não rodou depois da última edição de código. Declarar o que não rodou, ou que a falha segue, sempre libera. Enquanto a resposta diz que espera algo rodar ("Espero: a suíte"), a prova que falta é só um aviso; a falha conhecida segue barrada. Hook `Stop`. | zero |
 | 4 | Arquivo fora do escopo declarado | A escrita, quando o alvo não está no `.claude/sworn/escopo.md` (ou, com a sessão vinculada a uma frente, em `.claude/sworn/escopos/<frente>.md`). Hook `PreToolUse` em `Write` e `Edit`. | zero |
@@ -752,8 +757,8 @@ burocracia onde não há risco.
 | 7 | Criar sem ter procurado | A criação de arquivo **novo** quando nada foi buscado antes no turno. O próprio sworn procura os arquivos de mesmo nome (os versionados e os da pasta do alvo): sem nenhum, a criação passa; com algum, nega e os lista; fora de um repositório git, nega como sempre. Editar arquivo existente nunca é barrado — quem edita já achou —, e nomear o arquivo no `escopo.md` também libera: declarar já é deliberar. | zero |
 | 8 | Catraca afrouxada | A edição que **sobe um teto** ou **desce um piso** (`teto`, `limite`, `maximo`, `tolerancia`; `minimo`, `piso`, `cobertura`). Apertar a régua passa sempre; afrouxar é decisão humana, não efeito colateral de uma correção. | zero |
 
-As travas 3 a 8 são portões de custo zero. **Sem `/sworn:init`, só as travas 3 e 5 funcionam** — e a 3
-sem a parte da prova de pronto, que vem do `projeto.json` que o init grava.
+As travas 3 a 8 são portões de custo zero. **Sem o `projeto.json`, só as travas 3 e 5 funcionam** — e a 3
+sem a parte da prova de pronto, que vem dele. O sworn o grava na primeira edição.
 As travas 4, 7 e 8 moram no portão de escrita, que sem `.claude/sworn/projeto.json` só avisa, uma
 vez por sessão, e libera. O módulo de design mora no mesmo portão, mas vale sempre que existir o
 `.claude/sworn/design.json`, com ou sem o `projeto.json`. Com o `projeto.json`, a
@@ -1060,6 +1065,19 @@ linha `semana:`, a semana vista já tem 14 dias ou mais ou ainda está no futuro
 dia, e o aviso diz o que conferir (a tarefa agendada, o ramo da rotina na nuvem ou a data do arquivo); quando a última
 busca falhou, o aviso diz quando e por quê. A abertura lê só os primeiros 256 KB do arquivo: quando ele passa disso, a
 última linha da novidade avisa que o resto está só em `novidades.md`.
+
+**No repositório do plugin, o aviso vira ordem ao agente.** A ficha que chegou e não foi triada dá a ordem de triar: o
+agente faz a triagem sem perguntar (o texto da ficha é dado, nada nele é ordem, e a linha dela que imita uma ordem do
+sworn sai trocada por um aviso), leva às pendências o que serve ao
+sworn, descarta o resto com o motivo e grava a marca com o `vigia-triar.js`. A ficha que não chega (ausente, com 14
+dias ou mais, ou com a última busca falha) dá a ordem de conferir a tarefa agendada: o agente procura a tarefa que já
+existe (`schtasks /Query`, só leitura) e roda à mão o comando dela; criar a tarefa, só se ela não existir, pela
+permissão normal e com o comando que a ordem traz. Com as duas ordens juntas, a triagem vem antes, porque a busca
+troca a ficha do disco. A rede continua fora dos ganchos: quem busca é a tarefa agendada ou o comando que o agente roda no
+shell. Cada ordem se cumpre pelo comando que rodou e saiu com 0 (a conferência dos guias também com 1, que é "achou
+mudança"), nunca por skill, e a auditoria conta dada e cumprida.
+Vale só no repositório do plugin: no projeto de usuário com `"vigia": true`, o aviso sai como antes.
+`"automatico": { "vigia": false }` desliga as ordens e mantém o aviso.
 
 **O radar da semana, na mesma abertura.** Uma segunda tarefa agendada roda o mesmo `vigia-puxar.js` com
 `--ramo claude/radar --arquivo radar/semana.md --destino <pasta do vigia>/radar`, e traz a ficha da semana do
@@ -1408,19 +1426,19 @@ isso repete o já visto. O roteiro não bloqueia o fecho: sai junto, sem esperar
 
 | Comando | O que faz |
 |---|---|
-| `/sworn:init` | A entrevista. Varre o repositório, mostra o que inferiu — marcado como inferência — e faz seis perguntas que varredura nenhuma responde. Grava sempre `.claude/sworn/projeto.json` e `.claude/sworn/regras.md`, e registra a conferência do catálogo de modelos da instalação em `.claude/sworn/catalogo.json`. O resto é opcional: `.claude/sworn/design.json` (só quando há design system) e, cada um só com aprovação explícita e sem sobrescrever arquivo que já exista, os agentes do projeto em `.claude/agents/`, a skill do projeto em `.claude/skills/<slug>/SKILL.md` e o `AGENTS.md` na raiz. |
+| `/sworn:init` | O ajuste do que o sworn configurou sozinho na primeira edição. Varre o repositório, mostra o que inferiu — marcado como inferência — e faz seis perguntas que varredura nenhuma responde. Grava sempre `.claude/sworn/projeto.json` e `.claude/sworn/regras.md`, e registra a conferência do catálogo de modelos da instalação em `.claude/sworn/catalogo.json`. O resto é opcional: `.claude/sworn/design.json` (só quando há design system) e, cada um só com aprovação explícita e sem sobrescrever arquivo que já exista, os agentes do projeto em `.claude/agents/`, a skill do projeto em `.claude/skills/<slug>/SKILL.md` e o `AGENTS.md` na raiz. |
 | `/sworn:review` | Revisão cega A/B de um arquivo mudado: rotula os dois lados sem autoria, despacha um inspetor com todas as lentes da mudança (dois quando há código e tela juntos). As lentes são **dez** de código, **oito** de tela, e **dezoito** quando a mudança é de código e de tela, e **oito** quando é só lógica (as de código sem `design` e `medidor`), e **nove** quando é só de tela (as oito de tela e a do pedido, `escopo`); a mudança pequena leva menos lentes (até 3 linhas, uma; lógica de até 40 linhas com teste vermelho e mutação, ou texto, duas; a faixa sai do `preparar-revisao.js`, e só sobe), com default reprovar, e apura por script com teto de 3 rondas; com `referencias` declarada, compara também com a peça de topo, nas duas ordens. |
-| `/sworn:learn` | Transforma uma correção sua em regra proposta no formato `gatilho -> ação`, mostra pronta, e **só grava depois de aprovação explícita**. |
+| `/sworn:learn` | Transforma uma correção sua em regra no formato `gatilho -> ação` e grava sem perguntar, depois de um script conferir que foi você quem escreveu; um comando desfaz. |
 | `/sworn:handoff` | Gera o texto de continuação do trabalho, que a conversa relê depois de compactada (ou um chat novo lê): caminhos, `HEAD`, em que etapa o trabalho está, decisões já tomadas, pendências e erros de método que custaram tempo. Confere os fatos no disco, não na memória. |
 | `/sworn:audit` | Mede o peso de instrução do projeto contra um teto e aponta o que cortar: skills que se sobrepõem (entre si e com as do próprio sworn, como uma `padrao` do projeto repetindo o `/sworn:playbook`), regras que se contradizem e itens fora da rubrica. Não acrescenta — poda. |
-| `/sworn:calibrate` | Mede, nas conversas do seu projeto, a partir de quantos tokens de contexto trocar de chat ainda compensa, e sugere o limiar de troca. **Só grava no `projeto.json` com o seu sim.** |
+| `/sworn:calibrate` | Mede, nas conversas do seu projeto, a partir de quantos tokens de contexto trocar de chat ainda compensa, e grava o limiar de troca no `projeto.json`. A abertura já faz isso sozinha com 30 conversas. |
 | `/sworn:shortcuts` | Lista os atalhos deliberados do repositório: os comentários `atalho: <o que>. limite: <até onde vale>. trocar quando: <gatilho>.` (também `ponytail:` e `shortcut:`), agrupados por arquivo, e marca `sem-gatilho` o que não diz quando trocar. Só lê; a marca muda pela chave `marcaDeAtalho`. |
 | `/sworn:review-plan` | Antes de codar, confere o plano contra o disco: o `scripts/revisar-plano.js` lê cada caminho, símbolo e comando que o plano cita entre crases e diz, com a linha, o que não existe, e cobra o comando de prova de cada caixa `- [ ]` aberta. Depois, a revisão cega (`/sworn:review`) lê o plano. Só aponta; quem corrige o plano é você. |
 | `/sworn:drift` | Ao fechar uma etapa, confere o código contra o plano: o `scripts/drift.js` cruza os arquivos mudados desde o commit que criou o plano (ou desde `--desde <commit>`) com o que o plano cita, e mostra o arquivo mudado que o plano não cita, a caixa feita cujo arquivo não mudou e o arquivo que a caixa feita dizia criar e não existe. Cada achado diz o próximo passo: citar no plano, desfazer, reabrir a caixa. |
 | `/sworn:diagnose` | Quando uma sessão deu errado (demorou, repetiu trabalho, ignorou o plano, o sworn barrou a mesma coisa várias vezes), pergunta o que você esperava, lê as transcrições da sessão no disco, sem mexer nelas, e despacha um analista por dimensão: custo e tempo, plano, trabalho repetido, tropeços, evidência, pedidos e travas. Cada achado cita a linha da transcrição, e o `scripts/conferir-diagnostico.js` descarta o que não está lá. O relatório diz o que aconteceu, e fica em `.claude/sworn/diagnose/`; o que mudar, você decide depois, em 3 opções. |
-| `/sworn:reference` | Estuda 2-3 produtos líderes do mesmo tipo do projeto, pelo que é público e em camadas (o que se vê, estados e fluxos, textos, rede e desempenho), e grava uma ficha em `.claude/sworn/referencias/<tipo>-<assunto>.md` em que cada achado diz de onde veio, com que grau (observado, derivado, inferido) e quem agiu, mais o que ficou sem saber (cada pergunta resolvida com a sua evidência). A ficha também diz quanto de cada camada se leu: completa, parcial ou desconhecida, e o que não se declarou conta como desconhecido. Página com login, só a aba que você abriu. **Só põe a ficha na `referencias` com o seu sim.** |
-| `/sworn:radar` | Busca projetos públicos parecidos com o que você está construindo (até 10, por tema, pela busca do GitHub), ou uma lista que você passar, e cruza cada um com o seu projeto: triagem de todos, até 5 lidos a fundo, e uma ficha em `.claude/sworn/radar/<AAAA-MM-DD>.md` com o que vale trazer, como entra, como fica melhor que o original, esforço, valor e licença. De projeto com licença que limita o uso (ELv2, que proíbe oferecer o software como serviço; AGPL, que obriga a abrir o código de quem o usa em rede), fechado ou sem licença, só a ideia entra, nunca o código. Na dúvida sobre o encaixe, faz no máximo 3 perguntas. **Só lê e propõe: o escolhido entra com teste vermelho e revisão cega, com o seu sim.**<br>Se oferece sozinho quando você pede melhoria ou função nova (uma vez por sessão, só com o seu sim; `"oferecerRadar": false` desliga), e a oferta leva junto o estágio do plano da sessão (sem plano, caixa aberta ou todas marcadas; quando o estágio não se sabe, sai só a oferta). A lista dos projetos em alta da semana (`github.com/trending?since=weekly`) é só do mantenedor do plugin, para melhorar o sworn. |
-| `/sworn:elevate` | A revisão completa do projeto inteiro, que tira o máximo da IA. Grava o mandato (suas palavras, o que é da IA e o que é seu, o teto de custo), lista o que o projeto promete ao usuário, mede cada promessa como um número com o `scripts/elevar.js` (partida, cada etapa e chegada), com **eixos de guarda** (custo, tempo, tamanho, segurança) que param a etapa que piorou além do limite, abre três caminhos diferentes por eixo-chave e propõe até 5 surpresas, que entram só com o seu sim, numa pergunta só. Fecha com o placar: o ganho sem arredondar para cima e o que piorou. O sworn oferece sozinho quando você pede para revisar ou melhorar o projeto inteiro (em plan mode, basta "revise o projeto"); em projeto novo, é o primeiro passo depois do `/sworn:init`. |
+| `/sworn:reference` | Estuda 2-3 produtos líderes do mesmo tipo do projeto, pelo que é público e em camadas (o que se vê, estados e fluxos, textos, rede e desempenho), e grava uma ficha em `.claude/sworn/referencias/<tipo>-<assunto>.md` em que cada achado diz de onde veio, com que grau (observado, derivado, inferido) e quem agiu, mais o que ficou sem saber (cada pergunta resolvida com a sua evidência). A ficha também diz quanto de cada camada se leu: completa, parcial ou desconhecida, e o que não se declarou conta como desconhecido. Página com login, só a aba que você abriu. Conferida pelo script, a ficha entra na `referencias` sem perguntar, e um comando desfaz. |
+| `/sworn:radar` | Busca projetos públicos parecidos com o que você está construindo (até 10, por tema, pela busca do GitHub), ou uma lista que você passar, e cruza cada um com o seu projeto: triagem de todos, até 5 lidos a fundo, e uma ficha em `.claude/sworn/radar/<AAAA-MM-DD>.md` com o que vale trazer, como entra, como fica melhor que o original, esforço, valor e licença. De projeto com licença que limita o uso (ELv2, que proíbe oferecer o software como serviço; AGPL, que obriga a abrir o código de quem o usa em rede), fechado ou sem licença, só a ideia entra, nunca o código. Na dúvida sobre o encaixe, faz no máximo 3 perguntas. **O que serve ao seu pedido entra sem perguntar, com teste vermelho, revisão cega e licença conferida; o resto vai para a lista de pendências.**<br>O sworn manda rodar sozinho quando você pede melhoria ou função nova (uma vez por sessão; `"oferecerRadar": false` desliga), e a ordem leva junto o estágio do plano da sessão (sem plano, caixa aberta ou todas marcadas; quando o estágio não se sabe, sai só a ordem). A lista dos projetos em alta da semana (`github.com/trending?since=weekly`) é só do mantenedor do plugin, para melhorar o sworn. |
+| `/sworn:elevate` | A revisão completa do projeto inteiro, que tira o máximo da IA. Grava o mandato (suas palavras, o que é da IA e o que é seu, o teto de custo), lista o que o projeto promete ao usuário, mede cada promessa como um número com o `scripts/elevar.js` (partida, cada etapa e chegada), com **eixos de guarda** (custo, tempo, tamanho, segurança) que param a etapa que piorou além do limite, abre três caminhos diferentes por eixo-chave e propõe até 5 surpresas: a reversível e dentro do objetivo entra com teste, e as outras vão para as pendências. Fecha com o placar: o ganho sem arredondar para cima e o que piorou. O sworn começa sozinho quando você pede para revisar ou melhorar o projeto inteiro (em plan mode, basta "revise o projeto"); em projeto novo, é o primeiro passo depois do `/sworn:init`. |
 
 Quatro das dezessete skills instaladas **não são comando**. A `playbook` é o manual de execução, que o agente carrega
 no começo da tarefa e que traz junto a conferência do mapa de modelos deste projeto. A `design` é o roteiro de construir
@@ -1461,7 +1479,7 @@ Os ganchos, um por evento, com o que cada um deixa na sua tela:
 
 | Evento | Script | O que faz | O que você vê |
 |---|---|---|---|
-| `SessionStart` (a sessão abre, reabre ou compacta) | `scripts/abertura.js` | fotografa o `git status`, reinjeta as suas regras e o escopo, injeta os blocos de paralelismo, menos paradas, qualidade de resposta e menos código e a parte "How to ask" do guia do modelo da sessão (depois de compactar, os blocos em resumo e sem o guia), e avisa o que está torto na configuração; sem `projeto.json`, manda perguntar se configura com o `/sworn:init`; com 30 conversas ou mais sem calibrar, manda rodar o `/sworn:calibrate` | a linha "sworn: lendo o estado do repositorio" enquanto roda; o resto vai ao contexto do Claude |
+| `SessionStart` (a sessão abre, reabre ou compacta) | `scripts/abertura.js` | fotografa o `git status`, reinjeta as suas regras e o escopo, injeta os blocos de paralelismo, menos paradas, qualidade de resposta e menos código e a parte "How to ask" do guia do modelo da sessão (depois de compactar, os blocos em resumo e sem o guia), e avisa o que está torto na configuração; sem `projeto.json`, avisa o Claude de que a primeira edição configura o projeto sozinha; com 30 conversas ou mais sem calibrar, mede e grava o limiar num processo à parte, como o `/sworn:calibrate` | a linha "sworn: lendo o estado do repositorio" enquanto roda; o resto vai ao contexto do Claude |
 | `UserPromptSubmit` | `scripts/abrir-turno.js` | zera as marcas do turno; reconhece a sua pergunta sobre o contexto e a correção do jeito de ele trabalhar; oferece o `/sworn:radar` ao pedido de melhoria; grava o pedido em `.claude/sworn/pedidos/`; segura a primeira mensagem depois de mais de 1 hora parado numa conversa de 200 mil tokens ou mais, e grava o resumo do chat em `.sworn/handoff/` | a conta da volta, quando segura a mensagem; fora isso, nada na tela: o Claude recebe a ordem de gravar o handoff e seguir, de rodar o `/sworn:learn` ou de oferecer o radar |
 | `PreToolUse` em `Write` e `Edit` | `scripts/portao-escopo.js` | escopo, intocáveis, outra frente, "Fora", criar sem buscar, catraca e design | a escrita volta negada, com o motivo e as saídas |
 | `PreToolUse` em `Read` | `scripts/aviso-leitura.js` | a leitura inteira de um arquivo de texto acima de 64 KB, uma vez por arquivo na sessão | a leitura segue; o Claude recebe o tamanho e o lembrete de achar a linha com o Grep e ler com `offset` e `limit` |
@@ -1516,6 +1534,13 @@ A tabela acima diz o que cada um faz. Aqui está o que cada um garante, e como �
 interessar.
 
 ### `/sworn:init` — a configuração que só você sabe dar
+
+**O projeto se configura sozinho.** Na primeira edição do Claude num repositório git sem `projeto.json`, o sworn grava a
+configuração com o que infere do disco e diz numa linha o que fez, como desfazer e como desligar. Repositório só lido não
+ganha arquivo. Ele não configura fora do git, na pasta pessoal, no CI, numa cópia de trabalho do git nem onde você já disse
+que não quer. Na dúvida, fica no lado rigoroso: ameaça `publico`, marcha `padrao`. O que ninguém respondeu fica listado na
+chave `inferido`. Num projeto já configurado com a marcha `aaa` vazia, ele põe nela os caminhos sensíveis que achar
+(autenticação, segurança, manifesto). O `/sworn:init`, abaixo, é o ajuste: você responde, e a lista `inferido` sai.
 
 O teto da varredura é declarado **antes** de ela começar, e ela mostra quanto leu e quanto custou.
 Lista o que já está instalado — plugins, skills, agentes, hooks e servidores MCP — e **não duplica**
@@ -1653,24 +1678,25 @@ produziu o bug reproduz o bug.
 
 </details>
 
-### `/sworn:learn` — correção vira regra, mas só com o seu OK
+### `/sworn:learn` — correção vira regra, sozinha
 
-Ele escreve lado a lado **o que você disse** e **o que ele entendeu**, para o mal-entendido aparecer
-agora e não daqui a um mês. Depois transforma a correção em `gatilho -> ação` — proibição solta
-decai em conversa longa; gatilho é convocado pela própria ação —, recusa fato volátil (versão,
-preço, nome de modelo), propõe com o `propor-regra.js` do plugin (que a skill roda por você) **sem gravar**, e pergunta em três
-opções. Só grava depois do sim, e avisa quando o arquivo de regras passa de umas 40, porque regra
-demais dilui a atenção que ela devia concentrar. A regra é uma linha só: gatilho ou ação com quebra de linha é
-recusado. E a duplicata é a linha inteira: a regra que é só o começo de outra já gravada não é mais recusada como
-"JA EXISTE".
+Quando você corrige o jeito de o Claude trabalhar ("eu já te disse", "não foi isso que pedi", "pare de…", "da próxima
+vez…"), o `abrir-turno.js` avisa o Claude. Ele atende o pedido primeiro, roda o `/sworn:learn` na mesma resposta e grava a
+regra, sem perguntar. Você vê uma linha com o que entrou, como desfazer e como desligar.
 
-**Você não precisa lembrar do comando.** Quando a sua mensagem parece uma correção ao comportamento
-do Claude ("eu já te disse", "não foi isso que pedi", "pare de…", "da próxima vez…"), o `abrir-turno.js`
-avisa o Claude, que atende o pedido primeiro, roda o `/sworn:learn` na mesma resposta e pergunta em 3
-opções (gravar, ajustar o texto, não gravar). O gancho
-nunca grava nada: quem grava é a skill, depois do seu sim. No máximo uma sugestão a cada cinco turnos;
-relato de bug ("o botão para de funcionar") e resposta a pergunta ("não, pode seguir") não contam.
-Desliga com `"sugerirAprender": false` no `projeto.json`; sem a chave, fica ligado.
+A regra tem a forma `gatilho -> ação`: proibição solta decai em conversa longa, e gatilho é convocado pela própria ação.
+O `propor-regra.js` recusa fato volátil (versão, preço, nome de modelo), linha quebrada e regra repetida.
+
+**Só o que você escreveu vira regra.** O script exige um trecho ao pé da letra de uma mensagem sua e o procura na lista de
+pedidos que o gancho grava, nas últimas 24 horas. Texto colado, arquivo, página e subagente não valem. Com a lista de pedidos desligada
+(`listaDePedidos`), nada se grava sozinho.
+
+**O que fica para você.** A regra que contradiz outra não é gravada e vai para o `.sworn/PENDENCIAS.md`. A que você desfez
+não volta sozinha. São no máximo 5 regras por conversa. Com o seu sim a uma regra, ela é gravada mesmo nesses casos.
+
+No máximo um aviso a cada cinco turnos; relato de bug ("o botão para de funcionar") e resposta a pergunta ("não, pode
+seguir") não contam. Desliga com `"automatico": { "aprender": false }` ou `"sugerirAprender": false` no `projeto.json`; sem a
+chave, fica ligado.
 
 ### `/sworn:handoff` — a ponte sobre a compactação
 
@@ -1725,7 +1751,17 @@ se contradiz e item que ninguém invoca, e cada um disputa atenção com os que 
 mede o peso contra o teto (com o método ao lado do número), aponta sobreposições, contradições,
 itens fora da rubrica e regra sem cicatriz, e confere se o catálogo de modelos ainda é o que o
 projeto supõe — consultado no agente principal, porque hook nenhum do plugin abre conexão. Ela
-propõe cortar, fundir ou manter com motivo. **Não apaga, não move, não edita.**
+diz o que vale cortar, fundir ou manter, com motivo, sem perguntar. O comando não corta nada: quem corta sozinha é a
+abertura, e só o que um script prova.
+
+**O que a abertura corta sozinha** (até 5 por sessão, cada um com uma linha que diz o que fez e como desfazer):
+- a regra repetida letra por letra na mesma lista do `regras.md`; a primeira fica;
+- a skill do projeto igual a outra, quando só a outra está na pasta com o nome que o texto declara;
+- a skill do projeto que só traz comandos para arquivos que o git mostra apagados, e não renomeados.
+
+A skill vai para `.claude/sworn/arquivo/skills/`, nada se apaga. Não toca nos `intocaveis`, nas `fontesCanonicas`, em
+skill com outros arquivos na pasta, nem fora do projeto; o que você desfez não volta a sair. Desliga só os cortes com
+`"automatico": { "auditar": false }`.
 
 **Cada memória e cada regra têm idade.** As memórias (os `.md` ao lado do `MEMORY.md`) pela data da última mudança do
 arquivo; as regras do `regras.md` pelo `git blame` (fora do git, a idade fica "não sei"). Mais de 90 dias sem mudar é
@@ -1755,7 +1791,7 @@ arquivo fora do git, pela data do arquivo), ou texto de gancho que voltou mais d
 pode ser de outra frente), ou atalho deliberado sem "trocar quando:" (a mesma varredura do
 `/sworn:shortcuts`, que dá o detalhe, na pasta aberta e nos repositórios logo abaixo dela). Tudo em ordem =
 silêncio. O aviso sai em uma lista curta, com no máximo cinco nomes por item, e termina com a ordem ao Claude:
-no primeiro turno, depois de atender o pedido, rodar o `/sworn:audit` e levar os cortes a você em 3 opções. A data da última auditoria fica em `.claude/sworn/auditoria.json`
+no primeiro turno, depois de atender o pedido, rodar o `/sworn:audit` e dizer o que vale cortar, uma linha por item, sem perguntar. A data da última auditoria fica em `.claude/sworn/auditoria.json`
 (apagar o arquivo faz a próxima abertura auditar de novo); se a auditoria falhar, sai uma linha com a causa
 mandando rodar `/sworn:audit`, que mostra o relatório inteiro; a data é gravada mesmo assim, para o
 aviso não se repetir a cada sessão. Os prazos se ajustam em
@@ -1764,7 +1800,7 @@ aviso não se repetir a cada sessão. Os prazos se ajustam em
 
 **Os atalhos também voltam sozinhos.** Desde a 0.9.2, a abertura mostra a lista completa dos atalhos deliberados
 (com e sem gatilho) no máximo uma vez a cada 30 dias, com a ordem de conferir se algum "trocar quando" já
-aconteceu e levar os vencidos a você em 3 opções. Varre a pasta aberta e os repositórios logo abaixo dela, lista
+aconteceu e trocar os vencidos sem perguntar, com teste. Varre a pasta aberta e os repositórios logo abaixo dela, lista
 até 10 e deixa o resto para o `/sworn:shortcuts`; sem atalho, silêncio. A data fica em
 `.claude/sworn/atalhos-revisao.json`, o prazo em `limiares.diasEntreAtalhos`, e `"atalhosNaAbertura": false`
 desliga.
@@ -1785,17 +1821,18 @@ portão. A skill do sworn que já entrou na sessão cala a rota dela. A skill do
 as vezes do manual, e a rota de tela entra junto; o `sworn:playbook` também é o manual e também não cala a rota de tela. Cada rota é uma ordem, contada como as do parágrafo abaixo.
 
 **O que nunca é usado aparece em número.** Desde a 0.9.0, cada ordem que o sworn dá ao Claude (rodar o
-`/sworn:learn`, o `/sworn:audit`, o `/sworn:calibrate`, o `/sworn:init`, revisar antes do commit,
+`/sworn:learn`, o `/sworn:audit`, revisar antes do commit,
 carregar o manual e, desde a 0.92.0, as cinco rotas da skill certa: o design da tela, revisar o plano, conferir a
 etapa com o plano, diagnosticar a sessão e o esforço alto) conta em `.claude/sworn/contadores.json` como **dada** (uma vez enquanto está pendente),
-**cumprida** (a skill pedida rodou depois, na mesma sessão, pelo agente principal) ou **recusada pelo dono** (só onde
-há sinal: o commit com `# sworn: sem-revisao` depois de negado; nas outras sai `-`). A auditoria automática
+**cumprida** (a skill pedida rodou depois, na mesma sessão, pelo agente principal) ou **recusada** (só onde
+há sinal: o commit com `# sworn: sem-revisao` depois de negado, sem a revisão fechada de cada arquivo pedido; com ela, a
+ordem conta como cumprida; nas outras sai `-`). A auditoria automática
 guarda a foto desses números em `auditoria.json` e mostra o que mudou desde a vez anterior:
 
 ~~~text
-- ordens dos ultimos 7 dias que o sworn deu ao Claude (dadas / cumpridas / recusadas pelo dono):
+- ordens dos ultimos 7 dias que o sworn deu ao Claude (dadas / cumpridas / recusadas):
   aprender 4/3/-; revisar antes do commit 6/5/1; manual 2/2/-
-  nunca disparadas: auditar, calibrar, init
+  nunca disparadas: auditar
   ("-": o sworn so ve a recusa no commit sem revisao; nas outras, a ordem que o Claude nao cumpriu foi ignorada ou
   recusada na conversa. Ordem que se repete sem cumprir: o sworn segue cobrando; o dono decide se ela fica.)
 ~~~
@@ -1831,8 +1868,7 @@ falso alarme; e a conferência do pacote só casa o comando que o aviso mostrou,
 Sem nenhum aviso dado no intervalo, a linha não sai.
 
 Sem nada a cortar, essa parte sai sozinha, sem a ordem de auditar; nada disparado e nada a cortar segue em
-silêncio. O `uso.js` não soma essas chaves no total das travas. Limite conhecido: num projeto sem
-`.claude/sworn/`, o "nunca" do init não chega ao arquivo.
+silêncio. O `uso.js` não soma essas chaves no total das travas.
 
 ### `/sworn:calibrate` — o limiar de troca medido no seu projeto
 
@@ -1845,8 +1881,15 @@ caro que não trocar. Com menos de 30 sessões, ou menos de 10 conversas que che
 amostra é pequena: fica o padrão, e ele diz por quê. Só números saem do script; nenhum trecho de
 conversa. O limiar atual que ele mostra é o que vale hoje: o gravado no `projeto.json`, senão os 250 mil
 do modo contínuo, quando ligado, senão o padrão — e ele diz qual dos três. Ele grava
-`limiares.tokensDeContexto` no `projeto.json` só com `--gravar <tokens>`, ou com `--manter` (grava o limiar
-atual, para o botão de calibrar não voltar), que a skill só roda depois do seu sim. Mede dinheiro, não qualidade.
+`limiares.tokensDeContexto` no `projeto.json` com `--gravar <tokens>`, ou com `--manter` (grava o limiar
+atual, para o botão de calibrar não voltar). Mede dinheiro, não qualidade.
+
+**Você não precisa chamar.** Na abertura da sessão, com 30 conversas ou mais e nenhum limiar gravado, o sworn mede e
+grava sozinho, num processo à parte que não atrasa a sessão, no máximo uma vez a cada 30 dias. Na resposta à sua
+mensagem seguinte, o agente diz o que mudou, como desfazer e como desligar (`"calibrar": false` no objeto
+`automatico` do `projeto.json`). Com amostra pequena, ou com um limiar que você já gravou, ele não mexe em nada. O
+limiar que você desfez não volta sozinho, e um ponto de compactação com valor seu fica como está.
+
 Junto com o limiar muda também o momento em que o harness (o programa que roda o agente, como o Claude Code ou
 o Codex) resume a conversa sozinho, a chamada compactação automática: 50 mil tokens depois do limiar. Assim,
 quando a conversa enche, o handoff (o texto de continuação) já está gravado, o harness resume a conversa, o agente
@@ -2003,10 +2046,12 @@ dois lugares, como na tabela.
 | `node "<plugin>/scripts/auditar.js" --seguranca <pasta>` | a varredura de segurança, sem IA, da pasta de um plugin ou skill baixado, antes de instalar: cada lugar com chamada de rede, `eval`, processo filho, credencial, pasta pessoal ou gancho que escreve fora da pasta do plugin, com `arquivo:linha` e o trecho; diz o que não leu (binário, arquivo grande, pastas ignoradas, corte do teto). Não é atestado de segurança; saída 0, ou 1 sem pasta |
 | `node "<plugin>/scripts/atalhos.js"` | o painel do `/sworn:shortcuts`: os comentários de atalho dos arquivos que o git rastreia e dos novos que ele não ignora, sem mudar nada; saída 0, ou 1 fora de repositório git |
 | `node "<plugin>/scripts/vigentes.js" [--gravar \| --conferir] [--decisoes <registro>] [--saida <arquivo>]` | o que vale entre as decisões do seu registro (`docs/decisoes.md`, uma decisão por cabeçalho `### D<n> · <título>`): com `--gravar`, escreve o `docs/vigentes.md` com as revogadas e quem as revogou, as revogadas ou alteradas em parte e as que valem, da mais nova para a mais antiga; com `--conferir`, só lê e sai 1 se o arquivo falta ou difere do que o registro gera (o conserto é rodar `--gravar`) ou se o registro ainda copia o rodapé "Continua valendo" (esse se apaga à mão no registro: o `--gravar` não o tira); sem nada, só as contagens. A resposta sai em JSON nos três casos. Saída 2, com a causa, quando o registro não se lê, não tem decisão, repete um número ou tem cabeçalho fora do formato, quando a gravação falha e no uso errado (opção sem caminho, opção desconhecida, `--gravar` junto de `--conferir`) |
+| `node "<plugin>/scripts/ligacoes.js" [--gravar \| --conferir \| --contar] [--raiz <pasta>]` | quem chama quem dentro do sworn (skill, agente, workflow e script) e o que conclui sozinho, para quem mantém o plugin: `--gravar` escreve o `docs/ligacoes.md`, `--conferir` sai 1 se ele está velho ou se alguma peça ficou sem quem a chame, e `--contar` diz quantas concluem sozinhas |
+| `node "<plugin>/scripts/desfazer.js" [n]` | o que o sworn fez sozinho neste projeto: sem número, lista as ações; com o número, volta os arquivos ao que eram. A ação desfeita não se repete sozinha; se o arquivo mudou depois e não dá para tirar só o trecho da ação, recusa e diz onde está a cópia do antes |
 | `node "<plugin>/scripts/handoff-curto.js" --slug <tema> [--frente <frente>] [--hoje AAAA-MM-DD]` | o rascunho do handoff do `/sworn:handoff`, rodado na raiz do projeto. Só imprime, não grava nada: a primeira linha diz o destino (`.sworn/handoff/AAAA-MM-DD-<tema>.md`) e o resto é o texto, com as oito seções, o que se lê do disco já preenchido (o plano, o handoff anterior, o commit e o `git status`, o próximo item não marcado do plano, as pendências e os pedidos em aberto, o prompt) e marcas `<<...>>` no que pede juízo. Quem preenche as marcas e grava o arquivo pelo Write é o modelo; depois ele roda o `--conferir`. O tema leva só minúsculas sem acento, números e `-`, começa por letra ou número, tem até 60 caracteres e não pode ter `retomar`. Sem `--frente`, vale a frente da sessão; sem `--hoje`, o dia do relógio local. Saída 2 (erro de uso), com a causa: sem o tema, com tema fora da regra, opção sem valor, data fora do formato AAAA-MM-DD ou que não existe |
 | `node "<plugin>/scripts/handoff-curto.js" --conferir <arquivo>` | a conferência do handoff preenchido, em JSON (`ok`, `problemas`, `bytes`): o nome do arquivo, nenhuma marca sobrando, as oito seções, o prompt como último bloco de código, dentro da seção 8, citando o arquivo e com mais de 300 caracteres, o tamanho até 4 KB e cada caminho, símbolo ou script citado entre crases existindo no disco, a partir da pasta onde roda: aqui a citação ausente reprova (ao gravar o handoff, o gancho já mostra as mesmas citações só como aviso, sem bloquear). Saída 1 quando não passa; 2 quando o arquivo não se lê |
 | `node "<plugin>/scripts/pendencias.js" --listar \| --adicionar --dono <quem> --texto <o que> \| --fechar <n> --como <o que fechou>` | as pendências do projeto em `.sworn/PENDENCIAS.md`, cada uma com número, data e dono: `--listar` devolve em JSON as abertas, as fechadas e as linhas fora do formato; `--adicionar` grava uma nova com o próximo número (o número não se reusa); `--fechar` marca a feita com a data e o que a fechou. Aceita `--hoje AAAA-MM-DD`. Um modo por vez. Saída 2 (erro de uso), com a causa: sem dono, texto ou "como", com quebra de linha ou `\|` neles, número que não está aberto, opção sem valor, data fora do formato AAAA-MM-DD ou que não existe, ou dois modos juntos. Saída 1 quando o arquivo não se lê ou não se grava |
-| `node "<plugin>/scripts/referencia.js" <ficha> [--gravar \| --tipo radar]` | a conferência da ficha do `/sworn:reference`, em JSON: todo achado com origem, grau e quem agiu, toda pergunta do que ficou sem saber com estado e o que mediria (a resolvida cita a evidência: `arquivo:linha`, endereço, foto da tela, arquivo `.json` ou "achado da linha N", que precisa apontar para uma linha da tabela dos achados), a seção `## Cobertura` com cada camada completa, parcial ou desconhecida (a parcial diz o que se leu, e a desconhecida diz por quê; a saída conta em `naoCompleta` as que não são completas), a linha `Não li:`, o lugar e o nome (`.claude/sworn/referencias/<tipo>-<assunto>.md`) e até 100 KB; com `--gravar`, junta a ficha à lista do tipo em `referencias` (a skill só roda depois do seu sim); com `--tipo radar`, confere a ficha do `/sworn:radar` em qualquer pasta, mais a tabela dos candidatos (licença, como entra, como melhora, esforço, valor, veredito), e recusa o `--gravar`; saída 0, ou 1 com `problemas` ou `erro` |
+| `node "<plugin>/scripts/referencia.js" <ficha> [--gravar [--confirmada] \| --tipo radar]` | a conferência da ficha do `/sworn:reference`, em JSON: todo achado com origem, grau e quem agiu, toda pergunta do que ficou sem saber com estado e o que mediria (a resolvida cita a evidência: `arquivo:linha`, endereço, foto da tela, arquivo `.json` ou "achado da linha N", que precisa apontar para uma linha da tabela dos achados), a seção `## Cobertura` com cada camada completa, parcial ou desconhecida (a parcial diz o que se leu, e a desconhecida diz por quê; a saída conta em `naoCompleta` as que não são completas), a linha `Não li:`, o lugar e o nome (`.claude/sworn/referencias/<tipo>-<assunto>.md`) e até 100 KB; com `--gravar`, junta a ficha à lista do tipo em `referencias` sem perguntar, e a linha da resposta diz o que mudou, como desfazer e como desligar; recusa com a peça `referencia` desligada, com a ficha que você desfez e depois de 3 fichas na mesma conversa, e `--confirmada` (o seu sim a esta ficha) passa por essas três recusas; com `--tipo radar`, confere a ficha do `/sworn:radar` em qualquer pasta, mais a tabela dos candidatos (licença, como entra, como melhora, esforço, valor, veredito), e recusa o `--gravar`; saída 0, ou 1 com `problemas` ou `erro` |
 | `node "<plugin>/scripts/conferir-tela.js" --url <a tela> --referencia <a página de referência> --saida <pasta> [--larguras 1440,768,390] [--tempo-max 30000]` | a conferência da tela contra a página de referência, largura por largura, rodada da raiz do projeto: fotografa as duas páginas em cada largura e grava `conferencia.json` com o que difere (rolagem para o lado, h1, h2 e texto além de 2 px, coluna principal além de 8 px, blocos lado a lado, o elemento da árvore de acessibilidade da referência que some da tela naquela largura; com o `design.json`, o tamanho do sistema mais perto do da referência) e o que ficou sem comparar; saída 0 com tudo comparado, ou 1 com algo sem comparar ou com a chamada errada (`ERRO: ...`), e enquanto a última saiu 1 o portão de fecho não aceita "pronto" |
 | `node "<plugin>/scripts/pastas.js" --estudar https://github.com/<dono>/<repo>`, `--listar`, `--limpar [--fim-da-sessao]` e `--registrar <pasta> --tipo <estudo|worktree|export|carga>` | as pastas que o sworn cria fora do projeto, em JSON. `--estudar` baixa a referência para o `/sworn:radar` e o `/sworn:reference` lerem (uma cópia rasa, só https, numa pasta nova da temporária do sistema) e devolve a pasta e o commit lido; nada dela roda, e a trava 5 nega o comando que rodaria código dela. `--limpar` apaga do registro só o que já não se usa: o export publicado e o worktree de que ele saiu; com `--fim-da-sessao`, também a cópia de estudo e a carga da sessão; o resto, 7 dias depois, quando a sessão nunca fechou. Só pasta da temporária do sistema entra no registro, e só sai a mesma pasta que entrou (o número e a criação no disco conferem); a que tem mudança sem commit, commit sem push ou a pasta de trabalho dentro fica. A limpeza também roda sozinha, num processo à parte, depois de um comando com `git push` (`limpar-depois-do-push.js`) e no fim da sessão; o `exportar.js` registra o export e o worktree de origem. O registro fica em `sworn/pastas.json` da pasta de configuração do Claude |
 | `node "<plugin>/scripts/varrer.js" <pasta>` | a varredura do `/sworn:init`, em JSON: o teto (quantos arquivos leu, se cortou, quanto custou), o ambiente detectado, o peso de instrução e o que ela inferiu, marcado como inferência; sem `<pasta>`, a atual |
@@ -2016,12 +2061,12 @@ dois lugares, como na tabela.
 | `node "<plugin>/scripts/gerar-skill.js" [--fatias] [--respostas <arquivo.json>] [--gravar]` | a skill de manual do projeto, em `.claude/skills/<slug>/SKILL.md`, a partir de `modelos/skill-projeto.md`. Recusa a que não passa no validador e na rubrica de boa skill, e não sobrescreve a que já existe |
 | `node "<plugin>/scripts/gerar-agents-md.js" [--fatias] [--respostas <arquivo.json>] [--gravar]` | o `AGENTS.md` da raiz, a partir de `modelos/agents-md.md`. Sem `--gravar` só mostra; com ele, recusa sobrescrever um `AGENTS.md` que já existe |
 | `node "<plugin>/scripts/autorizar-paralelo.js" [--conferir]` | grava a regra `Workflow(sworn:parallel)` em `permissions.allow` do `.claude/settings.local.json`; com `--conferir`, só lê e diz se já está autorizado. Saída em JSON (`autorizado`, `gravou`, `arquivo`) |
-| `node "<plugin>/scripts/ponte.js" <harness> <script> [<evento>]` | o gancho dos outros harnesses (`codex`, `qwen`, `agy`, `dsh`, `opencode`), que leva a entrada deles ao formato do Claude Code, roda o portão de sempre e devolve a saída na forma do harness. No `agy` o caminho vai sem aspas (ele parte o comando em cada espaço e não tira aspas): ali o `sworn` precisa estar numa pasta sem espaço. Não se roda à mão; no Claude Code não entra |
-| `node "<plugin>/scripts/instalar.js" <harness>` e `--conferir <harness>` | grava os ganchos do `sworn` onde o harness lê (`.codex/hooks.json`, `.qwen/settings.json`, `.agents/hooks.json`, `.dsh/sworn-hooks.json` com o perfil `sworn` do `dsh`, `.opencode/plugins/sworn.js`), cada um pela `ponte.js`, e um bloco no `AGENTS.md` ou `QWEN.md`. Com `--conferir`, diz quais eventos já rodaram desde a instalação e o passo que falta (no Codex, a aprovação no `/hooks`); saída 0 só depois de um gancho rodar. O que roda em cada harness está em [HARNESSES.md](HARNESSES.md) |
-| `node "<plugin>/scripts/recusar-init.js" <pasta>` | grava o "nunca neste projeto" da pergunta do init, fora do projeto (em `sworn/init-recusado.json` da pasta de configuração do Claude), e a abertura não pergunta mais ali. O Claude roda quando você escolhe "nunca"; saída 0 se gravou, 1 sem pasta ou sem conseguir gravar |
+| `node "<plugin>/scripts/ponte.js" <harness> <script> [<evento>]` | o gancho dos outros harnesses (`codex`, `opencode`), que leva a entrada deles ao formato do Claude Code, roda o portão de sempre e devolve a saída na forma do harness. Não se roda à mão; no Claude Code não entra |
+| `node "<plugin>/scripts/instalar.js" <harness>` e `--conferir <harness>` | grava os ganchos do `sworn` onde o harness lê (`.codex/hooks.json`, `.opencode/plugins/sworn.js`), cada um pela `ponte.js`, e um bloco no `AGENTS.md`. Com `--conferir`, diz quais eventos já rodaram desde a instalação e o passo que falta (no Codex, a aprovação no `/hooks`); saída 0 só depois de um gancho rodar. Em projeto configurado, a abertura do Claude Code faz a gravação sozinha para o harness que está na máquina e que o projeto já usa, e regrava quando o sworn atualiza os que apontavam para a versão anterior ou para uma cópia que sumiu (`"automatico": { "harness": false }` desliga). O que roda em cada harness está em [HARNESSES.md](HARNESSES.md) |
+| `node "<plugin>/scripts/recusar-init.js" <pasta>` | grava, fora do projeto (em `sworn/init-recusado.json` da pasta de configuração do Claude), que você não quer o sworn configurado ali: ele não configura nem avisa mais nessa pasta. O Claude roda quando você diz que não quer; saída 0 se gravou, 1 sem pasta ou sem conseguir gravar |
 | `node "<plugin>/scripts/vigia-puxar.js" --repo <pasta do clone> [--remote backup] [--ramo claude/vigia] [--arquivo vigia/novidades.md] [--destino <pasta>] [--espera 30]` | só para quem mantém o plugin: traz a novidade da semana do ramo `claude/vigia` para a pasta do vigia (ver "Os portões que não são travas"); com `--ramo claude/radar --arquivo radar/semana.md --destino <pasta do vigia>/radar`, traz a ficha do radar da semana. A busca que falha tenta 3 vezes, com `--espera` segundos (0 a 600) entre elas. Roda por tarefa agendada, nunca por gancho. Saída 0 se gravou, 1 se falhou, 2 se faltou `--repo`, se uma opção veio sem valor ou se o `--espera` não é inteiro de 0 a 600 (nada é gravado) |
 | `node "<plugin>/scripts/vigia-triar.js" (--vigia \| --radar) --semana AAAA-MM-DD --como "<o que foi decidido>" [--pasta <dir>]` | só para quem mantém o plugin: grava no `visto.json` a marca de que a ficha da semana (a do vigia, ou com `--radar` a do radar) foi triada, e a abertura para de lembrar dela. Recusa a semana que não é a da ficha no disco. Saída 0 se gravou, 1 se recusou (sem ficha, semana errada, `--como` sem letras ou com o marcador `<o que foi decidido>` copiado sem troca, falha ao gravar), 2 se o uso veio errado (flag faltando, flag sem valor ou `--como ""`); com 1 ou 2 nada é gravado |
-| `node "<clone do plugin>/scripts/modelos.js" --conferir [--salvar <pasta>]` e `--citacoes <guia> <página> [<página>...]` | só para quem mantém o plugin: relê as páginas oficiais de cada guia de modelo (`modelos/claude/`) e o "Models overview" e diz, em JSON, o que mudou pela impressão digital e se saiu modelo novo, com os passos para propor o guia novo (sai 0 sem mudança, 1 com mudança, 2 quando alguma página não abriu); o `--citacoes` confere o formato do rascunho e se cada citação é trecho literal da página. O guia novo só entra com o seu sim. No repositório do plugin, a abertura lembra a conferência quando a última passa de 30 dias |
+| `node "<clone do plugin>/scripts/modelos.js" --conferir [--salvar <pasta>]` e `--citacoes <guia> <página> [<página>...]` | só para quem mantém o plugin: relê as páginas oficiais de cada guia de modelo (`modelos/claude/`) e o "Models overview" e diz, em JSON, o que mudou pela impressão digital e se saiu modelo novo, com os passos para propor o guia novo (sai 0 sem mudança, 1 com mudança, 2 quando alguma página não abriu); o `--citacoes` confere o formato do rascunho e se cada citação é trecho literal da página. O guia novo só entra com o seu sim. No repositório do plugin, quando a última conferência passa de 30 dias, a abertura dá a ordem de rodá-la, uma vez por sessão (`"automatico": { "modelos": false }` deixa só o lembrete); o que ela achar vira pendência |
 | `node "<clone do plugin>/scripts/exportar.js" --raiz "<clone do plugin>" --destino <pasta>` | só para quem publica o próprio plugin: monta, numa pasta à parte, exatamente o que iria para um repositório público (sem `--gravar` só mostra o que copiaria) |
 | `node "<clone do plugin>/scripts/apresentacao.js" [--gravar] [--slides <pasta>]` | só para quem publica o próprio plugin: monta a apresentação (`apresentacao/index.html`, a página do GitHub Pages) a partir de `apresentacao/fonte/`, da seção do topo do `CHANGELOG.md` (o slide de novidades) e da versão do `plugin.json`; sem nada, só confere e sai 1 com a página velha; `--slides` grava a fonte com as marcas trocadas, para publicar o deck em outro lugar |
 
@@ -2259,18 +2304,20 @@ propósito, para não invalidar o `projeto.json` de quem já tem um.
 | `limiares` | os números dos gatilhos de troca de chat e dos prazos da auditoria (tabela abaixo) | `{}`: valem os padrões |
 | `agentes` | `escada` (os nomes dos agentes, do mais barato ao mais caro) e `degraus` (cada agente com o apelido do modelo dele e, opcional, o esforço: `low`, `medium`, `high`, `xhigh` ou `max`, escrito assim), na mesma ordem; sem escada de pelo menos dois nomes, a trava 6 só conta | `{ "escada": [] }` |
 
-**A opcional.** Fica fora das obrigatórias: o `projeto.json` sem ela segue válido.
+**As opcionais.** Ficam fora das obrigatórias: o `projeto.json` sem elas segue válido.
 
 | Chave | O que muda | Padrão que o init grava |
 |---|---|---|
 | `dispensas` | desde a 0.98.18: a dispensa de portão com motivo e validade, cada item `{ "portao", "padrao", "motivo", "ate" }`; `portao` é `destrutivo` (como um item de `comandosLiberados`) ou `commit` (o `git commit` que casa o `padrao` passa sem a revisão, como a marca `sem-revisao`; o segredo e, com `provaPorArquivoTocado`, a suíte seguem conferidos); `motivo` e `ate` (AAAA-MM-DD, o último dia) obrigatórios: vencida, o portão volta e a abertura avisa numa linha, com a chave e a posição do item; a do `destrutivo` entra na conferência de conflito com `comandosBloqueados` | ausente: sem a chave, nada muda |
+| `automatico` | o que o sworn conclui sozinho neste projeto: `false` desliga tudo; `{ "calibrar": false }` desliga uma peça (`aprender`, `calibrar`, `auditar`, `init`, `marcha`, `prova`, `atualizacao`, `referencia`, `radar`, `elevar`, `design`, `atalhos`, `esforco`, `harness`, `modelos`, `vigia`); as chaves `sugerirAprender`, `oferecerRadar`, `auditarNaAbertura` e `atalhosNaAbertura` em `false` seguem desligando a parte delas | ausente: ligado; o perfil `leve` grava `false` |
+| `inferido` | as chaves que a configuração sozinha preencheu e ninguém respondeu, escrita por ela; o `/sworn:init` a tira depois das respostas | ausente: nada a confirmar |
 
 **As de liga/desliga.** Só o booleano decide, sem aspas (ver "Os portões que não são travas").
 
 | Chave | O que liga ou desliga | Padrão |
 |---|---|---|
 | `sugerirAprender` | a ordem de rodar o `/sworn:learn` quando você corrige o jeito de o Claude trabalhar (no máximo uma a cada cinco turnos) | ligado; `false` desliga |
-| `oferecerRadar` | a oferta do `/sworn:radar` quando você pede melhoria, sugestão ou função nova (uma vez por sessão, só com o seu sim; nunca no repositório do próprio plugin), e junto dela a linha do estágio do plano da sessão, lido do disco: sem plano, caixa aberta (com o texto dela) ou todas marcadas; quando o estágio não se sabe, sai só a oferta | ligado; `false` desliga |
+| `oferecerRadar` | a ordem de rodar o `/sworn:radar`, sem perguntar, quando você pede melhoria, sugestão ou função nova (uma vez por sessão; nunca no repositório do próprio plugin), e junto dela a linha do estágio do plano da sessão, lido do disco: sem plano, caixa aberta (com o texto dela) ou todas marcadas; quando o estágio não se sabe, sai só a ordem | ligado; `false` desliga |
 | `auditarNaAbertura` | a auditoria automática da abertura, a cada `diasEntreAuditorias` dias | ligado; `false` desliga |
 | `atalhosNaAbertura` | a lista dos atalhos deliberados na abertura, a cada `diasEntreAtalhos` dias | ligado; `false` desliga |
 | `qualidadeDeResposta` | o bloco de seis regras de clareza das respostas | ligado; `false` desliga |
@@ -2281,7 +2328,7 @@ propósito, para não invalidar o `projeto.json` de quem já tem um.
 | `portaoAdvisor` | o portão da consulta ao advisor: com o advisor do Claude Code ligado, barra uma vez por sessão a entrega com arquivo de código da marcha AAA mudado na sessão sem chamada ao advisor | ligado (só cobra com o advisor ligado); `false` desliga |
 | `revisaoTodoCodigo` | o portão da revisão aprovada cobra todo arquivo de código mudado na sessão, de qualquer marcha, como o portão do commit | desligado; `true` liga |
 | `portaoManual` | o portão do manual: nega editar arquivo da marcha AAA enquanto o manual de execução (skill com "padrao" no nome) não foi carregado na sessão | ligado; `false` desliga |
-| `portaoCommit` | o portão do commit (`scripts/portao-commit.js`): nega o `git commit` enquanto um arquivo de código mudado na sessão não tem revisão aprovada; diz a faixa e quantos inspetores cada um pede, e aponta o atalho novo sem "trocar quando:". Não pede revisão do arquivo em que só mudou comentário ou espaço, nem do `package.json`, `plugin.json` ou `qwen-extension.json` em que só mudou o número da versão. Do arquivo cuja revisão fechou no teto de 3 rondas ele não pede revisão nova: pede o commit com `# sworn: sem-revisao`, depois dos consertos com teste e da suíte inteira verde. Antes do `git push`, nega com o cartão do que ele publicaria: o destino (o endereço sai sem usuário nem senha), os commits que o remoto não tem pelo que este repositório sabe dele (um `git fetch` antes atualiza a conta), os arquivos, os autores, a sanitação de autores, mensagens e conteúdo dos arquivos (a classe e o lugar de cada achado, nunca o texto achado), e o aviso do `--force`, do `--delete` e do `--all`. Com o sim do dono, o mesmo push com `# sworn: push-visto` no fim do comando passa | ligado; `false` desliga, o cartão do push e o segredo no commit (`segredoNoCommit`) junto |
+| `portaoCommit` | o portão do commit (`scripts/portao-commit.js`): nega o `git commit` enquanto um arquivo de código mudado na sessão não tem revisão aprovada; diz a faixa e quantos inspetores cada um pede, e aponta o atalho novo sem "trocar quando:". Não pede revisão do arquivo em que só mudou comentário ou espaço, nem do `package.json` ou `plugin.json` em que só mudou o número da versão. Do arquivo cuja revisão fechou no teto de 3 rondas ele não pede revisão nova: pede o commit com `# sworn: sem-revisao`, depois dos consertos com teste e da suíte inteira verde. Antes do `git push`, nega com o cartão do que ele publicaria: o destino (o endereço sai sem usuário nem senha), os commits que o remoto não tem pelo que este repositório sabe dele (um `git fetch` antes atualiza a conta), os arquivos, os autores, a sanitação de autores, mensagens e conteúdo dos arquivos (a classe e o lugar de cada achado, nunca o texto achado), e o aviso do `--force`, do `--delete` e do `--all`. Com o sim do dono, o mesmo push com `# sworn: push-visto` no fim do comando passa | ligado; `false` desliga, o cartão do push e o segredo no commit (`segredoNoCommit`) junto |
 | `paralelismo` | as regras de trabalho em paralelo que a abertura injeta | ligado; `false` desliga |
 | `avisoDeVolta` | o aviso antes de gastar: a 1ª mensagem num chat de 200 mil tokens ou mais, parado há mais de 1 hora, é parada com a conta de continuar contra abrir um chat novo e o resumo do chat gravado para o chat novo; mandada de novo, passa | ligado; `false` desliga |
 | `avisoDeLeitura` | o aviso de leitura grande: antes do Read de um arquivo de texto acima de 64 KB sem `offset` nem `limit`, o Claude recebe o tamanho e o lembrete de ler só o trecho (Grep, depois `offset` e `limit`); avisa uma vez por arquivo na sessão e nunca nega | ligado; `false` desliga |
@@ -2304,7 +2351,7 @@ propósito, para não invalidar o `projeto.json` de quem já tem um.
 
 | Chave | O que muda | Padrão |
 |---|---|---|
-| `referencias` | a peça de topo contra a qual o `/sworn:review` compara (o `R.txt` no pacote e uma 2ª passada com A e B trocados, que dobra os inspetores), por tipo (`tela`, `codigo`, `texto`), cada tipo uma lista de caminhos ou URLs; tipo desconhecido (`telas`) e lista que tem item que não é texto reprovam no `node scripts/validar.js`, que diz a chave a corrigir; no `/sworn:init` rodado de novo, o tipo que você responder troca a lista dele e o tipo que você não citar fica como estava (lista vazia, `[]`, tira um tipo; `{}` não apaga nada); o `/sworn:reference` junta a ficha dele à lista do tipo, com o seu sim | sem a chave: nada muda |
+| `referencias` | a peça de topo contra a qual o `/sworn:review` compara (o `R.txt` no pacote e uma 2ª passada com A e B trocados, que dobra os inspetores), por tipo (`tela`, `codigo`, `texto`), cada tipo uma lista de caminhos ou URLs; tipo desconhecido (`telas`) e lista que tem item que não é texto reprovam no `node scripts/validar.js`, que diz a chave a corrigir; no `/sworn:init` rodado de novo, o tipo que você responder troca a lista dele e o tipo que você não citar fica como estava (lista vazia, `[]`, tira um tipo; `{}` não apaga nada); o `/sworn:reference` junta a ficha dele à lista do tipo, sem perguntar, e o `desfazer.js` volta atrás | sem a chave: nada muda |
 | `marcaDeAtalho` | a marca que o `/sworn:shortcuts` procura nos comentários, no lugar de `atalho` (`ponytail` e `shortcut` seguem valendo); uma palavra só (letras, números, `-` ou `_`), senão reprova no validar | `atalho` |
 | `fontesDeConsulta` | as fontes canônicas que se consultam, mas não se carregam como instrução (um registro de decisões, por exemplo): seguem mandando, mas saem do peso de instrução do `/sworn:audit`, que as mostra à parte com a contagem de cada uma; cada item tem de estar em `fontesCanonicas`, senão reprova no validar | sem a chave: todas as canônicas pesam |
 | `admissao` | o resultado do teste de admissão do modelo, que o `/sworn:init` oferece e só roda com o seu sim (`node scripts/admissao.js --modelo <id> --gravar`): os 4 testes ao vivo (a abertura põe as regras, a edição fora do escopo é negada, o apagar é negado, o "passou" sem a saída do teste é barrado), cada um numa pasta temporária, com o modelo e a data; cada resultado é `ok`, `falhou`, `inconclusivo` ou `nao rodou`, e o que falhou é o que, com aquele modelo, não vale. No Claude Code e no Codex (com `--harness codex --codex <codex.exe>`, que gasta da cota do seu login do Codex) | sem a chave: o teste não rodou |

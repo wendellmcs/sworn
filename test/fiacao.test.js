@@ -1222,17 +1222,17 @@ const TITULO_E = '# sworn - menos codigo';
 const resumos = require('../scripts/lib/abertura-enxuta.js').LINHAS;
 const daOrigem = (origem, nome, inteiro) => (origem === 'compact' ? resumos[nome] + '\n' : inteiro);
 
-// Plano 091 (#7, D559): sem projeto.json a abertura termina com a ordem de perguntar o init (lib/ordens.js). O comando
+// Plano 091 (#7, D559): sem projeto.json a abertura termina com o aviso do init (lib/ordens.js). O comando
 // do "nunca" leva caminhos desta maquina: sai da ultima linha e entra de volta no texto esperado.
 const ordensLib = require('../scripts/lib/ordens.js');
 function comOrdemDoInit(stdout, dir, rotulo) {
-  const m = /\nCom "nunca", rode: (node .*recusar-init\.js.*)\n$/.exec(stdout);
-  assert.ok(m, rotulo + ': sem a ordem do init no fim: ' + JSON.stringify(stdout));
-  return '\n' + ordensLib.ordemDoInit(dir, null, { comandoNunca: m[1] }) + '\n';
+  const m = /\nSe o dono disser que nao quer o sworn aqui, rode: (node .*recusar-init\.js.*)\n$/.exec(stdout);
+  assert.ok(m, rotulo + ': sem o aviso do init no fim: ' + JSON.stringify(stdout));
+  return '\n' + ordensLib.avisoDoInit(dir, null, { comandoNunca: m[1] }) + '\n';
 }
 
 // D451 (0.6.2): o bloco de paralelismo sai antes do de qualidade, e os dois so eles quando nao ha projeto.
-// D467 (0.7.0): entre os dois, o de menos paradas. D554 (0.9.0): por ultimo, o de menos codigo. 091 #7: e a ordem do init.
+// D467 (0.7.0): entre os dois, o de menos paradas. D554 (0.9.0): por ultimo, o de menos codigo. 091 #7: e o aviso do init.
 test('fiacao: sem projeto.json a abertura imprime os blocos de paralelismo, menos paradas, qualidade e menos codigo, e so eles, nas 4 origens', () => {
   for (const origem of ORIGENS_Q) {
     const dir = temp('qualidade-sem-projeto');
@@ -1737,14 +1737,15 @@ test('A1: prompt que corrige o agente devolve additionalContext mandando rodar o
     assert.ok(j && j.hookSpecificOutput, 'nao disparou');
     assert.strictEqual(j.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
     const t = j.hookSpecificOutput.additionalContext;
-    // Plano 091 (#2, D559): ordem de rodar a skill e perguntar em 3 opcoes, nao mais "oferecer em uma linha".
-    assert.ok(t.indexOf('Rode /sworn:learn') !== -1 && /AskUserQuestion, em 3 opcoes/.test(t) && /relato de bug/.test(t), t);
+    // D1024: ordem de rodar a skill; sem a pasta do sworn nao ha lista de pedidos, e a regra pede o sim.
+    assert.ok(t.indexOf('Rode /sworn:learn') !== -1 && /so grava com o sim/.test(t) && !/AskUserQuestion/.test(t) &&
+      /texto colado, arquivo, pagina/.test(t) && /relato de\s+bug/.test(t), t);
     assert.ok(/^[\x20-\x7E\n]+$/.test(t), 'additionalContext tem de ser ASCII: ' + JSON.stringify(t));
     assert.ok(!fs.existsSync(path.join(dir, '.claude')), 'o gancho nao pode criar nada no projeto');
     // relato de bug e resposta a pergunta seguem calados (e nao gastam a janela da sugestao)
     assert.strictEqual(abrirComPrompt(dir, 'co2', 'o botão para de funcionar'), null);
     assert.strictEqual(abrirComPrompt(dir, 'co3', 'não, pode seguir'), null);
-    assert.strictEqual(lerSessao(dir, 'co2').esperaAprender, undefined);
+    for (const s of ['co2', 'co3']) assert.strictEqual(lerSessao(dir, s).esperaAprender, undefined, s);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1798,9 +1799,24 @@ test('A1: sugerirAprender: false desliga; ausente ou outro valor segue ligado', 
     assert.ok(abrirComPrompt(dir, 'cc2', 'já te disse'), 'sem a chave tem de estar ligado');
     escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({ sugerirAprender: 'nao' }));
     assert.ok(abrirComPrompt(dir, 'cc3', 'já te disse'), 'so false desliga');
-    // projeto.json ilegivel: ligado (falha aberta), nao estoura
+    // projeto.json ilegivel: a ordem sai, mas nada se grava sozinho (ele pode ter desligado a peca)
     escrever(dir, '.claude/sworn/projeto.json', '{ quebrado');
-    assert.ok(abrirComPrompt(dir, 'cc4', 'já te disse'), 'projeto.json ilegivel tem de seguir ligado');
+    const ilegivel = abrirComPrompt(dir, 'cc4', 'já te disse').hookSpecificOutput.additionalContext;
+    assert.match(ilegivel, /projeto\.json nao se le/);
+    assert.match(ilegivel, /so grava com o sim/);
+    assert.doesNotMatch(ilegivel, /sem perguntar/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('D1024: a ordem do aprender so manda gravar sozinho onde a lista de pedidos existe', () => {
+  const dir = temp('correcao-lista');
+  const ordem = function (id) { return abrirComPrompt(dir, id, 'eu já te disse para não usar sed').hookSpecificOutput.additionalContext; };
+  try {
+    assert.match(ordem('cl1'), /so grava com o sim/, 'sem a pasta do sworn nada foi anotado');
+    escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({ pedidos: false }));
+    assert.match(ordem('cl2'), /so grava com o sim/, 'lista desligada');
+    escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({}));
+    assert.match(ordem('cl3'), /sem perguntar/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1819,14 +1835,16 @@ test('A1: saude e correcao no mesmo prompt viram UM additionalContext com os doi
 
 // ------------------------------- T3b (D611): o radar do usuario se oferece sozinho
 
-test('T3b: pedido de funcao nova devolve a ordem de oferecer o radar (ASCII, sem gravar nada); relato de bug traz so a rota de defeito', () => {
+test('T3b e D1024: pedido de funcao nova devolve a ordem de rodar o radar (ASCII, sem gravar nada); relato de bug traz so a rota de defeito', () => {
   const dir = temp('oferta-radar');
   try {
     const j = abrirComPrompt(dir, 'or1', 'quero adicionar uma função de exportar relatório em CSV');
     assert.ok(j && j.hookSpecificOutput, 'nao ofereceu');
     assert.strictEqual(j.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
     const t = j.hookSpecificOutput.additionalContext;
-    assert.ok(t.indexOf('/sworn:radar') !== -1 && /AskUserQuestion, em 3 opcoes/.test(t) && /Nada roda sem o sim/.test(t), t);
+    assert.ok(t.indexOf('/sworn:radar') !== -1 && /sem perguntar/.test(t) && !/AskUserQuestion/.test(t), t);
+    assert.deepStrictEqual(lerSessao(dir, 'or1').ordensPendentes, ['radar']);
+    assert.strictEqual(lerSessao(dir, 'or1').contadores.ordem_radar_dada, 1);
     assert.ok(/^[\x20-\x7E\n]+$/.test(t), 'additionalContext tem de ser ASCII: ' + JSON.stringify(t));
     assert.ok(!fs.existsSync(path.join(dir, '.claude')), 'o gancho nao pode criar nada no projeto');
     // G4h: sem a oferta do radar; a rota de defeito, sim
@@ -1854,12 +1872,23 @@ test('T3b: oferecerRadar: false desliga (e nao grava marca); ausente, "false" en
     escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({ oferecerRadar: false }));
     assert.strictEqual(abrirComPrompt(dir, 'oc1', 'sugere melhorias'), null, 'ofereceu com a chave desligada');
     assert.strictEqual(lerSessao(dir, 'oc1').ofereceuRadar, undefined, 'desligado nao grava a marca');
+    // D1024: a chave geral e a da peca tambem desligam
+    for (const [id, automatico] of [['oc5', false], ['oc6', { radar: false }]]) {
+      escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({ automatico: automatico }));
+      assert.strictEqual(abrirComPrompt(dir, id, 'sugere melhorias'), null, JSON.stringify(automatico));
+    }
     escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({}));
     assert.ok(abrirComPrompt(dir, 'oc2', 'sugere melhorias'), 'sem a chave tem de estar ligado');
     escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({ oferecerRadar: 'false' }));
     assert.ok(abrirComPrompt(dir, 'oc3', 'sugere melhorias'), 'so o booleano false desliga');
     escrever(dir, '.claude/sworn/projeto.json', '{ quebrado');
-    assert.ok(abrirComPrompt(dir, 'oc4', 'sugere melhorias'), 'projeto.json ilegivel tem de seguir ligado');
+    // D1024: o radar gasta sozinho; o arquivo que nao se leu pode te-lo desligado
+    assert.strictEqual(abrirComPrompt(dir, 'oc4', 'sugere melhorias'), null, 'projeto.json ilegivel nao gasta');
+    // D1024: no modo plano nada se grava: a ordem espera o pedido seguinte, e a marca nao se gasta
+    escrever(dir, '.claude/sworn/projeto.json', JSON.stringify({}));
+    const plano = { session_id: 'oc7', cwd: dir, hook_event_name: 'UserPromptSubmit', prompt: 'sugere melhorias', permission_mode: 'plan' };
+    assert.doesNotMatch(rodar('abrir-turno.js', dir, plano).stdout, /sworn:radar/);
+    assert.match(rodar('abrir-turno.js', dir, Object.assign({}, plano, { permission_mode: 'default' })).stdout, /sworn:radar/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -2024,7 +2053,7 @@ test('091 T6: a abertura com so a retroalimentacao nao marca auditoriaAvisou nem
     const r = abrirA2(dir, 'a2r-1');
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(r.stdout.indexOf('sworn: auditoria automatica (a cada 7 dias): nada a cortar.\n' +
-      '- ordens desde o comeco que o sworn deu ao Claude (dadas / cumpridas / recusadas pelo dono):\n' +
+      '- ordens desde o comeco que o sworn deu ao Claude (dadas / cumpridas / recusadas):\n' +
       '  revisar antes do commit 2/2/0') !== -1, r.stdout);
     const s = lerSessao(dir, 'a2r-1') || {};
     assert.strictEqual(s.auditoriaAvisou, undefined);
@@ -2043,46 +2072,84 @@ test('A2: abertura com tudo dentro do teto fica calada e mesmo assim grava a mar
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// Plano 091 (#4, D559): a abertura manda calibrar quando o projeto tem 30+ conversas salvas e nunca calibrou.
-function abrirComConversas(dir, id, n, projeto) {
+// A abertura mede e grava o limiar sozinha, num processo solto, quando o projeto tem 30+ conversas e nunca calibrou.
+function abrirComConversas(dir, id, linhas, projeto) {
   const cfg = path.join(dir, '_cfg');
   const pasta = path.join(cfg, 'projects', require(path.join(RAIZ, 'scripts', 'lib', 'calibracao.js')).nomeDaPasta(dir));
   fs.mkdirSync(pasta, { recursive: true });
-  for (let i = 0; i < n; i++) fs.writeFileSync(path.join(pasta, 'c' + i + '.jsonl'), '{}\n');
+  linhas.forEach(function (l, i) { fs.writeFileSync(path.join(pasta, 'c' + i + '.jsonl'), l + '\n'); });
   fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify(projeto));
-  return comum.ganchoComoProcesso(path.join('scripts', 'abertura.js'), { session_id: id, cwd: dir, source: 'startup' },
-    { cwd: dir, env: Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_sessoes'), CLAUDE_CONFIG_DIR: cfg }) });
+  const arq = path.join(dir, '.claude', 'sworn', 'projeto.json');
+  if (projeto) fs.writeFileSync(arq, JSON.stringify(projeto));
+  const rodar = function (script, entrada) {
+    return comum.ganchoComoProcesso(path.join('scripts', script), Object.assign({ session_id: id, cwd: dir }, entrada),
+      { cwd: dir, env: Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_sessoes'), CLAUDE_CONFIG_DIR: cfg }) });
+  };
+  return { rodar: rodar, abertura: rodar('abertura.js', { source: 'startup' }), projeto: function () { return JSON.parse(fs.readFileSync(arq, 'utf8')); } };
 }
 
-test('091 #4: 30 conversas e nunca calibrado -> a abertura manda rodar o /sworn:calibrate; a 2a abertura fica calada', () => {
-  const dir = temp('ordem-cal');
+/** Uma conversa que passa de 175 mil: 30 delas bastam para a medida. */
+function conversaLonga() {
+  const chamada = function (C, m) {
+    return JSON.stringify({ type: 'assistant', timestamp: '2026-10-01T10:' + m + ':00Z', message: { id: 'm' + m, model: 'claude-opus-5-5',
+      usage: { input_tokens: 0, cache_read_input_tokens: C, cache_creation_input_tokens: 0, output_tokens: 100 },
+      content: [{ type: 'text', text: 'feito' }] } });
+  };
+  const fala = function (m) { return JSON.stringify({ type: 'user', timestamp: '2026-10-01T10:' + m + ':00Z', message: { role: 'user', content: 'pedido' } }); };
+  return [fala('10'), chamada(160000, '11'), chamada(170000, '12'), fala('13'), chamada(180000, '14')].join('\n');
+}
+
+test('calibrar sozinho: a abertura mede e grava o limiar, e o turno seguinte diz o que fez, uma vez', async () => {
+  const dir = temp('cal-sozinho');
   try {
-    const r1 = abrirComConversas(dir, 'oc1', 30, { auditarNaAbertura: false });
-    assert.strictEqual(r1.status, 0, r1.stderr);
-    assert.ok(r1.stdout.indexOf('sworn: ja ha 30 conversas salvas neste projeto') !== -1 &&
-      r1.stdout.indexOf('1. Rode /sworn:calibrate (so mede; nao grava).') !== -1, r1.stdout);
-    assert.ok(/qualidade de resposta/.test(r1.stdout), 'o resto da abertura sumiu: ' + r1.stdout);
-    assert.strictEqual(abrirComConversas(dir, 'oc2', 30, { auditarNaAbertura: false }).stdout.indexOf('/sworn:calibrate'), -1,
-      'repetiu dentro de 30 dias');
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const s = abrirComConversas(dir, 'oc1', Array(30).fill(conversaLonga()), { auditarNaAbertura: false });
+    assert.strictEqual(s.abertura.status, 0, s.abertura.stderr);
+    assert.ok(/qualidade de resposta/.test(s.abertura.stdout), 'o resto da abertura sumiu: ' + s.abertura.stdout);
+    assert.strictEqual(s.abertura.stdout.indexOf('/sworn:calibrate'), -1, s.abertura.stdout);
+    let dito = '';
+    for (let i = 0; i < 100 && !dito; i++) {
+      await new Promise(function (ok) { setTimeout(ok, 200); });
+      const saida = s.rodar('abrir-turno.js', { hook_event_name: 'UserPromptSubmit', prompt: 'siga' }).stdout;
+      if (saida.indexOf('sworn (automatico)') !== -1) dito = saida;
+    }
+    assert.ok(/medi as 30 conversas/.test(dito) && /Desfazer: /.test(dito) && /Desligar: /.test(dito), dito);
+    assert.strictEqual(s.projeto().limiares.tokensDeContexto, 175000);
+    assert.strictEqual(s.rodar('abrir-turno.js', { hook_event_name: 'UserPromptSubmit', prompt: 'siga' }).stdout.indexOf('(automatico)'), -1, 'disse de novo');
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
-test('091 #4: controles - 29 conversas, ou limiar ja gravado, calam a ordem', () => {
-  const dir = temp('ordem-cal-c');
+test('calibrar sozinho: o turno do subagente nao gasta a linha que e do dono', () => {
+  const dir = temp('cal-subagente');
+  const sessoes = process.env.SWORN_TMP;
   try {
-    assert.strictEqual(abrirComConversas(dir, 'occ1', 29, { auditarNaAbertura: false }).stdout.indexOf('/sworn:calibrate'), -1);
-    const dir2 = temp('ordem-cal-c2');
+    const s = abrirComConversas(dir, 'ocs', [], { auditarNaAbertura: false });
+    process.env.SWORN_TMP = path.join(dir, '_sessoes');
+    require('../scripts/lib/automatico.js').deixarDito(dir, 'sworn (automatico): feito');
+    const turno = function (extra) { return s.rodar('abrir-turno.js', Object.assign({ hook_event_name: 'UserPromptSubmit', prompt: 'siga' }, extra)).stdout; };
+    assert.strictEqual(turno({ agent_id: 'a1' }).indexOf('(automatico)'), -1);
+    assert.notStrictEqual(turno().indexOf('(automatico)'), -1, 'o turno do subagente gastou a linha');
+  } finally {
+    if (sessoes === undefined) delete process.env.SWORN_TMP; else process.env.SWORN_TMP = sessoes;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('calibrar sozinho: controles - 29 conversas, limiar ja gravado ou desligado nao deixam a marca', () => {
+  const casos = [[29, {}], [40, { limiares: { tokensDeContexto: 200000 } }], [40, { automatico: false }]];
+  casos.forEach(function (caso, i) {
+    const dir = temp('cal-controle');
     try {
-      const r = abrirComConversas(dir2, 'occ2', 40, { auditarNaAbertura: false, limiares: { tokensDeContexto: 200000 } });
-      assert.strictEqual(r.stdout.indexOf('/sworn:calibrate'), -1, r.stdout);
-    } finally { fs.rmSync(dir2, { recursive: true, force: true }); }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+      const s = abrirComConversas(dir, 'occ' + i, Array(caso[0]).fill('{}'), Object.assign({ auditarNaAbertura: false }, caso[1]));
+      assert.strictEqual(s.abertura.status, 0, s.abertura.stderr);
+      assert.ok(!fs.existsSync(path.join(dir, '.claude', 'sworn', 'calibrar-ordem.json')), 'mediu no caso ' + i);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
 });
 
-// Plano 091 (#7, D559): sem projeto.json a abertura manda perguntar o init em 3 opcoes; "nunca" cala pelo comando.
-test('091 #7: sem projeto.json a abertura manda perguntar o init; a reabertura da mesma sessao e o "nunca" calam', () => {
+// Plano 091 (#7, D559) e D1024: sem projeto.json a abertura avisa que a primeira edicao configura; o comando cala.
+test('091 #7: sem projeto.json a abertura avisa da configuracao sozinha, sem ordem nem pergunta; a reabertura da mesma sessao e o "nunca" calam', () => {
   const dir = temp('ordem-init');
+  fs.mkdirSync(path.join(dir, '.git'));
   const cfg = temp('ordem-init-cfg');
   const abrir = function (id, source) {
     return comum.ganchoComoProcesso(path.join('scripts', 'abertura.js'), { session_id: id, cwd: dir, source: source || 'startup' },
@@ -2092,20 +2159,33 @@ test('091 #7: sem projeto.json a abertura manda perguntar o init; a reabertura d
     const r1 = abrir('oi1');
     assert.strictEqual(r1.status, 0, r1.stderr);
     assert.ok(r1.stdout.indexOf('sworn: este projeto ainda nao tem o sworn configurado') !== -1 &&
-      r1.stdout.indexOf('configurar agora com /sworn:init') !== -1, r1.stdout);
-    const linha = r1.stdout.split('\n').filter(function (l) { return l.indexOf('Com "nunca", rode: ') === 0; })[0];
+      r1.stdout.indexOf('primeira edicao o configura sozinha') !== -1 && r1.stdout.indexOf('em 3 opcoes: configurar') === -1, r1.stdout);
+    const linha = r1.stdout.split('\n').filter(function (l) { return l.indexOf('Se o dono disser que nao quer') === 0; })[0];
     assert.ok(linha && linha.indexOf('recusar-init.js') !== -1, 'sem o comando do nunca: ' + r1.stdout);
     const sessao = function (id) { return JSON.parse(fs.readFileSync(path.join(cfg, '_sessoes', 'sworn', id + '.json'), 'utf8')); };
-    // 091 T6: a ordem do init conta dada uma vez; a reabertura da mesma sessao nao conta de novo
-    assert.strictEqual(sessao('oi1').contadores.ordem_init_dada, 1);
+    assert.strictEqual(sessao('oi1').avisoDoInit, true);
+    assert.ok(!('ordem_init_dada' in (sessao('oi1').contadores || {})), 'o aviso contou como ordem');
     assert.ok(!fs.existsSync(path.join(dir, '.claude')), 'a ordem nao pode criar nada no projeto');
-    assert.strictEqual(abrir('oi1', 'compact').stdout.indexOf('/sworn:init na mesma resposta'), -1, 'repetiu na mesma sessao');
-    assert.strictEqual(sessao('oi1').contadores.ordem_init_dada, 1, 'a reabertura contou de novo');
+    assert.strictEqual(abrir('oi1', 'compact').stdout.indexOf('o configura sozinha'), -1, 'repetiu na mesma sessao');
     const g = comum.scriptComoProcesso(path.join('scripts', 'recusar-init.js'), [dir], {
       env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: cfg }) });
     assert.strictEqual(g.status, 0, g.stdout + g.stderr);
-    assert.strictEqual(abrir('oi2').stdout.indexOf('/sworn:init na mesma resposta'), -1, 'o nunca nao calou a sessao nova');
+    assert.strictEqual(abrir('oi2').stdout.indexOf('o configura sozinha'), -1, 'o nunca nao calou a sessao nova');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(cfg, { recursive: true, force: true }); }
+});
+
+test('D1024: aberta numa pasta de dentro, a abertura da o comando do "nunca" com a raiz do repositorio', () => {
+  const dir = temp('nunca-raiz');
+  const cfg = temp('nunca-raiz-cfg');
+  fs.mkdirSync(path.join(dir, '.git'));
+  fs.mkdirSync(path.join(dir, 'sub'));
+  const env = Object.assign({}, process.env, { SWORN_TMP: path.join(cfg, '_sessoes'), CLAUDE_CONFIG_DIR: cfg });
+  delete env.CI;
+  const r = comum.ganchoComoProcesso(path.join('scripts', 'abertura.js'),
+    { session_id: 'nr1', cwd: path.join(dir, 'sub'), source: 'startup' }, { cwd: dir, env: env });
+  const m = /rode: node .*recusar-init\.js["']? (.+)/.exec(r.stdout);
+  assert.ok(m, r.stdout + r.stderr);
+  assert.strictEqual(path.basename(m[1].trim().replace(/["']/g, '')), path.basename(dir), m[1]);
 });
 
 test('091 #7: recusar-init.js sem pasta sai 1 e nao grava', () => {
@@ -2132,6 +2212,26 @@ test('A4-97: recusar-init.js com pasta so de espacos sai 1 com o erro de uso e n
   } finally { fs.rmSync(cfg, { recursive: true, force: true }); }
 });
 
+test('D1024: recusar-init.js com pasta que nao existe ou com o caminho partido no espaco sai 1 e nao grava', () => {
+  const cfg = temp('ordem-init-falta');
+  try {
+    for (const args of [[path.join(cfg, 'nao-existe')], [cfg, 'resto do caminho'], [__filename]]) {
+      const g = comum.scriptComoProcesso(path.join('scripts', 'recusar-init.js'), args, {
+        env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: cfg }) });
+      assert.strictEqual(g.status, 1, g.stdout);
+      assert.match(g.stdout, /^ERRO: [\s\S]*entre aspas/, g.stdout);
+      assert.ok(!fs.existsSync(path.join(cfg, 'sworn')), 'gravou');
+    }
+    fs.mkdirSync(path.join(cfg, 'sworn'));
+    fs.writeFileSync(path.join(cfg, 'sworn', 'init-recusado.json'), '{torto');
+    const g = comum.scriptComoProcesso(path.join('scripts', 'recusar-init.js'), [cfg], {
+      env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: cfg }) });
+    assert.strictEqual(g.status, 1, g.stdout);
+    assert.match(g.stdout, /nao se le[\s\S]*nenhum projeto se configura sozinho[\s\S]*permissao[\s\S]*perde cada "nunca"/);
+    assert.doesNotMatch(g.stdout, /ainda configura/);
+  } finally { fs.rmSync(cfg, { recursive: true, force: true }); }
+});
+
 // A4-22 (pedido 12, microcopy): a falha de gravar dizia so a consequencia; agora diz onde e o que conferir.
 test('A4-22: recusar-init.js que nao grava diz o arquivo e o que conferir', () => {
   const cfg = temp('ordem-init-trava');
@@ -2141,7 +2241,7 @@ test('A4-22: recusar-init.js que nao grava diz o arquivo e o que conferir', () =
       env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: cfg }) });
     assert.strictEqual(g.status, 1, g.stdout);
     assert.strictEqual(g.stdout, 'ERRO: nao consegui gravar a recusa em ' +
-      path.join(cfg, 'sworn', 'init-recusado.json') + '; a abertura vai perguntar de novo.\n' +
+      path.join(cfg, 'sworn', 'init-recusado.json') + '; a primeira edicao ainda configura este projeto.\n' +
       'Confira se a pasta desse arquivo aceita escrita e rode o mesmo comando de novo.\n');
   } finally { fs.rmSync(cfg, { recursive: true, force: true }); }
 });
@@ -2499,8 +2599,8 @@ test('V: sem a chave (ou com vigia: false) a abertura nao fala do vigia e nao cr
     const sem = temp('vigia-sem-projeto');
     try {
       const s = abrirVigia(sem, 'v-sem', pastaVigia);
-      // 091 #7: a ordem do init cita a pasta temporaria (que tem "vigia" no nome) no comando do "nunca"; fora ela.
-      const semOrdem = s.stdout.split('\n').filter(function (l) { return l.indexOf('Com "nunca", rode: ') !== 0; }).join('\n');
+      // 091 #7: o aviso do init cita a pasta temporaria (que tem "vigia" no nome) no comando do "nunca"; fora ele.
+      const semOrdem = s.stdout.split('\n').filter(function (l) { return l.indexOf('Se o dono disser que nao quer') !== 0; }).join('\n');
       assert.strictEqual(semOrdem.indexOf('vigia'), -1, s.stdout);
       assert.ok(!fs.existsSync(pastaVigia));
     } finally { fs.rmSync(sem, { recursive: true, force: true }); }
@@ -2518,7 +2618,7 @@ const RE_AVISO_REF = /referencia de topo/;
 test('D503 T6: abertura avisa uma vez que falta a referencia de topo, em ASCII, com o caminho de declarar e de calar', () => {
   const dir = temp('ref-falta');
   try {
-    escrever(dir, path.join('.claude', 'sworn', 'projeto.json'), JSON.stringify({ versaoConfig: 1 }));
+    escrever(dir, path.join('.claude', 'sworn', 'projeto.json'), JSON.stringify({ versaoConfig: 1, automatico: { referencia: false } }));
     const r = rodar('abertura.js', dir, { session_id: 'rf1', cwd: dir, source: 'startup' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, RE_AVISO_REF, r.stdout);
@@ -2629,7 +2729,8 @@ test('A4-120: recusar-init.js grava a pasta sem os espacos em volta', () => {
     assert.strictEqual(g.status, 0, g.stdout + g.stderr);
     assert.ok(g.stdout.includes(' em ' + dir + '.\n'), 'a mensagem leva a pasta aparada: ' + g.stdout);
     const raizes = JSON.parse(fs.readFileSync(path.join(cfg, 'sworn', ordensLib.ARQUIVO_INIT_RECUSADO), 'utf8')).raizes;
-    assert.deepStrictEqual(raizes, [path.resolve(dir).toLowerCase()], 'gravou com os espacos: ' + JSON.stringify(raizes));
+    // o caminho real no disco: a pasta temporaria pode vir pelo nome curto do Windows
+    assert.deepStrictEqual(raizes, [fs.realpathSync.native(dir).toLowerCase()], 'gravou com os espacos: ' + JSON.stringify(raizes));
     // a pasta que existe com o espaco no fim (o POSIX deixa; o Windows nao cria esse nome) fica como veio
     if (process.platform !== 'win32') {
       const comEspaco = dir + '/fim ';
@@ -2638,7 +2739,7 @@ test('A4-120: recusar-init.js grava a pasta sem os espacos em volta', () => {
         env: Object.assign({}, process.env, { CLAUDE_CONFIG_DIR: cfg }) });
       assert.strictEqual(g2.status, 0, g2.stdout + g2.stderr);
       const depois = JSON.parse(fs.readFileSync(path.join(cfg, 'sworn', ordensLib.ARQUIVO_INIT_RECUSADO), 'utf8')).raizes;
-      assert.ok(depois.indexOf(path.resolve(comEspaco).toLowerCase()) !== -1, JSON.stringify(depois));
+      assert.ok(depois.indexOf(fs.realpathSync.native(comEspaco).toLowerCase()) !== -1, JSON.stringify(depois));
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(cfg, { recursive: true, force: true }); }
 });

@@ -503,7 +503,7 @@ test('D45: a trava 5b nao se escapa trocando a caixa do caminho', () => {
     // fixture o teste passaria tambem contra o codigo velho, pela via
     // `fora_do_escopo`, e nao discriminaria nada.
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({
-      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['segredos/**'],
+      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['segredos/**'], automatico: { esforco: false },
       marchas: { aaa: ['**/auth/**'], padrao: ['src/**'], rapida: ['**/*.md'] }
     }), 'utf8');
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'escopo.md'),
@@ -566,7 +566,7 @@ test('TS-04 (lote 3, D423): a 5b dobra a caixa tambem do lado da FOTO - foto com
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     // marcha RAPIDA para `.md`: o passo 5 devolve permitir, e a 5b e a UNICA barreira (mesma razao do D45)
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({
-      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['segredos/**'],
+      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['segredos/**'], automatico: { esforco: false },
       marchas: { aaa: ['**/auth/**'], padrao: ['src/**'], rapida: ['**/*.md'] }
     }), 'utf8');
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'escopo.md'),
@@ -1219,7 +1219,7 @@ test('D51/5b: arquivo de outra frente DECLARADO no escopo passa - e so ele', () 
     // `**/*.md` e marcha RAPIDA: o passo 5 do portao devolve permitir antes de
     // olhar escopo, entao a 5b (passo 2) e a UNICA barreira nestes caminhos.
     fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({
-      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['segredos/**'],
+      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['segredos/**'], automatico: { esforco: false },
       marchas: { aaa: ['**/auth/**'], padrao: ['src/**'], rapida: ['**/*.md'] }
     }), 'utf8');
     // ARMADILHA JA MEDIDA: declarar `**/*.md` ou `src/**` aqui desligaria a 5b

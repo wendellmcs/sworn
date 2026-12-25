@@ -677,8 +677,8 @@ if (lidoDetector) {
   detector = detectorCego.cruzar(lidoDetector, rondas[rondas.length - 1]);
   if (r.encerrar && detector.soDetector.length) {
     r.motivo += '; o detector de design achou ' + detector.soDetector.length + ' valor(es) que a lente ui-design nao ' +
-      'citou (detector.soDetector): troque cada um por um valor do design.json, ou peca ao dono que declare um desvio ' +
-      'para esta tela em "desvios" do .claude/sworn/design.json';
+      'citou (detector.soDetector): troque cada um por um valor do design.json, ou ' +
+      require('./lib/design.js').comoDesviar(require('./lib/config.js').carregarProjeto(cwd));
   }
 }
 // Item 4: o inventario da tela (scripts/lib/inventario-tela.js). O fecho diz o "mantido N/N" e o que sumiu sem
@@ -791,6 +791,11 @@ if (r.encerrar) {
           if (degradado) marcadas[abs] = degradado;
           else delete marcadas[abs];
           s.revisoesDegradadas = marcadas;
+        }
+        if (arquivoRevisado) {
+          // D1024: aprovada ou no teto, a revisao foi feita: conta para a ordem de revisar do commit
+          s.revisoesFechadas = commit.comAprovado(s.revisoesFechadas, path.resolve(process.cwd(), arquivoRevisado));
+          s.ordensPendentes = require('./lib/ordens.js').cumprirRevisar(s);
         }
         return s;
       })).revisao_fechada;

@@ -259,9 +259,11 @@ function gravacoes(raiz) {
     'dono do handoff': function () { L('retomar').reclamar(raiz, path.join(raiz, 'h.md'), 'abcdef12', agora); },
     'handoff solto': function () { L('retomar').soltar(raiz, 'abcdef12'); },
     'custo da sessao': function () { L('custo-da-sessao').gravar(raiz, 'sessao-1', transcript, agora); },
-    'ordem do calibrar': function () {
-      L('ordens').ordemDoCalibrar(raiz, {}, { agora, contarConversas: function () { return 1e6; } });
+    'marca do calibrar': function () {
+      L('ordens').calibrarSozinho(raiz, {}, 'sessao-1', { agora, contarConversas: function () { return 1e6; }, rodar: function () { return true; } });
     },
+    // pela funcao, e nao pelo portao: o escopo que mora fora do projeto nao se le (F2-16), e a edicao para antes
+    'marca da referencia': function () { L('ordem-da-referencia').ordemDaReferencia(raiz, {}, 'README.md', agora); },
     'marca da auditoria': function () { L('auditoria-periodica').avisoDaAuditoria(raiz, {}, { agora }); }
   };
 }
@@ -333,7 +335,7 @@ const gancho = function (script, args, entrada) {
  */
 const GANCHOS = {
   'abertura (falta a referencia)': {
-    preparar(p) { p.gravar('.claude/sworn/projeto.json', '{"objetivo":"x"}\n'); },
+    preparar(p) { p.gravar('.claude/sworn/projeto.json', '{"objetivo":"x","automatico":{"referencia":false}}\n'); },
     rodar: gancho('abertura.js', [], { hook_event_name: 'SessionStart', source: 'startup' }),
     gravou: 'claude/referencia-avisada.json'
   },
@@ -368,16 +370,6 @@ const GANCHOS = {
       tool_input: { command: 'git status' } }),
     gravou: 'claude/ligado/codex/PreToolUse--portao-shell',
     avisa: /^sworn: a marca de ligado nao gravou: passa por um link que leva para fora do projeto/m
-  },
-  'estado da ponte no dsh': {
-    preparar(p) { fs.mkdirSync(path.join(p.raiz, '.claude', 'sworn', 'ligado', 'dsh'), { recursive: true }); },
-    rodar(raiz, env) {
-      const semPasta = Object.assign({}, env);
-      delete semPasta.SWORN_TMP;
-      return gancho('ponte.js', ['dsh', 'abrir-turno'], { hook_event_name: 'UserPromptSubmit', prompt: 'oi' })(raiz, semPasta);
-    },
-    gravou: 'claude/ligado/dsh/tmp',
-    avisa: /^sworn: o estado do dsh ficou no temp: passa por um link que leva para fora do projeto/m
   },
   'pacote da revisao (base com o nome antigo)': {
     preparar(p) {

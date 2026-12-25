@@ -52,4 +52,4 @@ function aviso(opcoes) {
     'chat novo carrega a nova (o /clear nao recarrega): abra um quando puder.';
 }
 
-module.exports = { aviso: aviso };
+module.exports = { aviso: aviso, numeros: numeros, maisNova: maisNova };

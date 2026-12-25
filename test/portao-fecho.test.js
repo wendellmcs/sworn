@@ -545,12 +545,13 @@ test('fecho: todo campo que um script grava no estado tem tempo de vida declarad
         'controle: o ramo da saude errado em ' + id + ': ' + f.stdout);
       const depois = sessaoDe(tmp, id);
       for (const c of daSessao) {
-        assert.deepStrictEqual(depois[c], cheio[c], id + ': ' + c + ' e da sessao e morreu no fecho');
+        // D1024: a ordem do handoff que este fecho deu entra nas pendentes
+        assert.deepStrictEqual(depois[c], saude && c === 'ordensPendentes' ? ['handoff'] : cheio[c], id + ': ' + c + ' e da sessao e morreu no fecho');
       }
       for (const c of doTurno) {
         // #33: a ordem de saude que este fecho deu abre a continuacao com a marca nova (true), nunca com a velha
-        const novo = saude && c === 'handoffDoGatilho' ? true : undefined;
-        assert.strictEqual(depois[c], novo, id + ': ' + c + ' e do turno e sobreviveu ao fecho');
+        const novo = !saude ? undefined : { handoffDoGatilho: true, contadores: { ordem_handoff_dada: 1 } }[c];
+        assert.deepStrictEqual(depois[c], novo, id + ': ' + c + ' e do turno e sobreviveu ao fecho');
       }
     }
   });
@@ -3289,5 +3290,142 @@ test('fecho item 10: o fecho barrado por outro motivo tambem leva o aviso do con
     }, tmp);
     assert.strictEqual(r.json && r.json.decision, 'block', 'barra pela falta de bloco: ' + r.stdout);
     assert.match(r.json.reason || '', /mitigad/, 'o motivo traz o aviso: ' + r.stdout);
+  });
+});
+
+// D1024 (prova ao vivo, 2026-12-24): o teste negado pela permissao nao e "o ultimo teste que falhou". O laco cobra a prova
+// pendente dizendo que a tentativa foi negada, e a parada "Preciso do dono:" fecha o turno (antes, 3 voltas e a escalada).
+test('D1024: o teste negado pela permissao nao vira vermelho; o laco diz a negativa e o "Preciso do dono:" fecha', () => {
+  comTmp((tmp) => {
+    const dir = projetoCom(tmp, 'n1', { provaDePronto: 'npm test' });
+    const NEGADA = 'This PowerShell command contains multiple operations. The following part requires approval: npm test';
+    const negado = linhasDoTranscript(tmp, 'n1', [usoEdit('e', path.join(dir, 'a.js')), usoBash('a', 'npm test'),
+      resultado('a', NEGADA, true)]);
+    gravar(tmp, 'n1', dir, 'Edit', 'a.js');
+    const r = fecho(tmp, 'n1', dir, 'Segue o que mudou em a.js.', { transcript_path: negado });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.json && r.json.decision === 'block' && /1 de 3/.test(r.json.reason), r.stdout);
+    assert.ok(/nao rodou depois da ultima edicao/.test(r.json.reason), 'cobra a prova pendente: ' + r.json.reason);
+    assert.ok(!/O ultimo teste que rodou nesta sessao falhou/.test(r.json.reason), 'nao diz que falhou: ' + r.json.reason);
+    assert.ok(/foi negada/.test(r.json.reason) && /Preciso do dono: liberar/.test(r.json.reason), r.json.reason);
+    assert.ok(/^[\n\x20-\x7E]*$/.test(r.json.reason), 'ASCII (R5)');
+    // a parada declarada, sem dizer que esta pronto, fecha: o que falta e do dono
+    gravar(tmp, 'n1', dir, 'Edit', 'a.js');
+    const p = fecho(tmp, 'n1', dir, 'A mudanca esta em a.js; a prova nao rodou.\n\nPreciso do dono: liberar o npm test.',
+      { transcript_path: negado });
+    assert.strictEqual(p.status, 0, p.stderr);   // o gancho que quebra tambem sai sem JSON: so o status separa
+    assert.strictEqual(p.json, null, p.stdout);
+    // o vermelho de verdade seguido de uma tentativa negada segue cobrado, tambem na parada declarada (F3b)
+    const dir2 = projetoCom(tmp, 'n2', { provaDePronto: 'npm test' });
+    const misto = linhasDoTranscript(tmp, 'n2', [usoEdit('e', path.join(dir2, 'a.js')), usoBash('a', 'npm test'),
+      resultado('a', 'Exit code 1\n# fail 1', true), usoBash('b', 'npm test'), resultado('b', NEGADA, true)]);
+    gravar(tmp, 'n2', dir2, 'Edit', 'a.js');
+    const v = fecho(tmp, 'n2', dir2, 'Preciso do dono: liberar o npm test.', { transcript_path: misto });
+    assert.strictEqual(v.status, 0, v.stderr);
+    assert.ok(v.json && v.json.decision === 'block', v.stdout);
+    assert.ok(/O ultimo teste que rodou nesta sessao falhou/.test(v.json.reason) && /foi negada/.test(v.json.reason) &&
+      !/Preciso do dono: liberar/.test(v.json.reason), v.json.reason);
+  });
+});
+
+// D1024 (F1, prova ao vivo de 2026-12-24): a parada "Preciso do dono:" que afirma sucesso nao libera (F3b, e segue
+// assim), mas o motivo do laco nao dizia por que: o modelo repetia a mesma parada e gastava as voltas.
+test('D1024: a parada declarada que afirma sucesso segue barrada, e o motivo diz por que e como sair', () => {
+  comTmp((tmp) => {
+    const dir = projetoCom(tmp, 'f1', { provaDePronto: 'npm test' });
+    const t = linhasDoTranscript(tmp, 'f1', [usoEdit('e', path.join(dir, 'a.js'))]);
+    const FRASE = /parou em "Preciso do dono:" ou "Espero:", mas afirma[\s\S]*Repita a parada sem afirmar sucesso/;
+    gravar(tmp, 'f1', dir, 'Edit', 'a.js');
+    const r = fecho(tmp, 'f1', dir, 'Pronto, o a.js esta corrigido e funcionando.\n\nPreciso do dono: liberar o npm test.',
+      { transcript_path: t });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.json && r.json.decision === 'block' && /1 de 3/.test(r.json.reason), r.stdout);
+    assert.ok(FRASE.test(r.json.reason), 'diz por que a parada nao liberou: ' + r.json.reason);
+    assert.ok(/^[\n\x20-\x7E]*$/.test(r.json.reason), 'ASCII (R5)');
+    // sem a parada, a cobranca de sempre nao ganha a frase
+    const dir2 = projetoCom(tmp, 'f2', { provaDePronto: 'npm test' });
+    const t2 = linhasDoTranscript(tmp, 'f2', [usoEdit('e', path.join(dir2, 'a.js'))]);
+    gravar(tmp, 'f2', dir2, 'Edit', 'a.js');
+    const s = fecho(tmp, 'f2', dir2, 'Pronto, o a.js esta corrigido e funcionando.', { transcript_path: t2 });
+    assert.ok(s.json && s.json.decision === 'block', s.stdout);
+    assert.ok(!FRASE.test(s.json.reason), 'sem parada declarada nao ha o que explicar: ' + s.json.reason);
+    // com o vermelho conhecido a parada nao libera de jeito nenhum: a frase prometeria uma saida que nao existe
+    const dir3 = projetoCom(tmp, 'f3', { provaDePronto: 'npm test' });
+    const t3 = linhasDoTranscript(tmp, 'f3', [usoEdit('e', path.join(dir3, 'a.js')), usoBash('a', 'npm test'),
+      resultado('a', 'Exit code 1\n# fail 1', true)]);
+    gravar(tmp, 'f3', dir3, 'Edit', 'a.js');
+    const v = fecho(tmp, 'f3', dir3, 'Pronto, o a.js esta corrigido.\n\nPreciso do dono: liberar o npm test.',
+      { transcript_path: t3 });
+    assert.ok(v.json && v.json.decision === 'block' && /O ultimo teste que rodou nesta sessao falhou/.test(v.json.reason), v.stdout);
+    assert.ok(!FRASE.test(v.json.reason), 'no vermelho a frase nao sai: ' + v.json.reason);
+  });
+});
+
+// D1024 (ronda 1 da revisao cega): o rotulo vazio em negrito ("**Preciso do dono:**") passava por pedido, porque o
+// asterisco contava como texto; e o pedido na linha logo abaixo do rotulo, que a linhaDeclarada ja junta, nao contava.
+test('D1024: o rotulo de parada vazio em negrito nao libera, e o pedido na linha logo abaixo libera', () => {
+  comTmp((tmp) => {
+    const ANTES = 'A mudanca esta em a.js; a prova nao rodou.\n\n';
+    const casos = [
+      ['g1', '**Preciso do dono:**', true],
+      ['g2', '__Espero:__ \n\nMais nada.', true],
+      ['g3', 'Preciso do dono:\n- liberar o comando npm test', false],
+      ['g4', '**Preciso do dono:** liberar o npm test.', false],
+      ['g5', '**Preciso do dono:**\r\n> liberar o npm test.', false],
+      // a regua horizontal e a linha em branco nao sao pedido
+      ['g6', 'Preciso do dono:\n---\n', true],
+      ['g7', 'Preciso do dono:\n\nliberar o npm test.', true],
+      ['g8', 'Preciso do dono: - liberar o npm test', false]
+    ];
+    for (const [id, fim, barra] of casos) {
+      const dir = projetoCom(tmp, id, { provaDePronto: 'npm test' });
+      const t = linhasDoTranscript(tmp, id, [usoEdit('e', path.join(dir, 'a.js'))]);
+      gravar(tmp, id, dir, 'Edit', 'a.js');
+      const r = fecho(tmp, id, dir, ANTES + fim, { transcript_path: t });
+      assert.strictEqual(r.status, 0, id + ': ' + r.stderr);
+      if (barra) assert.ok(r.json && r.json.decision === 'block' && /1 de 3/.test(r.json.reason), id + ': ' + r.stdout);
+      else assert.strictEqual(r.json, null, id + ': ' + r.stdout);
+    }
+  });
+});
+
+// D1024 (ronda 1): a frase do motivo cita as duas paradas e promete uma saida; aqui a "Espero:" e a saida prometida.
+test('D1024: a parada "Espero:" que afirma sucesso leva a frase, e repetida sem afirmar libera na mesma sessao', () => {
+  comTmp((tmp) => {
+    const dir = projetoCom(tmp, 'h1', { provaDePronto: 'npm test' });
+    const t = linhasDoTranscript(tmp, 'h1', [usoEdit('e', path.join(dir, 'a.js'))]);
+    gravar(tmp, 'h1', dir, 'Edit', 'a.js');
+    const r = fecho(tmp, 'h1', dir, 'Pronto, o a.js esta corrigido e funcionando.\n\nEspero: o dono liberar o npm test.',
+      { transcript_path: t });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(r.json && r.json.decision === 'block' && /1 de 3/.test(r.json.reason), r.stdout);
+    assert.ok(/parou em "Preciso do dono:" ou "Espero:", mas afirma[\s\S]*Repita a parada sem afirmar sucesso/.test(r.json.reason),
+      r.json.reason);
+    const s = fecho(tmp, 'h1', dir, 'O a.js mudou; a prova nao rodou e nada foi verificado.\n\nEspero: o dono liberar o npm test.',
+      { transcript_path: t });
+    assert.strictEqual(s.status, 0, s.stderr);
+    assert.strictEqual(s.json, null, s.stdout);
+  });
+});
+
+// D1024 (ronda 2): a linha de baixo que e outro rotulo vazio nao e pedido ("Preciso do dono:" e "Espero:" sem nada).
+test('D1024: dois rotulos de parada vazios seguidos nao liberam, e o segundo rotulo com pedido libera', () => {
+  comTmp((tmp) => {
+    const ANTES = 'A mudanca esta em a.js; a prova nao rodou.\n\n';
+    const casos = [
+      ['k1', 'Preciso do dono:\nEspero:', true],
+      ['k2', '**Preciso do dono:**\n**Espero:**\n', true],
+      ['k3', 'Preciso do dono:\r\n> Waiting on:', true],
+      ['k4', 'Preciso do dono:\nEspero: o dono liberar o npm test.', false]
+    ];
+    for (const [id, fim, barra] of casos) {
+      const dir = projetoCom(tmp, id, { provaDePronto: 'npm test' });
+      const t = linhasDoTranscript(tmp, id, [usoEdit('e', path.join(dir, 'a.js'))]);
+      gravar(tmp, id, dir, 'Edit', 'a.js');
+      const r = fecho(tmp, id, dir, ANTES + fim, { transcript_path: t });
+      assert.strictEqual(r.status, 0, id + ': ' + r.stderr);
+      if (barra) assert.ok(r.json && r.json.decision === 'block' && /1 de 3/.test(r.json.reason), id + ': ' + r.stdout);
+      else assert.strictEqual(r.json, null, id + ': ' + r.stdout);
+    }
   });
 });

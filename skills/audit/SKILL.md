@@ -6,14 +6,26 @@ description: Use when the project accumulates skills and rules over time and you
 # `/sworn:audit` — what to cut
 
 Nobody removes anything from an instruction file, and each stale item keeps **competing for attention with the ones
-that matter**. This skill doesn't add: it prunes.
+that matter**. This skill doesn't add: it says what to prune.
 
 **Part of this audit runs by itself.** At session opening, every 7 days by default (running this skill by hand doesn't
-touch the count), the plugin checks six things and only speaks if one went over the limit:
+touch the count), the plugin first cuts what a script can prove, then checks six things and only speaks if it cut
+something or one of the six went over the limit.
+
+**What it cuts alone**, at most 5 per session, each with one line saying what it did and how to undo it:
+
+- a rule repeated letter for letter in the same list of `.claude/sworn/regras.md`: the first one stays;
+- a project skill identical to another, when only the other sits in the folder with the name the text declares;
+- a project skill that says nothing but commands whose files git shows were deleted, not renamed.
+
+A skill moves to `.claude/sworn/arquivo/skills/`, never deleted. It does not touch `intocaveis`, `fontesCanonicas`, a
+skill with other files in its folder, or anything outside the project. What the person undid does not come back.
+`"automatico": { "auditar": false }` in `.claude/sworn/projeto.json` turns only the cuts off.
+
 
 | What the opening warning lists | Where the detail is |
 |---|---|
-| weight above the cap, overlapping skills, contradicting rules | this skill: the report and the cut proposal |
+| weight above the cap, overlapping skills, contradicting rules | this skill: the report and what is worth cutting |
 | hook text that came back more than 5 times in the previous conversation (the line has its id and date; it may be another front's) | this skill with `--transcricao` pointing to that conversation's `.jsonl` (the id is the start of the file name): item 1c |
 | a skill unchanged for 90 days or more | not in this report: open that skill and decide whether it still holds. Unchanged is not unused |
 | a deliberate shortcut without "trocar quando:", here and in the repositories right below | `/sworn:shortcuts` |
@@ -109,7 +121,7 @@ Every key below that comes with `medida: false` or `medido: false` is shown as "
    1d. **What the subagents actually ran with.** The `efetivo` key, from the subagent transcripts of the last `dias`
    days: the model and effort that answered, not the ones configured. **If `trocas` is not empty, say it first, as a
    warning:** "<apelido> now answers with <para> (before: <de>), since <desde>": the alias moved by itself, and cost and
-   behavior may have moved with it. Ask the owner whether that rung stays; changing it is editing its `apelido` in
+   behavior may have moved with it. Say whether you would keep that rung; changing it is editing its `apelido` in
    `agentes.degraus` of `.claude/sworn/projeto.json`. Then the `tabela`, one line per rung: agent, what was asked
    (`apelido`, `esforco`), what answered last (`efetivo.modelo`, `efetivo.esforco`) and `confere`: `false` is a
    divergence, with its `motivo`; `null` is "I don't know", never "matches". Then `foraDaTabela`: agents that answered and
@@ -121,8 +133,8 @@ Every key below that comes with `medida: false` or `medido: false` is shown as "
    lens in `porLente`: `corrigidos` (held a round and were fixed), `refutados`, `descartados` (an earlier review of the
    same lines had refuted them), `abertos` (open at the cap) and `aproveitamento` = corrigidos / (corrigidos +
    descartados + refutados); `null` is "not measured yet", never 0. A low value is noise: each finding costs a check and
-   does not become a fix. Never change a lens yourself: show the lowest ones and ask the owner, in 3 options, whether to
-   keep, narrow or drop them. The lists live in the plugin (`scripts/lib/veredito.js`), so outside its repository the
+   does not become a fix. Never change a lens yourself: show the lowest ones and say, for each, whether you would keep,
+   narrow or drop it. The lists live in the plugin (`scripts/lib/veredito.js`), so outside its repository the
    decision goes to whoever maintains sworn. Say `revisoes` (how many were summed), `semMedida` (closed before sworn
    0.87.0, without the count) and, above zero, `ilegiveis`. With `medido: false`, say "lens yield not measured".
 2. **Overlaps.** Pairs of skills whose triggers compete for the same situation: **neither of the two fires reliably.**
@@ -156,12 +168,12 @@ Every key below that comes with `medida: false` or `medido: false` is shown as "
    question, not a sentence**: the link is by exact word (`publicar` doesn't match `publicado`), so ask where the item
    came from.
 
-## Step 3 — propose cuts, without executing them
+## Step 3 — say what to cut, without asking
 
-For each finding, a one-line proposal: **cut**, **merge** or **keep with a reason**.
+For each finding, one line: **cut**, **merge** or **keep with a reason**. End there: no question, no options.
 
-**You delete nothing.** Retiring an instruction is the owner's decision, in 3 options with the recommended one marked. A
-retired file is **moved** to a history area, with date, origin and reason. A cold or duplicate memory goes to an
+**You delete nothing, and here you cut nothing.** What a script could prove already left at session opening; what is
+left needs judgment, so it waits until the owner asks for it. When they do, a retired file is **moved** to a history area, with date, origin and reason. A cold or duplicate memory goes to an
 `_arquivo/` folder next to it, by `mv`, and leaves its line in `MEMORY.md`; moving it back undoes the retirement.
 
 ## Before installing someone else's plugin or skill — the security scan
@@ -180,4 +192,5 @@ downloaded code does not show up, and a network call may be just what the plugin
 
 - **It doesn't know what is invoked.** It reads the text, not the usage.
 - **It doesn't judge content quality.** Term overlap is a signal, not a verdict.
-- **It doesn't delete, move or edit on its own**: the `mv` of Step 3 happens only after the owner's yes.
+- **It doesn't cut what needs judgment**: only the session opening cuts alone, and only what a script proves. The `mv`
+  of Step 3 happens when the owner asks.

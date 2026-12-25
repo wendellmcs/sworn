@@ -289,7 +289,7 @@ function linhasDoTrabalho(cwd, s) {
  * (marcar-trabalho.js) e o arquivo no disco: 'reler' pelo caminho (o texto inteiro nao cabe no corte de 10 mil). Com a
  * ordem do handoff dada e nada gravado depois dela (portao-fecho.js apaga a marca velha), ou com o arquivo sumido:
  * 'gravar' primeiro. Senao null. O caminho (mostrarCaminho) sai sem quebra nem controle, mas sem passar a ASCII: tem
- * de abrir. s355 (qw4: o Qwen compactou 42 vezes): a compactacao zera o handoff e o aviso (abertura.js), entao a
+ * de abrir. s355 (uma sessao compactou 42 vezes): a compactacao zera o handoff e o aviso (abertura.js), entao a
  * ordem ainda nao cumprida (s.ordemDoCompact) tambem vale; senao a 2a compactacao seguida a apagava sem repetir.
  */
 function handoffDaOrdem(s) {
@@ -361,7 +361,7 @@ function cobrarOrdem(sessao) {
 
 /**
  * s348: o comando de shell que cita o nome do handoff da ordem (cat, Get-Content, type) conta como a releitura: o
- * Codex, o agy e o dsh nao tem Read e leem pelo shell. Pelo nome do arquivo e sem a caixa (o caminho vem relativo e com
+ * Codex nao tem Read e le pelo shell. Pelo nome do arquivo e sem a caixa (o caminho vem relativo e com
  * barra de qualquer lado; nome de handoff que so muda a caixa nao existe na pratica).
  * atalho: citar o nome basta. limite: o comando que cita o handoff e faz outra coisa junto passa e cumpre a ordem.
  * trocar quando: uma rodada ao vivo mostrar o modelo citando o handoff sem le-lo.
@@ -377,14 +377,14 @@ function motivoDaOrdem(ordem, cwd) {
   const teto = 'Esta negacao se repete no maximo ' + NEGACOES_DA_ORDEM + ' vezes, somando edicoes, comandos e fins ' +
     'de resposta; ' +
     'depois tudo passa mesmo assim.';
-  // s361 (F4): "Antes de editar outro arquivo, rode..." soou como proibicao (o luna no Qwen parou dizendo que nao
+  // s361 (F4): "Antes de editar outro arquivo, rode..." soou como proibicao (o luna parou dizendo que nao
   // contornou a recusa). O texto diz que nao e para parar, o que fazer agora e que depois se repete o que foi negado.
   if (ordem.tipo === 'reler') {
     return 'sworn: depois da compactacao, o handoff desta conversa ainda nao foi relido. Nao e para parar: faca ' +
       'agora, leia ' + mostrarCaminho(ordem.arquivo, cwd) + ' inteiro (pelo Read; onde nao houver Read, pelo ' +
       'shell), depois repita o que foi negado e siga o bloco do prompt dele, sem perguntar. ' + teto;
   }
-  // s361 (F7): no Qwen sem tela a skill foi negada (qw7); sem ela, o arquivo gravado direto cumpre a ordem. s363 (F9):
+  // s361 (F7): num harness sem tela a skill foi negada; sem ela, o arquivo gravado direto cumpre a ordem. s363 (F9):
   // esse caminho mora no ONDE_GRAVAR_O_HANDOFF (saude.js), que tambem vai no aviso do Stop.
   return 'sworn: depois da compactacao, o handoff que o sworn pediu ainda nao foi gravado. Nao e para parar: faca ' +
     'agora, rode /sworn:handoff ' + saude.ONDE_GRAVAR_O_HANDOFF + '. Esta cobranca nao vale para o arquivo do ' +

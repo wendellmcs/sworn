@@ -145,7 +145,7 @@ test('publicacao: a entrada do radar no CHANGELOG nao se contradiz na conta nem 
 // abertura manda ao /sworn:radar (lib/vigia-local.js, contaDaFicha), e o README tem de dizer o mesmo passo.
 test('publicacao: o README diz o proximo passo da ficha do radar fora do formato', () => {
   const m = README.match(/A ficha fora do formato[^.]*\./);
-  assert.ok(m, 'o README nao fala da ficha do radar fora do formato');
+  assert.ok(m, 'o GUIA.md nao fala da ficha do radar fora do formato');
   assert.ok(/\/sworn:radar/.test(m[0]), 'sem o proximo passo: ' + m[0]);
   // P16-vigia-local-r2-10: a linha do radar manda ao /sworn:radar uma vez, no fecho
   assert.ok(/' Para ver e escolher: \/sworn:radar\.'/.test(ler('scripts/lib/vigia-local.js')), 'a frase da abertura mudou');
@@ -163,12 +163,9 @@ test('publicacao: a versao do package.json e a do manifesto', () => {
     'package.json e manifesto discordam da versao (a 0.2.0 saiu com o package.json em 0.1.0)');
 });
 
-// Pedido 6, Etapa 6: o Codex, o agy e o Qwen leem as skills pelos manifestos deles (s274); versao velha la e o
-// plugin novo anunciado como o antigo.
-test('publicacao: os manifestos dos outros harnesses tem a versao do manifesto', () => {
-  for (const rel of ['.codex-plugin/plugin.json', '.antigravity-plugin/plugin.json', 'qwen-extension.json']) {
-    assert.strictEqual(json(rel).version, PLUGIN.version, rel + ' e o manifesto discordam da versao');
-  }
+// Pedido 6, Etapa 6: o Codex le as skills pelo manifesto dele (s274); versao velha la e o plugin novo anunciado como o antigo.
+test('publicacao: o manifesto do Codex tem a versao do manifesto', () => {
+  assert.strictEqual(json('.codex-plugin/plugin.json').version, PLUGIN.version);
 });
 
 /**
@@ -931,26 +928,32 @@ test('A8-01: o Passo 5 do init nao diz que aaa e padrao barram igual (o portao d
   assert.match(p, /portaoManual"?: false/, 'o Passo 5 nao diz a chave que desliga o portao do manual');
 });
 
-test('A8-02: o aprender diz o que o gancho manda - rodar na mesma resposta e perguntar em 3 opcoes', () => {
+test('A8-02: o aprender diz o que o gancho manda - rodar na mesma resposta e gravar sem perguntar (D1024)', () => {
   const ordem = require('../scripts/lib/correcao.js').INSTRUCAO_DA_CORRECAO;
   assert.match(ordem, /nesta mesma resposta/);
-  assert.match(ordem, /em 3 opcoes/);
+  assert.match(ordem, /sem perguntar/);
+  assert.ok(!/AskUserQuestion|opcoes/.test(ordem), 'a ordem ainda manda perguntar');
   const p = plano(ler('skills/learn/SKILL.md'));
   assert.ok(!/offers in one line/.test(p), 'a skill ainda diz que o agente so oferece em uma linha');
   assert.match(p, /in the same response/, 'a skill nao diz que roda na mesma resposta');
-  assert.match(p, /3 options/, 'a skill nao diz que pergunta em 3 opcoes');
+  assert.match(p, /without asking/, 'a skill nao diz que grava sem perguntar');
+  assert.match(p, /--pedido/, 'a skill nao passa o trecho do dono');
+  assert.match(p, /--confirmada/, 'a skill nao diz a porta com o sim do dono');
 });
 
 test('A11-01: o que o init manda escrever (Passos 3, 4 e 8) nao e lido como alegacao de sucesso pelo fecho', () => {
   const ev = require('../scripts/lib/evidencia.js');
   const disparam = [];
   let passo = '';
+  let lidas = 0;
   ler('skills/init/SKILL.md').split(/\r?\n/).forEach(function (l, i) {
-    const m = l.match(/^## (Passo \S+)/);
+    const m = l.match(/^## (Step \S+)/);
     if (m) passo = m[1];
-    if (!/^Passo (3|4|8)\b/.test(passo) || !(/^\|/.test(l) || /^\d+\. \*\*/.test(l))) return;
+    if (!/^Step (3|4|8)b?$/.test(passo) || !(/^\|/.test(l) || /^\d+\. \*\*/.test(l))) return;
+    lidas++;
     if (ev.analisar(l).alegaSucesso) disparam.push(passo + ':' + (i + 1) + ' ' + l.slice(0, 80));
   });
+  assert.ok(lidas > 5, 'so ' + lidas + ' linhas lidas: o nome dos passos mudou');
   assert.deepStrictEqual(disparam, [], 'linhas que o modelo repete e o portao de fecho barra');
 });
 

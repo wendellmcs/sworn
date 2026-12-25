@@ -87,8 +87,9 @@ const REPETIDA = ' aparece mais de uma vez; passe-a uma vez so.';
 const USO_CATALOGO = 'uso: catalogo.js --motivo <motivo> | --registrar <ok|semRede|falhou> [fonte...] | --degradado\n';
 const USO_CORRIGIR = '  --corrigir <agente> --para arquivo   (o arquivo passa a dizer o que o mapa diz)\n' +
   '  --corrigir <agente> --para mapa      (o mapa passa a dizer o que o arquivo diz)\n';
-const USO_PROPOR = "uso: propor-regra.js --gatilho '<quando>' --acao '<o que fazer>' [--gravar]\n";
-const USO_REFERENCIA = 'node referencia.js <ficha> [--gravar | --tipo radar]';
+const USO_PROPOR = "uso: propor-regra.js --gatilho '<quando>' --acao '<o que fazer>' " +
+  "[--gravar --pedido '<trecho literal do dono>' | --gravar --confirmada] [--sessao <id>]\n";
+const USO_REFERENCIA = 'node referencia.js <ficha> [--gravar [--confirmada] | --tipo radar]';
 const SESSAO_FALTA = 'ERRO: --sessao sem valor. Passe o id da sessao: --sessao <id>, ou tire a flag para usar ' +
   'CLAUDE_CODE_SESSION_ID.\n';
 const ARQUIVO_FALTA = 'ERRO: --arquivo sem caminho. Passe o arquivo revisado: --arquivo <caminho>.\n';

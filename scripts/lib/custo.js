@@ -7,7 +7,7 @@ const { entreAspas } = require('./texto.js');
 // A entrevista pergunta a escada deste projeto e grava em projeto.json:agentes.escada.
 const ESCADA_PADRAO = [];
 const FORK = 'fork';
-// L2-s103-20: o agente que a chamada sem subagent_type despacha, no Claude Code e no Qwen Code.
+// L2-s103-20: o agente que a chamada sem subagent_type despacha, no Claude Code.
 const AGENTE_SEM_TIPO = 'general-purpose';
 // L2-s103-19: o tipo vem do modelo; ' fork' e 'Fork' caiam no nivel 0 e passavam fora do julgamento.
 function ehFork(tipo) { return typeof tipo === 'string' && tipo.trim().toLowerCase() === FORK; }

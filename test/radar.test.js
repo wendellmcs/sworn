@@ -46,7 +46,10 @@ test('radar: frontmatter e o que o comando promete', () => {
   assert.match(desc, /maintainer/, 'a trending e citada como do mantenedor');
   assert.ok(desc.indexOf('similar') < desc.indexOf('trending'), 'o usuario vem antes da semana em alta');
   assert.ok(s.includes('github.com/trending?since=weekly'), 'a fonte da semana, do mantenedor');
-  assert.match(s, /only with your yes/, 'aplicar so com o sim');
+  // D1024: o que serve ao pedido entra sem pergunta; o resto vai as pendencias
+  assert.match(desc, /without asking/, 'o que serve ao pedido entra sozinho');
+  assert.match(desc, /pending list/, 'o resto tem dono e lugar');
+  assert.doesNotMatch(s, /only with your yes/);
 });
 
 test('radar: os dois modos - mantenedor pelo plugin.json, usuario pelo projeto.json e README', () => {
@@ -147,7 +150,21 @@ test('radar: a semana sem aprofundado (a linha da skill) passa no conferidor', (
   assert.strictEqual(r.adotar, 0);
 });
 
-test('radar: o fecho - 3 opcoes, a recomendada primeiro, o escolhido entra com teste vermelho e revisao cega', () => {
+test('radar D1024: no pedido de funcionalidade o fecho adota sozinho o que serve, e o resto vira pendencia', () => {
+  const s = secao(lerSkill(), 'Step 6');
+  const sozinho = s.slice(0, s.indexOf('AskUserQuestion'));
+  assert.match(sozinho, /without asking/);
+  assert.match(sozinho, /serves the request/);
+  assert.match(sozinho, /red test/);
+  assert.ok(sozinho.includes('/sworn:review') && /license/.test(sozinho), 'revisao cega e licenca antes de entrar');
+  assert.ok(sozinho.includes('scripts/pendencias.js" --adicionar'), 'o resto vai para as pendencias');
+  assert.match(sozinho, /never runs? third-party code/);
+  assert.match(sozinho, /new dependency/, 'dependencia nova nao entra sozinha');
+  assert.ok(lerSkill().includes('"oferecerRadar": false'), 'como desligar');
+  assert.match(secao(lerSkill(), 'Step 4'), /only when the owner called/, 'na ordem do gancho nao ha entrevista');
+});
+
+test('radar: o fecho do mantenedor - 3 opcoes, a recomendada primeiro, o escolhido entra com teste vermelho e revisao cega', () => {
   const s = secao(lerSkill(), 'Step 6');
   const a = s.indexOf('Take the best candidate');
   const b = s.indexOf('Keep the card');
@@ -188,7 +205,7 @@ test('radar (D938): a proposta do fecho diz o gatilho, e o pronto exige gatilho 
 
 test('radar: o que a skill nao faz', () => {
   const s = secao(lerSkill(), 'What this skill does NOT do');
-  assert.match(s, /It applies nothing by itself/);
+  assert.match(s, /nothing outside the request/, 'D1024: so entra o que serve ao pedido');
   assert.match(s, /log in/);
   assert.match(s, /`referencias`/);
 });

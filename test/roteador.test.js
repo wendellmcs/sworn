@@ -16,10 +16,10 @@ const RAIZ = path.join(__dirname, '..');
 const ASCII = /^[\x0a\x20-\x7e]*$/;
 
 test('roteador: os tipos e a skill de cada um', () => {
-  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar']);
+  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'rapida']);
   for (const tipo of roteador.TIPOS) assert.ok(ordens.TIPOS_DE_ORDEM.indexOf(tipo) !== -1, tipo + ' nao e ordem');
   assert.deepStrictEqual(roteador.TIPOS.map(function (t) { return ordens.SKILL_DA_ORDEM[t]; }),
-    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined, 'elevate']);
+    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined, 'elevate', 'effort-low']);
   // cada skill nomeada existe no plugin; a rota sem skill (a de defeito e a de teste) e cumprida pelo teste visto vermelho
   for (const tipo of roteador.TIPOS) {
     if (!ordens.SKILL_DA_ORDEM[tipo]) {
@@ -41,6 +41,13 @@ test('roteador: doPedido acha o "por que deu errado" e o "siga o plano"', () => 
     ['why did the agent fail at this?', ['diagnosticar']],
     ['what went wrong in that session', ['diagnosticar']],
     ['siga o plano em docs/x.md', ['plano']],
+    // o pedido negado nao e pedido; a negacao de outra frase, ou de outro verbo, nao conta
+    ['nao execute o plano ainda', []], ["don't follow the plan yet", []], ['nao precisa seguir o plano', []],
+    ['ainda nao leia o docs/plano.md', []], ['nao vi. siga o plano', ['plano']], ['sem perguntar siga o plano', ['plano']],
+    ['nao siga o plano velho, siga o plano novo', ['plano']],
+    ['nao quero que voce execute o plano ainda', []], ['explique sem executar o plano', []], ['i dont want you to follow the plan', []],
+    ['nao leia nem siga o plano', []], ['nao quero que vc execute o plano ainda', []], ['no need to follow the plan', []],
+    ['nao abra ou leia o plan.md', []], ['do not open or read the plan.md', []], ['nao vi nada ou siga o plano', ['plano']], ['nao rode os testes, leia o plan.md', ['plano']],
     ['Execute este plano, por favor', ['plano']],
     ['please implement the plan below', ['plano']],
     ['leia o PLAN.md e comece', ['plano']],
@@ -807,6 +814,83 @@ test('roteador D1013: em plan mode a barra e mais baixa, so ali', () => {
   // opcoes tortas nao lancam
   assert.deepStrictEqual(roteador.doPedido('revise o projeto', null), []);
   assert.deepStrictEqual(roteador.doPedido('revise o projeto', 'plan'), []);
+});
+
+test('roteador D1024: a marcha rapida pede o esforco baixo so quando nada mais pesado entrou', () => {
+  const p = { marchas: { rapida: ['docs/**', 'test/**'] } };
+  const W = { content: 'x' };
+  assert.deepStrictEqual(roteador.daEdicao('docs/nota.md', W, p), ['rapida']);
+  assert.deepStrictEqual(roteador.daEdicao('src/a.js', W, p), []);
+  assert.deepStrictEqual(roteador.daEdicao('src/a.js', W, { marchaPadrao: 'rapida' }), ['rapida']);
+  // outra rota na mesma edicao manda mais
+  assert.deepStrictEqual(roteador.daEdicao('docs/PLAN.md', W, p), ['plano']);
+  assert.deepStrictEqual(roteador.daEdicao('docs/a.css', W, p), ['tela']);
+  assert.deepStrictEqual(roteador.daEdicao('docs/nota.md', W, Object.assign({ automatico: { esforco: false } }, p)), []);
+  assert.deepStrictEqual(roteador.daEdicao('docs/nota.md', W, Object.assign({ automatico: false }, p)), []);
+  const s = {};
+  const r = roteador.dar(s, ['rapida'], { alvo: 'docs/nota.md' });
+  assert.deepStrictEqual(r.pendentes, ['rapida']);
+  assert.ok(r.textos[0].indexOf('sworn:effort-low') !== -1 && ASCII.test(r.textos[0]), r.textos[0]);
+  assert.match(r.textos[0], /so se a tarefa inteira/);
+  assert.ok(r.textos[0].includes('"automatico": { "esforco": false }'), 'diz como desligar: ' + r.textos[0]);
+  // a sessao que ja recebeu rota mais pesada nao baixa o esforco
+  for (const antes of roteador.TIPOS.filter(function (t) { return t !== 'rapida'; })) {
+    assert.deepStrictEqual(roteador.dar({ rotasDadas: [antes] }, ['rapida'], {}).textos, [], antes);
+  }
+  // a rota mais pesada que chega depois revoga a ordem do esforco baixo, uma vez, sem contar a revogada como descumprida
+  s.rotasDadas = r.dadas;
+  s.ordensPendentes = r.pendentes;
+  const pesada = roteador.dar(s, ['aaa', 'plano'], {});
+  assert.deepStrictEqual(pesada.dadas, ['aaa', 'plano']);
+  assert.deepStrictEqual(pesada.pendentes, ['aaa', 'plano']);
+  assert.match(pesada.textos[0], /nao carregue mais sworn:effort-low/);
+  assert.doesNotMatch(pesada.textos[1], /effort-low/);
+  assert.ok(ASCII.test(pesada.textos[0]), pesada.textos[0]);
+  assert.deepStrictEqual([s.contadores.ordem_rapida_dada, s.contadores.ordem_rapida_revogada], [1, 1]);
+  // a skill de outra rota que entrou por conta propria tambem a revoga, e a rota seguinte ainda manda parar
+  const solta = {};
+  const deu = roteador.dar(solta, ['rapida'], {});
+  solta.rotasDadas = deu.dadas;
+  solta.ordensPendentes = deu.pendentes;
+  assert.deepStrictEqual(roteador.jaEntrou(solta, 'sworn:playbook'), ['rapida']);
+  assert.deepStrictEqual(solta.ordensPendentes, ['rapida'], 'o manual nao e outra rota');
+  solta.rotasDadas = roteador.jaEntrou(solta, 'sworn:design');
+  assert.deepStrictEqual(solta.ordensPendentes, []);
+  assert.strictEqual(solta.contadores.ordem_rapida_revogada, 1);
+  assert.match(roteador.dar(solta, ['aaa'], {}).textos[0], /nao carregue mais/);
+  assert.strictEqual(solta.contadores.ordem_rapida_revogada, 1, 'revogada uma vez so');
+  // a que a skill ja cumpriu segue contada
+  const feita = { rotasDadas: ['rapida'], ordensPendentes: [], contadores: { ordem_rapida_dada: 1, ordem_rapida_cumprida: 1 } };
+  assert.match(roteador.dar(feita, ['tela'], {}).textos[0], /nao carregue mais/);
+  assert.strictEqual(feita.contadores.ordem_rapida_dada, 1);
+  // pela ponte a skill de esforco nao existe
+  const antes = process.env.SWORN_PONTE;
+  try {
+    process.env.SWORN_PONTE = '1';
+    assert.deepStrictEqual(roteador.dar({}, ['rapida'], {}), { dadas: [], pendentes: [], textos: [] });
+  } finally { if (antes === undefined) delete process.env.SWORN_PONTE; else process.env.SWORN_PONTE = antes; }
+});
+
+test('roteador D1024: tela e elevar seguem sem perguntar; a chave automatico devolve a pergunta', () => {
+  const tela = function (projeto) { return roteador.dar({}, ['tela'], { alvo: 'a.css', temDesign: true, projeto: projeto }).textos[0]; };
+  for (const p of [{}, { automatico: true }]) {
+    assert.match(tela(p), /declare voce mesmo/, JSON.stringify(p));
+    assert.strictEqual(tela(p).indexOf('peca ao dono que declare'), -1, tela(p));
+  }
+  // sem projeto.json que se leia, pergunta: ele pode ter desligado a peca
+  for (const p of [undefined, null, { automatico: false }, { automatico: { design: false } }]) {
+    assert.match(tela(p), /peca ao dono/, JSON.stringify(p));
+    assert.strictEqual(tela(p).indexOf('declare voce mesmo'), -1, tela(p));
+  }
+  const elevar = function (projeto, modo) { return roteador.dar({}, ['elevar'], { projeto: projeto, modo: modo }).textos[0]; };
+  // no modo plano nada se executa: o dono aprova o plano
+  assert.doesNotMatch(elevar({}, 'plan'), /sem perguntar/);
+  assert.match(elevar({}, 'plan'), /que o dono aprova/);
+  assert.match(elevar({}, 'default'), /sem perguntar/);
+  assert.match(elevar({}), /sem perguntar/);
+  assert.match(elevar({}), /pendencias/);
+  assert.match(elevar({}), /aparencia/);
+  for (const p of [null, undefined, { automatico: { elevar: false } }]) assert.match(elevar(p), /que o dono aprova/, JSON.stringify(p));
 });
 
 test('roteador D1013: a rota elevar carrega o sworn:elevate, sai uma vez, e a skill que entrou a cala', () => {

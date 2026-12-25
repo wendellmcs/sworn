@@ -18,6 +18,7 @@
  * Nada aqui lanca: entrada torta devolve lista vazia, e o gancho segue como antes.
  */
 const ordens = require('./ordens.js');
+const automatico = require('./automatico.js');
 const escopo = require('./escopo.js');
 const design = require('./design.js');
 const marcha = require('./marcha.js');
@@ -26,7 +27,7 @@ const { ehObjeto } = require('./texto.js');
 const { ehNomeDeTeste } = require('./vermelho-antes.js');
 const { PROJETO_PT, PROJETO_EN } = require('./radar-oferta.js');
 
-const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar'];
+const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'rapida'];
 const TETO_DO_PEDIDO = 20000;
 const TETO_DO_ALVO = 200;
 
@@ -42,6 +43,18 @@ const FALHA = new RegExp('\\b(?:deu errado|falh\\w*|demor\\w*|travou|travaram|tr
   'errou|esquec\\w*|dispar\\w*|n(?:ao)? (?:seguiu|fez|leu|rodou|funcion\\w*|obedec\\w*)|fail\\w*|went wrong|go wrong|' +
   'broke|break\\w*|slow|took so long|loop\\w*|stuck|forgot|kept firing)\\b');
 const O_QUE_HOUVE = /\bo que (?:aconteceu|houve|deu errado)\b.*\b(?:sessao|chat|conversa)\b|\bwhat (?:happened|went wrong)\b.*\b(?:session|chat|conversation)\b/;
+// "nao execute o plano ainda" nao pede o plano; so a negacao colada ao verbo conta ("sem perguntar siga o plano" pede)
+const NAO_SIGA = new RegExp('\\b(?:nao|n|nunca|jamais|nem|sem|never|don[^\\w\\s]?t|dont|do not|no need to)' +
+  '(?: +(?:precisa|deve|pode|vamos|va|e para|quero que (?:voce|vc)|quero que|quero|queria|need to|want you to|want to))?' +
+  // "nao abra ou leia o plan.md": a negacao vale para os dois verbos
+  '(?: +\\w+ +(?:ou|or))? +$');
+// todo casamento, tambem o que comeca dentro de outro: "nao rode os testes, leia o plan.md" tem o "leia" livre
+function casamentos(re, t) {
+  const g = new RegExp(re.source, 'g');
+  const achados = [];
+  for (let m = g.exec(t); m; m = g.exec(t)) { achados.push(m); g.lastIndex = m.index + 1; }
+  return achados;
+}
 const SIGA_O_PLANO = [
   /\b(?:siga|sigam|seguir|segue|execute|executar|executa|implemente|implementar|implementa|cumpra|cumprir|rode|rodar)\s+(?:(?:o|este|esse|nosso|meu)\s+)?plano\b/,
   /\b(?:follow|execute|implement|carry out|run)\s+(?:(?:the|this|my|our)\s+)?plan\b/,
@@ -224,7 +237,11 @@ function doPedido(prompt, opcoes) {
   if (PILHA.some(function (re) { return re.test(t); }) ||
     frases.some(function (f, i) { return !diag[i] && DEFEITO.test(f); })) tipos.push('bug');
   if (ESCREVER_TESTES.test(t)) tipos.push('teste');
-  if (SIGA_O_PLANO.some(function (re) { return re.test(t); })) tipos.push('plano');
+  if (SIGA_O_PLANO.some(function (re) {
+    return casamentos(re, t).some(function (m) {
+      return !NAO_SIGA.test(t.slice(Math.max(0, m.index - TRECHO_DA_NEGACAO), m.index));
+    });
+  })) tipos.push('plano');
   const emPlano = ehObjeto(opcoes) && opcoes.modo === 'plan';
   if ((t.match(FRASE_SEM_ARQUIVO) || []).some(function (f) { return ehAmplo(f, emPlano); })) tipos.push('elevar');
   return tipos;
@@ -252,7 +269,15 @@ function marcaPasso(entrada) {
   return depois > antes;
 }
 
-/** Os tipos que a edicao de `alvo` (relativo ao projeto) traz, na ordem: teste ou tela, plano ou etapa, aaa. */
+/** O arquivo desenha tela: marcacao ou estilo. caminhosDeEstilo torto = nao. */
+function ehTela(caminho, projeto) {
+  try { return MARCACAO.test(caminho) || design.ehArquivoDeEstilo(caminho, projeto); } catch (e) { return false; }
+}
+
+function ehPlano(caminho) { return PLANO_NA_PASTA.test(caminho) || PLANO_NO_NOME.test(caminho); }
+
+/** Os tipos que a edicao de `alvo` (relativo ao projeto) traz, na ordem: teste ou tela, plano ou etapa, aaa; sem
+ *  nenhum deles, rapida na marcha rapida. */
 function daEdicao(alvo, entrada, projeto) {
   if (typeof alvo !== 'string' || !alvo) return [];
   const caminho = glob.normalizar(alvo);
@@ -261,18 +286,18 @@ function daEdicao(alvo, entrada, projeto) {
   const tipos = [];
   // o arquivo com nome de teste e teste, mesmo o de componente (.test.tsx): o roteiro de tela nao serve a ele
   if (ehNomeDeTeste(caminho)) tipos.push('teste');
-  else {
-    try {
-      if (MARCACAO.test(caminho) || design.ehArquivoDeEstilo(caminho, proj)) tipos.push('tela');
-    } catch (e) { /* caminhosDeEstilo torto: sem a rota de tela */ }
-  }
-  if (PLANO_NA_PASTA.test(caminho) || PLANO_NO_NOME.test(caminho)) {
+  else if (ehTela(caminho, proj)) tipos.push('tela');
+  if (ehPlano(caminho)) {
     if (typeof ent.content === 'string') tipos.push('plano');
     else if (marcaPasso(ent)) tipos.push('etapa');
   }
   try {
-    if (proj && marcha.resolverMarcha(caminho, proj) === 'aaa') tipos.push('aaa');
-  } catch (e) { /* marchas torto: sem a rota AAA */ }
+    const daVez = proj && marcha.resolverMarcha(caminho, proj);
+    if (daVez === 'aaa') tipos.push('aaa');
+    // D1024: o esforco baixo so onde nenhuma outra rota entra: a tela, o teste, o plano criado e a etapa marcada pedem
+    // mais. A edicao comum de um plano na marcha rapida recebe.
+    else if (daVez === 'rapida' && !tipos.length && automatico.ligada(proj, 'esforco')) tipos.push('rapida');
+  } catch (e) { /* marchas torto: sem a rota da marcha */ }
   return tipos;
 }
 
@@ -300,7 +325,8 @@ function textoDa(tipo, contexto) {
       'dela: os estados de cada controle (o pressionado incluido), o foco visivel, o contraste legivel, o movimento ' +
       'curto que respeita prefers-reduced-motion, o alvo de pelo menos 24 x 24 px e a tela testada com o dado do ' +
       'pior caso.' +
-      (temDesign ? ' Use so os valores de .claude/sworn/design.json; valor que falta nele e desvio: pergunte ao dono antes de usa-lo.' : '') +
+      (temDesign ? ' Use so os valores de .claude/sworn/design.json; valor que falta nele e desvio: troque pelo mais proximo que existe ou, ' +
+        'se a tela precisa mesmo dele, ' + design.comoDesviar(contexto.projeto) + '.' : '') +
       ' Com a tela pronta, rode /sworn:review com --tela-depois <endereco da pagina>. A skill do projeto com "padrao" ' +
       'no nome, se houver, vale junto: as duas se somam.';
   }
@@ -340,7 +366,16 @@ function textoDa(tipo, contexto) {
   if (tipo === 'elevar') {
     return 'sworn: o pedido e revisar ou elevar o projeto inteiro. Antes de editar, ' + carregue('elevate') + ': o ' +
       'mandato, as promessas do projeto, a referencia de topo, os eixos medidos com a guarda de custo, os caminhos ' +
-      'divergentes e as ate 5 surpresas que o dono aprova.';
+      'divergentes e as ate 5 surpresas' + (!(ehObjeto(contexto) && contexto.modo === 'plan') && automatico.ligada(ehObjeto(contexto) && contexto.projeto, 'elevar')
+      ? '. Siga sem perguntar: a surpresa reversivel e dentro do objetivo entra, com teste; as outras vao para as ' +
+        'pendencias. Seguem do dono: publicar, tirar o que o usuario ve, a aparencia e gasto acima de US$ 10.'
+      : ' que o dono aprova.');
+  }
+  if (tipo === 'rapida') {
+    return 'sworn: ' + (alvo || 'este arquivo') + ' esta na marcha rapida do projeto. No inicio de cada turno desta ' +
+      'tarefa, ' + carregue('effort-low') + ', mas so se a tarefa inteira for desse tamanho (texto, nome, ajuste): com ' +
+      'codigo que muda comportamento ou revisao no mesmo turno, nao carregue. ' +
+      'Desligar: "automatico": { "esforco": false } no projeto.json.';
   }
   return 'sworn: ' + (alvo || 'a tarefa') + ' esta na marcha AAA do projeto. No inicio de cada turno desta tarefa, ' +
     carregue('effort-high') + '.';
@@ -349,7 +384,8 @@ function textoDa(tipo, contexto) {
 /**
  * Da as rotas de `tipos` que a sessao ainda nao recebeu. Recebe o estado de dentro de um estado.alterar; o script
  * grava `s.rotasDadas = r.dadas` e `s.ordensPendentes = r.pendentes` (o leitor de campos do portao-fecho.test ve quem
- * grava). Cada rota nova conta "dada" no ordens.js. Estado que nao e objeto = tudo vazio.
+ * grava). Cada rota nova conta "dada" no ordens.js. `dadas` substitui a lista
+ * da sessao, nao soma: a rota que pede mais tira dela a rapida e revoga a ordem dela. Estado que nao e objeto = tudo vazio.
  */
 function dar(s, tipos, contexto) {
   if (!ehObjeto(s)) return { dadas: [], pendentes: [], textos: [] };
@@ -358,22 +394,38 @@ function dar(s, tipos, contexto) {
   const textos = [];
   for (const tipo of Array.isArray(tipos) ? tipos : []) {
     if (TIPOS.indexOf(tipo) === -1 || dadas.indexOf(tipo) !== -1) continue;
-    // o effort-high so existe no Claude Code (instalar.js, SO_NO_CLAUDE): pela ponte a rota AAA nao tem o que pedir
-    if (tipo === 'aaa' && ordens.naPonte()) continue;
+    // o effort-* so existe no Claude Code (instalar.js, SO_NO_CLAUDE): pela ponte a rota da marcha nao tem o que pedir
+    if ((tipo === 'aaa' || tipo === 'rapida') && ordens.naPonte()) continue;
+    // o esforco baixo vale para o turno inteiro: a sessao que ja recebeu outra rota nao baixa
+    if (tipo === 'rapida' && dadas.length) continue;
+    let texto = textoDa(tipo, contexto);
+    // a rota que pede mais, chegando depois, revoga a ordem do esforco baixo, que valia para a tarefa inteira
+    const baixa = dadas.indexOf('rapida');
+    if (baixa !== -1) {
+      dadas.splice(baixa, 1);
+      ordens.revogar(s, 'rapida');
+      texto += ' A tarefa cresceu: nao carregue mais sworn:effort-low.';
+    }
     dadas.push(tipo);
     pendentes = ordens.marcarDada(s, tipo);
-    textos.push(textoDa(tipo, contexto));
+    textos.push(texto);
   }
   return { dadas: dadas, pendentes: pendentes, textos: textos };
 }
 
-/** G4b: as rotas que ja valem na sessao, mais as que a skill `nome` cumpre (a do sworn; a local "padrao", nenhuma). */
+/** G4b: as rotas que ja valem na sessao, mais as que a skill `nome` cumpre (a do sworn; a local "padrao", nenhuma).
+ *  Quando `nome` cumpre outra rota, tira tambem a 'rapida' pendente do estado `s`. */
 function jaEntrou(s, nome) {
   if (!ehObjeto(s)) return [];
   const dadas = rotasValidas(s);
   if (typeof nome !== 'string') return dadas;
-  for (const tipo of TIPOS) if (dadas.indexOf(tipo) === -1 && ordens.skillCumpre(tipo, nome)) dadas.push(tipo);
+  for (const tipo of TIPOS) {
+    if (dadas.indexOf(tipo) !== -1 || !ordens.skillCumpre(tipo, nome)) continue;
+    // a tarefa cresceu: o esforco baixo nao conta como descumprido. Ele fica em `dadas`, e a proxima rota manda parar
+    if (dadas.indexOf('rapida') !== -1) ordens.revogar(s, 'rapida');
+    dadas.push(tipo);
+  }
   return dadas;
 }
 
-module.exports = { TIPOS, doPedido, daEdicao, dar, jaEntrou };
+module.exports = { TIPOS, doPedido, daEdicao, dar, jaEntrou, ehTela, ehPlano };

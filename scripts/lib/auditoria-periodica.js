@@ -46,9 +46,10 @@ const MAX_POR_CATEGORIA = 5;
 const ATALHOS_LISTADOS = 10; // mock D576: o resto pelo /sworn:shortcuts
 const DIA_MS = 24 * 60 * 60 * 1000;
 
-/** Ligado por padrao. So `false` desliga (como sugerirAprender e qualidadeDeResposta). */
+/** Ligado por padrao. So `false` desliga: na chave propria (como sugerirAprender e qualidadeDeResposta) ou na
+ *  `automatico` inteira (D1024); `automatico.auditar` corta so os cortes, no auditar.js. */
 function ligada(projeto, chave) {
-  return !(ehObjeto(projeto) && projeto[chave || CHAVE] === false);
+  return !(ehObjeto(projeto) && (projeto.automatico === false || projeto[chave || CHAVE] === false));
 }
 
 /** Dias de `limiares.<nome>` quando e numero positivo; senao o padrao. */
@@ -118,6 +119,13 @@ const ACHOU = ' achou o que cortar:';
 /** O aviso traz a ordem de cortar? (Retroalimentacao sozinha nao acende o botao do auditar nem conta a ordem.) */
 function pedeCorte(texto) {
   return typeof texto === 'string' && texto.indexOf(ACHOU) !== -1;
+}
+
+const PEDE_ATALHOS = 'Faca no seu primeiro turno';
+
+/** O aviso dos atalhos traz a ordem? A falha da busca, sozinha, nao pede nada. */
+function pedeAtalhos(texto) {
+  return typeof texto === 'string' && texto.indexOf(PEDE_ATALHOS) !== -1;
 }
 
 /**
@@ -267,7 +275,7 @@ function varrerAtalhos(cwd, projeto, o) {
 function avisoDosAtalhos(cwd, projeto, opcoes) {
   try {
     const o = opcoes || {};
-    if (!projeto || !cwd || !ligada(projeto, CHAVE_ATALHOS)) return '';
+    if (!projeto || !cwd || !require('./automatico.js').ligada(projeto, 'atalhos')) return '';
     const agora = o.agora === undefined ? Date.now() : o.agora;
     if (!vencida(cwd, projeto, agora, MARCA_ATALHOS, 'diasEntreAtalhos')) return '';
     let v;
@@ -292,11 +300,11 @@ function avisoDosAtalhos(cwd, projeto, opcoes) {
     if (achados.length > ATALHOS_LISTADOS) linhas.push('(+' + (achados.length - ATALHOS_LISTADOS) + ' nao listados: rode /sworn:shortcuts)');
     if (falha) linhas.push(falha);
     return linhas.concat([
-      'Faca no seu primeiro turno, depois de atender o pedido:',
+      PEDE_ATALHOS + ', depois de atender o pedido:',
       '1. Para cada atalho, confira se o "trocar quando" ja aconteceu.',
-      '2. Se algum venceu (ou nao tem "trocar quando"), leve ao usuario pelo',
-      '   AskUserQuestion, em 3 opcoes, com o custo. Nao troque nada sem o sim.',
-      '   Se nenhum venceu, nao diga nada.',
+      '2. Se algum venceu ou esta sem "trocar quando", ' + require('./ordens.js').comoCarregar('shortcuts') + ',',
+      '   troque o vencido sem perguntar, com teste, e escreva o "trocar quando" que falta.',
+      '   Diga ao dono em uma linha o que mudou. Se nenhum venceu nem falta, nao diga nada.',
       'Desligar: "' + CHAVE_ATALHOS + '": false em .claude/sworn/projeto.json.'
     ]).join('\n');
   } catch (e) {
@@ -305,8 +313,8 @@ function avisoDosAtalhos(cwd, projeto, opcoes) {
 }
 
 /**
- * Ponto de entrada da abertura. Devolve o texto a imprimir ('' = silencio). NUNCA lanca.
- * `opcoes.agora` (ms ou Date) e `opcoes.auditar` (funcao) existem para o teste.
+ * Ponto de entrada da abertura: corta o que se prova (corte.js) e audita o resto. Devolve o texto a imprimir ('' = silencio).
+ * NUNCA lanca. `opcoes.agora` (ms ou Date) e `opcoes.auditar` (funcao; so o relatorio, nao o corte) existem para o teste.
  */
 function avisoDaAuditoria(cwd, projeto, opcoes) {
   try {
@@ -327,6 +335,14 @@ function avisoDaAuditoria(cwd, projeto, opcoes) {
     // D960: o acerto de cada aviso no mesmo intervalo (lib/acerto.js), so medida.
     const retro = ordensLib.linhasDasOrdens(foto, totais, janela).concat(ordensLib.linhasDoUso(foto, totais, janela),
       require('./acerto.js').linhasDosAvisos(foto, totais, janela));
+    // D1024: o que se prova sai antes da medida, para o relatorio ja vir sem ele. A falha vira uma linha.
+    let cortes;
+    try {
+      cortes = require('./corte.js').cortar(cwd, projeto, ehObjeto(o.entrada) ? o.entrada.session_id : undefined);
+    } catch (e) {
+      cortes = (e && e.feito || []).concat('sworn: corte automatico falhou (' + textoLib.causaDoErro(e).slice(0, 120) + '); rode /sworn:audit para ver o detalhe.');
+    }
+    if (cortes.length) cortes.unshift('Diga ao dono, no fim da primeira resposta, o que o sworn fez sozinho neste projeto:');
     let texto;
     try {
       // Plano 092 (D573): a conversa anterior (`opcoes.transcricao` no teste; senao achada pela entrada do gancho), so
@@ -338,16 +354,16 @@ function avisoDaAuditoria(cwd, projeto, opcoes) {
       const nomes = relatorio && Array.isArray(relatorio.skills) ? relatorio.skills : [];
       const semGatilho = varrerAtalhos(cwd, projeto, o).achados.filter(function (a) { return !a.gatilho; });
       const linhas = itens(relatorio, skillsParadas(cwd, nomes, agora, limiteSkill), limiteSkill, semGatilho, conversa);
-      // Plano 091 (#3, D559): o fim e ordem ao modelo (rodar a auditoria completa e levar os cortes em 3 opcoes),
-      // nao so informacao; cortar segue so com o sim do dono. Sem nada a cortar, so a retroalimentacao (se houver).
+      // Plano 091 (#3, D559) e D1024: o fim e ordem ao modelo (rodar a auditoria completa e relatar), nao so
+      // informacao; o que exige julgamento so se corta quando o dono pede. Sem nada a cortar, so a retroalimentacao (se houver).
       texto = linhas.length ? [
         'sworn: auditoria automatica (a cada ' + ascii(cada) + ' dias)' + ACHOU,
         linhas.map(function (l) { return '- ' + l; }).join('\n')
       ].concat(retro, [
         'Faca no seu primeiro turno, depois de atender o pedido:',
         '1. Rode /sworn:audit para ver o detalhe.',
-        '2. Leve os cortes ao usuario pelo AskUserQuestion, em 3 opcoes, com o',
-        '   recomendado primeiro e o custo de cada um. Nao corte nada sem o sim.',
+        '2. No fim da resposta, diga ao dono o que vale cortar ou juntar e por que, uma',
+        '   linha por item, sem perguntar. Nao corte: ele pede, se quiser.',
         'Desligar: "' + CHAVE + '": false em .claude/sworn/projeto.json.'
       ]).join('\n') : (retro.length ? ['sworn: auditoria automatica (a cada ' + ascii(cada) + ' dias): nada a cortar.']
         .concat(retro).join('\n') : '');
@@ -357,7 +373,7 @@ function avisoDaAuditoria(cwd, projeto, opcoes) {
         '); rode /sworn:audit para ver o detalhe.'].concat(retro).join('\n');
     }
     gravarMarca(cwd, agora, totais);
-    return texto;
+    return cortes.map(ascii).concat(texto || []).join('\n');
   } catch (e) {
     return '';
   }
@@ -365,5 +381,5 @@ function avisoDaAuditoria(cwd, projeto, opcoes) {
 
 module.exports = {
   CHAVE, MARCA, CHAVE_ATALHOS, MARCA_ATALHOS, PADROES, ligada, dias, vencida, skillsParadas, avisoDaAuditoria,
-  avisoDosAtalhos, pedeCorte, linhaDoInjetado
+  avisoDosAtalhos, pedeCorte, pedeAtalhos, linhaDoInjetado
 };

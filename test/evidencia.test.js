@@ -697,3 +697,66 @@ test('D985: as frases que nao afirmam se leem em tempo linear', () => {
     assert.ok(comum.cpuDesde(t0) < 400, 'lento: ' + JSON.stringify(t.slice(0, 12)));
   }
 });
+
+// D1024 (prova ao vivo, 2026-12-24): o comando de teste negado (pela permissao ou por um portao) nunca rodou. O fecho dizia
+// "o ultimo teste que rodou falhou" e dava 3 voltas mandando rodar o que a permissao negava.
+test('evidencia D1024: a saida que abre pela negativa e chamada que nao rodou; no meio do texto, nao', () => {
+  const NEGADAS = ['PreToolUse:Bash hook error: sworn - cd solto: a pasta mudada ficaria valendo',
+    'PreToolUse:PowerShell hook error: outro plugin barrou', 'PreToolUse:Bash hook blocking error: barrado',
+    'This PowerShell command contains multiple operations. The following part requires approval: node --test',
+    'This Bash command contains multiple operations. The following part requires approval: npm test',
+    'Compound command changes working directory (Set-Location/Push-Location) - relative paths cannot be validated',
+    'This command has a path with ..\\ or ../, or an escape that can step out of the folder',
+    'Permission for this action was denied by the Claude Code auto mode classifier.',
+    'Permission to use Bash has been denied.', 'Permission to use Bash with command npm test has been denied.',
+    'Permission to use Bash with command node --test a.test.js &&\n  node --test b.test.js has been denied.',
+    "The user doesn't want to proceed with this tool use. The tool use was rejected",
+    "Claude requested permissions to use Bash, but you haven't granted it yet."];
+  for (const s of NEGADAS) assert.strictEqual(ev.saidaNegada(s), true, s);
+  assert.strictEqual(ev.saidaNegada([{ type: 'text', text: NEGADAS[0] }]), true, 'conteudo em blocos');
+  for (const s of ['Exit code 1\n# fail 2', 'Exit code 1\nPreToolUse:Bash hook error: o teste imprimiu isto',
+    '# fail 1\nPermission to use Bash has been denied.', 'algo deu errado', ' PreToolUse:Bash hook error: com espaco antes',
+    'PostToolUse:Bash hook error: depois de rodar', null, undefined, '', [], [null], [{ type: 'image' }],
+    'Permission to use Bash with command npm test', 'Permission to use Bash with ' + 'x'.repeat(5000) + ' has been denied.',
+    // so o comeco da saida conta, tambem em blocos: a negativa no segundo bloco e texto de um comando que rodou
+    [{ type: 'text', text: 'Exit code 1' }, { type: 'text', text: 'Permission to use Bash has been denied.' }]]) {
+    assert.strictEqual(ev.saidaNegada(s), false, JSON.stringify(s === undefined ? 'undefined' : s).slice(0, 80));
+  }
+});
+
+test('evidencia D1024: com a tentativa negada, o laco diz que ela nao rodou e manda nao contornar', () => {
+  for (const tipo of ['pendente', 'vermelho']) {
+    for (let n = 1; n <= ev.TETO_DO_LACO + 1; n++) {
+      const m = ev.motivoDoLaco(tipo, 'npm test', n, false, 'node --test a.test.js');
+      assert.ok(m.indexOf('  node --test a.test.js') !== -1 && /foi negada/.test(m) && /nao rodou/.test(m), m);
+      assert.ok(/Nao contorne/.test(m) && /ou pelo usuario/.test(m), m);
+      // a negativa nao se resolve repetindo nem escalando: o fim de antes do motivo nao entra
+      assert.ok(!/Despache o agente|Nao pergunte ao usuario|rode a prova, conserte/.test(m), m);
+      // a saida "Preciso do dono" so nao e oferecida ao vermelho dentro do teto: o portao segue cobrando o conserto
+      assert.strictEqual(/Preciso do dono: liberar/.test(m), !(tipo === 'vermelho' && n <= ev.TETO_DO_LACO), m);
+      assert.strictEqual(/Nao escale/.test(m), n > ev.TETO_DO_LACO, m);
+      // o titulo e o fecho seguem a volta e o tipo, como sem a negativa
+      assert.strictEqual(m.split('\n')[0], ev.motivoDoLaco(tipo, 'npm test', n).split('\n')[0]);
+      assert.strictEqual(/voltas sem passar/.test(m.split('\n')[0]), n > ev.TETO_DO_LACO, m);
+      assert.strictEqual(/Feche dizendo o que segue falhando/.test(m), tipo === 'vermelho' && n > ev.TETO_DO_LACO, m);
+      assert.strictEqual(/Feche dizendo que a prova nao rodou/.test(m), tipo === 'pendente' && n > ev.TETO_DO_LACO, m);
+      assert.strictEqual(/Conserte o que falhou/.test(m), tipo === 'vermelho' && n <= ev.TETO_DO_LACO, m);
+      // a recusa do usuario nao se dribla com outro comando: dentro do teto, cada tipo diz o que fazer com ela
+      assert.strictEqual(/Se o usuario recusou/.test(m), n <= ev.TETO_DO_LACO, m);
+      assert.strictEqual(/nao rode de outra forma/.test(m), tipo === 'vermelho' && n <= ev.TETO_DO_LACO, m);
+      // a permissao ou o portao que nao aceita forma nenhuma tambem tem saida, nos dois tipos: nao insistir
+      assert.strictEqual(/nenhuma forma for aceita, nao/.test(m), n <= ev.TETO_DO_LACO, m);
+      assert.strictEqual(/nao\s+insista: feche com/.test(m), tipo === 'pendente' && n <= ev.TETO_DO_LACO, m);
+      // com o sandbox junto, os dois avisos saem: a forma sem processo filho e uma das que a permissao pode aceitar
+      const dois = ev.motivoDoLaco(tipo, 'npm test', n, true, 'node --test a.test.js');
+      assert.ok(/spawn EPERM/.test(dois) && /foi negada/.test(dois) && cabe(dois), dois);
+      assert.ok(/^[\n\x20-\x7E]*$/.test(m) && cabe(m), m);
+      assert.ok(!/foi negada|Nao contorne/.test(ev.motivoDoLaco(tipo, 'npm test', n)), 'sem a tentativa negada, o de antes');
+      assert.ok(!/foi negada/.test(ev.motivoDoLaco(tipo, 'npm test', n, false, '')), 'comando vazio nao e negativa');
+    }
+    // o comando negado longo, em varias linhas e com acento entra numa linha so, cortado e em ASCII
+    const feio = ev.motivoDoLaco(tipo, 'npm test', 1, false, 'node --test "C:/pasta/a\u00e7\u00e3o/' + 'x'.repeat(300) + '"\n  && echo fim');
+    assert.ok(/^[\n\x20-\x7E]*$/.test(feio) && cabe(feio), feio);
+    assert.ok(feio.indexOf('  node --test "C:/pasta/a??o/xxx') !== -1 && !/echo fim/.test(feio), feio);
+  }
+});

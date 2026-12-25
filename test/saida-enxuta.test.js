@@ -227,6 +227,8 @@ test('H6a gancho: o stderr entra no log e na conta, e sai da tela no verde', () 
     interrupted: false, isImage: false }), tmp);
   assert.ok(r.hookSpecificOutput.updatedToolOutput.stdout.startsWith('Test Suites: 3 passed'), JSON.stringify(r));
   assert.strictEqual(r.hookSpecificOutput.updatedToolOutput.stderr, '');
+  // D1024 (F8): sem linha a dizer ao dono, a saida trocada nao leva systemMessage (nem vazio)
+  assert.ok(!('systemMessage' in r), JSON.stringify(Object.keys(r)));
   const provas = path.join(dir, '.sworn', 'provas');
   const log = fs.readFileSync(path.join(provas, fs.readdirSync(provas).find((f) => f.endsWith('.log'))), 'utf8');
   assert.ok(log.indexOf(EXECUTORES[0][1]) !== -1);
@@ -246,7 +248,7 @@ test('H6a gancho: sem cortar, o recibo fica (vermelho, pequeno, chave desligada)
   assert.strictEqual(gancho(entrada(desligado, 'n3', 'node --test', resposta(VERDE)), tmp), null);
   assert.deepStrictEqual(recibos(tmp, 'n3').map((x) => [x.verde, x.cortado]), [[true, false]]);
   assert.ok(!fs.existsSync(path.join(desligado, '.sworn')), 'sem log');
-  // pela ponte (Codex, Qwen...): recibo, sem corte
+  // pela ponte (Codex, OpenCode): recibo, sem corte
   assert.strictEqual(gancho(entrada(dir, 'n4', 'node --test', resposta(VERDE)), tmp, { SWORN_PONTE: 'codex' }), null);
   assert.deepStrictEqual(recibos(tmp, 'n4').map((x) => x.cortado), [false]);
   // a saida em texto (a ponte do OpenCode): recibo sem o codigo, que o texto nao diz, e sem corte

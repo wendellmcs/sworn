@@ -16,7 +16,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-2f6f4e"></a>
   <img alt="published version, read from plugin.json" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwendellmcs%2Fsworn%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=version&color=1f4e79">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-555555">
-  <img alt="also runs in Codex, Qwen Code, Antigravity, dsh and OpenCode" src="https://img.shields.io/badge/harnesses-6-1f4e79">
+  <img alt="also runs in Codex and OpenCode" src="https://img.shields.io/badge/harnesses-3-1f4e79">
   <img alt="tested on Windows" src="https://img.shields.io/badge/tested-Windows-b45309">
 </p>
 
@@ -126,7 +126,7 @@ agents from cheapest to most expensive, each with its model and effort.
 <!-- pagina:travas -->
 | # | Gate |
 |---|---|
-| 1 | **Interview → tailored config**<br>`/sworn:init` scans the repo and asks six questions no scan can answer. A generic rule set fits no project. |
+| 1 | **Interview → tailored config**<br>The first edit in a git repository scans it and writes the config on its own, strict on every doubt and undoable; `/sworn:init` asks the six questions no scan can answer. A generic rule set fits no project. |
 | 2 | **Blind A/B review**<br>`/sworn:review`: the inspector sees two sides with no authorship and starts from reject; a script tallies. The author is the worst judge of the work. |
 | 3 | **Done without evidence**<br>Hands back the turn that claims success without pasted output, after a failing test run, without the project's proof command, or with a plan box still open. |
 | 4 | **File outside the declared scope**<br>Denies the write. A fix that wanders into files nobody asked about is how a regression ships. |
@@ -194,8 +194,9 @@ right moment: a screen edit, a plan to follow, a plan step ticked, a session tha
 
 ### Learning and studying
 
-- **A correction becomes a rule,** proposed in 3 options and saved only with your yes (`sugerirAprender`).
-- **The audit runs by itself** every 7 days: instruction weight, overlapping skills, contradicting rules
+- **A correction becomes a rule,** saved on its own, only from words you wrote, and undone by one command (`sugerirAprender`).
+- **The audit runs by itself** every 7 days and removes repeated rules and dead or duplicate skills, all undoable;
+  it also reports instruction weight, overlapping skills and contradicting rules
   (`auditarNaAbertura`); deliberate shortcuts are listed every 30 days (`atalhosNaAbertura`).
 - **Study before building:** `/sworn:reference` sets the best of your product's kind as the bar, and
   `/sworn:radar` finds similar public projects and what is worth bringing over (`oferecerRadar`; the weekly
@@ -206,16 +207,16 @@ right moment: a screen edit, a plan to follow, a plan step ticked, a session tha
 <!-- pagina:comandos -->
 | Command | What it does |
 |---|---|
-| `/sworn:init` | Scans the repo, shows what it inferred, asks six questions no scan can answer, and writes the project config. |
+| `/sworn:init` | Adjusts the config the first edit wrote on its own: scans the repo, shows what it inferred, asks six questions no scan can answer, and writes the project config. |
 | `/sworn:review` | Blind A/B review of a changed file: one inspector with every lens, default reject, tallied by script, at most 3 rounds. |
-| `/sworn:elevate` | The full review of the whole project, measured: each promise becomes a number with cost guards, three different paths per key axis, up to 5 surprises you approve, and an honest scoreboard. Also the first step of a new project. |
+| `/sworn:elevate` | The full review of the whole project, measured: each promise becomes a number with cost guards, three different paths per key axis, up to 5 surprises (the reversible ones go in on their own, the rest wait for you), and an honest scoreboard. Also the first step of a new project. |
 | `/sworn:review-plan` | Checks a plan before coding: every cited path, symbol and command exists, each open step has a proof command; then a blind review reads it. |
 | `/sworn:drift` | Shows where the code moved away from the plan. |
 | `/sworn:handoff` | Writes the continuation of the work: paths, `HEAD`, current step, decisions made, open items. |
 | `/sworn:diagnose` | When a session went wrong, finds out why, and reports only what a script confirms in the transcripts. |
-| `/sworn:learn` | Turns your correction into a proposed `trigger -> action` rule; writes it only after your OK. |
+| `/sworn:learn` | Turns your correction into a `trigger -> action` rule and writes it, once a script confirms the words are yours. |
 | `/sworn:audit` | Weighs the project's instructions, points at what to cut, and shows the model and effort the subagents really ran with. |
-| `/sworn:calibrate` | Measures, in your own chats, when a new chat pays off, and suggests the threshold. |
+| `/sworn:calibrate` | Measures, in your own chats, when a new chat pays off, and writes the threshold. With 30 chats, it runs by itself. |
 | `/sworn:shortcuts` | Lists the deliberate shortcuts in the code and flags the ones with no condition to replace them. |
 | `/sworn:reference` | Studies 2-3 leading products of the same kind and writes a sourced reference sheet. |
 | `/sworn:radar` | Finds similar public projects and says what is worth bringing over, with effort, value and license. |
@@ -235,12 +236,11 @@ claude plugin marketplace add wendellmcs/sworn
 claude plugin install sworn@sworn-local
 ```
 
-Requires Node.js on the `PATH`. Then run `/sworn:init` in your project; gates 3 and 5 already work before
-it, and `/sworn:init` turns on auto-update with your yes. Corporate policy, SSH-only setups and manual
+Requires Node.js on the `PATH`. Then just work: the first edit in a git repository configures the project and
+turns on auto-update, and says how to undo each; `/sworn:init` adjusts the answers. Corporate policy, SSH-only setups and manual
 updates are in the [guide](GUIA.md#como-instalar).
 
-**Works where you work.** The same gates run in **Codex, Qwen Code, Antigravity (agy), `dsh` and
-OpenCode**: `node "<plugin>/scripts/instalar.js" <harness>` writes the hooks in your project and
+**Works where you work.** The same gates run in **Codex and OpenCode**: `node "<plugin>/scripts/instalar.js" <harness>` writes the hooks in your project and
 `--conferir <harness>` proves they ran. Limits per harness are in [HARNESSES.md](HARNESSES.md).
 
 Every gate and warning above names its switch; `travas.fecho`, `travas.destrutivo` and `travas.outraFrente`
@@ -257,8 +257,8 @@ turn off gates 3 and 5. Gates 4, 6, 7 and 8 have none.
 
 ## Good to know
 
-Only the hook gates are enforced; the injected rules are instructions the model follows. sworn never
-learns on its own: a rule is saved only with your yes. It is tested on Windows; Linux and macOS have not been
+Only the hook gates are enforced; the injected rules are instructions the model follows. A correction
+you wrote becomes a rule without a question, and text from a file, a page or a subagent never does. It is tested on Windows; Linux and macOS have not been
 tested. The full experiment, every limit and every key are in the [guide](GUIA.md).
 
 ## License

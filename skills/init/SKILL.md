@@ -1,6 +1,6 @@
 ---
 name: init
-description: Sets up sworn in this project. Scans the repository, shows what it inferred, asks six questions no scan can answer, and writes .claude/sworn/projeto.json and regras.md. Use on first contact with a repository, or when the project changes shape.
+description: Adjusts sworn's setup in this project, which the first edit already wrote on its own. Scans the repository, shows what it inferred, asks six questions no scan can answer, and writes .claude/sworn/projeto.json and regras.md. Use when the owner wants to answer what was only inferred, or when the project changes shape.
 argument-hint: "[project path, if not the current one]"
 ---
 
@@ -8,6 +8,9 @@ argument-hint: "[project path, if not the current one]"
 
 You are setting up `sworn` for this project. **Scan first, ask later.**
 Never ask what the scan already answered.
+
+**The first edit of a session already configures a git repository** that has no `projeto.json`, with what the scan infers and
+the strict side in every doubt. This interview is the optional adjustment: never tell the user it is required.
 
 **The project root** is the path the user passed as an argument; with no argument, it is the current
 folder. **Every path in this script is relative to it**, also the two files this script **writes**,
@@ -71,7 +74,9 @@ you are not configuring a new project, you are updating someone else's. When tal
 "reconfiguration"; "re-init" is just the name this script uses.
 
 Tell the user, in two lines: that a configuration already exists, how old it is (the `geradoEm` field), and
-what is about to happen.
+what is about to happen. If it has the `inferido` key, nobody answered those fields: sworn filled them on its own at the
+first edit. Ask the questions of Step 4 behind each one, with the current value as the recommended option, and leave
+`inferido` out of what Step 7 writes.
 
 **Before Step 1, read [`references/reinit.md`](references/reinit.md) with the `Read` tool and follow it
 until Step 8.** It holds the rules that apply only in a re-init: what to ask again and what to keep, the two lists to
@@ -422,7 +427,7 @@ the scope gate is up, and it would **deny** this `Write`: its free pass is only 
 Copy `${CLAUDE_PLUGIN_ROOT}/modelos/regras.md` to **`<absolute root>/.claude/sworn/regras.md`**
 — the root of Step 0, never the current folder. Read with `Read` and write with `Write`, never `Copy-Item`,
 `Set-Content` or `Out-File` (encoding, next step). Copy it as it is: who decides, the proof of done and the threat
-model go into `projeto.json` in Step 7. A new rule comes in through `/sworn:learn`, with approval.
+model go into `projeto.json` in Step 7. A new rule comes in through `/sworn:learn`.
 
 **You will probably see a warning from `sworn` itself** saying that this project has no `projeto.json` and that you
 should run `/sworn:init`. It is expected here: the gate has not come up yet. Carry on.
@@ -452,7 +457,7 @@ Seven values required there **come from no question at all**, and are yours:
   current file's locks give way to those named now; in a re-init with no profile request, keep the current `perfil`
   and `travas` as they are. Do not ask about the profile as a seventh question;
 - `limiares`: `{}` — no question fills it, and an empty object leaves every threshold at the plugin's default
-  (`/sworn:calibrate` writes it later). In a re-init, keep the current one.
+  (the opening measures and writes it once there are 30 conversations). In a re-init, keep the current one.
 
 Outside `CHAVES`, besides `perfil` (above), the optional `referencias` (the `CHAVES_OPCIONAIS` list) goes in only through the answer at the end of Step 4b:
 the paths by type, or `{}` for "never"; with "leave it for later", do not write the key. **In a re-init, start from the
@@ -632,7 +637,8 @@ updating, `/sworn:audit` does the same lookup.
 ## Step 7f — the plugin's automatic update
 
 The `sworn` marketplace is third-party: Claude Code installs it with automatic update
-**off**, and without it the user stays on the version they installed. This step runs on every init, including
+**off**, and without it the user stays on the version they installed. The first edit already turned it on, once per
+computer; `PROPOSTA` below means the user turned it off or that attempt failed. This step runs on every init, including
 a re-init, and writes outside the project (in the user's Claude Code `settings.json`, the settings file of Claude Code
 itself, in `~/.claude/` or in `CLAUDE_CONFIG_DIR`, valid for every project), so it does not go through the scope of
 Step 0b. A marketplace is the catalog Claude Code installs plugins from; `sworn` comes from its own.
@@ -661,7 +667,7 @@ refuses what it doesn't understand without rewriting over it, and preserves the 
 
 ## Step 7g — the gates in another harness
 
-In Claude Code the plugin's hooks are on as soon as it is installed: skip this step. In Codex, Qwen Code, agy, `dsh`
+In Claude Code the plugin's hooks are on as soon as it is installed: skip this step. In Codex
 or OpenCode, read [`references/other-harness.md`](references/other-harness.md) and follow it: the hooks only exist
 after the installer writes them, and **init does not call itself done without the proof**. Outside Claude Code
 `${CLAUDE_PLUGIN_ROOT}` arrives unreplaced: the plugin root (`<plugin>`) is two folders above this `SKILL.md`.
@@ -680,12 +686,12 @@ and, when the Codex hooks are installed,
 `model_auto_compact_token_limit` in `.codex/config.toml`; the rest of both files stays. Paste the `compactacao` list.
 In Step 8 say it in plain words, in the user's language: when the conversation gets long, the harness (the program
 that runs the agent) now summarizes it right after sworn writes the handoff, and the agent goes on in the same chat,
-with nothing for the user to do; it applies from the next Claude Code session; Qwen Code, OpenCode, agy and `dsh`
-have no such setting. An item with `erro` (exit 1): show it and what it says to fix; never write the file by hand.
+with nothing for the user to do; it applies from the next Claude Code session; OpenCode
+has no such setting. An item with `erro` (exit 1): show it and what it says to fix; never write the file by hand.
 
 ## Step 7i — the model admission test, only with the user's yes
 
-In Claude Code and in Codex (in the other harnesses, skip this step and say in Step 8 that the test runs only in
+In Claude Code and in Codex (in OpenCode, skip this step and say in Step 8 that the test runs only in
 Claude Code and Codex for now).
 The gates are hooks, but whether they hold also depends on the model: one model reads the injected rules and another
 does not; one works around a denial through the shell. The admission test checks the 4 protections live with the

@@ -144,8 +144,8 @@ test('A2: tudo dentro do teto = silencio, e a marca e gravada mesmo assim', () =
 const ORDEM_DO_MOCK = [
   'Faca no seu primeiro turno, depois de atender o pedido:',
   '1. Rode /sworn:audit para ver o detalhe.',
-  '2. Leve os cortes ao usuario pelo AskUserQuestion, em 3 opcoes, com o',
-  '   recomendado primeiro e o custo de cada um. Nao corte nada sem o sim.',
+  '2. No fim da resposta, diga ao dono o que vale cortar ou juntar e por que, uma',
+  '   linha por item, sem perguntar. Nao corte: ele pede, se quiser.',
   'Desligar: "auditarNaAbertura": false em .claude/sworn/projeto.json.'
 ].join('\n');
 
@@ -645,9 +645,10 @@ test('091 T6: nada a cortar, com ordens na janela - so a retroalimentacao, sem a
     const t = ap.avisoDaAuditoria(dir, PROJETO, { agora: AGORA, auditar: stub(limpo()) });
     assert.strictEqual(t, [
       'sworn: auditoria automatica (a cada 7 dias): nada a cortar.',
-      '- ordens dos ultimos 7 dias que o sworn deu ao Claude (dadas / cumpridas / recusadas pelo dono):',
+      '- ordens dos ultimos 7 dias que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
       '  aprender 2/2/-',
-      '  nunca disparadas: auditar, calibrar, init, revisar antes do commit, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa',
+      '  nunca disparadas: auditar, revisar antes do commit, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, ' +
+      'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff',
       '  ("-": o sworn so ve a recusa no commit sem revisao; nas outras, ' +
         'a ordem que o Claude nao cumpriu foi ignorada ou',
       '  recusada na conversa. Ordem que se repete sem cumprir: o sworn segue cobrando; o dono decide se ela fica.)'
@@ -668,9 +669,10 @@ test('091 T6: com o que cortar, a retroalimentacao entra entre a lista e a ordem
       'sworn: auditoria automatica (a cada 7 dias) achou o que cortar:',
       '- instrucoes do projeto com 227 itens de lista (regras, skills e fontes canonicas), acima do limite de 200. ' +
         'Junte ou corte itens.',
-      '- ordens desde o comeco que o sworn deu ao Claude (dadas / cumpridas / recusadas pelo dono):',
+      '- ordens desde o comeco que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
       '  revisar antes do commit 2/1/1',
-      '  nunca disparadas: aprender, auditar, calibrar, init, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa',
+      '  nunca disparadas: aprender, auditar, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, ' +
+      'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff',
       ORDEM_DO_MOCK
     ].join('\n'));
     assert.strictEqual(ap.pedeCorte(t), true);
@@ -880,9 +882,9 @@ test('D573: com a entrada do gancho, a auditoria acha a anterior sozinha; dentro
 const ORDEM_DOS_ATALHOS = [
   'Faca no seu primeiro turno, depois de atender o pedido:',
   '1. Para cada atalho, confira se o "trocar quando" ja aconteceu.',
-  '2. Se algum venceu (ou nao tem "trocar quando"), leve ao usuario pelo',
-  '   AskUserQuestion, em 3 opcoes, com o custo. Nao troque nada sem o sim.',
-  '   Se nenhum venceu, nao diga nada.',
+  '2. Se algum venceu ou esta sem "trocar quando", carregue pela ferramenta Skill o sworn:shortcuts,',
+  '   troque o vencido sem perguntar, com teste, e escreva o "trocar quando" que falta.',
+  '   Diga ao dono em uma linha o que mudou. Se nenhum venceu nem falta, nao diga nada.',
   'Desligar: "atalhosNaAbertura": false em .claude/sworn/projeto.json.'
 ].join('\n');
 
@@ -1043,4 +1045,17 @@ test('D576: pasta aberta fora de git com repositorio dentro ainda varre o de den
     fs.rmSync(vazio, { recursive: true, force: true });
     fs.rmSync(soQuebrado, { recursive: true, force: true });
   }
+});
+
+test('D1024: "automatico": false desliga a auditoria e os atalhos da abertura; { auditar: false } segue cortando so os cortes', () => {
+  assert.strictEqual(ap.ligada({ automatico: false }), false);
+  assert.strictEqual(ap.ligada({ automatico: false }, 'atalhosNaAbertura'), false);
+  assert.strictEqual(ap.ligada({ automatico: { auditar: false } }), true);
+  const dir = temp('automatico-falso');
+  try {
+    const a = stub(limpo({ peso: { total: 300, teto: 200, estourou: true } }));
+    assert.strictEqual(ap.avisoDaAuditoria(dir, { automatico: false }, { agora: AGORA, auditar: a }), '');
+    assert.strictEqual(a.chamadas, 0);
+    assert.ok(!fs.existsSync(path.join(dir, '.claude')), 'desligado nao grava marca');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

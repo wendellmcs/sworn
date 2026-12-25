@@ -863,7 +863,8 @@ function paraARevisao(sistemaLido, caminho, hoje) {
 
 // Plano 082, Tarefa 5 (mock S10): a forma unica dos avisos - o que falta, o arquivo entre aspas, "Faca uma destas".
 // O `hoje` e o mesmo do conferir (o portao nao passa: vale o relogio); com ele, o aviso e a conferencia leem o mesmo dia.
-function motivo(alvo, fora, sistema, hoje) {
+// D1024: com `sozinho` (desvioSozinho), quem declara o desvio desta tela e o agente; sem ele, o dono.
+function motivo(alvo, fora, sistema, hoje, sozinho) {
   const linhas = [
     'sworn - valor fora do sistema de design deste projeto.',
     '',
@@ -894,20 +895,28 @@ function motivo(alvo, fora, sistema, hoje) {
   // O motivo cabe na linha de 100: ate 70 pontos de codigo (o corte nao parte um par substituto; um emoji composto,
   // com ZWJ, pode partir), e "..." quando corta.
   const desviosDaqui = desviosDoArquivo(sistema, alvo, hoje);
+  const ignorados = desviosQueCasam(sistema, alvo).filter(function (d) { return desviosDaqui.indexOf(d) === -1; });
+  // Renovar so resolve quando o desvio vencido traz um destes valores; o que ele nao traz, o agente declara.
+  const doVencido = valoresAceitos({ desvios: ignorados.filter(function (d) { return !problemaDoDesvio(d, sistema); })
+    .map(function (d) { return Object.assign({}, d, { ate: null }); }) }, alvo, hoje);
+  const trocaveis = fora.filter(function (f) { return f.tipo !== 'anti-referencia'; });
+  const aRenovar = trocaveis.filter(function (f) {
+    return f.tipo === 'fonte' ? doVencido.fontesPermitidas.has(f.chave) : doVencido.permitidos.has(chaveDoAchado(f));
+  });
+  const aDeclarar = aRenovar.length < trocaveis.length || !aRenovar.length;
   const pontosDosMotivos = Array.from(desviosDaqui.map(motivoEmUmaLinha).join('; '));
   const cabe = pontosDosMotivos.length <= LARGURA_DOS_MOTIVOS;
   linhas.push('  desvios desta tela: ' + (desviosDaqui.length
     ? (cabe ? pontosDosMotivos.join('') : pontosDosMotivos.slice(0, LARGURA_DOS_MOTIVOS - 3).join('') + '...')
-    : 'nenhum (so o dono declara um: "desvios" do design.json, com arquivos e motivo)'));
+    : 'nenhum (' + (sozinho && aDeclarar ? 'declare um em' : 'so o dono declara um:') + ' "desvios" do design.json, com arquivos e motivo)'));
   // O desvio que o design.json traz para esta tela e o portao ignorou (mal formado ou vencido): o validar diz qual e
   // por que, pelo caminho real dele, como no aviso do projeto.json (portao-escopo.js).
-  const ignorados = desviosQueCasam(sistema, alvo).filter(function (d) { return desviosDaqui.indexOf(d) === -1; });
   if (ignorados.length) {
     // Quantos venceram (o desvio bem formado que nao vale) e quantos tem erro de forma: o passo de cada um e outro.
     const comErro = ignorados.filter(function (d) { return problemaDoDesvio(d, sistema); }).length;
     const vencidos = ignorados.length - comErro;
     const porque = [];
-    // F5b r1 (microcopy): quem renova e o dono, como diz a ultima linha; o aviso vai ao agente barrado
+    // F5b r1 (microcopy): o prazo foi o dono que deu, e so ele renova; o aviso vai ao agente barrado
     if (vencidos) porque.push(vencidos + (vencidos === 1 ? ' venceu (o dono renova o "ate")' : ' venceram (o dono renova o "ate")'));
     if (comErro) porque.push(comErro + ' com erro de forma');
     linhas.push('  ' + ignorados.length + (ignorados.length === 1 ? ' desvio desta tela no design.json nao vale' :
@@ -940,20 +949,45 @@ function motivo(alvo, fora, sistema, hoje) {
   linhas.push('  2. se o valor novo e mesmo necessario, peca ao dono que decida: 3 opcoes, a recomendada');
   linhas.push('     primeiro, cada uma com o que muda e o custo (ex.: acrescentar o valor ao design.json,');
   linhas.push('     usar o valor do sistema mais proximo, tirar o valor);');
-  // E2: o desvio desta tela e um passo proprio, e quem o declara e o dono: o aviso nao ensina o agente barrado a se
-  // liberar sozinho (a escrita no design.json e decisao do dono, como diz a ultima linha).
-  linhas.push('  3. se so esta tela precisa do valor, peca ao dono que declare um desvio dela em "desvios" do');
-  linhas.push('     design.json, com arquivos e motivo' + (comAnti ? ';' : '.'));
+  // E2: o desvio desta tela e um passo proprio. D1024: o agente o declara, preso aos arquivos dela e com motivo; o
+  // valor novo do sistema segue do dono, como diz a ultima linha. O prazo que o dono deu e venceu tambem e dele: outro
+  // desvio no lugar o contornaria.
+  if (sozinho && aRenovar.length) {
+    linhas.push('  3. o desvio desta tela venceu: peca ao dono que renove o "ate" dele no design.json; nao');
+    linhas.push('     declare outro no lugar' + (aDeclarar ? '. O valor que ele nao traz, se so esta tela precisa dele, declare' : comAnti ? ';' : '.'));
+    if (aDeclarar) linhas.push('     voce mesmo em "desvios", so com os arquivos desta tela e o motivo' + (comAnti ? ';' : '.'));
+  } else if (sozinho) {
+    linhas.push('  3. se so esta tela precisa do valor, declare voce mesmo um desvio dela em "desvios" do');
+    linhas.push('     design.json, so com os arquivos desta tela e o motivo, e diga ao dono em uma linha' + (comAnti ? ';' : '.'));
+  } else {
+    linhas.push('  3. se so esta tela precisa do valor, peca ao dono que declare um desvio dela em "desvios" do');
+    linhas.push('     design.json, com arquivos e motivo' + (comAnti ? ';' : '.'));
+  }
   if (comAnti) {
     linhas.push('  4. na linha marcada (anti-referencia), tire o termo: o sistema o proibe, sem valor que o troque.');
   }
   linhas.push('');
   // A2-43: o passo primeiro, sem "catraca".
-  linhas.push('O caminho certo e tirar o valor cru; mudar o design.json para esta edicao passar e decisao do dono.');
+  linhas.push('O caminho certo e tirar o valor cru; mudar ' + (sozinho ? 'o sistema (cores, medidas, fontes)'
+    : 'o design.json para esta edicao passar') + ' e decisao do dono.');
   return linhas.join('\n');
 }
 
+/**
+ * D1024: quem declara o desvio de uma tela. Com a peca `design` do automatico ligada, o agente, so para os arquivos dela
+ * e com motivo (o problemaDoDesvio recusa o resto); desligada, ou com o projeto.json que nao se leu, o dono. O valor novo do sistema segue do dono.
+ */
+function desvioSozinho(projeto) {
+  return require('./automatico.js').ligada(projeto, 'design');
+}
+function comoDesviar(projeto) {
+  return desvioSozinho(projeto)
+    ? 'declare voce mesmo um desvio em "desvios" do .claude/sworn/design.json, so para os arquivos desta tela e com o ' +
+      'motivo (se o que ela tinha com este valor venceu, peca ao dono que renove o "ate"), e diga-o ao dono em uma linha'
+    : 'peca ao dono que declare um desvio para esta tela em "desvios" do .claude/sworn/design.json';
+}
+
 module.exports = {
-  UNIDADES, EXTENSOES_ESTILO, ehArquivoDeEstilo, valoresCrus, conferir, motivo, validar,
+  desvioSozinho, comoDesviar, UNIDADES, EXTENSOES_ESTILO, ehArquivoDeEstilo, valoresCrus, conferir, motivo, validar,
   desviosDoArquivo, problemaDoDesvio, paraARevisao, conferirComputado, medidaEmPx, chaveDoValor
 };

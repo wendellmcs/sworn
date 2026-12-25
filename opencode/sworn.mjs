@@ -9,19 +9,23 @@
 // - segurar (prompt): throw no chat.message (a provar na Etapa 5);
 // - bloquear (Stop): o OpenCode nao tem fim de turno que segure; no session.idle da sessao de topo o motivo volta
 //   como prompt novo (com o servidor vivo; no `opencode run` sozinho o reenvio nao chega);
+// - esforco do inspetor (D1023): um nivel acima do da sessao, no chat.params (1.x) e no `context` (2.x);
 // - aviso (systemMessage): sem canal ao usuario aqui (vai a matriz).
 // Falha da ponte ou do client do OpenCode libera (R6) e fica dita no stderr, como no ponte.js. O .opencode/plugins/sworn.js do projeto,
 // gravado pelo instalar.js, so reexporta o default deste arquivo (`export { default } from ...`): o objeto do criarV2,
 // que serve a 2.x pelo setup e a 1.x pelo server (o SwornPlugin nomeado fica para quem importa direto).
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const require = createRequire(import.meta.url);
 const ponte = require('../scripts/ponte.js');
 const harnessLib = require('../scripts/lib/harness.js');
 const { comandoDoInstalar } = require('../scripts/instalar.js');
+const config = require('../scripts/lib/config.js');
+const { esforcoAcima } = require('../scripts/lib/esforco.js');
 
-// R1 s294: a falha calada some uma sessao inteira (o EPERM do dsh na s283); dita, o usuario ve o portao que nao rodou.
+// R1 s294: a falha calada some uma sessao inteira (o EPERM da s283); dita, o usuario ve o portao que nao rodou.
 // s296 (D763): diz o que fazer, e o erro sem message (texto lancado, objeto do SDK) sai inteiro, nunca "(undefined)".
 const SEM_PORTAO = 'o gancho seguiu sem o portao. Para ver o que roda: ' +
   comandoDoInstalar(fileURLToPath(new URL('..', import.meta.url)), '--conferir opencode');
@@ -36,6 +40,37 @@ const TURNO_SEM_FECHO = 'este turno fechou sem a conferencia do fecho. ' + SEM_P
 const SEM_ESCUTA = 'o portao de fecho nao confere mais o fim dos turnos deste processo. Reinicie o OpenCode para religa-lo.';
 // `criar` junta o contexto ao fim da saida da ferramenta com esta juntura; o adaptador da 2.x a corta de volta.
 const JUNTURA = '\n\n';
+
+const SEM_ESFORCO = 'a revisao cega roda no nivel da sessao.';
+
+/** As `opcoes` numa camada so: { t: { teto: 1 } } vira { 't.teto': 1 }. */
+function folhas(opcoes, antes = '') {
+  return Object.assign({}, ...Object.entries(opcoes).map(([k, v]) => (
+    v && typeof v === 'object' && !Array.isArray(v) ? folhas(v, antes + k + '.') : { [antes + k]: v })));
+}
+
+/**
+ * O nivel que as `opcoes` da chamada ja trazem, entre os `niveis` do modelo: '' sem nenhum, e 'outro' (que nao sobe) com
+ * um fora da lista. So conta a opcao que muda de um nivel para outro: a que e igual em todos nao diz o nivel.
+ */
+function nivelNasOpcoes(niveis, opcoes) {
+  const nomes = Object.keys(niveis);
+  const planos = nomes.map((n) => folhas(niveis[n]));
+  const tem = folhas(opcoes);
+  const chaves = planos.flatMap(Object.keys).filter((k) => planos.some((p) => !isDeepStrictEqual(p[k], planos[0][k])));
+  if (!chaves.some((k) => k in tem)) return '';
+  return nomes.find((n, i) => chaves.every((k) => isDeepStrictEqual(tem[k], planos[i][k]))) || 'outro';
+}
+
+/**
+ * D1023: poe nas `opcoes` da chamada do inspetor as do nivel acima do `atual`, entre os `niveis` do modelo ({nome:
+ * opcoes do provedor}). Sem nivel escolhido o provedor usa o padrao dele, que aqui conta como medium.
+ */
+function subirEsforco(diretorio, atual, niveis, opcoes) {
+  const projeto = config.carregarProjeto(config.raizDoProjeto(diretorio));
+  if (projeto && projeto.juizAcima === false) return;
+  Object.assign(opcoes, niveis[esforcoAcima(atual || 'medium', Object.keys(niveis))]);
+}
 
 /**
  * O plugin com a ponte dada (`rodar(harness, script, entrada)` -> stdout da ponte); o teste troca a ponte e a leitura
@@ -119,6 +154,14 @@ export function criar(rodar, lerGanchos = ponte.lerGanchos) {
         const d = decidir('chat.message', Object.assign({ input, output }, (await ehFilha(id)) ? { subagente: true } : {}));
         turno.set(id, d.contexto);
         if (d.segurar !== undefined) throw new Error(d.segurar);
+      },
+      // A sonda na 1.19.5 nao viu a variant do pai na entrada do gancho: o nivel de agora e o que ja vem nas opcoes.
+      'chat.params': async (input, output) => {
+        try {
+          if (input.agent !== 'sworn-inspector') return;
+          const niveis = (input.model && input.model.variants) || {};
+          subirEsforco(directory, nivelNasOpcoes(niveis, output.options), niveis, output.options);
+        } catch (e) { dizer('o nivel de esforco do inspetor', e, SEM_ESFORCO); }
       },
       'tool.execute.before': async (input, output) => {
         const d = decidir('tool.execute.before', { tool_name: input && input.tool, input, output });
@@ -245,7 +288,16 @@ export function criarV2(rodar, lerGanchos = ponte.lerGanchos) {
       // sessao, e vai uma vez so no system da chamada seguinte ao modelo.
       const guardados = new Map();
       const guardar = (id, t) => guardados.set(id, (guardados.get(id) || []).concat(t));
+      const subir = async (e) => {
+        if (e.agent !== 'sworn-inspector' || !e.model) return;
+        const { data } = await ctx.model.list();
+        const m = data.find((x) => x.providerID === e.model.providerID && x.id === e.model.id);
+        const niveis = Object.fromEntries(((m && m.variants) || []).filter((v) => v.settings).map((v) => [v.id, v.settings]));
+        const variant = e.model.variant === 'default' ? '' : e.model.variant;
+        subirEsforco(ctx.location && ctx.location.directory, variant || nivelNasOpcoes(niveis, e.options), niveis, e.options);
+      };
       await ctx.session.hook('context', async (e) => {
+        try { await subir(e); } catch (err) { dizer('o nivel de esforco do inspetor', err, SEM_ESFORCO); }
         const extras = [];
         for (const r of resultadosDeFundo(e.messages)) {
           if (vistos.has(r.chave)) continue;

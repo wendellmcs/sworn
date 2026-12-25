@@ -273,7 +273,7 @@ test('A5-13/14/15: aviso de troca e motivo do handoff em palavras claras', () =>
   assert.ok(!/harness/.test(linhas.join('\n')), 'jargao no aviso ao usuario');
   // s335 (revisao, microcopy): no alarme, compactar e o atalho opcional, nao uma contradicao com o "nada".
   assert.ok(saude.avisoDeSaude(['x (limiar 1)'], true).split('\n').indexOf('Faca assim: nada e obrigatorio; para ' +
-    'baixar o custo ja, compacte a conversa (/compact; no Qwen Code, /compress).') !== -1);
+    'baixar o custo ja, compacte a conversa (/compact).') !== -1);
   const r = saude.avaliar({ contadores: { fora_do_escopo: 6 } }, { bloqueios: 6 });
   assert.ok(r.gatilhos.indexOf('6 bloqueios de portao (acoes que o sworn negou) nesta sessao (limiar 6)') !== -1,
     r.gatilhos.join(' | '));
@@ -583,10 +583,14 @@ test('A4: a prova em segundo plano roda ate o aviso de fim, e o fim (status, cod
       fimVermelho]);
     assert.deepStrictEqual(r.ultimoTeste, { comando: prova, falhou: false }, 'aviso repetido nao conta de novo');
 
-    // o lancamento que nao chegou a rodar nao tera aviso de fim: vale como o de primeiro plano, e nao fica rodando
-    r = ler([edita('e', 'src/a.js'), emFundo('a', prova), res('a', 'Permission to use Bash has been denied.', true)]);
+    // o lancamento que deu erro na hora nao tera aviso de fim: vale como o de primeiro plano, e nao fica rodando
+    r = ler([edita('e', 'src/a.js'), emFundo('a', prova), res('a', 'Exit code 127\nnode: command not found', true)]);
     assert.deepStrictEqual([r.provaRodando, r.provaPendente, r.ultimoTeste],
-      [false, true, { comando: prova, falhou: true }], 'lancamento negado');
+      [false, true, { comando: prova, falhou: true }], 'lancamento com erro na hora');
+    // D1024: o negado pela permissao nao rodou: nao fica rodando, a prova segue pendente e nao ha teste vermelho
+    r = ler([edita('e', 'src/a.js'), emFundo('a', prova), res('a', 'Permission to use Bash has been denied.', true)]);
+    assert.deepStrictEqual([r.provaRodando, r.provaPendente, r.ultimoTeste, r.testeNegado],
+      [false, true, null, prova], 'lancamento negado');
 
     r = ler([edita('e', 'src/a.js'), emFundo('a', prova), lancado('a'),
       fimDoFundo('a', 'completed', 'Background command "suite" completed (exit code -1)', verde)]);
@@ -1043,6 +1047,38 @@ test('H1: handoffGravadoPeloShell com agora invalido usa o relogio', () => {
     fsT.utimesSync(arq, velho, velho);
     for (const a of invalidos) {
       assert.strictEqual(saude.handoffGravadoPeloShell(comando, dir, a), null, 'velho ' + String(a));
+    }
+  } finally { fsT.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// 7.6: as formas de gravar que ficavam de fora: comando entre aspas, Python, `1>` e o caminho /c/ do Git Bash
+test('handoffGravadoPeloShell acha o handoff no comando entre aspas, no Python, no 1> e no caminho do Git Bash', () => {
+  const dir = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'sworn-handoff-formas-'));
+  try {
+    fsT.mkdirSync(pathT.join(dir, '.sworn', 'handoff'), { recursive: true });
+    const rel = '.sworn/handoff/2026-12-25-tema.md';
+    const arq = pathT.join(dir, '.sworn', 'handoff', '2026-12-25-tema.md');
+    fsT.writeFileSync(arq, 'x');
+    const grava = ['bash -lc "echo x > ' + rel + '"', "bash -lc 'echo x > \"" + rel + "\"'",
+      'bash -lc "echo x > \\"' + rel + '\\""',
+      "python -c \"open('" + rel + "', 'w').write('x')\"", "python -c \"open('" + rel + "', mode='a')\"",
+      "python -c \"Path('" + rel + "').write_text('x')\"", 'echo x 1> ' + rel,
+      "python -c \"Path('" + rel + "').open('w').write('x')\"", "python -c \"open(Path('" + rel + "'), 'wb')\"",
+      'python -c "open(\\"' + rel + '\\", \\"w\\").write(1)"',
+      "python - <<'EOF'\nopen(\n    '" + rel + "',\n    'w',\n).write('x')\nEOF",
+      'bash -lc "python -c \\"open(\'' + rel + '\', \\\\\\"w\\\\\\").write(1)\\""',
+      "python -c \"open(os.path.join(os.getcwd(), '" + rel + "'), 'w').write('x')\""];
+    if (process.platform === 'win32') {
+      grava.push('echo x > "' + arq.replace(/\\/g, '/').replace(/^([A-Za-z]):/, (m, u) => '/' + u.toLowerCase()) + '"');
+    }
+    for (const c of grava) {
+      const r = saude.handoffGravadoPeloShell(c, dir, Date.now());
+      assert.strictEqual(r && r.toLowerCase(), arq.toLowerCase(), c);
+    }
+    for (const c of ["python -c \"print(open('" + rel + "').read())\"", "python -c \"open('" + rel + "', 'r')\"",
+      "python -c \"print(open('" + rel + "').read().replace('b', 'a'))\"",
+      'cat ' + rel + ' 1>&2', 'cat ' + rel + ' 2>&1', 'bash -lc "cat ' + rel + '"']) {
+      assert.strictEqual(saude.handoffGravadoPeloShell(c, dir, Date.now()), null, c);
     }
   } finally { fsT.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -1767,4 +1803,122 @@ test('D991: o teste rodado com o trabalho guardado no stash nao diz o estado do 
   const fundo = ver(antes.concat([emFundo('b', 'git stash; ' + T + '; ' + P), lancado('b'),
     fimDoFundo('b', 'completed', 'Background command "x" completed (exit code 0)', null)]));
   assert.deepStrictEqual(fundo.ultimoTeste, { comando: T, falhou: false });
+});
+
+// D1024 (prova ao vivo, 2026-12-24): a chamada de teste negada pela permissao ou por um portao nunca rodou. Contava como
+// "o ultimo teste falhou" (o is_error sozinho bastava), e o fecho dava 3 voltas mandando rodar o que a permissao negava.
+test('D1024: a chamada de teste negada nao e teste vermelho nem prova, e vai em testeNegado', () => {
+  const PORTAO = 'PreToolUse:Bash hook error: sworn - cd solto: a pasta mudada ficaria valendo';
+  const PERMISSAO = 'This PowerShell command contains multiple operations. The following part requires approval: npm test';
+  const le = (linhas, prova, opcoes) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, prova || null, false, opcoes));
+  // so a negada: nenhum teste rodou
+  let r = le([cmd('a', 'npm test'), res('a', PORTAO, true)]);
+  assert.strictEqual(r.ultimoTeste, null);
+  assert.strictEqual(r.testeNegado, 'npm test');
+  // a frase de negativa so vale no resultado que o harness marcou como erro: o teste que rodou e a imprimiu nao e negado
+  r = le([cmd('a', 'npm test'), res('a', PERMISSAO + ' (texto impresso pelo proprio teste)')]);
+  assert.strictEqual(r.testeNegado, undefined);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: false });
+  // o vermelho de antes segue vermelho: a negada nao apaga nem troca o que rodou
+  r = le([cmd('a', 'npm test'), res('a', 'Exit code 1\n# fail 2', true), cmd('b', 'node --test x.test.js'), res('b', PERMISSAO, true)]);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: true });
+  assert.strictEqual(r.testeNegado, 'node --test x.test.js');
+  // a prova negada nao conta como prova rodada depois da edicao
+  r = le([edita('e', '/p/a.js'), cmd('p', 'npm test'), res('p', PERMISSAO, true)], 'npm test');
+  assert.strictEqual(r.provaPendente, true, 'a prova negada nao paga a edicao');
+  assert.strictEqual(r.ultimoTeste, null);
+  assert.strictEqual(r.testeNegado, 'npm test');
+  // lancada em segundo plano e negada: tambem nao rodou
+  r = le([edita('e', '/p/a.js'), emFundo('p', 'npm test'), res('p', PORTAO, true)], 'npm test');
+  assert.strictEqual(r.provaPendente, true);
+  assert.strictEqual(r.provaRodando, false);
+  // o teste que roda depois da negada apaga a marca
+  r = le([cmd('a', 'npm test'), res('a', PORTAO, true), cmd('b', 'npm test'), res('b', '# pass 1\n# fail 0')]);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: false });
+  assert.strictEqual(r.testeNegado, undefined);
+  // a falha de verdade que so cita a negativa no meio da saida segue vermelha
+  r = le([cmd('a', 'npm test'), res('a', 'Exit code 1\n' + PORTAO, true)]);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: true });
+  assert.strictEqual(r.testeNegado, undefined);
+  // a prova verde seguida de uma tentativa negada segue verde, tambem no campo que o portao de commit le
+  r = le([cmd('a', 'npm test'), res('a', '# pass 1\n# fail 0'), cmd('b', 'npm test'), res('b', PERMISSAO, true)], 'npm test',
+    { raiz: '/p' });
+  assert.deepStrictEqual([r.ultimoTeste, r.provaVermelha, r.testeNegado], [{ comando: 'npm test', falhou: false }, false, 'npm test']);
+  // o teste lancado ANTES da negativa e terminado depois nao apaga a marca: a ultima tentativa foi a negada
+  const fim = fimDoFundo('a', 'completed', 'Background command "t" completed (exit code 0)',
+    pathT.join(osT.tmpdir(), 'sworn-nao-existe-' + process.pid, 'n.output'));
+  r = le([emFundo('a', 'npm test'), lancado('a'), cmd('b', 'node --test x.test.js'), res('b', PORTAO, true), fim]);
+  assert.deepStrictEqual([r.ultimoTeste, r.testeNegado], [{ comando: 'npm test', falhou: false }, 'node --test x.test.js']);
+  r = le([cmd('a', 'npm test'), cmd('b', 'node --test x.test.js'), res('b', PERMISSAO, true), res('a', '# pass 1\n# fail 0')]);
+  assert.deepStrictEqual([r.ultimoTeste, r.testeNegado], [{ comando: 'npm test', falhou: false }, 'node --test x.test.js']);
+  // a tentativa aceita depois da negativa a apaga ja na partida: em segundo plano e ainda rodando, a ultima nao foi a negada
+  r = le([cmd('b', 'node --test x.test.js'), res('b', PORTAO, true), emFundo('a', 'npm test'), lancado('a')]);
+  assert.deepStrictEqual([r.ultimoTeste, r.testeNegado], [null, undefined]);
+  // o comando aceito que nao e teste nao e tentativa de teste: a negativa segue sendo a ultima
+  r = le([cmd('b', 'node --test x.test.js'), res('b', PORTAO, true), cmd('a', 'git status'), res('a', 'limpo')]);
+  assert.deepStrictEqual([r.ultimoTeste, r.testeNegado], [null, 'node --test x.test.js']);
+  // a conferencia da tela negada tambem nao rodou: a verde de antes segue valendo, e sozinha nao vira reprovada
+  const conf = 'node scripts/conferir-tela.js --arquivo tela.html';
+  r = le([cmd('a', conf), res('a', '{"tudoComparado":true}'), cmd('b', conf), res('b', PERMISSAO, true)]);
+  assert.deepStrictEqual(r.ultimaConferencia, { comando: conf, falhou: false });
+  assert.strictEqual(le([cmd('b', conf), res('b', PERMISSAO, true)]).ultimaConferencia, undefined);
+  // o comando negado que nao e teste nao marca nada
+  r = le([cmd('a', 'ls -la'), res('a', PORTAO, true)]);
+  assert.strictEqual(r.testeNegado, undefined);
+  // a saida em blocos de texto (a forma que alguns harnesses gravam) e lida igual
+  r = le([cmd('a', 'npm test'), res('a', [{ type: 'text', text: PERMISSAO }], true)]);
+  assert.deepStrictEqual([r.ultimoTeste, r.testeNegado], [null, 'npm test']);
+  // sem o is_error, o texto igual ao da negativa e saida de um comando que rodou
+  r = le([cmd('a', 'npm test'), res('a', PORTAO)]);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: false });
+  assert.strictEqual(r.testeNegado, undefined);
+});
+
+// D1024 (F4, prova ao vivo de 2026-12-24): o texto da negativa muda de versao em versao do harness (3 formas novas do
+// PowerShell numa rodada so). A linha do resultado traz a decisao da permissao num campo que o harness grava
+// (permissionDecision): com ele, a chamada rejeitada e negada com qualquer texto.
+test('D1024: o resultado que o harness marcou como rejeitado e negado, com qualquer texto', () => {
+  const NOVO = 'The server-side auto mode classifier gave no verdict for this command';
+  const rejeitado = (id, texto) => Object.assign(res(id, texto, true),
+    { permissionDecision: { decision: 'reject', source: 'config', reasonCode: 'other' }, toolDenialKind: 'user-rejected' });
+  const le = (linhas, prova) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, prova || null, false));
+  // controle: sem o campo, o texto que a lista nao conhece segue contando como teste que falhou (o lado rigoroso)
+  let r = le([cmd('a', 'npm test'), res('a', NOVO, true)]);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: true });
+  assert.strictEqual(r.testeNegado, undefined);
+  r = le([cmd('a', 'npm test'), rejeitado('a', NOVO)]);
+  assert.strictEqual(r.ultimoTeste, null);
+  assert.strictEqual(r.testeNegado, 'npm test');
+  // o rejeitado nao rodou, com ou sem a marca de erro: sem ela, contaria como teste que passou
+  r = le([cmd('a', 'npm test'), Object.assign(res('a', NOVO), { permissionDecision: { decision: 'reject' } })]);
+  assert.strictEqual(r.ultimoTeste, null);
+  assert.strictEqual(r.testeNegado, 'npm test');
+  // a decisao aceita nao nega: o teste rodou e falhou
+  r = le([cmd('a', 'npm test'), Object.assign(res('a', 'Exit code 1', true), { permissionDecision: { decision: 'accept' } })]);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: true });
+  assert.strictEqual(r.testeNegado, undefined);
+  // a prova rejeitada nao paga a edicao
+  r = le([edita('e', '/p/a.js'), cmd('p', 'npm test'), rejeitado('p', NOVO)], 'npm test');
+  assert.strictEqual(r.provaPendente, true, 'a prova rejeitada nao paga a edicao');
+  assert.strictEqual(r.ultimoTeste, null);
+  // o campo e da linha: com dois resultados nela, nao se sabe de qual ele fala, e nenhum vira negado
+  const dois = { type: 'user', permissionDecision: { decision: 'reject' }, message: { content: [
+    { type: 'tool_result', tool_use_id: 'a', content: 'Exit code 1', is_error: true },
+    { type: 'tool_result', tool_use_id: 'b', content: 'ok', is_error: false }] } };
+  r = le([cmd('a', 'npm test'), cmd('b', 'node x.js'), dois]);
+  assert.deepStrictEqual(r.ultimoTeste, { comando: 'npm test', falhou: true });
+  assert.strictEqual(r.testeNegado, undefined);
+});
+
+// D1024 (ronda 1 da revisao cega): a edicao que o harness rejeitou nao aconteceu, com ou sem a marca de erro: sem ela,
+// contava como edicao feita e a prova que ja tinha rodado voltava a ficar pendente.
+test('D1024: a edicao rejeitada sem a marca de erro nao conta como edicao', () => {
+  const le = (linhas) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, 'npm test', false));
+  const rejeitada = Object.assign(res('e2', 'The user rejected this edit'), { permissionDecision: { decision: 'reject' } });
+  const base = [edita('e1', '/p/a.js'), res('e1', 'ok'), cmd('p', 'npm test'), res('p', 'ok')];
+  let r = le(base.concat([edita('e2', '/p/a.js'), rejeitada]));
+  assert.strictEqual(r.provaPendente, false, 'a edicao rejeitada nao deixa a prova pendente');
+  // controle: a edicao aceita depois da prova deixa a prova pendente
+  r = le(base.concat([edita('e2', '/p/a.js'), res('e2', 'ok')]));
+  assert.strictEqual(r.provaPendente, true);
 });

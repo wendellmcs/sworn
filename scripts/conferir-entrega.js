@@ -7,7 +7,7 @@ const entrega = require('./lib/entrega-pedida.js');
 // H12c (s376, D914): no fim do subagente, o arquivo que o briefing pediu e nao existe fica na sessao; o portao-fecho.js
 // cobra uma vez no fecho do turno (lib/entrega-pedida.js). NUNCA decide: no SubagentStop, `block` faria o subagente
 // continuar.
-// atalho: so a transcricao do Claude Code (`agent_transcript_path`). limite: nas pontes (Codex, Qwen, OpenCode) o
+// atalho: so a transcricao do Claude Code (`agent_transcript_path`). limite: nas pontes (Codex, OpenCode) o
 // briefing nao e lido e nada se confere. trocar quando: a ponte passar a transcricao do subagente.
 io.blindar(function () {
   io.lerEntrada(function (e) {

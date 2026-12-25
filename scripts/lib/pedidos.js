@@ -27,9 +27,30 @@ const MARCA = new RegExp('\\s\\[(' + ESTADOS.join('|') + '): [^\\]\\n]*\\]$');
 // o numero do pedido que cabe numa conta exata (acima de 2^53 o i++ nao anda e o laco nao acaba)
 const MAIOR_NUMERO = 1000000;
 
+// D1024: o que a pessoa colou fica na lista entre estas marcas, que a mensagem dela nunca traz (saem na gravacao): o
+// texto colado e dado, e nao vale como fala dela na hora de gravar uma regra (disse, abaixo).
+const ABRE_COLADO = '\u27E6';
+const FECHA_COLADO = '\u27E7';
+const MARCAS_COLADO = /[\u27E6\u27E7]/g;
+const TRECHO_COLADO = /\u27E6[^\u27E7]*(?:\u27E7|$)/g;
+// menos que isto ("sim", "pode seguir") aparece em qualquer lista e nao prova nada
+const TRECHO_MINIMO = 10;
+// A correcao vira regra na conversa em que foi escrita: a frase de semanas atras nao serve de prova para a regra de hoje, e
+// a lista gravada antes destas marcas nao diz o que nela foi colado.
+const JANELA_DA_FALA_MS = 24 * 60 * 60 * 1000;
+// o relogio que o sistema acertou para tras, por pouco, nao tira a fala que o dono acabou de escrever
+const FOLGA_DO_RELOGIO_MS = 2 * 60 * 1000;
+// o que registrarTravado acrescenta ao fim da linha
+const SUFIXO_DO_SWORN = / \((?:inteiro em [^()]*|texto do dono)\)$/;
+
 /** Ligado por padrao. So o booleano `false` desliga (D388, D415). */
 function ligada(projeto) {
   return !(projeto && typeof projeto === 'object' && projeto[CHAVE] === false);
+}
+
+/** As mensagens do dono entram na lista deste projeto? Sem a pasta do sworn, ou com a chave desligada, nada foi anotado. */
+function guarda(raiz, projeto) {
+  return Boolean(raiz) && ligada(projeto) && fs.existsSync(path.join(raiz, '.claude', 'sworn'));
 }
 
 function doisDigitos(n) { return String(n).padStart(2, '0'); }
@@ -98,6 +119,22 @@ function handoffColado(texto) {
   return m ? m[0] : null;
 }
 
+/**
+ * A mensagem com a parte colada entre as marcas. Vale como colado tudo da primeira abertura de <pasted_content> ate o
+ * ultimo fechamento (ou o fim da mensagem): a colagem que imita o fechamento nao poe texto dela na boca do dono.
+ * atalho: o que ele digita entre duas colagens tambem conta como colado, e a colagem que o harness entrega sem a marca passa por digitada. limite: so decide que trecho serve de prova. trocar quando: o gancho receber a colagem em campo proprio.
+ */
+function marcarColado(prompt) {
+  const texto = prompt.replace(MARCAS_COLADO, ' ');
+  const abre = texto.search(/<pasted_content\b/i);
+  if (abre === -1) return texto;
+  const fechos = Array.from(texto.matchAll(/<\/pasted_content/gi));
+  const fecha = fechos.length ? fechos[fechos.length - 1].index : -1;
+  const fimDaTag = fecha > abre ? texto.indexOf('>', fecha) : -1;
+  const fim = fimDaTag === -1 ? texto.length : fimDaTag + 1;
+  return texto.slice(0, abre) + ' ' + ABRE_COLADO + 'colado: ' + texto.slice(abre, fim) + FECHA_COLADO + ' ' + texto.slice(fim);
+}
+
 /** Grava `conteudo` em `<pasta>/<nome>.md` (relativo a raiz), criando a pasta, e devolve o caminho gravado. Nunca
  *  escreve por cima: com a lista apagada a mao e a pasta ao lado mantida, a numeracao recomeca e o nome ja existe;
  *  entao vai para `<nome>-2.md`, `<nome>-3.md`... */
@@ -121,8 +158,10 @@ function gravarAoLado(raiz, pasta, nome, conteudo) {
  */
 function registrar(raiz, frente, prompt, agora) {
   if (typeof prompt !== 'string' || !fs.existsSync(path.join(raiz, '.claude', 'sworn'))) return null;
-  const texto = retomar.limpar(prompt);
-  if (!texto) return null;
+  const digitado = retomar.limpar(prompt);
+  if (!digitado) return null;
+  const marcado = marcarColado(prompt);
+  const texto = retomar.limpar(marcado);
   const rel = caminho(frente);
   // A5-47: sem horario valido, vale o relogio (nunca "NaN-NaN-NaN NaN:NaN" na lista). So numero dentro da faixa de
   // datas (8,64e15 ms) vale: o isFinite global aceitaria null e '' (viram 0, e a lista ganharia 1970), e um numero
@@ -138,13 +177,14 @@ function registrar(raiz, frente, prompt, agora) {
   let travou = false;
   try { travou = travar(trava); } catch (e) { travou = false; }
   try {
-    return registrarTravado(raiz, rel, nomeDaLista(frente), prompt, texto, quando);
+    return registrarTravado(raiz, rel, nomeDaLista(frente), { marcado: marcado, texto: texto, digitado: digitado }, quando);
   } finally {
     if (travou) soltar(trava);
   }
 }
 
-function registrarTravado(raiz, rel, lista, prompt, texto, agora) {
+/** `m`: a mensagem com as marcas do colado (`marcado`), ela numa linha (`texto`) e a linha sem as marcas (`digitado`). */
+function registrarTravado(raiz, rel, lista, m, agora) {
   // So o arquivo que nao existe e lista nova: outra falha de leitura lanca, e a numeracao e o cabecalho nao recomecam.
   let atual = null;
   try { atual = fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
@@ -152,18 +192,18 @@ function registrarTravado(raiz, rel, lista, prompt, texto, agora) {
   const nova = atual === null || atual === '';
   const cabecalho = nova ? '# Pedidos do dono - ' + lista + '\n\n' : '';
   const linhas = nova ? [] : atual.split('\n');
-  const inteiro = retomar.mascarar(retomar.limparLinhas(prompt));
-  const citado = handoffColado(texto);
+  const inteiro = retomar.mascarar(retomar.limparLinhas(m.marcado));
+  const citado = handoffColado(m.digitado);
   if (citado) {
     const k = linhas.filter(function (l) { return /^- /.test(l); }).length + 1;
     const guardado = gravarAoLado(raiz, PASTA + '/' + lista, 'colado-' + k,
       '# Prompt colado ' + k + ' - ' + carimbo(agora) + '\n\n' + inteiro + '\n');
     fs.appendFileSync(path.join(raiz, rel), cabecalho + '- ' + carimbo(agora) + ' - [prompt de handoff colado: ' +
-      retomar.mascarar(citado) + ', ' + texto.length + ' caracteres; nao conta como pedido; texto em ' + guardado + ']\n');
+      retomar.mascarar(citado) + ', ' + m.digitado.length + ' caracteres; nao conta como pedido; texto em ' + guardado + ']\n');
     return rel;
   }
   const n = linhas.filter(function (l) { return NUMERADA.test(l); }).length + 1;
-  const mascarado = retomar.mascarar(texto);
+  const mascarado = retomar.mascarar(m.texto);
   let resumo = mascarado;
   if (mascarado.length > CORTE) {
     const guardado = gravarAoLado(raiz, PASTA + '/' + lista, String(n),
@@ -241,5 +281,48 @@ function marcar(raiz, frente, lista, estado, evidencia) {
   return { marcados: ns.filter(function (n) { return achados.has(n); }), faltaram: ns.filter(function (n) { return !achados.has(n); }) };
 }
 
-module.exports = { CHAVE, PASTA, ESTADOS, ligada, registrar, ler, handoffColado, numeros, abertos, marcar,
+/** O texto como se compara: a mesma mascara da lista, espacos e quebras de linha viram um espaco. */
+function comparavel(texto) { return retomar.mascarar(String(texto)).replace(/\s+/g, ' ').trim(); }
+
+/** O carimbo (AAAA-MM-DD HH:MM) e de no maximo JANELA_DA_FALA_MS atras, e nao do futuro? O que nao se le nao e. */
+function recente(quando) {
+  const idade = Date.now() - new Date(quando.replace(' ', 'T')).getTime();
+  return idade >= -FOLGA_DO_RELOGIO_MS && idade <= JANELA_DA_FALA_MS;
+}
+
+/** O que o dono escreveu nas ultimas 24 horas, em cada pedido das listas do projeto, sem o colado e sem o que o sworn ou o agente pos. */
+function falasDoDono(raiz) {
+  const falas = [];
+  let nomes;
+  try { nomes = fs.readdirSync(path.join(raiz, PASTA), { withFileTypes: true }); } catch (e) {
+    if (e && e.code === 'ENOENT') return falas;
+    throw e;
+  }
+  for (const d of nomes) {
+    const p = path.join(raiz, PASTA, d.name);
+    if (d.isFile() && /\.md$/.test(d.name)) {
+      fs.readFileSync(p, 'utf8').split(/\r?\n/).forEach(function (l) {
+        // o que o agente escreve na marca de estado ("[feito: ...]") nao e fala do dono
+        const m = /^\d+\. (\S+ \S+) - (.*)$/.exec(l.replace(MARCA, ''));
+        if (m && recente(m[1])) falas.push(m[2].replace(SUFIXO_DO_SWORN, ''));
+      });
+    } else if (d.isDirectory()) {
+      // o pedido longo inteiro (<n>.md); o prompt de handoff colado (colado-<k>.md) nao conta
+      fs.readdirSync(p).filter(function (n) { return /^\d+(?:-\d+)?\.md$/.test(n); }).forEach(function (n) {
+        const m = /^# Pedido \d+ - (\S+ \S+)\r?\n([^]*)$/.exec(fs.readFileSync(path.join(p, n), 'utf8'));
+        if (m && recente(m[1])) falas.push(m[2]);
+      });
+    }
+  }
+  return falas.map(function (f) { return comparavel(f.replace(TRECHO_COLADO, '\n' + ABRE_COLADO + '\n')); });
+}
+
+/** D1024: o dono escreveu `trecho`, ao pe da letra, num pedido deste projeto das ultimas 24 horas? Pede 2 palavras e TRECHO_MINIMO letras. */
+function disse(raiz, trecho) {
+  const t = comparavel(trecho);
+  if (t.length < TRECHO_MINIMO || t.indexOf(' ') === -1 || t.search(MARCAS_COLADO) !== -1) return false;
+  return falasDoDono(raiz).some(function (f) { return f.indexOf(t) !== -1; });
+}
+
+module.exports = { CHAVE, PASTA, ESTADOS, ligada, guarda, registrar, ler, handoffColado, numeros, abertos, marcar, disse,
   travar, soltar };

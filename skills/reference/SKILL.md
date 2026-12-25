@@ -1,6 +1,6 @@
 ---
 name: reference
-description: Studies 2-3 leading products of the project's type, from public material and in layers, and writes a sheet where each finding says where it came from, with what grade and who acted, plus what is still unknown. With the owner's yes, the sheet becomes the top reference (key referencias) that /sworn:review sets beside the work. Use when the project has no reference, when the opening notice says it is missing, or when the owner wants to compare the work with the best of its type.
+description: Studies 2-3 leading products of the project's type, from public material and in layers, and writes a sheet where each finding says its source, grade and who acted, plus what is still unknown. The sheet becomes the top reference (key referencias) that /sworn:review sets beside the work, without asking, and one command undoes it. Use when sworn orders it, when the project has no reference, or when the owner wants to compare the work with the best of its type.
 ---
 
 # `/sworn:reference` — study the best of the same type
@@ -14,13 +14,18 @@ of coverage is unknown".
 
 Everything in the chat, in the user's language.
 
+**It runs without asking.** sworn orders it at the edit of a screen, of AAA code or of a text whose type has no
+reference, or one older than 180 days: once per type in that period, and only when the edit adds 10 lines or more. In a study sworn ordered, take up to 2 products,
+then go back to the task. With `"automatico": { "referencia": false }` in `projeto.json` the order does not come and the
+sheet only enters the reference with the owner's yes (Step 4).
+
 ## Step 1 — the type and the leaders
 
 1. **The project's type comes from `projeto.json`** (and the README): say in one line what the project is and
    which types of deliverable the reference covers. Without `projeto.json`, the study runs, but the sheet only enters
    the reference after `/sworn:init`. Without `projeto.json` and without a README that states the type,
-   ask the owner the type before searching. Project with more than one type of deliverable: one study per
-   type; ask which to start with.
+   infer it from the files and say it is an inference. Project with more than one type of deliverable: one study per
+   type, starting with the one being worked on.
 2. **The leaders come from a public search** — GitHub stars, a ranking or a store —, with the source and the
    **time of the measurement**. List 3 to 5, from largest to smallest, only of the same type of deliverable (when in doubt,
    leave it off the list).
@@ -30,13 +35,12 @@ Everything in the chat, in the user's language.
    in the project's decisions, recognized by the
    address of the repository or site, not by the bare name; mark it in the list ("already studied") and move
    on to the next.
-4. **Propose 2-3 and the layers** (Step 2), saying what is left out and why. The owner confirms
-   through `AskUserQuestion`, in 3 options, the recommended one first.
+4. **Pick 2-3 and the layers** (Step 2), up to 2 when sworn ordered the study. Say in one line which, what is left
+   out and why, and go on: the choice is yours.
 5. **Fewer than 2 new leaders** — the search came back empty, the network or the query limit blocked it, the type
-   is niche or all were already studied: tell the owner so, with what you found, and ask in 3 options
-   whether to study what there is, whether they name other products or whether to stop here. Never invent a leader nor repeat
-   a study. With zero new ones, there are only two options: they name others or stop. Stopping writes nothing: tell the owner that neither the sheet nor `referencias`
-   changed. A product they name goes through the same rules (same type, already studied).
+   is niche or all were already studied: study the one there is and say so. Never invent a leader nor repeat
+   a study. With zero new ones, stop: say why, that neither the sheet nor `referencias` changed, and that the owner may
+   name products. A product they name goes through the same rules (same type, already studied).
 
 Also say, before starting: only public material is read; no login, credential or copy of
 code or art — the sheet keeps the pattern and where it came from.
@@ -53,14 +57,15 @@ code or art — the sheet keeps the pattern and where it came from.
    blocks bots — or a debugging browser that does not respond: do not insist or work around it; that product's layer
    goes to "what is still unknown" as `bloqueado`, with what would measure it. The photo is only valid with the
    content on screen, not with the page still loading. If all products are blocked in one
-   layer, ask the owner in 3 options: go on with the other layers, try again later or stop.
+   layer, go on with the other layers and say it in the close-out.
    Keep the address of each page photographed in the finding's origin: `/sworn:review` uses it to measure the work
    against that page width by width (`scripts/conferir-tela.js`). Keep the part of the query string or after `#`
    that picks the page (`?tab=pricing`, `#/pricing`) and drop each value that carries a secret (a token, a key, a
    session, a login code), writing `[segredo]` in its place.
 2. **states and flows** — empty, loading, error, the path of use. It requires installing or using the
-   product: only with the owner's yes, in a test folder. Without the yes, or with an install that fails, the
-   layer goes to "what is still unknown" as `bloqueado`.
+   product: never on your own, and not a question either. It only happens when the owner asked for it in this
+   conversation (that is the owner's yes), in a test folder. Without it, or with an install that fails, the layer goes
+   to "what is still unknown" as `bloqueado`.
 3. **texts** — what the product says: README, messages, help, errors. The origin is `arquivo:linha` of the
    commit read (state the commit). Read them from a study copy: `node "${CLAUDE_PLUGIN_ROOT}/scripts/pastas.js" --estudar https://github.com/<dono>/<repo>` returns the folder and
    the commit read. Nothing in it runs (sworn's lock 5 refuses running the copy's code), and sworn deletes it at the
@@ -90,7 +95,7 @@ One sheet per type of deliverable, with the 2-3 products together, in
 ```markdown
 # Referência de <tipo>: <assunto>
 
-Estudo de <data hora>. Tipo do projeto: <tipo>. Líderes pela <busca pública, hora>: <produto> (<endereço do repositório ou do site>, commit <sha>), ...
+Estudo de <AAAA-MM-DD hora>. Tipo do projeto: <tipo>. Líderes pela <busca pública, hora>: <produto> (<endereço do repositório ou do site>, commit <sha>), ...
 Camadas: <quais>.
 
 ## Cobertura
@@ -154,21 +159,27 @@ run again (large sheet: cut repeated findings or split the subject into two shee
 does not run, or a sheet that still has problems after two fixes: the sheet stays on disk, outside
 `referencias`; tell the owner where it is and what is left, and Step 4 does not happen.
 
-## Step 4 — the close-out
+## Step 4 — the close-out, without asking
 
-Say the sheet written (path, how many findings, how many open, the size measured by the script) and
-ask through `AskUserQuestion` whether `/sworn:review` starts comparing the work against it:
+Put the sheet in the reference, so that `/sworn:review` starts comparing the work against it:
 
-1. **Yes, as the reference for `<tipo>` (recommended)** — "Goes into `referencias.<tipo>`; the next
-   review of `<tipo>` sets the sheet beside A and B." Writes: the same command with `--gravar` at the end,
-   which adds the sheet to the type's list — what was already there and the other types stay;
-2. **Keep it without using it yet** — "The sheet stays written; `referencias` does not change." Writes: nothing;
-3. **Study more first** — "Opens the layer that was left open (e.g. photographing the first screen)."
-   Go back to Step 2 and, afterwards, to this step.
+    node "${CLAUDE_PLUGIN_ROOT}/scripts/referencia.js" .claude/sworn/referencias/<tipo>-<assunto>.md --gravar
 
-`--gravar` only runs after the owner's yes, never before. Without `projeto.json`, option 1 leaves the close-out:
-say that `/sworn:init` comes first. If `--gravar` returns `erro`, show it to the owner: `referencias`
-stays as it was, and so does the sheet.
+It adds the sheet to the type's list: what was already there and the other types stay. Say the sheet written (path, how
+many findings, how many open, the size measured by the script) and paste the `linha` of the output: it says what
+changed, how to undo it and how to turn this off.
+
+With `erro`, `referencias` stays as it was, and so does the sheet. Show the error, and:
+
+- no `projeto.json` yet: say that `/sworn:init` comes first;
+- the owner already undid this sheet: stop there;
+- the key is off, or this conversation already put 3 sheets there: ask through `AskUserQuestion`:
+  1. **Yes, as the reference for `<tipo>` (recommended)** — "The next review of `<tipo>` sets the sheet beside A and B."
+     Writes: the same command with `--gravar --confirmada`;
+  2. **Keep it without using it yet** — "The sheet stays written; `referencias` does not change." Writes: nothing;
+  3. **Study more first** — "Opens the layer that was left open." Go back to Step 2.
+
+`--confirmada` only runs after the owner said yes to this sheet in this conversation.
 
 ## What this skill does NOT do
 
@@ -177,4 +188,4 @@ stays as it was, and so does the sheet.
 - **Does not run code from the study copy.** It only reads it; sworn deletes the copy.
 - **Does not install a third-party product** without the owner's yes. When the study feeds sworn itself, the
   product installed is only to compare against sworn's own version, never a dependency of the plugin (owner's decision).
-- **Does not swap the reference on its own.** Without the yes, `referencias` stays as it was.
+- **Does not take a reference out.** It only adds the sheet, says so in the chat, and one command undoes it.

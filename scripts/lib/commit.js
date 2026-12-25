@@ -723,7 +723,7 @@ function pendentes(arquivos, aprovados, raiz, topoDoCommit, ehEstilo, marcas, te
 const TAMANHO_DO_DISPENSADO = 2 * 1024 * 1024;
 
 // P5.2 (D1005): so os manifestos medidos (0 erros em 190 revisoes); outro .json com "version" segue pendente
-const MANIFESTO = /(?:^|\/)(?:package|plugin|qwen-extension)\.json$/;
+const MANIFESTO = /(?:^|\/)(?:package|plugin)\.json$/;
 const LINHA_DA_VERSAO = /^\s*"version"\s*:\s*"(\d+\.\d+\.\d+(?:[-+][\w.+-]*)?)"\s*,?\s*$/;
 
 /**

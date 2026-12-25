@@ -1,6 +1,6 @@
 ---
 name: elevate
-description: The full review that gets the most out of the AI - each promise of the project measured as a number with cost guards, the best of its type as the bar, divergent paths, up to 5 surprises the owner approves, measured stages and an honest scoreboard. Use when the owner asks to review or improve the whole project ("every function, performance, design", "make it 10x better"), or to start a new project at the highest standard.
+description: The full review that gets the most out of the AI - each promise of the project measured as a number with cost guards, the best of its type as the bar, divergent paths, up to 5 surprises, measured stages and an honest scoreboard. Runs to the end without asking, except for what is the owner's. Use when the owner asks to review or improve the whole project ("every function, performance, design", "make it 10x better"), or to start a new project at the highest standard.
 ---
 
 # `/sworn:elevate` — the full review, measured
@@ -14,6 +14,10 @@ Three lessons from a real run of this rite on sworn itself shape every step:
 - the axis of value to the user got the least effort, because it was the hardest to measure. **Start with it**;
 - cost rose 22% with nobody stopping it mid-way. **Guard axes**, with a limit fixed at the start, checked every stage;
 - "10x on everything" became polish of 1.1x to 2.9x. **Diverge before polishing**: three different paths per key axis.
+
+**It runs without asking.** sworn orders it when the owner asks for a review of the whole project. Only what is the
+owner's (Step 0) waits for a yes, and the rest does not stop for it. With `"automatico": { "elevar": false }` in
+`projeto.json`, the surprises of Step 4 also wait for the owner's yes.
 
 Talk to the owner in the owner's language. Call `sworn:effort-high` at the start of every turn of this work.
 
@@ -37,7 +41,8 @@ Write `.sworn/elevar/<YYYY-MM-DD>/mandato.md` before reading any code:
 3. the table of who decides. **Yours**: every technical choice inside the request, recorded as
    `Decisao: <what> - por que: <why> - custo se errado: <what breaks>`. **The owner's**: publishing or pushing, removing
    something the user sees, loosening a lock or a test, appearance, credentials, paid spend above US$ 10;
-4. the two moments when the owner is asked (Step 5 and, only if needed, Step 6), bundled, never one question at a time;
+4. what is the owner's and came up goes to the pending list and to the closing message, all together, never one question
+   at a time and never as a stop in the middle;
 5. the cost cap and the stop rule: a stage whose gain on its key axis stays under 10% ends that path.
 
 ## Step 1 — what the project promises
@@ -46,14 +51,14 @@ Write `.sworn/elevar/<YYYY-MM-DD>/mandato.md` before reading any code:
   list of **promises to the user**: what the project says it does, for whom.
 - Use the product as a user would before judging it: the `run` skill of Claude Code, or a screenshot of each screen.
 - Read the real signals when they exist: issues, the counters in `.claude/sworn/contadores.json`, past transcripts.
-- Inventory every piece (file, command, screen) with a verdict: **keep, improve, merge, remove**. A remove is the
-  owner's (Step 5).
+- Inventory every piece (file, command, screen) with a verdict: **keep, improve, merge, remove**. A remove of
+  something the user sees is the owner's (Step 5).
 
 **New project:** the promises come from the owner's idea; with no code yet, the inventory is what the product needs.
 
 ## Step 2 — the top reference
 
-With `referencias` empty in `projeto.json`, offer `/sworn:reference` (it studies the leaders of the same type). For
+With `referencias` empty in `projeto.json`, run `/sworn:reference` (it studies the leaders of the same type). For
 each promise, write the distance to the leader, with the source. A gap without a source is an opinion.
 
 ## Step 3 — axes and the starting line
@@ -77,13 +82,17 @@ Then record the start (the commit and the median of each axis):
   simplifies, one that does what the leader does, one that answers "what would have to be true for 10x, not 10%?".
 - A pre-mortem: "six months from now this failed. Why?" Each answer becomes a risk with its check.
 - **Up to 5 surprises**: things nobody asked for that the user would love, each with its gain, its cost and the axis
-  it moves. `/sworn:radar` brings ideas from similar public projects.
+  it moves. `/sworn:radar` brings ideas from similar public projects. A surprise that is reversible and inside the goal
+  goes in, with a test. The others go to the pending list, with the reason:
 
-## Step 5 — the plan, and the owner's first moment
+      node "${CLAUDE_PLUGIN_ROOT}/scripts/pendencias.js" --adicionar --dono <who> --texto "<surprise: gain, cost, why it waits>"
+
+## Step 5 — the plan
 
 Order the stages by gain and risk; each step carries the command that proves it. Run `/sworn:review-plan` before the
-first edit. Then ask the owner **once**, in one question: which surprises go in, which pieces come out, and anything
-else that is theirs (Step 0). Each choice in the format of the playbook, §7.
+first edit, say the plan in a few lines (stages, surprises that go in, what waits for the owner) and start. What is the
+owner's (publishing, taking out something the user sees, appearance, spending over US$ 10) goes to the pending list;
+the stages that do not depend on it go on.
 
 ## Step 6 — execute in a loop
 
@@ -94,8 +103,8 @@ else that is theirs (Step 0). Each choice in the format of the playbook, §7.
 
   Exit 3 means a guard blew: stop, fix it, then go on. A path whose stage gained under 10% on its key axis is
   dropped (the stop rule of Step 0), not polished.
-- `/sworn:review` at the end of each batch. The owner's second moment only if something of theirs came up (a lock to
-  loosen, the look of a screen).
+- `/sworn:review` at the end of each batch. Something of the owner's that came up (a lock to loosen, the look of a
+  screen) goes to the pending list, and the loop goes on with the next stage.
 
 ## Step 7 — arrival and the scoreboard
 
@@ -103,9 +112,10 @@ else that is theirs (Step 0). Each choice in the format of the playbook, §7.
     node "${CLAUDE_PLUGIN_ROOT}/scripts/elevar.js" --placar
 
 Show `placar.md` as it came out: the gain per axis, never rounded up; what got worse; what did not arrive and why.
-Record the decisions where the project records them (`ondeRegistrar`).
+Record the decisions where the project records them (`ondeRegistrar`). Close with what waits for the owner, in one
+question, each choice in the format of the playbook, §7.
 
 ## Step 8 — learn
 
-What this review taught becomes a proposed rule through `/sworn:learn`. The arrival is the starting line of the next
+What the owner corrected during this review becomes a rule through `/sworn:learn`. The arrival is the starting line of the next
 review: keep `eixos.json`.

@@ -45,7 +45,7 @@ Then set the effort by the gear — the effort only; the model does not change b
 - AAA → call the skill `sworn:effort-high`;
 - Standard → no level skill: the session effort (one exception, when the gear goes up from Fast: below).
 
-Outside Claude Code (Codex, Qwen Code, agy, dsh, OpenCode) there are no level skills: the `effort:` of a skill exists only
+Outside Claude Code (Codex, OpenCode) there are no level skills: the `effort:` of a skill exists only
 in Claude Code. Keep the session effort and say once that the gear's effort could not be set.
 
 The effort of a level skill lasts only until the end of the turn that called it (measured on Claude Code 2.1.311). So, in a Fast or AAA task, call the
@@ -104,7 +104,7 @@ every task, and run what costs only with the owner's yes:
 - work written, before calling it done → `/sworn:review`;
 - before a release, or when closing AAA code → `/sworn:shortcuts` (shortcut without a swap trigger);
 - accumulated skills and rules → `/sworn:audit`; doubt whether the chat-switch threshold fits →
-  `/sworn:calibrate`;
+  `/sworn:calibrate` (the opening already measures and writes it once there are 30 conversations);
 - owner correction that holds for next times → `/sworn:learn`;
 - the owner asks why a session went wrong (it took too long, repeated work, ignored the plan) → `/sworn:diagnose`;
 - request to review or improve the whole project, or to start one at the highest standard → `/sworn:elevate`.
@@ -295,9 +295,8 @@ tool there): [08-conversa-e-decisao.md](references/08-conversa-e-decisao.md), se
 
 Every decision that belongs to `{{campo:quemDecide}}`: **exactly three options (a, b, c)**, via
 `AskUserQuestion` when the harness offers it. Outside Claude Code the same gate checks the harness's own tool:
-`request_user_input` in Codex (only in Plan mode), `ask_user_question` in Qwen Code and dsh, `question` in OpenCode
-(with an interactive client, or `OPENCODE_ENABLE_QUESTION_TOOL=1`) and `ask_question` in agy, whose options are plain
-text: put "(Recommended)" in the first one. Without the tool, write the 3 options in text; the gate does not see them.
+`request_user_input` in Codex (only in Plan mode) and `question` in OpenCode
+(with an interactive client, or `OPENCODE_ENABLE_QUESTION_TOOL=1`). Without the tool, write the 3 options in text; the gate does not see them.
 
 - Recommended **first** and marked.
 - Each option says **what happens in practice** — consequence, not description.

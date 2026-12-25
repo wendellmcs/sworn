@@ -8,6 +8,13 @@ const radarOferta = require('./lib/radar-oferta.js');
 const config = require('./lib/config.js');
 const volta = require('./lib/volta.js');
 
+/** O projeto.json (o `lido`, se ja o leram); sem ele, {} (tudo ligado); com um que nao se le, null (nada sozinho). */
+function projetoOuVazio(cwd, lido) {
+  const raiz = config.raizDoProjeto(cwd || process.cwd());
+  return lido || config.carregarProjeto(raiz) ||
+    (require('node:fs').existsSync(config.caminhoEmSworn(raiz, 'projeto.json')) ? null : {});
+}
+
 // UserPromptSubmit: zera as marcas do turno anterior (trabalhoReal, bloqueouNesteTurno,
 // buscouNesteTurno, gravouHandoff) e preserva todo o resto do estado da sessao (contadores, e as chaves
 // que a T18 usa). Os contadores nao sao zerados aqui porque sao o balde do turno: o Stop os descarrega no ledger e
@@ -51,18 +58,21 @@ io.blindar(function () {
       }
     } catch (err) { aviso = null; }
     if (aviso) return io.segurarMensagem(aviso);
-    // A1 (D426): a chave sugerirAprender (padrao ligado) vem do projeto.json; ilegivel ou ausente = ligado.
+    // A1 (D426): a chave sugerirAprender (padrao ligado) vem do projeto.json; ausente = ligado. Ilegivel: a ordem
+    // sai, mas pede o sim (correcao.instrucao).
     // O projeto.json e lido aqui so quando algum detector bateu; a lista dos pedidos (abaixo) o le nos outros.
     const candidataCorrecao = !deSubagente && correcao.pareceCorrecao(e.prompt);
     const candidataOferta = !deSubagente && radarOferta.parecePedidoDeMelhoria(e.prompt);
     const projetoDoTurno = candidataCorrecao || candidataOferta
       ? config.carregarProjeto(config.raizDoProjeto(e.cwd || process.cwd())) : null;
     const parece = candidataCorrecao && correcao.ligada(projetoDoTurno);
-    // T3b (D611): pedido de melhoria/funcao nova oferece o radar do usuario, 1 vez por sessao. Nunca no repositorio
-    // do proprio plugin (la o radar e do mantenedor). Qualquer falha ao decidir = sem oferta.
+    // T3b (D611) e D1024: pedido de melhoria/funcao nova manda rodar o radar do usuario, 1 vez por sessao. Nunca no
+    // repositorio do proprio plugin (la o radar e do mantenedor), no modo plano (nada se grava) nem com o projeto.json
+    // que nao se leu (pode te-lo desligado, e o radar gasta). Qualquer falha ao decidir = sem ordem.
     let ofertar = false;
     try {
-      ofertar = candidataOferta && radarOferta.ligada(projetoDoTurno) &&
+      ofertar = candidataOferta && e.permission_mode !== 'plan' &&
+        require('./lib/automatico.js').ligada(projetoOuVazio(e.cwd, projetoDoTurno), 'radar') &&
         !require('./lib/vigia-local.js').ehRepoDoPlugin(e.cwd || process.cwd());
     } catch (err) { ofertar = false; }
     let oferecer = false;
@@ -115,6 +125,7 @@ io.blindar(function () {
         if (ofertar && s.ofereceuRadar !== true) {
           oferecer = true;
           s.ofereceuRadar = true;
+          s.ordensPendentes = require('./lib/ordens.js').marcarDada(s, 'radar');
         }
         if (parece && espera === 0) {
           sugerir = true;
@@ -130,7 +141,9 @@ io.blindar(function () {
         if (!deSubagente) {
           try {
             const roteador = require('./lib/roteador.js');
-            const rota = roteador.dar(s, roteador.doPedido(e.prompt, { modo: e.permission_mode }), {});
+            const tipos = roteador.doPedido(e.prompt, { modo: e.permission_mode });
+            const rota = roteador.dar(s, tipos, { modo: e.permission_mode, projeto: tipos.indexOf('elevar') === -1 ? null
+              : projetoOuVazio(e.cwd, projetoDoTurno) });
             s.rotasDadas = rota.dadas;
             s.ordensPendentes = rota.pendentes;
             textosDaRota = rota.textos;
@@ -176,7 +189,8 @@ io.blindar(function () {
     const avisos = [];
     // D704: com agente de fundo rodando na sessao, a resposta manda esperar antes do handoff.
     if (!deSubagente && saude.perguntaSobreSaude(e.prompt)) avisos.push(saude.instrucaoDaPergunta(saude.agentesRodando(e.transcript_path, Date.now())));
-    if (sugerir) avisos.push(correcao.INSTRUCAO_DA_CORRECAO);
+    if (sugerir) avisos.push(correcao.instrucao(require('./lib/pedidos.js').guarda(raizDoTurno, projetoDoTurno),
+      projetoOuVazio(e.cwd, projetoDoTurno) === null));
     if (oferecer) {
       avisos.push(radarOferta.INSTRUCAO_DA_OFERTA);
       // Item 6 do radar (D957): junto da oferta, o estagio do plano da sessao, lido do disco (plano.estagio). Falha
@@ -189,6 +203,11 @@ io.blindar(function () {
     }
     if (notaAviso) avisos.push(notaAviso);
     for (const texto of textosDaRota) avisos.push(texto);
+    // D1024: o que uma automacao fez num processo solto. Falha cala: o turno segue, e a acao segue registrada.
+    try {
+      const feito = deSubagente ? [] : require('./lib/automatico.js').porDizer(config.raizDoProjeto(e.cwd || process.cwd()));
+      if (feito.length) avisos.push(['Diga ao dono, no fim desta resposta, o que o sworn fez sozinho neste projeto:'].concat(feito).join('\n'));
+    } catch (err) { /* sem a linha */ }
     // R3d (D833): o dono escreve num idioma e a ultima resposta saiu em outro (idioma.js). Falha cala: sem a linha.
     try {
       const idioma = deSubagente ? null : require('./lib/idioma.js').aviso(e.prompt, e.transcript_path);

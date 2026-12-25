@@ -19,9 +19,11 @@ const CHAVES = [
 // C7 (D816): `admissao`, o resultado do teste de admissao do modelo (scripts/admissao.js --gravar).
 // F1c (D828): `provaDeCoerencia`, o comando do grupo de coerencia do disco que a prova por arquivo tocado tambem cobra.
 // H3 (D877): `perfil`, o perfil de instalacao (PERFIS abaixo).
+// D1024: `automatico`, true, false ou { peca: false }: desliga as automacoes (lib/automatico.js diz as pecas).
+// D1024: `inferido`, as chaves que a configuracao sozinha preencheu sem ninguem responder (lib/configurar-sozinho.js).
 // D958 P1: `dispensas`, a dispensa de portao com validade (dispensasDe abaixo).
 const CHAVES_OPCIONAIS = ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao', 'provaDeCoerencia', 'perfil',
-  'dispensas'];
+  'dispensas', 'automatico', 'inferido'];
 const TIPOS_REFERENCIA = ['tela', 'codigo', 'texto'];
 
 // D990: a chave `escopo`, que nunca teve leitor (D104), saiu; no arquivo antigo que a traz, e ignorada. D999: o mesmo
@@ -31,7 +33,7 @@ const TRAVAS = ['fecho', 'destrutivo', 'outraFrente'];
 // Os objetos que o re-init funde por chave em vez de substituir (F1-C01; D503: referencias, por tipo). A4-11:
 // `agentes` tambem, como o skills/init/references/reinit.md promete: o init grava escada e degraus juntos e a
 // subchave posta a mao sobrevive.
-const FUNDE_POR_CHAVE = ['travas', 'marchas', 'limiares', 'referencias', 'agentes'];
+const FUNDE_POR_CHAVE = ['travas', 'marchas', 'limiares', 'referencias', 'agentes', 'automatico'];
 
 /**
  * Plano 082 (p1-33): a fusao por chave de `a` com `b` (b vence), chave a chave como dado. O Object.assign tratava a
@@ -220,7 +222,8 @@ const PERFIS = {
   leve: {
     travas: { fecho: false, outraFrente: false },
     portaoRevisao: false, portaoReferencia: false, portaoManual: false, portaoCommit: false, portaoAdvisor: false,
-    sugerirAprender: false, oferecerRadar: false, auditarNaAbertura: false, atalhosNaAbertura: false
+    sugerirAprender: false, oferecerRadar: false, auditarNaAbertura: false, atalhosNaAbertura: false,
+    automatico: false
   },
   padrao: {},
   estrito: { revisaoTodoCodigo: true }
@@ -246,6 +249,18 @@ function comPerfil(projeto) {
   // a `travas` torta fica como veio: o aviso de tipo a mostra, e as travas seguem ligadas (fail-closed)
   if (p.travas && (projeto.travas === undefined || ehObjeto(projeto.travas))) {
     r.travas = fundir(p.travas, projeto.travas);
+  }
+  // desligar ou ligar uma peca nao religa as outras que o perfil desliga
+  const automatico = require('./automatico.js');
+  if (p.automatico === false && ehObjeto(projeto.automatico)) {
+    r.automatico = automatico.sobreTodas(false, projeto.automatico);
+  }
+  // a chave antiga que so o perfil desligou nao segura a peca que a pessoa ligou, sozinha ou com `automatico: true`
+  if (p.automatico === false && projeto.automatico !== undefined) {
+    for (const peca of Object.keys(automatico.CHAVE_ANTIGA)) {
+      const antiga = automatico.CHAVE_ANTIGA[peca];
+      if (projeto[antiga] === undefined && automatico.ligada({ automatico: r.automatico }, peca)) r[antiga] = true;
+    }
   }
   return r;
 }
@@ -310,6 +325,7 @@ function avisosDeTipo(projeto) {
     avisos.push('provaDeCoerencia tem de ser texto nao vazio (o comando do grupo de coerencia)');
   }
   if ('perfil' in projeto && !ehPerfil(projeto.perfil)) avisos.push(MOTIVO_PERFIL);
+  avisos.push.apply(avisos, require('./automatico.js').erros(projeto.automatico));
   const deQualidade = require('./qualidade.js').avisoDeTipo(projeto);
   if (deQualidade) avisos.push(deQualidade);
   return avisos;
@@ -339,7 +355,7 @@ function validar(obj) {
   if (!obj.plataforma || !ehTexto(obj.plataforma.so) || !ehTexto(obj.plataforma.shell)) {
     erros.push('plataforma precisa de so e shell, os dois texto nao vazio');
   }
-  for (const lista of ['fontesCanonicas', 'intocaveis', 'comandosBloqueados']) {
+  for (const lista of ['fontesCanonicas', 'intocaveis', 'comandosBloqueados', 'inferido']) {
     if (lista in obj && !ehListaDeTexto(obj[lista])) erros.push(lista + ' tem de ser lista de texto');
   }
   // D958 P1: o item do comandosLiberados e texto ou { padrao, ate, motivo }; o da chave dispensas, { portao, padrao,
@@ -404,6 +420,7 @@ function validar(obj) {
   // H3 (D877): com perfil, a trava que falta vem dele (ou fica ligada, se ele nao a muda); a que vem e booleana.
   const comPerfilValido = ehPerfil(obj.perfil);
   if ('perfil' in obj && !comPerfilValido) erros.push(MOTIVO_PERFIL);
+  erros.push.apply(erros, require('./automatico.js').erros(obj.automatico));
   if (!ehObjeto(obj.travas)) {
     erros.push(comPerfilValido ? 'travas tem de ser objeto: {} ou so as travas que mudam o perfil'
       : 'travas tem de ser objeto com as chaves ' + TRAVAS.join(', '));
@@ -598,9 +615,17 @@ function atualizar(antigo, respostas, hoje) {
         !(chave === 'travas' && trocouPerfil)) {
       valor = fundir(base[chave], valor);
     }
+    if (chave === 'automatico' && typeof base[chave] === 'boolean' && ehObjeto(valor)) valor = require('./automatico.js').sobreTodas(base[chave], valor);
     if (JSON.stringify(base[chave]) === JSON.stringify(valor)) continue;
     base[chave] = valor;
     mudou.push(chave);
+  }
+
+  // D1024: a chave que ganhou resposta deixa de ser inferida; a que ninguem respondeu fica na lista
+  if (novas.inferido === undefined && Array.isArray(base.inferido)) {
+    const resta = base.inferido.filter(function (k) { return novas[k] === undefined; });
+    if (resta.length !== base.inferido.length || !resta.length) mudou.push('inferido');
+    if (resta.length) base.inferido = resta; else delete base.inferido;
   }
 
   base.versaoConfig = 1;

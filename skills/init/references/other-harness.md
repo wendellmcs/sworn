@@ -1,19 +1,20 @@
 # Step 7g — the gates outside Claude Code
 
-Read from Step 7g of [`SKILL.md`](../SKILL.md), only in Codex, Qwen Code, agy, `dsh` or OpenCode. There the hooks
+Read from Step 7g of [`SKILL.md`](../SKILL.md), only in Codex or OpenCode. There the hooks
 only exist after the installer writes them, and **init does not call itself done without the proof**.
 
-**1. Write the hooks, from inside the absolute root of Step 0**, naming the harness you are running in (`codex`,
-`qwen`, `agy`, `dsh` or `opencode`; if you are not sure, ask the user). `<plugin>` is the plugin root, three folders
+**1. Write the hooks, from inside the absolute root of Step 0**, naming the harness you are running in (`codex`
+or `opencode`; if you are not sure, ask the user). `<plugin>` is the plugin root, three folders
 above this file:
 
     node "<plugin>/scripts/instalar.js" <harness>
 
-Paste the output. It writes only the harness's own hook file, a block in `AGENTS.md` (in Qwen Code, `QWEN.md`), the
-proof folder `.claude/sworn/ligado/<harness>/` and, in Codex, Qwen Code and OpenCode, the review and parallel agents
-as `sworn-<role>` (`.codex/agents/`, `.qwen/agents/`, `.opencode/agent/`; the effort skills stay in Claude Code).
-What it lists under `falta:` is a step only the user can take: in Codex, approving the hooks in `/hooks`; in `dsh`,
-adding the official hook bridge to the `sworn` profile and opening `dsh --profile sworn`.
+Paste the output. In the project it writes only the harness's own hook file, a block in `AGENTS.md`, the
+proof folder `.claude/sworn/ligado/<harness>/` and the review and parallel agents
+as `sworn-<role>` (`.codex/agents/`, `.opencode/agent/`; the effort skills stay in Claude Code). In Codex it also adds
+its keys to `.codex/config.toml` and puts the real path in the skills of the plugin copy Codex installed; in OpenCode it
+copies the skills to `.agents/skills/sworn-<name>/`.
+What it lists under `falta:` is a step only the user can take: in Codex, approving the hooks in `/hooks`.
 
 **2. Ask for those steps in one request**, plus a new session in this folder with any prompt.
 

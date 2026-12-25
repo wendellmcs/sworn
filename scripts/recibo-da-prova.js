@@ -5,7 +5,7 @@
 // tabela (lib/saida-enxuta.js), grande e sem pipe, chega ao modelo so com o resumo e o caminho do log inteiro, que fica
 // em .sworn/provas/ (o transcript guarda so a saida trocada: medido no Claude Code 2.1.328). No PostToolUseFailure, que
 // e o unico que o codigo diferente de 0 dispara, o recibo da falha, sem tocar no erro. Sem projeto.json do sworn, nada;
-// com `"saidaEnxuta": false`, o recibo sem o corte. Pela ponte (Codex, Qwen, dsh, agy, OpenCode) so o recibo: a troca
+// com `"saidaEnxuta": false`, o recibo sem o corte. Pela ponte (Codex, OpenCode) so o recibo: a troca
 // da saida e do Claude Code.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -78,6 +78,68 @@ function gravarLog(raiz, comando, r, hora) {
   }
 }
 
+/** D1024 (etapa 4): a provaDePronto que acabou de sair com 0, exata e na raiz, pela permissao de sempre, passa a rodar no
+ *  fim do turno pelo gancho (lib/prova-no-fecho.js). A que falhou la e passou aqui com o codigo igual ao da foto (ou
+ *  sem as duas fotos para comparar) para: o shell do gancho e outro. Mudou, pelo shell por exemplo: foi conserto. Devolve a linha que conta,
+ *  ou ''. So no Claude Code e so do agente principal. */
+function provaSozinha(e, comando, raiz, projeto) {
+  const prova = typeof projeto.provaDePronto === 'string' ? projeto.provaDePronto.trim() : '';
+  if (!prova || comando.trim() !== prova || e.agent_id || process.env.SWORN_PONTE) return '';
+  if (typeof e.permission_mode !== 'string' || !e.permission_mode || e.permission_mode === 'bypassPermissions') return '';
+  const lib = require('./lib/prova-no-fecho.js');
+  if (e.duration_ms > lib.TETO_MS || lib.normal(e.cwd || process.cwd()) !== lib.normal(raiz)) return '';
+  if (!require('./lib/automatico.js').ligada(projeto, 'prova')) return '';
+  const { ascii } = require('./lib/escopo.js');
+  const comandoDe = function (acao) {
+    return 'node ' + require('./lib/texto.js').caminhoParaShell(path.join(__dirname, 'prova-no-fecho.js')) + ' ' + acao +
+      ' (na pasta do projeto)';
+  };
+  try {
+    const s = estado.ler(e.session_id);
+    const falhou = s.provaDoGanchoFalhou === prova;
+    const agora = falhou && s.provaDoGanchoFoto ? lib.foto(raiz) : null;
+    if (agora && agora !== s.provaDoGanchoFoto) {
+      estado.alterar(e.session_id, function (x) {
+        delete x.provaDoGanchoFalhou;
+        delete x.provaDoGanchoFoto;
+        return x;
+      });
+    } else if (falhou) {
+      if (!lib.parar(raiz, 'shell')) return '';
+      return 'sworn (automatico): a prova "' + ascii(prova) + '" falhou no fim do turno e passou agora, ' +
+        (agora ? 'sem mudanca no codigo que eu visse' : 'e nao deu para conferir se o codigo mudou no meio') +
+        ': o shell de la e outro, ou ela oscila. O sworn parou de roda-la sozinho neste projeto. Ligar de novo: ' + comandoDe('ligar') + '.';
+    }
+    if (!lib.ligarSozinha(raiz, prova)) return '';
+  } catch (err) {
+    process.stderr.write('sworn: a prova no fim do turno nao se ligou: ' + ascii(err.message) + '\n');
+    return '';
+  }
+  return 'sworn (automatico): a prova "' + ascii(prova) + '" passou, e o sworn passa a roda-la sozinho no fim do turno que ' +
+    'editou codigo e nao a rodou. Desfazer: ' + comandoDe('desligar') + '. Desligar: "prova": false no objeto "automatico" ' +
+    'de .claude/sworn/projeto.json.';
+}
+
+/** D1024 (etapa 6): o comando que rodou o script de uma ordem de manutencao pendente (lib/ordens.js, SCRIPT_DA_ORDEM) a
+ *  cumpre. A ordem e da sessao: vale sem projeto.json. O que foi para o segundo plano e o interrompido nao cumprem.
+ *  Limite: a saida em texto da ponte do OpenCode nao traz o codigo, e la a ordem segue pendente (ela nao barra nada). */
+function cumprirManutencao(e, ti, comando) {
+  if (ti.run_in_background === true || comando.indexOf('.js') === -1) return;
+  let codigo = null;
+  if (e.hook_event_name === 'PostToolUseFailure') codigo = e.is_interrupt === true ? null : codigoDoErro(e.error);
+  else if (formaDoShell(e.tool_response) && e.tool_response.interrupted !== true && e.tool_response.backgroundTaskId === undefined) codigo = 0;
+  const ordens = require('./lib/ordens.js');
+  const tipos = ordens.ordensDoComando(comando, codigo);
+  if (!tipos.length) return;
+  // le antes de gravar: o comando sem ordem pendente (o dono rodando o modelos.js a mao) nao escreve estado
+  const dadas = estado.ler(e.session_id).ordensPendentes;
+  if (!Array.isArray(dadas) || !tipos.some(function (tipo) { return dadas.indexOf(tipo) !== -1; })) return;
+  estado.alterar(e.session_id, function (s) {
+    if (Array.isArray(s.ordensPendentes)) s.ordensPendentes = ordens.comandoRodou(s, comando, codigo);
+    return s;
+  });
+}
+
 function tratar(e) {
   if (e.tool_name !== 'Bash' && e.tool_name !== 'PowerShell') return io.permitir();
   const ti = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {};
@@ -90,6 +152,7 @@ function tratar(e) {
   // (a conferencia do pacote, mesmo sem projeto.json; o teste depois da area quente). Antes de toda saida abaixo.
   require('./lib/acerto.js').verNoEstado(e.session_id, { comando: comando,
     teste: projeto ? enxuta.ehComandoDeTeste(comando, provas) : false });
+  cumprirManutencao(e, ti, comando);
   if (!projeto || ti.run_in_background === true) return io.permitir();
   const hora = new Date().toISOString();
   // so o comando de teste chega a montar o recibo: o captura.js (a limpeza de segredo) nao carrega nos outros
@@ -130,8 +193,12 @@ function tratar(e) {
   }
   // H6f: a saida que mostra falha (o pipe que zerou o codigo, por exemplo) tambem e vermelho.
   registrar(e.session_id, recibo, a.verde === false, comando, e.cwd || process.cwd(), poupado);
-  return io.permitir(trocada ? { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: trocada } }
-    : undefined);
+  const contou = !emTexto && a.verde !== false ? provaSozinha(e, comando, raiz, projeto) : '';
+  // D1024 (F8): a linha vai pelos dois canais (molde do marcar-trabalho.js): o systemMessage chega ao dono sem depender
+  // do modelo, que na prova ao vivo nem sempre a repetiu.
+  return io.permitir(trocada || contou ? Object.assign(contou ? { systemMessage: contou } : {},
+    { hookSpecificOutput: Object.assign({ hookEventName: 'PostToolUse' },
+      trocada ? { updatedToolOutput: trocada } : {}, contou ? { additionalContext: contou } : {}) }) : undefined);
 }
 
 // Roda sozinho no PostToolUseFailure e carregado pelo depois-do-shell.js (io.rodarJuntos) no PostToolUse.

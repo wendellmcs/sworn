@@ -118,6 +118,8 @@ test('E3 item 3: pelo CLI, o apurar cruza o detector da ultima ronda e o fecho d
       fs.writeFileSync(path.join(dir, 'vereditos', 'ui-design.json'), JSON.stringify({ lente: 'ui-design', melhor: 'B', achados }));
       return dir;
     };
+    fs.mkdirSync(path.join(cwd, '.claude', 'sworn'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, '.claude', 'sworn', 'projeto.json'), '{}');
     ronda(1, []);
     const d2 = ronda(2, [{ estado: 'confirmado', tipo: 'melhoria', trecho: 'x', severidade: 'P2', arquivo: 'B.txt', linha: 5,
       descricao: 'melhoria' }]);
@@ -133,7 +135,7 @@ test('E3 item 3: pelo CLI, o apurar cruza o detector da ultima ronda e o fecho d
     assert.deepStrictEqual(r.json.detector.soDetector.map((x) => x.valor), ['#abcdef']);
     assert.match(r.json.motivo, /^duas rondas secas seguidas: aprovado/);
     assert.match(r.json.motivo, /o detector de design achou 1 valor\(es\) que a lente ui-design nao citou \(detector\.soDetector\)/);
-    assert.match(r.json.motivo, /peca ao dono que declare um desvio para esta tela em "desvios" do \.claude\/sworn\/design\.json/);
+    assert.match(r.json.motivo, /ou declare voce mesmo um desvio em "desvios" do \.claude\/sworn\/design\.json, so para os arquivos desta tela/);
     // Ilegivel: ERRO com o caminho e o que fazer, nunca o cruzamento calado.
     fs.writeFileSync(path.join(d2, 'detector.json'), '{ quebrado');
     const quebrado = apurar(cwd, tmp);

@@ -611,7 +611,7 @@ test('D442/5: re-init aceita as chaves de liga/desliga em vez de ignorar', () =>
 // nada muda. Por tipo (tela, codigo, texto), cada um uma lista de caminho ou URL - por isso fora de conferirCaminhos.
 test('D503: referencias e opcional e aceita listas de caminho ou URL por tipo', () => {
   assert.deepStrictEqual(projeto.CHAVES_OPCIONAIS, ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao',
-    'provaDeCoerencia', 'perfil', 'dispensas']);
+    'provaDeCoerencia', 'perfil', 'dispensas', 'automatico', 'inferido']);
   assert.deepStrictEqual(projeto.TIPOS_REFERENCIA, ['tela', 'codigo', 'texto']);
   assert.strictEqual(projeto.CHAVES.indexOf('referencias'), -1, 'opcional nao entra nas obrigatorias');
   const com = copia({ referencias: { tela: ['docs/ref.png', 'https://exemplo.com/painel'], codigo: [], texto: ['README.md'] } });
@@ -982,4 +982,18 @@ test('D999: gravidade num projeto.json antigo e ignorada', () => {
   const g = { ligada: true, bagatelasPorRonda: 5 };
   assert.strictEqual(projeto.validar(copia({ gravidade: g })).ok, true);
   assert.deepStrictEqual(projeto.avisosDeTipo({ gravidade: g }), []);
+});
+
+test('D1024: inferido e lista de texto, e a chave respondida no re-init sai dela', () => {
+  const base = projeto.montar({}, { modeloDeAmeaca: 'publico', quemDecide: 'x' });
+  for (const torto of ['marchas', {}, [1], null]) {
+    assert.ok(projeto.validar(Object.assign({}, base, { inferido: torto })).erros.some((m) => /inferido/.test(m)), JSON.stringify(torto));
+  }
+  const antigo = Object.assign({}, base, { inferido: ['quemDecide', 'marchas'] });
+  assert.deepStrictEqual(projeto.validar(antigo).erros, []);
+  const um = projeto.atualizar(antigo, { quemDecide: 'x' }, '2026-12-24');
+  assert.deepStrictEqual(um.config.inferido, ['marchas'], 'a que ninguem respondeu fica');
+  const todas = projeto.atualizar(antigo, { quemDecide: 'y', marchas: { aaa: ['a/**'] } }, '2026-12-24');
+  assert.ok(!('inferido' in todas.config));
+  assert.ok(todas.mudou.indexOf('inferido') !== -1);
 });

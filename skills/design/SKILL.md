@@ -13,7 +13,7 @@ screen rubric: what the eight screen lenses of `/sworn:review` will judge, check
 ## What this skill does NOT do
 
 - It does not judge the finished screen: that is `/sworn:review`, with the screen lenses and the photos.
-- It does not replace the project's design system or the owner's taste: a value the system lacks is the owner's call.
+- It does not replace the project's design system or the owner's taste: a new value in the system is the owner's call.
 - It does not replace the execution manual (`sworn:playbook`): the gear, the gates and what "done" must prove stay
   there. The full screen rubric is the playbook's `references/02-rubrica-aaa.md`
   (`${CLAUDE_PLUGIN_ROOT}/skills/playbook/references/02-rubrica-aaa.md`); this skill is its checklist for the build.
@@ -28,8 +28,10 @@ applies: the two add up. Loading the playbook does not stand in for this skill, 
 ## Step 1 — the values come from the system
 
 - With `.claude/sworn/design.json` in the project: use only the values it lists (color, spacing, type size, radius,
-  shadow, font). A value outside a category it lists is a deviation → ask the owner before using it; the owner's yes
-  becomes an entry in its `desvios` (the files, the reason and, optionally, an end date).
+  shadow, font). A value outside a category it lists → use the nearest value of the system. When the
+  screen truly needs its own, write the deviation yourself in its `desvios`, with only the files of the screen and the
+  reason (an end date is optional), and tell the owner in one line. With `"automatico": { "design": false }` in
+  `projeto.json`, the deviation needs the owner's yes.
 - A category the file does not list (duration and easing are never in it) → the project's existing tokens, and without
   them the defaults of Step 3.
 - A `design.json` that does not parse or lists nothing → tell the owner, and meanwhile use the project's tokens.

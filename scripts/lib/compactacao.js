@@ -17,7 +17,7 @@ const git = require('./git.js');
  *   (foraDoGit: uma linha no info/exclude quando o projeto ainda nao o ignora; o resultado traz `exclude`).
  * - Codex: `model_auto_compact_token_limit` no topo do `.codex/config.toml` do projeto (alegacao de agente na s331, a
  *   conferir ao vivo: o Codex so le o do projeto confiavel). So quando o instalar.js gravou os ganchos dele aqui.
- * Qwen (a chave e fracao da janela, que o sworn nao sabe), OpenCode, agy e dsh: sem chave (HARNESSES.md).
+ * OpenCode: sem chave (HARNESSES.md).
  * Arquivo ilegivel ou fora da forma nao se sobrescreve: volta `erro` com o passo.
  */
 const FOLGA = 50000;      // inferido: o handoff se grava no fim do turno que passa do limiar, antes de compactar
@@ -60,7 +60,8 @@ function gravarNoClaude(raiz, limiar, opcoes) {
     try {
       obj = bruto.trim() ? JSON.parse(bruto) : {};
     } catch (e) {
-      return falha(SETTINGS + ' nao e JSON valido (' + texto.causaDoErro(e) + '); corrija e rode de novo');
+      // sem a mensagem do JSON.parse: ela cita o texto do arquivo, e este erro vai para dentro da conversa
+      return falha(SETTINGS + ' nao e JSON valido; corrija e rode de novo');
     }
   }
   if (!objeto(obj)) {
@@ -71,15 +72,19 @@ function gravarNoClaude(raiz, limiar, opcoes) {
       valor + '" }; corrija e rode de novo');
   }
   const antes = obj.env && obj.env[VARIAVEL];
+  const comNovo = function () {
+    obj.env = Object.assign({}, obj.env, { [VARIAVEL]: String(valor) });
+    return JSON.stringify(obj, null, 2) + '\n';
+  };
+  if (opcoes && opcoes.calcular) return Object.assign(r, { gravou: false, antes: antes, novo: comNovo() });
   // o arquivo que ja existe tambem sai do git: o gravado antes da R3g nunca passou pelo foraDoGit
   const comExclude = (x) => { const linha = foraDoGit(raiz); return linha ? Object.assign(x, { exclude: linha }) : x; };
   if (antes === String(valor)) return comExclude(Object.assign(r, { gravou: false }));
   // valor vazio nao e decisao do dono: vale como ausente, como a variavel vazia no ambiente
   if (antes !== undefined && String(antes).trim() !== '' && opcoes && opcoes.manter) return comExclude(Object.assign(r, { gravou: false, antes: antes }));
-  obj.env = Object.assign({}, obj.env, { [VARIAVEL]: String(valor) });
   try {
     fs.mkdirSync(path.dirname(arq), { recursive: true });
-    fs.writeFileSync(arq, JSON.stringify(obj, null, 2) + '\n');
+    gravarInteiro(arq, comNovo());
   } catch (e) {
     return falha('nao consegui gravar ' + SETTINGS + ' (' + texto.causaDoErro(e) + '); confira se a pasta .claude ' +
       'aceita gravacao e rode de novo');
@@ -130,17 +135,21 @@ function gravarNoCodex(raiz, limiar, opcoes) {
   const eol = corpo.indexOf('\r\n') !== -1 ? '\r\n' : '\n';
   const linhas = corpo ? corpo.split(/\r?\n/) : [''];
   const nova = CHAVE_CODEX + ' = ' + valor;
-  const re = new RegExp('^\\s*' + CHAVE_CODEX + '\\s*=\\s*([^#]*?)\\s*(#.*)?$');
+  const re = new RegExp('^\\s*(["\']?)' + CHAVE_CODEX + '\\1\\s*=\\s*([^#]*?)\\s*(#.*)?$');
   let topo = linhas.findIndex((l) => /^\s*\[/.test(l));
   if (topo === -1) topo = linhas.length;
   const i = linhas.slice(0, topo).findIndex((l) => re.test(l));
-  const antes = i === -1 ? undefined : linhas[i].match(re)[1];
+  const [, , antes, comentario] = i === -1 ? [] : linhas[i].match(re);
+  const comNovo = function () {
+    if (i === -1) linhas.unshift(nova); else linhas[i] = nova + (comentario ? ' ' + comentario : '');
+    return bom + linhas.join(eol);
+  };
+  if (opcoes && opcoes.calcular) return Object.assign(r, { gravou: false, antes: antes, novo: comNovo() });
   if (antes === String(valor)) return Object.assign(r, { gravou: false });
   if (antes !== undefined && opcoes && opcoes.manter) return Object.assign(r, { gravou: false, antes: antes });
-  if (i === -1) linhas.unshift(nova); else linhas[i] = nova;
   try {
     fs.mkdirSync(path.dirname(arq), { recursive: true });
-    fs.writeFileSync(arq, bom + linhas.join(eol));
+    gravarInteiro(arq, comNovo());
   } catch (e) {
     return falha('nao consegui gravar ' + CONFIG_CODEX + ' (' + texto.causaDoErro(e) + '); confira se a pasta .codex ' +
       'aceita gravacao e rode de novo');
@@ -152,6 +161,20 @@ function gravarNoCodex(raiz, limiar, opcoes) {
 function gravarPontos(raiz, limiar, opcoes) {
   const codex = fs.existsSync(path.join(raiz, '.claude', 'sworn', 'ligado', 'codex', 'instalado.json'));
   return [gravarNoClaude(raiz, limiar, opcoes)].concat(codex ? [gravarNoCodex(raiz, limiar, opcoes)] : []);
+}
+
+/** D1024: o ponto novo dos arquivos em que o proprio sworn o pos (o valor de um dos limiares de `de`), sem gravar: quem
+ *  grava e o automatico.agir, que desfaz. O valor da pessoa fica, e o ponto que ela apagou nao volta. Devolve
+ *  { arquivos: [{ rel, novo }], erros }. */
+function pontosPara(raiz, de, para) {
+  const doSworn = de.map((n) => gravarPontos(raiz, n, { calcular: true }).map((p) => String(p.valor)));
+  const r = { arquivos: [], erros: [] };
+  gravarPontos(raiz, para, { calcular: true }).forEach((p, i) => {
+    // quem le a linha nao rodou nada: o passo e o comando
+    if (p.erro) r.erros.push(p.erro.replace(/; corrija e rode de novo$/, '; corrija o arquivo e rode /sworn:calibrate'));
+    else if (doSworn.some((valores) => valores[i] === String(p.antes))) r.arquivos.push({ rel: p.arquivo, novo: p.novo });
+  });
+  return r;
 }
 
 const ARQUIVO_FEITOS = 'compactacao-gravada.json';
@@ -179,12 +202,14 @@ function temLink(raiz) {
  * rodou ou rodou antes da D786 (o do Codex fica com o instalar.js). Projeto e a raiz do projeto.json ou, sem ele, a
  * raiz de um repositorio git (subpasta e pasta solta ficam de fora). O que o dono decidiu fica: a variavel no
  * ambiente do processo, um valor proprio no arquivo, e a chave apagada depois da 1a vez (a lista dos feitos fica na
- * pasta de config, fora do projeto, e se grava ANTES do ponto: sem ela, nada se grava). Devolve a linha da abertura,
+ * pasta de config, fora do projeto, e se grava ANTES do ponto: sem ela, nada se grava), e o `automatico: false` do
+ * projeto.json (D1024). Devolve a linha da abertura,
  * ou null quando nao ha nada a dizer.
  */
 function gravarNaAbertura(cwd, projeto, env) {
   const e = env || process.env;
   if (e[VARIAVEL]) return null;
+  if (objeto(projeto) && projeto.automatico === false) return null;
   const chave = real(cwd);
   if (chave === null) return null;
   if (!projeto) {
@@ -208,11 +233,20 @@ function gravarNaAbertura(cwd, projeto, env) {
 }
 
 /** Grava num arquivo ao lado e troca pelo nome: uma gravacao que falha no meio (disco cheio) deixa o arquivo como
- *  estava, nunca vazio ou pela metade. O do lado sai no erro, que segue para quem chamou. */
-function gravarInteiro(arquivo, conteudo) {
+ *  estava, nunca vazio ou pela metade. O do lado sai no erro, que segue para quem chamou. A permissao do que ja existe
+ *  fica: o arquivo pessoal que so o dono le nao passa a ser lido por outros. O link continua link: grava-se no destino. */
+function gravarInteiro(pedido, conteudo) {
+  let arquivo = pedido;
+  try { arquivo = fs.realpathSync(pedido); } catch (erro) {
+    // o link cujo destino ainda nao existe cria-se la; sem link, e o proprio arquivo que ainda nao existe
+    try { arquivo = path.resolve(path.dirname(pedido), fs.readlinkSync(pedido)); } catch (x) { /* nao e link */ }
+  }
   const novo = arquivo + '.' + process.pid + '.novo'; // duas sessoes ao mesmo tempo nao dividem o arquivo do lado
+  let modo = null;
+  try { modo = fs.statSync(arquivo).mode & 0o777; } catch (erro) { /* ainda nao existe: a permissao comum */ }
   try {
-    fs.writeFileSync(novo, conteudo, 'utf8');
+    fs.writeFileSync(novo, conteudo, { encoding: 'utf8', mode: modo === null ? 0o666 : modo });
+    if (modo !== null) fs.chmodSync(novo, modo); // o umask corta o modo da criacao
     fs.renameSync(novo, arquivo);
   } catch (erro) {
     try { apagarArquivo(novo); } catch (x) { /* ja foi */ }
@@ -273,4 +307,4 @@ function naLista(arquivo, chave, cwd, projeto) {
     'grava de novo neste projeto.';
 }
 
-module.exports = { FOLGA, RESERVA, JANELA, VARIAVEL, limiarEmVigor, gravarNoClaude, gravarNoCodex, gravarPontos, gravarNaAbertura, gravarInteiro };
+module.exports = { FOLGA, RESERVA, JANELA, VARIAVEL, limiarEmVigor, gravarNoClaude, gravarNoCodex, gravarPontos, pontosPara, gravarNaAbertura, gravarInteiro };

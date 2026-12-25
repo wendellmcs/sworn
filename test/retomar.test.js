@@ -541,7 +541,7 @@ test('s338: o marcar-trabalho solta as posses de quem grava um handoff; subagent
     assert.ok(avisou(gancho('s2-bbbbbb', 'Read', velho)), 'arquivo comum e subagente nao soltam a posse');
     gancho('s2-bbbbbb', 'Edit', novo);
     assert.strictEqual(gancho('s3-cccccc', 'Read', velho), null, 'quem gravou o handoff soltou o que tinha lido');
-    // s351: o handoff gravado pelo shell (Codex, agy, dsh) solta do mesmo jeito; so citar o nome, nao.
+    // s351: o handoff gravado pelo shell (Codex) solta do mesmo jeito; so citar o nome, nao.
     const peloShell = path.join(raiz, '.sworn', 'handoff', '2026-10-26-frete.md');
     fs.mkdirSync(path.dirname(peloShell), { recursive: true });
     fs.writeFileSync(peloShell, '# Handoff\n', 'utf8');

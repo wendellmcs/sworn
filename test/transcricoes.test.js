@@ -1,15 +1,13 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const comum = require('./lib/comum.js');
-const zlib = require('node:zlib');
 const transcricoes = require('../scripts/lib/transcricoes.js');
 const saude = require('../scripts/lib/saude.js');
 
-// Pedido 6, Etapa 4: transcricoes reais dos 5 harnesses (s275), cada uma com teste que falha, edicao de soma.js,
+// Pedido 6, Etapa 4: transcricoes reais do Codex e do OpenCode (s275), cada uma com teste que falha, edicao de soma.js,
 // teste de novo e resposta final. A versao cortada (so ate a edicao) e a cobranca 7b/8: teste que falhou e prova
 // pendente depois da edicao.
 const PASTA = path.join(__dirname, 'fixtures', 'harness', 'transcricoes');
@@ -27,14 +25,6 @@ function linhas(nome) {
 function cortada(nome, n) {
   const destino = temp(nome);
   fs.writeFileSync(destino, linhas(nome).slice(0, n).join('\n') + '\n');
-  return destino;
-}
-
-/** O dsh grava session.v4.jsonl.zstd: um quadro zstd por escrita, encadeados. */
-function dsh(n) {
-  const destino = temp('session.v4.jsonl.zstd');
-  const todas = linhas('dsh.jsonl').slice(0, n);
-  fs.writeFileSync(destino, Buffer.concat(todas.map((l) => zlib.zstdCompressSync(Buffer.from(l + '\n')))));
   return destino;
 }
 
@@ -79,14 +69,6 @@ const CASOS = [
   { formato: 'codex', inteira: () => path.join(PASTA, 'codex.jsonl'), ate: () => cortada('codex.jsonl', 18),
     contexto: 23169, teste: 'node --test soma.test.js .', passou: false, sandbox: true,
     mensagem: /^Corrigi `soma\.js`, mas/ },
-  { formato: 'qwen', inteira: () => path.join(PASTA, 'qwen.jsonl'), ate: () => cortada('qwen.jsonl', 7),
-    contexto: 24793, modelo: 'deepseek-chat', teste: 'node --test soma.test.js', passou: true,
-    mensagem: /^Terminou com sucesso: o teste/ },
-  { formato: 'agy', inteira: () => path.join(PASTA, 'agy.jsonl'), ate: () => cortada('agy.jsonl', 7),
-    contexto: 8629, teste: 'node --test soma.test.js', passou: true, mensagem: /^O teste passou com sucesso/ },
-  // dsh: o 2o node --test foi negado (sem canal de aprovacao) e o que passou foi `node soma.test.js`, que nao e teste.
-  { formato: 'dsh', inteira: () => dsh(), ate: () => dsh(31), contexto: 9554, modelo: 'deepseek-flash',
-    teste: 'node --test soma.test.js', passou: false, mensagem: /^Passou: `node soma\.test\.js`/ },
   { formato: 'opencode', inteira: () => opencode(), ate: () => opencode(4), contexto: 15638, modelo: 'deepseek-flash',
     teste: 'node --test soma.test.js', passou: true, mensagem: /^Terminou com sucesso: 1 teste passou, 0 falhas\.$/ }
 ];
@@ -120,26 +102,6 @@ const MARCAS = {
   codex: (f) => jsonl('codex.jsonl', [{ type: 'event_msg', payload: { type: 'item_completed', item: {
     type: 'CommandExecution', id: 'c1', command: ['bash', '-lc', 'node --test'], status: f ? 'failed' : 'completed',
     aggregated_output: NEUTRA } } }]),
-  qwen: (f) => jsonl('qwen.jsonl', [
-    { type: 'assistant', message: { parts: [{ functionCall: { id: 'q1', name: 'run_shell_command',
-      args: { command: 'node --test' } } }] } },
-    { type: 'tool_result', message: { parts: [{ functionResponse: { id: 'q1', response: { output: NEUTRA } } }] },
-      toolCallResult: { status: f ? 'error' : 'success' } }]),
-  // Duas chamadas no mesmo passo: os resultados vem na ordem delas.
-  agy: (f) => jsonl('agy.jsonl', [
-    { step_index: 1, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'run_command', args: { CommandLine: 'node --test' } },
-      { name: 'read_file', args: { Path: 'C:\\dev\\proj\\soma.js' } }] },
-    { step_index: 2, type: 'GENERIC', status: f ? 'ERROR' : 'DONE', content: NEUTRA },
-    { step_index: 3, type: 'GENERIC', status: f ? 'DONE' : 'ERROR', content: NEUTRA }]),
-  dsh: (f) => {
-    const destino = temp('session.v4.jsonl.zstd');
-    fs.writeFileSync(destino, zlib.zstdCompressSync(Buffer.from([
-      { type: 'assistant/message', data: { message: { content: [{ type: 'tool-call', id: 'd1', name: 'pwsh',
-        arguments: '{"command":"node --test"}' }] } } },
-      { type: 'tool/result', data: { message: { toolCallId: 'd1', isError: f, content: [{ type: 'text', text: NEUTRA }] } } }
-    ].map((o) => JSON.stringify(o)).join('\n'))));
-    return destino;
-  },
   opencode: (f) => banco('ses_marca', [{ info: { id: 'msg_1', role: 'assistant' }, parts: [{ id: 'prt_1', type: 'tool',
     tool: 'bash', callID: 'o1', state: { status: 'completed', input: { command: 'node --test' }, output: NEUTRA,
       metadata: { exit: f ? 1 : 0 } } }] }]),
@@ -263,10 +225,7 @@ test('transcricoes opencode 2.x: o patch (patchText) vira Edit por arquivo', () 
     .map((e) => [e.nome, e.entrada.file_path]), [['Edit', 'C:\\dev\\proj\\src\\a.js']]);
 });
 
-test('transcricoes: o cache entra no contexto do agy, e o texto do usuario nao e a ultima mensagem do OpenCode', () => {
-  const agy = jsonl('agy.jsonl', [{ step_index: 1, type: 'PLANNER_RESPONSE', input_tokens: 10, cache_read_tokens: 5,
-    content: 'pronto' }]);
-  assert.strictEqual(saude.contextoDoTranscript(agy), 15);
+test('transcricoes: o texto do usuario nao e a ultima mensagem do OpenCode', () => {
   const oc = banco('ses_texto', [
     { info: { id: 'msg_1', role: 'assistant' }, parts: [{ id: 'prt_1', type: 'text', text: 'resposta' }] },
     { info: { id: 'msg_2', role: 'user' }, parts: [{ id: 'prt_2', type: 'text', text: 'pedido novo' }] }]);
@@ -298,53 +257,35 @@ test('transcricoes: sem leitura (sem caminho, arquivo ausente, banco ausente, se
   assert.strictEqual(transcricoes.ler(''), null);
   assert.strictEqual(transcricoes.ler(undefined), null);
   assert.strictEqual(transcricoes.ler(temp('nao-existe.jsonl')), null);
-  assert.strictEqual(transcricoes.ler(temp('nao-existe.jsonl.zstd')), null);
   assert.strictEqual(transcricoes.ler(temp('nao-existe.db') + '#ses_x'), null);
   assert.strictEqual(transcricoes.ler(opencode().replace(/#.*$/, '#ses_nenhuma')), null);
   assert.strictEqual(saude.testesDoTranscript(temp('nao-existe.jsonl'), PROVA), null);
 });
 
-test('transcricoes: legivel - o dsh pede zstd no zlib, o OpenCode node:sqlite, os outros leem sempre', () => {
-  for (const h of ['codex', 'qwen', 'agy', 'dsh', 'opencode']) assert.strictEqual(transcricoes.legivel(h), true);
-  const original = zlib.zstdDecompressSync;
-  zlib.zstdDecompressSync = undefined;
-  try {
-    assert.strictEqual(transcricoes.legivel('dsh'), false);
-    assert.strictEqual(transcricoes.legivel('opencode'), true);
-  } finally { zlib.zstdDecompressSync = original; }
+test('transcricoes: legivel - o Codex le sempre, o OpenCode pede node:sqlite', () => {
+  for (const h of ['codex', 'opencode']) assert.strictEqual(transcricoes.legivel(h), true);
 });
 
-// s296: bytes que nao comprimem vao crus para o quadro, e o numero magico pode estar entre eles. O corte nesse ponto
-// apagava, calado, todos os quadros seguintes (o quadro truncado nao lanca no zstd do Node).
-test('transcricoes dsh: o numero magico cru dentro de um quadro nao apaga os quadros seguintes', () => {
-  const magico = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
-  const ruido = (de) => Buffer.concat(Array.from({ length: 100 }, (_, i) =>
-    crypto.createHash('sha256').update(de + i).digest())).map((b) => (b === 0x0a ? 0x0b : b));
-  // Um bloco so de espacos (RLE) antes do ruido; os quadros variam o cabecalho: com checksum e sem o tamanho (janela).
-  const c = zlib.constants;
-  const cabecalhos = [{}, { [c.ZSTD_c_checksumFlag]: 1 }, { [c.ZSTD_c_contentSizeFlag]: 0 }];
-  // A linha 2 da transcricao vem no mesmo quadro, depois do numero magico: cortar ali a perderia.
-  const todas = linhas('dsh.jsonl');
-  const estranho = zlib.zstdCompressSync(Buffer.concat([Buffer.alloc(300000, 0x20), ruido('a'), magico, ruido('b'),
-    Buffer.from('\n' + todas[1] + '\n')]), { params: { [c.ZSTD_c_checksumFlag]: 1, [c.ZSTD_c_contentSizeFlag]: 0 } });
-  assert.ok(estranho.indexOf(magico, 1) > 0, 'o quadro do teste tem de trazer o numero magico dentro');
-  const montar = (meio, cabecalho) => {
-    const destino = temp('session.v4.jsonl.zstd');
-    const quadros = todas.map((l, i) => zlib.zstdCompressSync(Buffer.from(l + '\n'), { params: cabecalho(i) }));
-    fs.writeFileSync(destino, Buffer.concat([quadros[0], meio].concat(quadros.slice(2))));
-    return destino;
-  };
-  // A referencia so com o cabecalho padrao: o que ela le nao depende do que o teste prova.
-  assert.deepStrictEqual(transcricoes.ler(montar(estranho, (i) => cabecalhos[i % 3])),
-    transcricoes.ler(montar(zlib.zstdCompressSync(Buffer.from('ruido\n' + todas[1] + '\n')), () => ({}))));
-});
-
-test('transcricoes dsh: o ultimo quadro truncado (o dsh no meio da escrita) guarda os blocos inteiros dele', () => {
-  const todas = linhas('dsh.jsonl');
-  const enchimento = Array.from({ length: 12000 }, (_, i) => JSON.stringify({ type: 'enchimento', i })).join('\n');
-  const ultimo = zlib.zstdCompressSync(Buffer.from(todas.slice(20).join('\n') + '\n' + enchimento + '\n'));
-  const destino = temp('session.v4.jsonl.zstd');
-  fs.writeFileSync(destino, Buffer.concat(todas.slice(0, 20).map((l) => zlib.zstdCompressSync(Buffer.from(l + '\n')))
-    .concat([ultimo.subarray(0, ultimo.length - 10)])));
-  assert.deepStrictEqual(transcricoes.ler(destino), transcricoes.ler(dsh()));
+// D1024 (F4): a decisao da permissao vem no topo da linha do resultado (medido em 717 de 717 resultados rejeitados, Claude
+// Code 2.1.332 a 2.1.357). O evento so ganha o campo quando a decisao e a rejeicao.
+test('transcricoes (D1024): o resultado que a permissao rejeitou sai com negada, e so ele', () => {
+  const caminho = temp('negada.jsonl');
+  const usa = (id) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id: id, name: 'Bash', input: { command: 'npm test' } }] } });
+  const volta = (id, extra) => Object.assign({ type: 'user',
+    message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'x' }] } }, extra);
+  fs.writeFileSync(caminho, [usa('t1'), volta('t1', { permissionDecision: { decision: 'reject', source: 'hook' } }),
+    usa('t2'), volta('t2', { permissionDecision: { decision: 'accept' } }), usa('t3'), volta('t3'),
+    usa('t4'), volta('t4', { permissionDecision: 'reject' }), usa('t5'), volta('t5', { permissionDecision: null }),
+    usa('t6'), volta('t6', { toolDenialKind: 'interrupted' }),
+    // o aviso de interrupcao vem como bloco de texto na mesma linha: segue sendo um resultado so
+    usa('t7'), { type: 'user', permissionDecision: { decision: 'reject', source: 'config' }, message: { content: [
+      { type: 'tool_result', tool_use_id: 't7', is_error: true, content: 'x' }, { type: 'text', text: '[Request interrupted]' }] } },
+    // dois resultados na linha: o campo nao diz de qual fala, e nenhum e marcado
+    usa('t8'), usa('t9'), { type: 'user', permissionDecision: { decision: 'reject', source: 'config' }, message: { content: [
+      { type: 'tool_result', tool_use_id: 't8', is_error: true, content: 'x' },
+      { type: 'tool_result', tool_use_id: 't9', is_error: true, content: 'x' }] } }].map((o) => JSON.stringify(o)).join('\n') + '\n');
+  const voltas = transcricoes.ler(caminho).eventos.filter((e) => e.tipo === 'resultado');
+  assert.deepStrictEqual(voltas.map((e) => e.id + ':' + e.negada), ['t1:true', 't2:undefined', 't3:undefined', 't4:undefined',
+    't5:undefined', 't6:undefined', 't7:true', 't8:undefined', 't9:undefined']);
+  assert.ok(!('negada' in voltas[1]), 'o campo so existe no rejeitado: os outros eventos seguem com a forma de antes');
 });

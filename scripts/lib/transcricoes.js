@@ -5,10 +5,9 @@ const { nomeDaFerramenta, camposDaFerramenta, arquivosDoPatch, TEXTO_DO_PATCH, d
 
 /**
  * Pedido 6, Etapa 4: a transcricao de cada harness numa forma so, para o saude.js (contexto e cobranca 7b/8) e para a
- * ponte (ultima mensagem no Stop). O formato sai do conteudo, porque a ponte nao diz o harness ao portao: `.zstd` =
- * dsh; `<banco .db>#<sessao>` = OpenCode; senao a 1a linha com assinatura (`step_index` = agy, `payload` = Codex,
- * `message.parts` = Qwen) e, sem nenhuma, Claude Code. Formatos lidos nas transcricoes reais da s275
- * (test/fixtures/harness/transcricoes/).
+ * ponte (ultima mensagem no Stop). O formato sai do conteudo, porque a ponte nao diz o harness ao portao:
+ * `<banco .db>#<sessao>` = OpenCode; senao a 1a linha com assinatura (`payload` = Codex) e, sem nenhuma, Claude Code.
+ * Formatos lidos nas transcricoes reais da s275 (test/fixtures/harness/transcricoes/).
  *
  * `ler` devolve { formato, ultimaChamada: {contexto, horario, modelo} | null, eventos, ultimaMensagem } ou null sem
  * leitura. Evento: { pos, tipo: 'chamada', id, nome, entrada } com o nome e os campos do Claude Code, ou
@@ -20,7 +19,6 @@ const { nomeDaFerramenta, camposDaFerramenta, arquivosDoPatch, TEXTO_DO_PATCH, d
 // D445: so a cauda (passa de MB numa sessao longa); o ultimo uso esta no fim.
 const CAUDA_DO_TRANSCRIPT = 256 * 1024;
 const BANCO = /^(.+\.db)#([^#]+)$/i;
-const MAGICO_ZSTD = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 
 /** A cauda do transcript como texto; sem caminho ou sem leitura, null. */
 function caudaDoTranscript(caminho) {
@@ -41,7 +39,6 @@ function ler(caminho) {
   if (typeof caminho !== 'string' || !caminho) return null;
   const banco = BANCO.exec(caminho);
   if (banco) return doOpencode(banco[1], banco[2]);
-  if (/\.zstd$/i.test(caminho)) return porLinhas('dsh', textoDoDsh(caminho));
   const texto = caudaDoTranscript(caminho);
   return texto === null ? null : porLinhas(formatoDe(texto), texto);
 }
@@ -50,9 +47,7 @@ function formatoDe(texto) {
   for (const linha of texto.split('\n')) {
     const o = json(linha);
     if (!o) continue;
-    if ('step_index' in o) return 'agy';
     if (o.payload && typeof o.type === 'string') return 'codex';
-    if (o.message && Array.isArray(o.message.parts)) return 'qwen';
     if ('isSidechain' in o || (o.message && Array.isArray(o.message.content))) return 'claude';
   }
   return 'claude';
@@ -67,13 +62,11 @@ function json(texto) {
 }
 
 function porLinhas(formato, texto) {
-  if (texto === null) return null;
   const r = { formato: formato, ultimaChamada: null, eventos: [], ultimaMensagem: null };
-  const estado = {};
   // a primeira linha da cauda pode vir cortada no meio: o JSON.parse a recusa e ela fica de fora
   texto.split('\n').forEach(function (linha, i) {
     const o = json(linha);
-    if (o) LEITORES[formato](o, i, r, estado);
+    if (o) LEITORES[formato](o, i, r);
   });
   return r;
 }
@@ -92,8 +85,11 @@ function chamada(r, pos, harness, id, nome, args) {
     entrada: harness ? camposDaFerramenta(harness, nome, args) : args });
 }
 
-function resultado(r, pos, id, falhou, saida) {
-  r.eventos.push({ pos: pos, tipo: 'resultado', id: id, falhou: falhou, saida: saida });
+function resultado(r, pos, id, falhou, saida, negada) {
+  const ev = { pos: pos, tipo: 'resultado', id: id, falhou: falhou, saida: saida };
+  // D1024 (F4): so o resultado rejeitado ganha o campo; os outros eventos seguem com a forma de antes
+  if (negada === true) ev.negada = true;
+  r.eventos.push(ev);
 }
 
 // A4 (s369): o aviso de fim de um comando em segundo plano, como o Claude Code o grava (medido no transcript da s369):
@@ -140,10 +136,16 @@ const LEITORES = {
     }
     if (o.type === 'user' && typeof o.message.content === 'string') fimEmSegundoPlano(r, i, o.message.content);
     if (!Array.isArray(o.message.content)) return;
+    // D1024 (F4): a decisao da permissao vem no topo da linha do resultado, gravada pelo harness e nao pela saida da
+    // ferramenta (medido em 717 de 717 resultados rejeitados de transcricoes reais, Claude Code 2.1.332 a 2.1.357: a
+    // permissao, o gancho de antes da ferramenta e a recusa do usuario). O campo e da linha: com mais de um resultado
+    // nela, nao se sabe de qual ele fala, e nenhum e marcado.
+    const rejeitada = Boolean(o.permissionDecision) && o.permissionDecision.decision === 'reject' &&
+      o.message.content.filter(function (b) { return b && b.type === 'tool_result'; }).length === 1;
     for (const b of o.message.content) {
       if (b && b.type === 'tool_use') chamada(r, i, null, b.id, b.name, b.input);
       else if (b && b.type === 'tool_result') {
-        resultado(r, i, b.tool_use_id, b.is_error === true, textoDosBlocos(b.content));
+        resultado(r, i, b.tool_use_id, b.is_error === true, textoDosBlocos(b.content), rejeitada);
       }
     }
   },
@@ -166,99 +168,8 @@ const LEITORES = {
     } else if (it.type === 'AgentMessage') {
       r.ultimaMensagem = textoDosBlocos(it.content) || r.ultimaMensagem;
     }
-  },
-
-  qwen: function (o, i, r) {
-    const partes = o.message && Array.isArray(o.message.parts) ? o.message.parts : [];
-    if (o.type === 'assistant') {
-      if (o.usageMetadata) uso(r, o.usageMetadata.promptTokenCount || 0, o.timestamp, o.model);
-      const texto = textos(partes.map(function (p) { return p && p.text; }));
-      if (texto) r.ultimaMensagem = texto;
-    }
-    for (const p of partes) {
-      const f = p && p.functionCall;
-      if (f) chamada(r, i, 'qwen', f.id, f.name, f.args);
-      const g = p && p.functionResponse;
-      if (!g) continue;
-      resultado(r, i, g.id, !!o.toolCallResult && o.toolCallResult.status === 'error', (g.response || {}).output);
-    }
-  },
-
-  // agy: a chamada vem sem id e o resultado e o passo GENERIC seguinte, na ordem das chamadas. O "Command exited
-  // with code N." do texto, o saude.js ja le (textoMostraFalha), como o `[exit code: N]` do dsh.
-  agy: function (o, i, r, estado) {
-    if (o.type === 'PLANNER_RESPONSE') {
-      uso(r, (o.input_tokens || 0) + (o.cache_read_tokens || 0), o.created_at, null);
-      const lista = Array.isArray(o.tool_calls) ? o.tool_calls : [];
-      estado.fila = lista.map(function (t, k) {
-        const id = o.step_index + '.' + k;
-        chamada(r, i, 'agy', id, t && t.name, t && t.args);
-        return id;
-      });
-      if (typeof o.content === 'string' && o.content) r.ultimaMensagem = o.content;
-    } else if (o.type === 'GENERIC' && estado.fila && estado.fila.length) {
-      resultado(r, i, estado.fila.shift(), o.status === 'ERROR', o.content);
-    }
-  },
-
-  // dsh: o isError vem false com saida diferente de 0 (o `[exit code: N]` do fim do texto diz) e true no negado.
-  dsh: function (o, i, r, estado) {
-    const d = o.data || {};
-    if (o.type === 'request/context' && typeof d.model === 'string') estado.modelo = d.model;
-    if (o.type === 'assistant/message') {
-      const u = d.usage;
-      if (u) uso(r, (u.inputTokens || 0) + (u.cacheReadTokens || 0) + (u.cacheWriteTokens || 0), o.time, estado.modelo);
-      const conteudo = d.message && Array.isArray(d.message.content) ? d.message.content : [];
-      for (const b of conteudo) if (b && b.type === 'tool-call') chamada(r, i, 'dsh', b.id, b.name, json(b.arguments));
-      const texto = textos(conteudo.map(function (b) { return b && b.type === 'text' ? b.text : null; }));
-      if (texto) r.ultimaMensagem = texto;
-    } else if (o.type === 'tool/result' && d.message) {
-      resultado(r, i, d.message.toolCallId, d.message.isError === true, textoDosBlocos(d.message.content));
-    }
   }
 };
-
-/**
- * O tamanho do quadro zstd que comeca em `de`, pelo cabecalho e pelos blocos (RFC 8878, 3.1.1); null se o quadro passa
- * do fim do buffer. s296: cortar no numero magico partia o quadro que o traz cru nos dados, e o pedaco truncado nao
- * lanca no zstd do Node: os quadros seguintes sumiam calados.
- */
-function tamanhoDoQuadro(buf, de) {
-  if (de + 5 > buf.length) return null;
-  const fhd = buf[de + 4];
-  const unico = (fhd >> 5) & 1;
-  let k = de + 5 + (unico ? 0 : 1) + [0, 1, 2, 4][fhd & 3] + [unico, 2, 4, 8][fhd >> 6];
-  for (let ultimo = 0; !ultimo; ) {
-    if (k + 3 > buf.length) return null;
-    const h = buf[k] | (buf[k + 1] << 8) | (buf[k + 2] << 16);
-    ultimo = h & 1;
-    k += 3 + (((h >> 1) & 3) === 1 ? 1 : h >> 3);
-  }
-  k += (fhd >> 2) & 1 ? 4 : 0;
-  return k <= buf.length ? k - de : null;
-}
-
-/**
- * O session.v4.jsonl.zstd do dsh: um quadro zstd por escrita, encadeados (o zstdDecompressSync le so o 1o), cada um
- * pelo tamanho dele. O ultimo truncado (o dsh no meio da escrita) da os blocos inteiros, sem lancar. Fora de quadro,
- * pula ate o proximo numero magico. O arquivo inteiro, nao a cauda: o quadro nao se le pelo meio. Sem zstd no zlib
- * (Node antigo), null.
- */
-function textoDoDsh(caminho) {
-  const zlib = require('node:zlib');
-  let buf;
-  try { buf = fs.readFileSync(caminho); } catch (e) { return null; }
-  if (typeof zlib.zstdDecompressSync !== 'function') return null;
-  const partes = [];
-  for (let de = buf.indexOf(MAGICO_ZSTD); de !== -1; ) {
-    const n = tamanhoDoQuadro(buf, de);
-    try {
-      partes.push(zlib.zstdDecompressSync(buf.subarray(de, n === null ? buf.length : de + n)));
-    } catch (e) { /* corrompido: fica fora */ }
-    de = n === null ? -1 : buf.indexOf(MAGICO_ZSTD, de + n);
-  }
-  return Buffer.concat(partes).toString('utf8');
-}
 
 /** node:sqlite sem o ExperimentalWarning, que sairia no stderr do gancho. */
 function sqlite() {
@@ -270,9 +181,8 @@ function sqlite() {
   try { return require('node:sqlite'); } finally { process.emitWarning = emitir; }
 }
 
-/** Este Node le a transcricao do harness? O dsh pede zstd no zlib; o OpenCode, node:sqlite. */
+/** Este Node le a transcricao do harness? O OpenCode pede node:sqlite. */
 function legivel(harness) {
-  if (harness === 'dsh') return typeof require('node:zlib').zstdDecompressSync === 'function';
   if (harness !== 'opencode') return true;
   try { return typeof sqlite().DatabaseSync === 'function'; } catch (e) { return false; }
 }

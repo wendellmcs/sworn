@@ -653,8 +653,9 @@ test('091 #1: sem projeto.json, sem arquivo tocado ou com o arquivo ja igual ao 
     tocar(dir, tmp, 'src/pequeno.js');
     spawnSync('git', ['checkout', '--', 'src/pequeno.js'], { cwd: dir, encoding: 'utf8', shell: false });
     assert.ok(!negou(commitar(dir, tmp, 'git commit -m x')), 'arquivo igual ao HEAD foi negado');
-    fs.rmSync(path.join(dir, '.claude'), { recursive: true, force: true });
+    // D1024: a edicao configuraria o projeto sozinha; o cenario e o de quem ficou sem o projeto.json depois dela
     tocar(dir, tmp, 'src/grande.js');
+    fs.rmSync(path.join(dir, '.claude'), { recursive: true, force: true });
     assert.ok(!negou(commitar(dir, tmp, 'git commit -m x')), 'sem projeto.json foi negado');
   });
 });
@@ -689,8 +690,8 @@ test('H6e1: pelo portao, o aprovado com o hash do conteudo passa; mudado pelo sh
 });
 
 // Plano 091, Tarefa 6: o ciclo da ordem do commit nos contadores do turno - negado (dada, uma vez por pendencia), a
-// skill do revisar rodou (cumprida) e o commit com a marca sem-revisao depois de negado (recusada).
-test('091 T6: commit negado conta a ordem dada uma vez; o revisar a cumpre; a marca sem-revisao a recusa', () => {
+// skill do revisar so carregada (segue pendente, D1024: quem cumpre e a ronda que fecha) e o commit com a marca sem-revisao depois de negado (recusada).
+test('091 T6: commit negado conta a ordem dada uma vez; carregar a skill nao a cumpre; a marca sem-revisao a recusa', () => {
   comRepo(function (dir, tmp) {
     const ler = function () { return JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'c1.json'), 'utf8')); };
     const skill = function (nome, extra) {
@@ -705,14 +706,39 @@ test('091 T6: commit negado conta a ordem dada uma vez; o revisar a cumpre; a ma
     skill('sworn:review', { agent_id: 'sub-1' });
     assert.strictEqual(ler().contadores.ordem_revisar_cumprida, undefined, 'subagente cumpriu a ordem');
     skill('sworn:review');
-    assert.strictEqual(ler().contadores.ordem_revisar_cumprida, 1);
+    assert.strictEqual(ler().contadores.ordem_revisar_cumprida, undefined, 'a skill carregada contou como revisao feita');
     assert.ok(negou(commitar(dir, tmp, 'git commit -m y')));
     assert.ok(!negou(commitar(dir, tmp, 'git commit -m y # sworn: sem-revisao')));
-    assert.strictEqual(ler().contadores.ordem_revisar_dada, 2);
+    assert.strictEqual(ler().contadores.ordem_revisar_dada, 1, 'a ordem ainda pendente contou de novo');
     assert.strictEqual(ler().contadores.ordem_revisar_recusada, 1);
     assert.ok(!negou(commitar(dir, tmp, 'git commit -m z # sworn: sem-revisao')));
     assert.strictEqual(ler().contadores.ordem_revisar_recusada, 1, 'recusou sem ordem pendente');
   });
+});
+
+// D1024 (etapa 5): 43 de 43 commits com a marca, posta pelo agente, tinham revisao fechada antes na mesma conversa, e
+// todos contavam como recusa. Revisao fechada de cada arquivo pedido = ordem cumprida.
+test('D1024: a marca depois da revisao fechada de todos os arquivos pedidos cumpre a ordem; faltando um, recusa', () => {
+  const caso = function (fechadas, fase) {
+    comRepo(function (dir, tmp) {
+      tocar(dir, tmp, 'src/grande.js');
+      tocar(dir, tmp, 'src/a.js');
+      const r = commitar(dir, tmp, 'git commit -m x');
+      assert.ok(negou(r));
+      const antes = lerEstado(tmp);
+      assert.ok(antes.revisaoPedida.length >= 1, 'a negacao guarda o que pediu');
+      antes.revisoesFechadas = fechadas(antes.revisaoPedida);
+      fs.writeFileSync(path.join(tmp, 'sworn', 'c1.json'), JSON.stringify(antes));
+      assert.ok(!negou(commitar(dir, tmp, 'git commit -m x # sworn: sem-revisao')));
+      const c = lerEstado(tmp).contadores;
+      assert.deepStrictEqual([c.ordem_revisar_cumprida, c.ordem_revisar_recusada],
+        fase === 'cumprida' ? [1, undefined] : [undefined, 1]);
+      assert.deepStrictEqual(lerEstado(tmp).ordensPendentes, []);
+    });
+  };
+  caso(function (pedidos) { return pedidos; }, 'cumprida');
+  caso(function (pedidos) { return pedidos.slice(1); }, 'recusada');
+  caso(function () { return undefined; }, 'recusada');
 });
 
 // A2-01 (revisao completa, L2): o `-C` que decide o repositorio era o PRIMEIRO do comando, nao o do `git commit`.
@@ -1598,7 +1624,6 @@ test('P5.2: pendentes tira o manifesto em que so o numero da versao mudou e segu
     const casos = {
       'so/package.json': nova,
       'crlf/plugin.json': nova.replace(/\n/g, '\r\n'),
-      'so/qwen-extension.json': nova,
       'crlf-no-head/package.json': nova,
       'outra-linha/package.json': nova.replace('a.js', 'b.js'),
       'linha-vazia/package.json': nova + '\n',
@@ -1629,7 +1654,7 @@ test('P5.2: pendentes tira o manifesto em que so o numero da versao mudou e segu
     const todos = nomes.concat(['novo/package.json']);
     const abs = todos.map(function (n) { return path.join(dir, n); });
     const rels = function (l) { return l.map(function (p) { return p.rel; }); };
-    assert.deepStrictEqual(rels(commit.pendentes(abs, [], dir, null, null, [])), todos.slice(4));
+    assert.deepStrictEqual(rels(commit.pendentes(abs, [], dir, null, null, [])), todos.slice(3));
     // sem o texto do HEAD (o git que falha), todos seguem pendentes
     const r = gitsDoPendentes(dir, abs, function (args) {
       return args[0] === 'grep' ? { status: 128, signal: null, stdout: '', stderr: 'fatal: x' } : undefined;

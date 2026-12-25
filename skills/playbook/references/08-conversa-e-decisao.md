@@ -20,9 +20,8 @@ for a manual action.
   dispatch (it says which were left out), Haiku for those that only read, Sonnet for those that edit, isolation for
   those that edit, and returns each result with the evidence the agent pasted.
 - **Outside Claude Code there is no Workflow tool:** dispatch the harness's own subagents with the same brake (8 per
-  dispatch, the reader for those that only read): `spawn_agent` with `agent_type: "sworn-reader"` in Codex, `agent`
-  (Qwen Code; load it with `tool_search` first) or `task` (OpenCode) with `subagent_type: "sworn-reader"`; in agy and
-  dsh, the default agent with the reader's role written in the briefing. Without isolation, never two agents editing
+  dispatch, the reader for those that only read): `spawn_agent` with `agent_type: "sworn-reader"` in Codex,
+  `task` with `subagent_type: "sworn-reader"` in OpenCode. Without isolation, never two agents editing
   the same files at the same time.
 
 ---

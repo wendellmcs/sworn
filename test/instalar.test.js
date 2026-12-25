@@ -30,11 +30,9 @@ function pastas() {
   return { projeto, home, raiz: RAIZ };
 }
 const lerJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
-// Grupo com matcher ({matcher, hooks}) ou gancho solto (o PreInvocation e o Stop do agy).
-const comandos = (grupos) => grupos.flatMap((g) => (g.hooks || [g]).map((h) => h.command));
+const comandos = (grupos) => grupos.flatMap((g) => g.hooks.map((h) => h.command));
 const grupoDo = (grupos, script) => grupos.find((g) => comandos([g]).some((c) => c.split(' ').includes(script)));
 const PONTE = 'node "' + path.join(RAIZ, 'scripts', 'ponte.js').replace(/\\/g, '/') + '"';
-const PONTE_AGY = 'node ' + path.join(RAIZ, 'scripts', 'ponte.js').replace(/\\/g, '/');
 
 test('instalar: o Codex ganha .codex/hooks.json com a ponte em cada portao dos eventos que ele dispara', () => {
   const p = pastas();
@@ -42,7 +40,8 @@ test('instalar: o Codex ganha .codex/hooks.json com a ponte em cada portao dos e
   const arq = path.join(p.projeto, '.codex', 'hooks.json');
   const cfg = lerJson(arq).hooks;
   assert.deepStrictEqual(Object.keys(cfg).sort(),
-    ['PostToolUse', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+    ['PostToolUse', 'PreToolUse', 'SessionEnd', 'SessionStart', 'Stop', 'SubagentStart', 'SubagentStop',
+      'UserPromptSubmit']);
   assert.deepStrictEqual(comandos(cfg.SessionStart), [PONTE + ' codex abertura']);
   assert.ok(grupoDo(cfg.PreToolUse, 'portao-escopo').matcher.split('|').includes('apply_patch'));
   // D768: o shell pode trazer o apply_patch; o Codex chama a trava 4 para ele, e a ponte so roda os arquivos do patch.
@@ -55,115 +54,28 @@ test('instalar: o Codex ganha .codex/hooks.json com a ponte em cada portao dos e
   assert.ok(r.gravados.includes(arq), r.gravados.join('\n'));
 });
 
-test('instalar: no Qwen, o matcher ganha os nomes dele e o settings.json guarda o resto', () => {
+test('instalar: no Codex, o hooks.json do usuario guarda o resto, e instalar de novo nao dobra os ganchos', () => {
   const p = pastas();
-  const arq = path.join(p.projeto, '.qwen', 'settings.json');
+  const arq = path.join(p.projeto, '.codex', 'hooks.json');
   fs.mkdirSync(path.dirname(arq), { recursive: true });
-  fs.writeFileSync(arq, JSON.stringify({ model: { name: 'x' },
+  fs.writeFileSync(arq, JSON.stringify({ meu: { name: 'x' },
     hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node meu.js' }] }] } }));
-  instalar.instalar('qwen', p);
-  instalar.instalar('qwen', p);
+  instalar.instalar('codex', p);
+  instalar.instalar('codex', p);
   const cfg = lerJson(arq);
-  assert.deepStrictEqual(cfg.model, { name: 'x' });
-  assert.deepStrictEqual(comandos(cfg.hooks.Stop), ['node meu.js', PONTE + ' qwen portao-fecho']);
+  assert.deepStrictEqual(cfg.meu, { name: 'x' });
+  assert.deepStrictEqual(comandos(cfg.hooks.Stop), ['node meu.js', PONTE + ' codex portao-fecho']);
   assert.strictEqual(comandos(cfg.hooks.PreToolUse).filter((c) => c.endsWith(' portao-escopo')).length, 1);
-  const escopo = grupoDo(cfg.hooks.PreToolUse, 'portao-escopo').matcher.split('|');
-  for (const nome of ['Write', 'Edit', 'write_file', 'edit']) assert.ok(escopo.includes(nome), escopo.join('|'));
-  assert.ok(grupoDo(cfg.hooks.PreToolUse, 'portao-shell').matcher.split('|').includes('run_shell_command'));
 });
 
-test('instalar: settings.json que nao e JSON nao e sobrescrito; vira passo', () => {
+test('instalar: hooks.json que nao e JSON nao e sobrescrito; vira passo', () => {
   const p = pastas();
-  const arq = path.join(p.projeto, '.qwen', 'settings.json');
+  const arq = path.join(p.projeto, '.codex', 'hooks.json');
   fs.mkdirSync(path.dirname(arq), { recursive: true });
   fs.writeFileSync(arq, '{ quebrado');
-  const r = instalar.instalar('qwen', p);
+  const r = instalar.instalar('codex', p);
   assert.strictEqual(fs.readFileSync(arq, 'utf8'), '{ quebrado');
   assert.ok(r.passos.some((s) => s.includes(arq)), r.passos.join('\n'));
-});
-
-test('instalar: o agy ganha o grupo sworn em .agents/hooks.json, com o evento do agy no 3o argumento', () => {
-  const p = pastas();
-  const arq = path.join(p.projeto, '.agents', 'hooks.json');
-  fs.mkdirSync(path.dirname(arq), { recursive: true });
-  fs.writeFileSync(arq, JSON.stringify({ outro: { Stop: [{ type: 'command', command: 'node outro.js' }] } }));
-  instalar.instalar('agy', p);
-  const cfg = lerJson(arq);
-  assert.deepStrictEqual(Object.keys(cfg).sort(), ['outro', 'sworn']);
-  const s = cfg.sworn;
-  assert.deepStrictEqual(comandos(s.PreInvocation),
-    [PONTE_AGY + ' agy abertura PreInvocation', PONTE_AGY + ' agy abrir-turno PreInvocation']);
-  assert.deepStrictEqual(comandos(s.Stop), [PONTE_AGY + ' agy portao-fecho Stop']);
-  assert.ok(s.PreInvocation.every((h) => h.type === 'command' && !h.hooks));
-  assert.ok(grupoDo(s.PreToolUse, 'portao-shell').matcher.split('|').includes('run_command'));
-  assert.ok(grupoDo(s.PreToolUse, 'portao-escopo').matcher.split('|').includes('write_file'));
-});
-
-// s283 (Etapa 5): o agy 1.4.12 parte o comando do gancho em cada espaco e nao tira as aspas: com aspas, o node recebia
-// o caminho com elas e nenhum gancho rodava. Com espaco no caminho do sworn nao ha forma que rode: vira passo.
-test('instalar: no agy a ponte vai sem aspas; espaco no caminho do sworn vira passo so no agy', () => {
-  const raiz = path.join(TMP, 'com espaco');
-  fs.mkdirSync(raiz, { recursive: true });
-  const r = instalar.instalar('agy', Object.assign(pastas(), { raiz }));
-  const comEspaco = raiz.replace(/\\/g, '/');
-  assert.ok(r.passos.some((s) => s.includes('espaço') && s.includes(comEspaco)), r.passos.join('\n'));
-  const q = instalar.instalar('qwen', Object.assign(pastas(), { raiz }));
-  assert.ok(!q.passos.some((s) => s.includes('espaço')), q.passos.join('\n'));
-  const semEspaco = instalar.instalar('agy', pastas());
-  assert.ok(!semEspaco.passos.some((s) => s.includes('espaço')), semEspaco.passos.join('\n'));
-});
-
-test('instalar: no dsh, os ganchos vao num arquivo proprio e o perfil sworn aponta para ele', () => {
-  const p = pastas();
-  const r1 = instalar.instalar('dsh', p);
-  const cfg = lerJson(path.join(p.projeto, '.dsh', 'sworn-hooks.json')).hooks;
-  assert.deepStrictEqual(comandos(cfg.SubagentStart), [PONTE + ' dsh ganchos-do-agente']);
-  assert.ok(!fs.existsSync(path.join(p.projeto, '.claude', 'settings.json')));
-  // Sem a ponte oficial do dsh no perfil, o passo diz como pôr.
-  assert.ok(r1.passos.some((s) => s.includes('dsh plugin --profile sworn add')), r1.passos.join('\n'));
-  const perfil = path.join(p.home, '.dsh', 'profiles', 'sworn');
-  fs.mkdirSync(path.join(perfil, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
-  fs.writeFileSync(path.join(perfil, 'cordis.patch.yml'), '# a camada do perfil\n');
-  const r2 = instalar.instalar('dsh', p);
-  instalar.instalar('dsh', p);
-  const patch = fs.readFileSync(path.join(perfil, 'cordis.patch.yml'), 'utf8');
-  assert.ok(patch.startsWith('# a camada do perfil\n'), patch);
-  assert.match(patch, /configPath: \.\/\.dsh\/sworn-hooks\.json/);
-  assert.strictEqual(patch.split('sworn-hooks.json').length - 1, 1);
-  assert.ok(!r2.passos.some((s) => s.includes('dsh plugin')), r2.passos.join('\n'));
-});
-
-// s283 (Etapa 5): o `dsh plugin add` cria a camada com a lista vazia `[]`; a entrada acrescentada depois dela nao e
-// YAML ("end of the stream or a document separator is expected") e o dsh nem abria. O `[]` sai; o resto fica.
-test('instalar: no dsh, a lista vazia [] que o dsh plugin add grava sai da camada; comentario e entrada ficam', () => {
-  const p = pastas();
-  const perfil = path.join(p.home, '.dsh', 'profiles', 'sworn');
-  fs.mkdirSync(path.join(perfil, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
-  const arq = path.join(perfil, 'cordis.patch.yml');
-  fs.writeFileSync(arq, '# a top-level YAML array of loader patch entries\n# [] e a lista vazia\n[]\n');
-  instalar.instalar('dsh', p);
-  const patch = fs.readFileSync(arq, 'utf8');
-  assert.ok(patch.startsWith('# a top-level YAML array of loader patch entries\n# [] e a lista vazia\n'), patch);
-  assert.ok(!/^\s*\[\]\s*$/m.test(patch), patch);
-  assert.match(patch, /^- insert:$/m);
-  // Uma lista que ja tem entradas fica como veio, com a nossa no fim.
-  const q = pastas();
-  const outro = path.join(q.home, '.dsh', 'profiles', 'sworn');
-  fs.mkdirSync(path.join(outro, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
-  fs.writeFileSync(path.join(outro, 'cordis.patch.yml'), '- disable: [x]\n');
-  instalar.instalar('dsh', q);
-  assert.ok(fs.readFileSync(path.join(outro, 'cordis.patch.yml'), 'utf8').startsWith('- disable: [x]\n- insert:\n'));
-  // CRLF e o [] sem quebra no fim (ou com espaco em volta) saem tambem.
-  for (const camada of ['# c\r\n[]', '# c\r\n  [] \r\n']) {
-    const w = pastas();
-    const pw = path.join(w.home, '.dsh', 'profiles', 'sworn');
-    fs.mkdirSync(path.join(pw, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
-    fs.writeFileSync(path.join(pw, 'cordis.patch.yml'), camada);
-    instalar.instalar('dsh', w);
-    const lida = fs.readFileSync(path.join(pw, 'cordis.patch.yml'), 'utf8');
-    assert.ok(!lida.includes('[]'), JSON.stringify(lida));
-    assert.match(lida, /^- insert:$/m);
-  }
 });
 
 // Pendencia #27: o default serve as duas versoes ({id, setup} na 2.x, server() na 1.x). O 1.19.5 recusa o
@@ -189,8 +101,6 @@ test('instalar: o arquivo de instrucoes ganha o bloco que manda conferir, um por
   for (const h of ['codex', 'opencode']) assert.strictEqual(t.split('<!-- sworn:ligar ' + h).length - 1, 1, h);
   assert.ok(t.includes('instalar.js" --conferir codex'), t);
   assert.ok(t.includes('instalar.js" --conferir opencode'), t);
-  instalar.instalar('qwen', p);
-  assert.ok(fs.readFileSync(path.join(p.projeto, 'QWEN.md'), 'utf8').includes('--conferir qwen'));
 });
 
 // D1011: o git do Windows entrega o AGENTS.md com \r\n, e o fim do bloco so era achado com \n: cada instalacao punha mais um.
@@ -229,16 +139,12 @@ test('instalar: o arquivo do usuario que existe e nao se le fica como esta, e o 
   const casos = [
     ['codex', (p) => path.join(p.projeto, 'AGENTS.md'), 'regra minha\n'],
     ['codex', (p) => path.join(p.projeto, '.codex', 'hooks.json'), '{"meu":1}\n'],
-    ['dsh', (p) => path.join(p.home, '.dsh', 'profiles', 'sworn', 'cordis.patch.yml'), '- insert: meu\n'],
   ];
   const ler = fs.readFileSync;
   for (const [h, onde, meu] of casos) {
     const p = pastas();
     const arq = onde(p);
     fs.mkdirSync(path.dirname(arq), { recursive: true });
-    if (h === 'dsh') {
-      fs.mkdirSync(path.join(path.dirname(arq), 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
-    }
     fs.writeFileSync(arq, meu);
     let r;
     fs.readFileSync = function (x, ...resto) {
@@ -255,11 +161,10 @@ test('instalar: o arquivo do usuario que existe e nao se le fica como esta, e o 
 // D1011: a condicao era o bloco "sworn - regras", que nao sai no projeto sem regras.md; com os ganchos ligados, o Codex
 // rodou a conferencia em 21 comandos de 24 rodadas.
 test('instalar: o bloco so manda conferir sem nenhum texto do sworn na abertura', () => {
-  const arquivo = { codex: 'AGENTS.md', qwen: 'QWEN.md', agy: 'AGENTS.md', dsh: 'AGENTS.md', opencode: 'AGENTS.md' };
-  for (const h of Object.keys(arquivo)) {
+  for (const h of harnessLib.HARNESSES) {
     const p = pastas();
     instalar.instalar(h, p);
-    const t = fs.readFileSync(path.join(p.projeto, arquivo[h]), 'utf8');
+    const t = fs.readFileSync(path.join(p.projeto, 'AGENTS.md'), 'utf8');
     assert.match(t, /Se nenhum bloco que começa com "# sworn - " apareceu no começo da sessão, rode uma vez/, h);
     assert.doesNotMatch(t, /sworn - regras/, h);
   }
@@ -291,43 +196,38 @@ function raizFalsa() {
 }
 const lerTexto = (...partes) => fs.readFileSync(path.join(...partes), 'utf8');
 
-test('manifestos: Codex, Qwen e agy recebem as skills, com a versao do plugin e sem os ganchos do Claude Code', () => {
+test('manifestos: o Codex recebe as skills, com a versao do plugin e sem os ganchos do Claude Code', () => {
   const versao = lerJson(path.join(RAIZ, '.claude-plugin', 'plugin.json')).version;
   // Sem "hooks": {}, o Codex acha o hooks/hooks.json e roda os portoes fora da ponte (molde superpowers 7.0.0).
   const codex = lerJson(path.join(RAIZ, '.codex-plugin', 'plugin.json'));
   assert.deepStrictEqual([codex.name, codex.version, codex.skills, codex.hooks], ['sworn', versao, './skills/', {}]);
-  // O Qwen 0.26.5 le o hooks/hooks.json da extensao quando "hooks" nao e um objeto.
-  const qwen = lerJson(path.join(RAIZ, 'qwen-extension.json'));
-  assert.deepStrictEqual([qwen.name, qwen.version, qwen.hooks], ['sworn', versao, {}]);
-  // O plugin nativo do agy so le o hooks.json da raiz; importado como do Claude Code, levaria o hooks/hooks.json.
-  const agy = lerJson(path.join(RAIZ, '.antigravity-plugin', 'plugin.json'));
-  assert.deepStrictEqual([agy.name, agy.version], ['sworn', versao]);
+  // D1025: so o Codex tem manifesto proprio.
+  for (const m of ['qwen-extension.json', '.antigravity-plugin']) assert.ok(!fs.existsSync(path.join(RAIZ, m)), m);
   assert.ok(!fs.existsSync(path.join(RAIZ, 'hooks.json')));
 });
 
-test('instalar: no Codex, no Qwen e no agy a copia instalada das skills ganha a raiz no lugar da variavel', () => {
-  for (const h of ['codex', 'qwen', 'agy']) {
-    const p = Object.assign(pastas(), { raiz: raizFalsa() });
-    instalar.instalar(h, p);
-    instalar.instalar(h, p);
-    const t = lerTexto(p.raiz, 'skills', 'init', 'SKILL.md');
-    assert.ok(t.includes('node "' + barra(p.raiz) + '/scripts/a.js" e "' + barra(p.raiz) + '/scripts/b.js"'), h + t);
-    assert.ok(t.startsWith('---\nname: init\n'), h + t);
-    assert.strictEqual(lerTexto(p.raiz, 'skills', 'init', 'references', 'r.md'), 'veja ' + barra(p.raiz) + '/docs\n');
-  }
+test('instalar: no Codex a copia instalada das skills ganha a raiz no lugar da variavel', () => {
+  const p = Object.assign(pastas(), { raiz: raizFalsa() });
+  instalar.instalar('codex', p);
+  instalar.instalar('codex', p);
+  const t = lerTexto(p.raiz, 'skills', 'init', 'SKILL.md');
+  assert.ok(t.includes('node "' + barra(p.raiz) + '/scripts/a.js" e "' + barra(p.raiz) + '/scripts/b.js"'), t);
+  assert.ok(t.startsWith('---\nname: init\n'), t);
+  assert.strictEqual(lerTexto(p.raiz, 'skills', 'init', 'references', 'r.md'), 'veja ' + barra(p.raiz) + '/docs\n');
 });
 
 test('instalar: num repositorio git (a fonte) as skills nao mudam, e o passo diz qual e a raiz', () => {
   const p = Object.assign(pastas(), { raiz: raizFalsa() });
   fs.mkdirSync(path.join(p.raiz, '.git'));
   const antes = lerTexto(p.raiz, 'skills', 'init', 'SKILL.md');
-  const r = instalar.instalar('agy', p);
+  const r = instalar.instalar('codex', p);
   assert.strictEqual(lerTexto(p.raiz, 'skills', 'init', 'SKILL.md'), antes);
   assert.ok(r.passos.some((s) => s.includes(VAR) && s.includes(barra(p.raiz))), r.passos.join('\n'));
 });
 
-test('instalar: no dsh e no OpenCode as skills vao para .agents/skills/sworn-<nome> do projeto, com a raiz', () => {
-  for (const h of ['dsh', 'opencode']) {
+test('instalar: no OpenCode as skills vao para .agents/skills/sworn-<nome> do projeto, com a raiz', () => {
+  {
+    const h = 'opencode';
     const p = Object.assign(pastas(), { raiz: raizFalsa() });
     fs.mkdirSync(path.join(p.raiz, '.git'));
     const antes = lerTexto(p.raiz, 'skills', 'init', 'SKILL.md');
@@ -350,7 +250,7 @@ test('instalar: no dsh e no OpenCode as skills vao para .agents/skills/sworn-<no
 });
 
 // Etapa 4b (D756): os agentes de agents/*.md (fonte unica) na forma de cada harness que nomeia agente (sondas
-// s278-s279); o agy e o dsh so tem o agente padrao. As skills de esforco ficam so no Claude Code.
+// s278-s279). As skills de esforco ficam so no Claude Code.
 const fonteDoAgente = (nome) => {
   const t = lerTexto(RAIZ, 'agents', nome + '.md');
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(t);
@@ -358,7 +258,7 @@ const fonteDoAgente = (nome) => {
   return { descricao, corpo: t.slice(m[0].length) };
 };
 
-test('instalar: Codex, Qwen e OpenCode ganham os agentes do sworn como sworn-<papel>, do agents/*.md', () => {
+test('instalar: Codex e OpenCode ganham os agentes do sworn como sworn-<papel>, do agents/*.md', () => {
   const p = pastas();
   const gravados = [];
   for (const h of harnessLib.HARNESSES) gravados.push(...instalar.instalar(h, p).gravados);
@@ -367,13 +267,6 @@ test('instalar: Codex, Qwen e OpenCode ganham os agentes do sworn como sworn-<pa
   assert.match(toml, /^name = "sworn-inspector"$/m);
   assert.strictEqual(JSON.parse(/^description = (.*)$/m.exec(toml)[1]), insp.descricao);
   assert.strictEqual(JSON.parse(/^developer_instructions = (.*)$/m.exec(toml)[1]), insp.corpo);
-  const qwen = lerTexto(p.projeto, '.qwen', 'agents', 'sworn-inspector.md');
-  assert.ok(qwen.startsWith('---\nname: sworn-inspector\ndescription: ' + JSON.stringify(insp.descricao) +
-    '\ntools:\n  - read_file\n  - grep_search\n  - glob\n---\n'), qwen.slice(0, 400));
-  assert.ok(qwen.endsWith(insp.corpo));
-  const leitor = lerTexto(p.projeto, '.qwen', 'agents', 'sworn-reader.md');
-  assert.ok(leitor.includes('\ntools:\n  - read_file\n  - grep_search\n  - glob\n  - run_shell_command\n---\n'),
-    leitor);
   const oc = lerTexto(p.projeto, '.opencode', 'agent', 'sworn-inspector.md');
   assert.ok(oc.startsWith('---\ndescription: ' + JSON.stringify(insp.descricao) + '\nmode: subagent\ntools:\n' +
     '  write: false\n  edit: false\n  bash: false\n---\n'), oc.slice(0, 400));
@@ -382,15 +275,13 @@ test('instalar: Codex, Qwen e OpenCode ganham os agentes do sworn como sworn-<pa
     '\ntools:\n  write: false\n  edit: false\n---\n'));
   for (const nome of ['inspector', 'refuter', 'reader']) {
     for (const arq of [path.join(p.projeto, '.codex', 'agents', 'sworn-' + nome + '.toml'),
-      path.join(p.projeto, '.qwen', 'agents', 'sworn-' + nome + '.md'),
       path.join(p.projeto, '.opencode', 'agent', 'sworn-' + nome + '.md')]) assert.ok(gravados.includes(arq), arq);
   }
   assert.ok(!fs.existsSync(path.join(p.projeto, '.agents', 'agents')));
-  assert.ok(!gravados.some((g) => /[\\/]\.dsh[\\/]agents|[\\/]\.agents[\\/]agents/.test(g)), gravados.join('\n'));
 });
 
-test('instalar: sem agents/ na raiz, nenhum agente; skill de esforco fora da copia do dsh e do OpenCode', () => {
-  for (const h of ['dsh', 'opencode', 'qwen']) {
+test('instalar: sem agents/ na raiz, nenhum agente; skill de esforco fora da copia do OpenCode', () => {
+  for (const h of harnessLib.HARNESSES) {
     const p = Object.assign(pastas(), { raiz: raizFalsa() });
     fs.mkdirSync(path.join(p.raiz, '.git'));
     for (const s of ['effort-high', 'effort-low']) {
@@ -401,11 +292,11 @@ test('instalar: sem agents/ na raiz, nenhum agente; skill de esforco fora da cop
     assert.ok(!r.gravados.some((g) => /effort-|[\\/]agents?[\\/]sworn-/.test(g)), h + ': ' + r.gravados.join('\n'));
   }
   const p = Object.assign(pastas(), { raiz: raizFalsa() });
-  instalar.instalar('dsh', p);
+  instalar.instalar('opencode', p);
   assert.ok(fs.existsSync(path.join(p.projeto, '.agents', 'skills', 'sworn-init', 'SKILL.md')), 'o resto vai');
 });
 
-test('instalar: agente sem tools herda todas; ferramenta sem par fica fora; .md sem frontmatter nao e agente', () => {
+test('instalar: agente sem tools herda todas; ferramenta sem par nao libera as outras; .md sem frontmatter nao e agente', () => {
   const p = Object.assign(pastas(), { raiz: raizFalsa() });
   fs.mkdirSync(path.join(p.raiz, '.git'));
   fs.mkdirSync(path.join(p.raiz, 'agents'));
@@ -417,24 +308,19 @@ test('instalar: agente sem tools herda todas; ferramenta sem par fica fora; .md 
     '---\nname: so-web\ndescription: so-web\ntools: WebSearch\n---\ncorpo\n');
   const gravados = [];
   const passos = [];
-  for (const h of ['codex', 'qwen', 'opencode']) {
+  for (const h of harnessLib.HARNESSES) {
     const r = instalar.instalar(h, p);
     gravados.push(...r.gravados);
     passos.push(...r.passos);
   }
-  // Nenhuma ferramenta com par no Qwen: o tools: vazio liberaria todas, e o agente fica fora do Qwen (os outros o tem).
-  assert.ok(!fs.existsSync(path.join(p.projeto, '.qwen', 'agents', 'sworn-so-web.md')));
-  assert.ok(fs.existsSync(path.join(p.projeto, '.opencode', 'agent', 'sworn-so-web.md')));
-  assert.ok(passos.some((s) => s.includes('agents/so-web.md') && s.includes('Qwen')), passos.join('\n'));
   // O .md sem cabecalho nao e agente, e o instalador diz qual ficou fora.
   assert.ok(passos.some((s) => s.includes('agents/torto.md')), passos.join('\n'));
-  // O dsh nao nomeia agente: nem le a pasta.
-  assert.ok(!instalar.instalar('dsh', p).passos.some((s) => s.includes('agents/')));
-  assert.strictEqual(lerTexto(p.projeto, '.qwen', 'agents', 'sworn-livre.md'),
-    '---\nname: sworn-livre\ndescription: "livre"\n---\ncorpo\n');
   assert.strictEqual(lerTexto(p.projeto, '.opencode', 'agent', 'sworn-livre.md'),
     '---\ndescription: "livre"\nmode: subagent\n---\ncorpo\n');
-  assert.ok(lerTexto(p.projeto, '.qwen', 'agents', 'sworn-meio.md').includes('\ntools:\n  - read_file\n---\n'));
+  for (const nome of ['meio', 'so-web']) {
+    assert.ok(lerTexto(p.projeto, '.opencode', 'agent', 'sworn-' + nome + '.md').includes(
+      '\ntools:\n  write: false\n  edit: false\n  bash: false\n---\n'), nome);
+  }
   assert.ok(!gravados.some((g) => /sworn-torto/.test(g)), gravados.join('\n'));
 });
 
@@ -443,35 +329,40 @@ test('instalar: no Codex o effort: do agents/*.md vira o model_reasoning_effort 
   fs.mkdirSync(path.join(p.raiz, '.git'));
   fs.mkdirSync(path.join(p.raiz, 'agents'));
   const niveis = { baixo: 'low', medio: 'medium', alto: 'high', xalto: 'xhigh', maximo: 'max', torto: 'turbo',
-    sem: undefined, aspas: '"high"' };
+    sem: undefined, aspas: '"high"', inspector: 'low' };
   for (const [nome, nivel] of Object.entries(niveis)) {
     fs.writeFileSync(path.join(p.raiz, 'agents', nome + '.md'), '---\nname: ' + nome + '\ndescription: ' + nome +
       '\n' + (nivel ? 'effort: ' + nivel + '\n' : '') + '---\ncorpo\n');
   }
   const r = instalar.instalar('codex', p);
-  const q = instalar.instalar('qwen', p);
+  const q = instalar.instalar('opencode', p);
   const esforco = (nome) => {
     const m = /^model_reasoning_effort = (.*)$/m.exec(lerTexto(p.projeto, '.codex', 'agents', 'sworn-' + nome + '.toml'));
     return m ? JSON.parse(m[1]) : null;
   };
-  // Nivel que o Codex nao tem fica fora: o Codex recusaria o .toml.
+  // Nivel que o Codex nao tem fica fora: o Codex recusaria o .toml. O do inspetor tambem (D1023): o do .toml ganharia
+  // do nivel que a ponte poe no despacho.
   assert.deepStrictEqual(Object.keys(niveis).map(esforco), ['low', 'medium', 'high', 'xhigh', 'max', null, null,
-    null]);
+    null, null]);
   // ... mas nao calado: um passo por agente com effort: que o Codex nao tem, e so no Codex.
   assert.deepStrictEqual(r.passos.filter((s) => s.includes('effort:')).map((s) => s.split(' ')[0]),
     ['agents/aspas.md', 'agents/torto.md']);
   assert.ok(!q.passos.some((s) => s.includes('effort:')), q.passos.join('\n'));
-  assert.ok(!lerTexto(p.projeto, '.qwen', 'agents', 'sworn-baixo.md').includes('effort'), 'so no Codex');
+  // O effort: do inspetor nao vai ao .toml: trocar o nivel torto dele nao mudaria nada, e o passo nao sai.
+  fs.writeFileSync(path.join(p.raiz, 'agents', 'inspector.md'),
+    '---\nname: inspector\ndescription: inspector\neffort: ultra\n---\ncorpo\n');
+  assert.ok(!instalar.instalar('codex', p).passos.some((s) => s.startsWith('agents/inspector.md')));
+  assert.ok(!lerTexto(p.projeto, '.opencode', 'agent', 'sworn-baixo.md').includes('effort'), 'so no Codex');
 });
 
 test('instalar: agents/ que nao se le vira passo (sem a pasta, nao); tools: em bloco fica fora, nao livre', () => {
   const sem = Object.assign(pastas(), { raiz: raizFalsa() });
   fs.mkdirSync(path.join(sem.raiz, '.git'));
-  assert.ok(!instalar.instalar('qwen', sem).passos.some((s) => s.includes('agents/')));
+  assert.ok(!instalar.instalar('codex', sem).passos.some((s) => s.includes('agents/')));
   const torta = Object.assign(pastas(), { raiz: raizFalsa() });
   fs.mkdirSync(path.join(torta.raiz, '.git'));
   fs.writeFileSync(path.join(torta.raiz, 'agents'), 'um arquivo, nao a pasta\n');
-  const passos = instalar.instalar('qwen', torta).passos;
+  const passos = instalar.instalar('codex', torta).passos;
   assert.ok(passos.some((s) => s.includes('agents/') && s.includes('ENOTDIR') && s.includes('rode o instalador')),
     passos.join('\n'));
   // O tools: com a lista nas linhas de baixo nao se le: sem o passo, o agente sairia sem restricao. O .md que nao se le
@@ -481,13 +372,106 @@ test('instalar: agents/ que nao se le vira passo (sem a pasta, nao); tools: em b
   fs.mkdirSync(path.join(p.raiz, 'agents', 'pasta.md'), { recursive: true });
   fs.writeFileSync(path.join(p.raiz, 'agents', 'bloco.md'),
     '---\nname: bloco\ndescription: bloco\ntools:\n  - Read\n---\ncorpo\n');
-  for (const h of ['codex', 'qwen', 'opencode']) {
+  for (const h of harnessLib.HARNESSES) {
     const r = instalar.instalar(h, p);
     assert.ok(!r.gravados.some((g) => /sworn-bloco/.test(g)), h + ': ' + r.gravados.join('\n'));
     assert.ok(r.passos.some((s) => s.includes('agents/bloco.md')), h + ': ' + r.passos.join('\n'));
     assert.ok(r.passos.some((s) => s.includes('agents/pasta.md') && s.includes('EISDIR')),
       h + ': ' + r.passos.join('\n'));
+    assert.ok(r.gravados.some((g) => path.basename(g) === 'instalado.json'), h + ': ' + r.gravados.join('\n'));
   }
+});
+
+test('instalar: AGENTS.md fora de UTF-8 fica byte a byte como estava, e o passo diz por que', () => {
+  const texto = 'instru\u00e7\u00f5es\n';
+  const casos = { 'Windows-1252': Buffer.from(texto, 'latin1'),
+    'UTF-16': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(texto, 'utf16le')]) };
+  for (const [nome, bytes] of Object.entries(casos)) {
+    for (const h of harnessLib.HARNESSES) {
+      const p = pastas();
+      const arq = path.join(p.projeto, 'AGENTS.md');
+      fs.writeFileSync(arq, bytes);
+      const r = instalar.instalar(h, p);
+      assert.ok(fs.readFileSync(arq).equals(bytes), nome + ' ' + h);
+      assert.ok(!r.gravados.includes(arq), nome + ' ' + h);
+      assert.ok(r.passos.some((s) => s.includes(arq) && s.includes('UTF-8')), nome + ' ' + h + ': ' + r.passos.join('\n'));
+    }
+  }
+  // O UTF-8 com BOM segue aceito, e o BOM fica.
+  const p = pastas();
+  const arq = path.join(p.projeto, 'AGENTS.md');
+  fs.writeFileSync(arq, '\ufeff' + texto);
+  instalar.instalar('codex', p);
+  assert.ok(lerTexto(arq).startsWith('\ufeff' + texto));
+});
+
+test('instalar: reinstalar no Codex nao muda o lugar do gancho do usuario, porque a aprovacao e por indice', () => {
+  const p = pastas();
+  instalar.instalar('codex', p);
+  const arq = path.join(p.projeto, '.codex', 'hooks.json');
+  const v = JSON.parse(lerTexto(arq));
+  const meu = { hooks: [{ type: 'command', command: 'echo meu' }] };
+  const antes = { hooks: [{ type: 'command', command: 'echo antes' }] };
+  v.hooks.Stop = [antes].concat(v.hooks.Stop, [meu]);
+  fs.writeFileSync(arq, JSON.stringify(v));
+  instalar.instalar('codex', p);
+  assert.deepStrictEqual(JSON.parse(lerTexto(arq)).hooks.Stop, v.hooks.Stop);
+  // grupo do usuario entre dois nossos: ele nao anda, e o segundo nosso, que sobra, sai
+  const nosso = v.hooks.Stop[1];
+  fs.writeFileSync(arq, JSON.stringify(Object.assign({}, v, { hooks: { Stop: [nosso, meu, nosso] } })));
+  instalar.instalar('codex', p);
+  assert.deepStrictEqual(JSON.parse(lerTexto(arq)).hooks.Stop, [nosso, meu]);
+  // mais grupos nossos do que antes: os que sobram vao para o fim, e o do usuario nao anda
+  const novos = instalar.juntarGanchos({ Stop: [nosso, meu] }, { Stop: [nosso, antes] }, 'codex');
+  assert.deepStrictEqual(novos.Stop, [nosso, meu, antes]);
+  // o gancho do usuario dentro do nosso grupo fica no lugar, e o nosso vai para o fim
+  const misto = Object.assign({}, nosso, { hooks: meu.hooks.concat(nosso.hooks) });
+  v.hooks.Stop = [antes, misto, meu];
+  fs.writeFileSync(arq, JSON.stringify(v));
+  instalar.instalar('codex', p);
+  assert.deepStrictEqual(JSON.parse(lerTexto(arq)).hooks.Stop,
+    [antes, Object.assign({}, nosso, { hooks: meu.hooks }), meu, nosso]);
+});
+
+test('instalar: arquivo que nao se grava vira passo com o nome dele, e o resto segue', () => {
+  const p = pastas();
+  const arq = path.join(p.projeto, 'AGENTS.md');
+  const escrever = fs.writeFileSync;
+  fs.writeFileSync = function (a, ...r) {
+    if (a === arq) throw Object.assign(new Error('EPERM: x'), { code: 'EPERM' });
+    return escrever.call(fs, a, ...r);
+  };
+  let r;
+  try { r = instalar.instalar('codex', p); } finally { fs.writeFileSync = escrever; }
+  assert.ok(r.passos.some((s) => s.includes(arq) && s.includes('EPERM')), r.passos.join('\n'));
+  assert.ok(!r.gravados.includes(arq));
+  assert.ok(r.gravados.some((g) => path.basename(g) === 'instalado.json'));
+  // sem o arquivo dos ganchos, nada mais se grava: o instalado.json diria que o sworn esta la
+  for (const [h, rel] of [['codex', '.codex/hooks.json'], ['opencode', '.opencode/plugins/sworn.js']]) {
+    const q = pastas();
+    const dos = path.join(q.projeto, ...rel.split('/'));
+    fs.mkdirSync(dos, { recursive: true });
+    if (h === 'codex') {
+      fs.rmdirSync(dos);
+      fs.writeFileSync = function (a, ...x) {
+        if (a === dos) throw Object.assign(new Error('EPERM: x'), { code: 'EPERM' });
+        return escrever.call(fs, a, ...x);
+      };
+    }
+    try { r = instalar.instalar(h, q); } finally { fs.writeFileSync = escrever; }
+    assert.strictEqual(r.parou, true, h);
+    assert.deepStrictEqual(r.gravados.slice(), [], h);
+    assert.ok(r.passos.some((s) => s.includes(dos)), h + ': ' + r.passos.join('\n'));
+  }
+});
+
+test('instalar: a pasta do sworn com apostrofo no nome da um plugin do OpenCode que carrega', () => {
+  const p = Object.assign(pastas(), { raiz: path.join(TMP, "o'brien") });
+  fs.mkdirSync(p.raiz, { recursive: true });
+  instalar.instalar('opencode', p);
+  const url = /^export \{ default \} from '([^']*)'$/m.exec(lerTexto(p.projeto, '.opencode', 'plugins', 'sworn.js'));
+  assert.ok(url, 'a string do import fecha no lugar certo');
+  assert.strictEqual(require('node:url').fileURLToPath(url[1]), path.join(p.raiz, 'opencode', 'sworn.mjs'));
 });
 
 test('ponte: o gancho que roda marca o evento na pasta de ligado do harness; sem a pasta, nada', () => {
@@ -509,9 +493,9 @@ test('ponte: o gancho que roda marca o evento na pasta de ligado do harness; sem
 
 test('conferir: sem instalar, o passo e instalar', () => {
   const p = pastas();
-  const r = instalar.conferir('qwen', p);
+  const r = instalar.conferir('opencode', p);
   assert.strictEqual(r.verde, false);
-  assert.ok(r.passos[0].includes('instalar.js" qwen'), r.passos[0]);
+  assert.ok(r.passos[0].includes('instalar.js" opencode'), r.passos[0]);
 });
 
 test('hashDoCodex: o mesmo hash do /hooks do Codex (vetores da conta que bateu 14 de 14 no config.toml real)', () => {
@@ -603,23 +587,6 @@ test('Codex: config.toml que existe e nao se le vira passo proprio, nao "aprovad
   }
 });
 
-test('conferir: no dsh, so le: perfil sem a entrada do sworn vira passo de instalar, sem gravar a camada', () => {
-  const p = pastas();
-  instalar.instalar('dsh', p);
-  const perfil = path.join(p.home, '.dsh', 'profiles', 'sworn');
-  fs.mkdirSync(path.join(perfil, 'node_modules', '@deepseek-ai', 'dsh-hooks-claude-code'), { recursive: true });
-  const arq = path.join(perfil, 'cordis.patch.yml');
-  fs.writeFileSync(arq, '- insert: meu\n');
-  const r = instalar.conferir('dsh', p);
-  assert.strictEqual(fs.readFileSync(arq, 'utf8'), '- insert: meu\n');
-  assert.ok(r.passos.some((s) => s.includes(arq) && s.includes('" dsh')), r.passos.join('\n'));
-  assert.ok(!r.passos.some((s) => s.includes('abra o dsh')), r.passos.join('\n'));
-  // Com a entrada posta pelo instalador, o passo volta a ser abrir o dsh.
-  instalar.instalar('dsh', p);
-  const depois = instalar.conferir('dsh', p).passos.join('\n');
-  assert.ok(depois.includes('abra o dsh') && !depois.includes(arq), depois);
-});
-
 test('Codex: com todos aprovados nao pede /hooks; sem o hooks.json, pede instalar de novo, nao aprovar', () => {
   const p = pastas();
   instalar.instalar('codex', p);
@@ -641,10 +608,11 @@ test('Codex: com todos aprovados nao pede /hooks; sem o hooks.json, pede instala
 
 test('conferir: depois de um gancho rodar, verde, com os eventos ligados e os ainda nao vistos', () => {
   const p = pastas();
-  instalar.instalar('qwen', p);
-  ponte.rodar('qwen', 'abertura', { session_id: 's1', cwd: p.projeto, hook_event_name: 'SessionStart' },
+  instalar.instalar('opencode', p);
+  ponte.rodar('opencode', 'abertura', { input: { sessionID: 's1' }, cwd: p.projeto,
+    hook_event_name: 'experimental.chat.system.transform' },
     { executar: () => '' });
-  const r = instalar.conferir('qwen', p);
+  const r = instalar.conferir('opencode', p);
   assert.strictEqual(r.verde, true);
   assert.deepStrictEqual(r.ligados, ['SessionStart']);
   assert.ok(r.naoVistos.includes('Stop'), r.naoVistos.join(','));
@@ -653,26 +621,31 @@ test('conferir: depois de um gancho rodar, verde, com os eventos ligados e os ai
 
 test('conferir: marca de antes da instalacao nao conta, e o sworn noutra pasta pede instalar de novo', () => {
   const p = pastas();
-  instalar.instalar('qwen', p);
-  const marca = path.join(p.projeto, '.claude', 'sworn', 'ligado', 'qwen', 'SessionStart--abertura');
+  instalar.instalar('opencode', p);
+  const marca = path.join(p.projeto, '.claude', 'sworn', 'ligado', 'opencode', 'SessionStart--abertura');
   fs.writeFileSync(marca, '2000-01-01T00:00:00.000Z');
-  assert.strictEqual(instalar.conferir('qwen', p).verde, false);
+  assert.strictEqual(instalar.conferir('opencode', p).verde, false);
   fs.writeFileSync(marca, new Date(Date.now() + 1000).toISOString());
-  assert.strictEqual(instalar.conferir('qwen', p).verde, true);
-  const r = instalar.conferir('qwen', Object.assign({}, p, { raiz: path.join(TMP, 'outra-versao') }));
+  assert.strictEqual(instalar.conferir('opencode', p).verde, true);
+  const r = instalar.conferir('opencode', Object.assign({}, p, { raiz: path.join(TMP, 'outra-versao') }));
   assert.strictEqual(r.verde, false);
   assert.match(r.passos.join('\n'), /de novo/);
 });
 
-test('instalar.js: harness desconhecido sai com 2; --conferir sai com 1 ate um gancho rodar', () => {
+test('instalar.js: harness desconhecido, ou que saiu do sworn (D1025), sai com 2 e nao grava; --conferir sai com 1', () => {
   const p = pastas();
-  const errado = comum.nodeSync(process.execPath, [INSTALAR, 'gemini'], { cwd: p.projeto, encoding: 'utf8' });
-  assert.strictEqual(errado.status, 2);
-  assert.match(errado.stderr, /uso:/);
-  const ok = comum.nodeSync(process.execPath, [INSTALAR, 'qwen'], { cwd: p.projeto, encoding: 'utf8' });
+  const rodar = (...args) => comum.nodeSync(process.execPath, [INSTALAR, ...args], { cwd: p.projeto, encoding: 'utf8' });
+  for (const h of ['gemini', 'qwen', 'agy', 'dsh']) for (const args of [[h], ['--conferir', h]]) {
+    const errado = rodar(...args);
+    assert.strictEqual(errado.status, 2, args.join(' '));
+    assert.match(errado.stderr, /uso:.*codex\|opencode/, args.join(' '));
+  }
+  assert.deepStrictEqual(fs.readdirSync(p.projeto), []);
+  const ok = rodar('opencode');
   assert.strictEqual(ok.status, 0, ok.stderr);
-  assert.ok(fs.existsSync(path.join(p.projeto, '.qwen', 'settings.json')));
-  const c = comum.nodeSync(process.execPath, [INSTALAR, '--conferir', 'qwen'], { cwd: p.projeto, encoding: 'utf8' });
+  assert.ok(fs.existsSync(path.join(p.projeto, '.opencode', 'plugins', 'sworn.js')));
+  // Vale ate um gancho rodar.
+  const c = rodar('--conferir', 'opencode');
   assert.strictEqual(c.status, 1);
   assert.match(c.stdout, /faltam/);
 });
@@ -984,6 +957,7 @@ async function pluginV2(responder, sessoes = {}, opcoes = {}) {
       },
       prompt: async (a) => { prompts.push(a); return { id: 'msg_1' }; }
     },
+    model: opcoes.model,
     event: { subscribe: opcoes.subscribe || (({ signal }) => ({ [Symbol.asyncIterator]() {
       return { next: () => new Promise((ok) => {
         if (signal.aborted) return ok({ done: true });
@@ -1032,6 +1006,91 @@ test('opencode 2: o shell negado vira throw, e a ponte recebe o nome e os campos
   assert.strictEqual(n.tool_input.command, 'echo oi');
   assert.strictEqual(n.session_id, 'ses_a');
   o.parar();
+});
+
+// D1023 (pendencia #53): as variantes da 2.6.3 e a entrada do gancho `context`, como a sonda de 2026-12-24 as viu.
+const NIVEL = (id) => ({ id, settings: { reasoningEffort: id } });
+const MODELOS = { list: async () => ({ location: {}, data: [{ providerID: 'outro', id: 'm1', variants: [] },
+  { providerID: 'p', id: 'm1', variants: ['low', 'medium', 'high', 'max'].map(NIVEL) },
+  { providerID: 'p', id: 'seco', variants: [] }] }) };
+const contexto = (variant, extra) => Object.assign({ sessionID: 'ses_filha', agent: 'sworn-inspector', system: [],
+  messages: [], model: { id: 'm1', providerID: 'p', variant }, options: { temperatura: 1 } }, extra);
+
+test('opencode 2: o inspetor roda um nivel acima do da sessao; outro agente, topo e modelo sem nivel ficam como estao', async () => {
+  const o = await pluginV2(undefined, {}, { model: MODELOS });
+  const casos = [[contexto('low'), 'medium'], [contexto('high'), 'max'], [contexto('default'), 'high'],
+    [contexto(undefined), 'high'], [contexto('max'), undefined], [contexto('meu-nivel'), undefined],
+    [contexto('low', { agent: 'sworn-reader' }), undefined],
+    [contexto('low', { model: { id: 'seco', providerID: 'p', variant: 'low' } }), undefined],
+    // sem `system` a chamada tambem sobe
+    [contexto('low', { system: undefined }), 'medium']];
+  for (const [e, quer] of casos) {
+    await o.ganchos['session.context'](e);
+    assert.deepStrictEqual(e.options, Object.assign({ temperatura: 1 }, quer ? { reasoningEffort: quer } : {}),
+      JSON.stringify(e.model) + e.agent);
+  }
+  // sem variant, o nivel que ja vem nas opcoes e o de partida: nunca baixa
+  for (const [variant, tem, quer] of [['default', 'max', 'max'], [undefined, 'high', 'max'], ['default', 'turbo', 'turbo']]) {
+    const e = contexto(variant, { options: { reasoningEffort: tem } });
+    await o.ganchos['session.context'](e);
+    assert.deepStrictEqual(e.options, { reasoningEffort: quer }, variant + ' ' + tem);
+  }
+  o.parar();
+});
+
+test('opencode 2: a lista de modelos que falha deixa a chamada seguir e diz o efeito', async () => {
+  const o = await pluginV2(undefined, {}, { model: { list: async () => { throw new Error('lista fora'); } } });
+  const e = contexto('low');
+  const dito = await stderrDe(() => o.ganchos['session.context'](e));
+  assert.deepStrictEqual(e.options, { temperatura: 1 });
+  assert.match(dito, /lista fora.*nivel da sessao/);
+  o.parar();
+});
+
+test('opencode: na 1.x o inspetor sobe pelo chat.params, e juizAcima false desliga', async () => {
+  const niveis = { low: { reasoningEffort: 'low' }, medium: { reasoningEffort: 'medium' },
+    high: { reasoningEffort: 'high' }, vazia: {} };
+  const chamar = async (o, agent, options, variants) => {
+    const saida = { options };
+    await o.ganchos['chat.params']({ sessionID: 's', agent, model: { variants } }, saida);
+    return saida.options;
+  };
+  const o = await plugin();
+  // o nivel que ja vem nas opcoes e o da sessao; sem ele, o padrao conta como medium
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { a: 1 }, niveis), { a: 1, reasoningEffort: 'high' });
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { reasoningEffort: 'low' }, niveis), { reasoningEffort: 'medium' });
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { reasoningEffort: 'high' }, niveis), { reasoningEffort: 'high' });
+  // o que e igual em todo nivel nao diz o nivel; o nivel fora da lista do modelo fica como veio, sem baixar
+  const comResumo = Object.fromEntries(['low', 'medium', 'high', 'xhigh'].map((n) => [n, { reasoningEffort: n, resumo: 'auto' }]));
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { reasoningEffort: 'high', resumo: 'longo' }, comResumo),
+    { reasoningEffort: 'xhigh', resumo: 'auto' });
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { reasoningEffort: 'xhigh', resumo: 'longo' }, comResumo),
+    { reasoningEffort: 'xhigh', resumo: 'longo' });
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { reasoningEffort: 'turbo' }, niveis), { reasoningEffort: 'turbo' });
+  // com duas opcoes que variam, o nivel e o que bate nas duas
+  const duas = { low: { e: 'low', teto: 1 }, high: { e: 'high', teto: 1 }, max: { e: 'high', teto: 2 } };
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { e: 'high', teto: 1 }, duas), { e: 'high', teto: 2 });
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { e: 'high', teto: 9 }, duas), { e: 'high', teto: 9 });
+  // opcao aninhada: conta so a folha que muda de nivel para nivel, nao o objeto em volta dela
+  const dentro = Object.fromEntries(['low', 'medium', 'high'].map((n, i) => [n, { t: { inclui: true, teto: i } }]));
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { t: { inclui: true } }, dentro), { t: { inclui: true, teto: 2 } });
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { t: { inclui: false, teto: 0 } }, dentro), { t: { inclui: true, teto: 1 } });
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { t: { teto: 9 } }, dentro), { t: { teto: 9 } });
+  // o mesmo nome fora do objeto e outra opcao
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', { teto: 9 }, dentro), { teto: 9, t: { inclui: true, teto: 2 } });
+  assert.deepStrictEqual(await chamar(o, 'sworn-reader', {}, niveis), {});
+  assert.deepStrictEqual(await chamar(o, 'sworn-inspector', {}, undefined), {});
+  const p = pastas();
+  fs.mkdirSync(path.join(p.projeto, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(p.projeto, '.claude', 'sworn'), { recursive: true });
+  fs.writeFileSync(path.join(p.projeto, '.claude', 'sworn', 'projeto.json'), '{"juizAcima": false}');
+  const mod = await import(pathToFileURL(path.join(RAIZ, 'opencode', 'sworn.mjs')).href);
+  const desligado = { ganchos: await mod.criar(() => '')({ client: {}, directory: p.projeto }) };
+  assert.deepStrictEqual(await chamar(desligado, 'sworn-inspector', {}, niveis), {});
+  // Falha ao subir: a chamada segue no nivel dela, e o stderr diz.
+  const dito = await stderrDe(() => o.ganchos['chat.params']({ agent: 'sworn-inspector',
+    get model() { throw new Error('caiu'); } }, { options: {} }));
+  assert.match(dito, /esforco do inspetor[^]*caiu/);
 });
 
 test('opencode 2: write, edit e read com `path` chegam ao portao como Write, Edit e Read com file_path', async () => {

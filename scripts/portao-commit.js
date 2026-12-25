@@ -149,8 +149,9 @@ function tocadosDoCommit(s, raiz) {
   return lista;
 }
 
-/** O portao do commit: o motivo da negacao, ou null quando o commit passa. Grava no estado da sessao: a recusa da
- *  ordem de revisar (marca sem-revisao), o contador commit_sem_revisao e a ordem dada; chamar duas vezes conta duas. */
+/** O portao do commit: o motivo da negacao, ou null quando o commit passa. Grava no estado da sessao: o fim da
+ *  ordem de revisar (marca sem-revisao: cumprida com a revisao fechada, senao recusada), o contador commit_sem_revisao,
+ *  a ordem dada e os arquivos que ela pede (revisaoPedida); chamar duas vezes conta duas. */
 function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   // H6c (D895): o segredo no que o commit leva, antes de tudo; a marca sem-revisao dispensa a revisao, nao isto.
   if (projeto && projeto.portaoCommit !== false && projeto.segredoNoCommit !== false) {
@@ -163,8 +164,9 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
     if (falta) return falta;
   }
   if (commit.semRevisao(comando, e.tool_name)) {
-    // Plano 091 T6: a marca depois de um commit negado e a recusa do dono (so conta com a ordem pendente).
-    try { estado.alterar(e.session_id, function (s) { s.ordensPendentes = ordens.marcarRecusada(s, 'revisar'); return s; }); } catch (err) { /* passa igual */ }
+    // Plano 091 T6: a marca depois de um commit negado encerra a ordem pendente. D1024: cumprida, se cada arquivo pedido
+    // ja teve a revisao fechada nesta sessao; senao, recusada.
+    try { estado.alterar(e.session_id, function (s) { s.ordensPendentes = ordens.encerrarRevisar(s); return s; }); } catch (err) { /* passa igual */ }
     return null;
   }
   // D958 P1: a dispensa do commit em vigor (`dispensas`, portao "commit") vale como a marca, sem a recusa da ordem;
@@ -190,7 +192,14 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   // F2a (D828.3): com todos os pendentes fechados no teto, o motivo manda o commit com a marca, e nao ha ordem de
   // revisar a cumprir; com um sem revisao que seja, a ordem conta como sempre.
   if (lista.some(function (p) { return p.teto !== true; })) {
-    try { estado.alterar(e.session_id, function (s) { s.ordensPendentes = ordens.marcarDada(s, 'revisar'); return s; }); } catch (err) { /* idem */ }
+    const pedidos = lista.map(function (p) { return path.resolve(raiz, p.rel); });
+    try {
+      estado.alterar(e.session_id, function (s) {
+        s.revisaoPedida = ordens.pedidosDaRevisao(s, pedidos);
+        s.ordensPendentes = ordens.marcarDada(s, 'revisar');
+        return s;
+      });
+    } catch (err) { /* nega do mesmo jeito */ } // fail-closed: sem a ordem contada, a negacao abaixo sai igual
   }
   return commit.motivo(lista);
 }

@@ -175,7 +175,13 @@ function encerrarTurno(e, s, avisoExtra) {
     // fica so o gravado neste turno, o que a ordem ja encontra pronto (o jaColado abaixo). O ultimo handoff do turno
     // (arquivoDoHandoff, campo do turno) tem de ser o da marca: o de um subagente tambem o grava, sem trocar a marca.
     // s369 (P1 do dono): a continuacao que esta ordem abre segue o trabalho depois do handoff (paradaNoHandoff).
-    sessao({ avisouSaude: true, avisouAlarme: avisouAlarme, avisouEspera: avisouEspera,
+    // D1024: a ordem conta no turno que ela abre (os contadores deste ja foram); com o handoff pronto, nao ha ordem.
+    const ordem = { ordensPendentes: s.ordensPendentes, contadores: {} };
+    if (!(s.handoffDaSessao && s.handoffDaSessao === s.arquivoDoHandoff)) {
+      ordem.ordensPendentes = require('./lib/ordens.js').marcarDada(ordem, 'handoff');
+    }
+    s.ordensPendentes = ordem.ordensPendentes;
+    sessao({ contadores: ordem.contadores, avisouSaude: true, avisouAlarme: avisouAlarme, avisouEspera: avisouEspera,
       turnosComTrabalho: s.turnosComTrabalho || 0, gitAbertura: fotoDaAbertura,
       arquivosTocados: s.arquivosTocados || [], contadoresSessao: acumulados, tokensDeContexto: tokensDeContexto,
       handoffDaSessao: s.handoffDaSessao === s.arquivoDoHandoff ? s.handoffDaSessao || null : null,
@@ -364,11 +370,24 @@ function linhaDeclarada(msg) {
  *  sucesso fora dos blocos. */
 function paradaSemAlegacao(msg) {
   const texto = String(msg || '');
-  const prosa = evidencia.semBlocos(texto);
-  // a linha vazia ("Preciso do dono:" sem nada) nao e parada: tem de pedir ou esperar alguma coisa
-  return PARADA_COM_PEDIDO.test(prosa) && linhaDeclarada(prosa).libera && !evidencia.analisar(texto).alegaSucesso;
+  return paradaDeclarada(texto) && !evidencia.analisar(texto).alegaSucesso;
 }
-const PARADA_COM_PEDIDO = /^[ \t>*_-]*(?:preciso do dono|espero|need the owner|waiting on)[ \t]*:[ \t]*\S/im;
+/** A linha declarada que libera, fora dos blocos de codigo. */
+function paradaDeclarada(texto) {
+  const prosa = evidencia.semBlocos(texto);
+  // o rotulo vazio ("Preciso do dono:" sem nada, na linha e logo abaixo) nao e parada: tem de pedir ou esperar algo
+  return PARADA_COM_PEDIDO.test(prosa) && linhaDeclarada(prosa).libera;
+}
+// D1024 (F1): a parada declarada que afirma sucesso nao libera (F3b), e o motivo do laco passa a dizer por que: na
+// prova ao vivo o modelo repetia a mesma parada e gastava as voltas.
+const PARADA_QUE_ALEGA = '\n\nA resposta parou em "Preciso do dono:" ou "Espero:", mas afirma que algo esta pronto, e por\n' +
+  'isso a parada nao liberou. Repita a parada sem afirmar sucesso: diga o que mudou e que nao foi verificado.';
+// O pedido vem na linha do rotulo ou na linha nao vazia logo abaixo (a que a linhaDeclarada junta). A marca de enfase
+// que fecha o rotulo ("**Preciso do dono:**") nao e pedido, nem a regua ("---") ou a linha em branco de baixo, nem outro
+// rotulo na linha de baixo ("Preciso do dono:" e "Espero:" vazios, um sobre o outro): esse so vale pelo pedido dele.
+const ROTULO_DE_PARADA = '[ \\t>*_-]*(?:preciso do dono|espero|need the owner|waiting on)[ \\t]*:';
+const PARADA_COM_PEDIDO = new RegExp('^' + ROTULO_DE_PARADA + '[ \\t*_]*' +
+  '(?:[^\\s*_]|\\r?\\n(?!' + ROTULO_DE_PARADA + ')[ \\t>*_-]*[^\\s>*_-])', 'im');
 
 // D998: a espera que nao e de algo rodando - nada, o dono, ou a resposta de gente (ai o trabalho acabou, e a prova e
 // devida). A resposta de algo que roda ("a resposta do inspetor", "o ok da suite") e espera de verdade.
@@ -811,17 +830,23 @@ function provaDoGanchoVale(e, s, projeto) {
   return Boolean(s.provaDoGancho && prova) && provaDoGanchoValeEm(e, s, lerTranscript(e, prova, projeto), prova);
 }
 
-/** D794: RODA a prova pendente pelo gancho, so no projeto que o dono ligou na maquina dele e so o comando que ele
+/** D1024: o teste que a permissao negou por ultimo (`testeNegado`) nao roda pelo gancho: seria contornar a negativa.
+ *  D794: RODA a prova pendente pelo gancho, so no projeto que o dono ligou na maquina dele e so o comando que ele
  *  ligou (o projeto.json que declara outro, num commit novo por exemplo, nao roda). Devolve null (nada pendente,
  *  desligado, ou ja passou do limite nesta sessao), { passou: true }, { cauda } (falhou) ou { aviso } (comando trocado,
  *  ou passou do limite). Grava em `s` a marca `provaDoGancho` (passou: vale ate a proxima edicao) ou
- *  `provaDoGanchoEstourou` (passou do limite: nao roda de novo na sessao, cada volta gastaria o limite inteiro). */
-function rodarProvaNoGancho(e, s, prova, t) {
-  if (!t.provaPendente || t.provaRodando) return null;
+ *  `provaDoGanchoEstourou` (passou do limite e a chave nao parou: nao roda de novo na sessao, gastaria o limite a cada volta).
+ *  D1024: a que se ligou sozinha so roda igual a que passou aqui (lib/prova-no-fecho.js, porQueNaoRoda); senao, null, sem
+ *  aviso: o dono nao ligou nada. A que passa do limite para de vez, e a que falha deixa `provaDoGanchoFalhou`,
+ *  com a foto do codigo naquela hora (`provaDoGanchoFoto`). */
+function rodarProvaNoGancho(e, s, prova, t, projeto) {
+  if (!t.provaPendente || t.provaRodando || t.testeNegado) return null;
   const raiz = config.raizDoProjeto(e.cwd);
-  const ligada = provaNoFecho.provaLigada(raiz);
+  const entrada = provaNoFecho.entrada(raiz);
+  if (!entrada || (entrada.sozinha && provaNoFecho.porQueNaoRoda(entrada, prova, projeto))) return null;
+  const ligada = entrada.prova.trim();
   const ascii = require('./lib/escopo.js').ascii;
-  if (ligada !== null && ligada !== prova) {
+  if (ligada !== prova) {
     // o caminho com acento viraria "?" no ascii() e o comando copiado nao rodaria: entao so o nome do script
     const caminho = require('node:path').join(__dirname, 'prova-no-fecho.js');
     const script = /^[\x20-\x7E]*$/.test(caminho) ? caminho : '<pasta do sworn>/scripts/prova-no-fecho.js';
@@ -830,17 +855,28 @@ function rodarProvaNoGancho(e, s, prova, t) {
       'roda o comando de ligar: so o dono, depois de conferir o comando novo, roda na pasta do projeto: node "' +
       script + '" ligar' };
   }
-  if (ligada === null || s.provaDoGanchoEstourou === prova) return null;
+  if (s.provaDoGanchoEstourou === prova) return null;
   const r = provaNoFecho.rodar(prova, raiz, tetoDaProva());
   if (r.ok) {
     s.provaDoGancho = { transcript: e.transcript_path, pos: t.fim, prova: prova };
+    delete s.provaDoGanchoFoto;
+    delete s.provaDoGanchoFalhou; // passou aqui: o shell do gancho serve
     return { passou: true };
   }
-  if (!r.estourou) return { cauda: r.cauda };
-  s.provaDoGanchoEstourou = prova;
+  if (!r.estourou) {
+    if (entrada.sozinha) {
+      s.provaDoGanchoFalhou = prova;
+      s.provaDoGanchoFoto = provaNoFecho.foto(raiz);
+    }
+    return { cauda: r.cauda };
+  }
+  let parou = false;
+  try { parou = provaNoFecho.parar(raiz, 'lenta'); } catch (err) { /* fail-open: fica a marca da sessao */ }
+  // a que parou ja nao roda pela chave, e sem a marca o `ligar` do dono vale nesta sessao
+  if (!parou) s.provaDoGanchoEstourou = prova;
   return { aviso: 'O sworn tentou rodar a prova no fim do turno, e ela passou do limite de tempo de ' +
-    Math.round(tetoDaProva() / 1000) + ' s. Rode voce a prova neste turno (' + ascii(prova) + '); nesta sessao o ' +
-    'sworn nao tenta de novo.' };
+    Math.round(tetoDaProva() / 1000) + ' s. Rode voce a prova neste turno (' + ascii(prova) + '); ' +
+    (parou ? 'o sworn nao tenta mais neste projeto, a menos que o dono ligue ou a provaDePronto mude.' : 'nesta sessao o sworn nao tenta de novo.') };
 }
 
 /** D785 (2.1): o laco da prova. Com provaDePronto declarada, o turno que editou codigo (marca do marcar-trabalho.js)
@@ -848,7 +884,8 @@ function rodarProvaNoGancho(e, s, prova, t) {
  *  tambem em laco: o contador e o do turno (`lacoDaProva`), nao o stop_hook_active. A volta TETO_DO_LACO + 1 manda
  *  escalar; dali em diante libera (teto contado). Conta a volta em `s` e no balde do fecho sem evidencia; sem barrar,
  *  null. O transcript so e lido no turno que editou codigo.
- *  D794: antes de cobrar, roda a prova pendente pelo gancho no projeto que o dono ligou (rodarProvaNoGancho): passou,
+ *  D794: antes de cobrar, roda a prova pendente pelo gancho no projeto que o dono ligou ou que se ligou sozinho
+ *  (D1024; rodarProvaNoGancho): passou,
  *  libera; falhou, barra com a cauda da saida; nos outros casos cobra como sempre, com o aviso do gancho. */
 function cobrarOuRodarProva(e, s, projeto) {
   if (!s.editouCodigo || projetoLib.travasDe(projeto).fecho === false) return null;
@@ -864,7 +901,7 @@ function cobrarOuRodarProva(e, s, projeto) {
   const vermelhoConhecido = t.ultimoTeste !== null && t.ultimoTeste.falhou;
   if (!vermelhoConhecido && (paradaSemAlegacao(e.last_assistant_message) ||
     esperaAlgoRodando(e.last_assistant_message))) return null;
-  const g = rodarProvaNoGancho(e, s, prova, t);
+  const g = rodarProvaNoGancho(e, s, prova, t, projeto);
   if (g && g.passou) return null;
   if (g && typeof g.cauda === 'string') {
     s.lacoDaProva = n;
@@ -883,7 +920,10 @@ function cobrarOuRodarProva(e, s, projeto) {
   s.contadores = s.contadores || {};
   s.contadores.fecho_sem_evidencia = (s.contadores.fecho_sem_evidencia || 0) + 1;
   return evidencia.motivoDoLaco(vermelho ? 'vermelho' : 'pendente', vermelho ? t.ultimoTeste.comando : prova, n,
-    vermelho && t.ultimoTeste.barradoPeloSandbox === true) + (vermelho ? '' : caminhoDaProvaFocada(projeto)) + aviso;
+    vermelho && t.ultimoTeste.barradoPeloSandbox === true, t.testeNegado) + (vermelho ? '' : caminhoDaProvaFocada(projeto)) +
+    // so sem o vermelho: com ele a parada nao libera de jeito nenhum, e a frase prometeria uma saida que nao existe.
+    // Sem ele, a parada declarada que nao afirma sucesso ja liberou la em cima: a que chega aqui afirma.
+    (!vermelho && paradaDeclarada(String(e.last_assistant_message || '')) ? PARADA_QUE_ALEGA : '') + aviso;
 }
 
 /** D998: o aviso ao dono no lugar do bloqueio; `falta` diz o que a resposta nao provou. */

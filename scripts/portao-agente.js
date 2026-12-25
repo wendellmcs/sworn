@@ -10,7 +10,7 @@ const escalada = require('./lib/escalada.js');
 io.blindar(function () {
   io.lerEntrada(function (e) {
     const cwd = config.raizDoProjeto(e.cwd || process.cwd());
-    // L2-s103-20: sem subagent_type o Claude Code (e o Qwen Code) despacham o general-purpose; o `!tipo` liberava
+    // L2-s103-20: sem subagent_type o Claude Code despacha o general-purpose; o `!tipo` liberava
     // essa chamada sem julgamento, ainda que o dono tenha posto o general-purpose no topo da escada.
     const bruto = (e.tool_input || {}).subagent_type;
     const semTipo = bruto === undefined || bruto === null || (typeof bruto === 'string' && bruto.trim() === '');

@@ -56,11 +56,11 @@ const MARCA_REFERENCIA = 'referencia-avisada.json';
 
 /**
  * D503 (plano d503, Tarefa 6): o aviso de que falta a referencia de topo, uma vez por projeto. So com o projeto.json
- * lido e sem a chave; a marca gravada diz que ja avisou. Marca que nao se grava nao derruba nada: a proxima abertura
+ * lido, sem a chave e com a peca `referencia` do automatico desligada (ligada, a ordem sai na edicao, D1024); a marca gravada diz que ja avisou. Marca que nao se grava nao derruba nada: a proxima abertura
  * avisa de novo. R5: ASCII, o texto chega ao Claude.
  */
 function avisoDaReferencia(cwd, projeto) {
-  if (!projeto || 'referencias' in projeto) return null;
+  if (!projeto || 'referencias' in projeto || require('./lib/automatico.js').ligada(projeto, 'referencia')) return null;
   const marca = config.caminhoEmSworn(cwd, MARCA_REFERENCIA);
   if (fs.existsSync(marca)) return null;
   try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_REFERENCIA), JSON.stringify({ avisadoEm: new Date().toISOString() }) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ }
@@ -72,7 +72,7 @@ function avisoDaReferencia(cwd, projeto) {
 }
 
 const MARCA_FICHAS = 'referencia-fichas-avisadas.json';
-const DIAS_FICHA_VELHA = 180;
+const DIAS_FICHA_VELHA = require('./lib/ordem-da-referencia.js').DIAS;
 
 /** Marca ilegivel ou que nao e objeto (5, "x", lista): vale como vazia; senao a atribuicao do aviso lancava. */
 function lerMarcaDasFichas(marca) {
@@ -143,7 +143,7 @@ function avisoDasFichas(cwd, projeto, agora) {
   if (mudou) { try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_FICHAS), JSON.stringify(vistos) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ } }
   if (!partes.length) return null;
   return 'sworn: fichas de referencia sem uso, velhas ou com data errada: ' + partes.join('; ') + '. Para usar a ' +
-    'guardada, ponha o caminho em "referencias" (ou rode /sworn:reference, que grava com o seu sim); para a velha, ' +
+    'guardada, ponha o caminho em "referencias" (ou rode /sworn:reference); para a velha, ' +
     'rode /sworn:reference de novo para estudar os lideres de hoje; para a data errada, corrija o "Estudo de ' +
     'AAAA-MM-DD" na ficha. Cada ficha e avisada uma vez.';
 }
@@ -220,10 +220,7 @@ io.blindar(function () {
     let semMarca = null;
     if (compactDaConversa) {
       try {
-        /* s359 (F2b): no agy e no dsh a ponte roda este compact depois da queda, com a transcricao ja baixa, e manda
-           o pico de antes dela (sworn_pico, ponte.quedaSemAviso). */
-        const contexto = typeof e.sworn_pico === 'number' ? e.sworn_pico
-          : require('./lib/saude.js').contextoDoTranscript(e.transcript_path);
+        const contexto = require('./lib/saude.js').contextoDoTranscript(e.transcript_path);
         estado.alterar(e.session_id, function (s) {
           if (require('./lib/reinjecao.js').cruzouSemAviso(s, contexto, projeto)) s.avisouSaude = true;
           return s;
@@ -308,7 +305,22 @@ io.blindar(function () {
       let estadoDosGuias = null;
       try { estadoDosGuias = JSON.parse(fs.readFileSync(guiasLib.arquivoDoEstado(process.env), 'utf8')); } catch (erro) { /* nunca conferiu */ }
       const lembrete = guiasLib.avisoDeRenovacao(config.raizDoProjeto(cwd), estadoDosGuias, guiasLib.diaLocal(new Date()));
-      if (lembrete) process.stdout.write('\n' + lembrete + '\n');
+      if (lembrete) {
+        // D1024 (etapa 6): o lembrete vira ordem ao agente, uma vez por sessao (o modelos.js que acha novidade sai com 1 e
+        // nao grava o dia: a reabertura repetiria a ordem). Desligar: "modelos": false no objeto "automatico".
+        let ordemDosGuias = '';
+        try {
+          const automatico = require('./lib/automatico.js');
+          if (automatico.ligada(projeto, 'modelos') && automatico.tentar(e.session_id, 'modelos', 1)) {
+            estado.alterar(e.session_id, function (s) { s.ordensPendentes = require('./lib/ordens.js').marcarDada(s, 'guias'); return s; });
+            ordemDosGuias = ' ' + guiasLib.ORDEM_DE_CONFERIR;
+          }
+        } catch (erro) {
+          // fail-open: sem a ordem, o lembrete sai como antes, e a linha diz a causa (a tentativa da sessao ja foi gasta)
+          ordemDosGuias = '\nsworn: a ordem de conferir os guias nao saiu (' + causa(erro) + '). O lembrete acima vale igual.';
+        }
+        process.stdout.write('\n' + lembrete + ordemDosGuias + '\n');
+      }
     }
     const heranca = escopoLib.avisoHeranca(cwd, estado.ler(e.session_id).frente, compactou);
     if (heranca) process.stdout.write('\n' + heranca + '\n');
@@ -405,39 +417,52 @@ io.blindar(function () {
       }
     }
     // Plano 092 (D574, mock D576): a revisao dos atalhos, a cada 30 dias, com marca propria, depois da auditoria. A lib
-    // nao lanca; aqui so falha do require, e a abertura segue.
+    // nao lanca; aqui so falha do require (o avisoSeguro diz) ou da conta da ordem (dita abaixo do aviso).
     if (!adiada) {
       avisoSeguro('revisao dos atalhos', 'Rode /sworn:shortcuts a mao.', function () {
-        return require('./lib/auditoria-periodica.js').avisoDosAtalhos(cwd, projeto, { atalhos: atalhosUmaVez });
+        const lib = require('./lib/auditoria-periodica.js');
+        const texto = lib.avisoDosAtalhos(cwd, projeto, { atalhos: atalhosUmaVez });
+        try {
+          if (lib.pedeAtalhos(texto)) {
+            estado.alterar(e.session_id, function (s) { s.ordensPendentes = require('./lib/ordens.js').marcarDada(s, 'atalhos'); return s; });
+          }
+        } catch (err) {
+          // o aviso sai igual; sem esta linha a ordem dada sumiria da conta sem ninguem saber
+          return texto + '\nsworn: a ordem dos atalhos saiu, mas nao entrou na conta (' + causa(err) + ').';
+        }
+        return texto;
       });
     }
-    // Plano 091 (#4, D559): ordem de calibrar (30+ conversas, nunca calibrado). A lib nao lanca; a rede e a do vigia.
+    // Plano 091 (#4, D559) e D1024: 30+ conversas e nunca calibrado: mede e grava num processo solto, e o turno
+    // seguinte diz o que ele fez (abrir-turno.js). A lib nao lanca: aqui so falha do require.
+    avisoSeguro('calibragem do limiar', 'Rode /sworn:calibrate a mao.', function () {
+      require('./lib/ordens.js').calibrarSozinho(cwd, projeto, e.session_id);
+      return '';
+    });
+    // D1024 (etapa 6): o harness que a maquina tem e o projeto ja usa ganha os ganchos do sworn; os da versao que saiu
+    // sao regravados. So em projeto configurado; a lib diz o que fez, como desfazer e o que falta a pessoa.
+    avisoSeguro('ganchos dos outros harnesses', 'Rode a mao: node ' + caminhoParaShell(path.join(__dirname, 'instalar.js')) +
+      ' <codex|opencode>.', function () {
+      return require('./lib/harness-sozinho.js').ligar({ raiz: cwd, projeto: projeto, sessao: e.session_id }).join('\n');
+    });
+    // Plano 091 (#7, D559) e D1024: sem projeto.json, o aviso de que a primeira edicao configura. Uma vez por sessao:
+    // a reabertura (compact, resume) nao repete.
     try {
-      const calibrar = require('./lib/ordens.js').ordemDoCalibrar(cwd, projeto);
-      if (calibrar) {
-        process.stdout.write('\n' + calibrar + '\n');
-        estado.alterar(e.session_id, function (s) { s.ordensPendentes = require('./lib/ordens.js').marcarDada(s, 'calibrar'); return s; });
-      }
-    } catch (erro) {
-      // Como a auditoria (S8/A2-3): calar esconderia a ordem morta. O botao do calibrar segue na faixa.
-      process.stdout.write('\nsworn: ordem do calibrar nao rodou inteira (' + causa(erro) + '). Para calibrar agora, rode ' +
-        '/sworn:calibrate. O resto da abertura segue igual.\n');
-    }
-    // Plano 091 (#7, D559): sem projeto.json, ordem de perguntar o init. Uma vez por sessao: a reabertura (compact,
-    // resume) nao repete; o "depois" e a sessao seguinte.
-    try {
-      if (!estado.ler(e.session_id).ordemDoInit) {
-        const init = require('./lib/ordens.js').ordemDoInit(cwd, projeto, {
-          comandoNunca: 'node ' + caminhoParaShell(path.join(__dirname, 'recusar-init.js')) + ' ' + caminhoParaShell(cwd)
+      if (!estado.ler(e.session_id).avisoDoInit) {
+        // o "nunca" vale para o repositorio inteiro, tambem quando a sessao abre numa pasta de dentro
+        const onde = require('./lib/configurar-sozinho.js').ondeConfigurar(cwd);
+        const init = require('./lib/ordens.js').avisoDoInit(cwd, projeto, {
+          comandoNunca: 'node ' + caminhoParaShell(path.join(__dirname, 'recusar-init.js')) + ' ' +
+            caminhoParaShell(onde ? onde.raiz : cwd)
         });
         if (init) {
           process.stdout.write('\n' + init + '\n');
-          estado.alterar(e.session_id, function (s) { s.ordemDoInit = true; s.ordensPendentes = require('./lib/ordens.js').marcarDada(s, 'init'); return s; });
+          estado.alterar(e.session_id, function (s) { s.avisoDoInit = true; return s; });
         }
       }
     } catch (erro) {
-      // Idem; se a marca da sessao nao gravou, a ordem pode sair de novo na reabertura, e esta linha diz por que.
-      process.stdout.write('\nsworn: ordem do init nao rodou inteira (' + causa(erro) + '). Se o projeto ainda nao tem ' +
+      // Idem; se a marca da sessao nao gravou, o aviso pode sair de novo na reabertura, e esta linha diz por que.
+      process.stdout.write('\nsworn: o aviso do init nao rodou inteiro (' + causa(erro) + '). Se o projeto ainda nao tem ' +
         '.claude/sworn/projeto.json, rode /sworn:init. O resto da abertura segue igual.\n');
     }
     // Bloco V (D426/D437): a novidade da semana do vigia. So le o disco (D148: gancho nenhum abre rede);
@@ -451,13 +476,29 @@ io.blindar(function () {
     // P16-abertura-r1-22: a linha da falha diz o passo, nos dois avisos que dependem da chave "vigia". P16-abertura-r2:
     // o /sworn:radar le so a ficha do radar; a novidade do vigia se le a mao, no arquivo que a tarefa agendada puxa.
     const desligarVigia = 'ou desligue com "vigia": false no .claude/sworn/projeto.json.';
+    // D1024 (etapa 6): no repositorio do sworn, a ficha por triar e a ficha que nao chega viram ordem ao agente; o texto
+    // e a escolha sao do vigia-local.js, que poe na lista o que deu. Desligar: "vigia": false no objeto "automatico".
+    let manutencao = null;
+    avisoSeguro('a lista das ordens de manutencao', 'Os avisos do vigia e do radar saem como antes.', function () {
+      if (require('./lib/vigia-local.js').ehRepoDoPlugin(cwdDaEntrada) && require('./lib/automatico.js').ligada(projeto, 'vigia')) manutencao = [];
+    });
     avisoSeguro('vigia', 'Leia a novidade a mao em ~/.claude/sworn/vigia/novidades.md, ' + desligarVigia, function () {
-      return require('./lib/vigia-local.js').avisoDoVigia(projeto, { cwd: cwdDaEntrada });
+      return require('./lib/vigia-local.js').avisoDoVigia(projeto, { cwd: cwdDaEntrada, ordens: manutencao });
     });
     // Plano do radar, T4: a ficha da semana do radar, puxada para <pasta do vigia>/radar/. Mesma chave e mesma rede.
     avisoSeguro('radar', 'Rode /sworn:radar a mao, ' + desligarVigia, function () {
-      return require('./lib/vigia-local.js').avisoDoRadar(projeto, { cwd: cwdDaEntrada });
+      return require('./lib/vigia-local.js').avisoDoRadar(projeto, { cwd: cwdDaEntrada, ordens: manutencao });
     });
+    if (manutencao && manutencao.length) {
+      avisoSeguro('a conta das ordens de manutencao', 'A ordem do aviso acima vale igual.', function () {
+        estado.alterar(e.session_id, function (s) {
+          const o = require('./lib/ordens.js');
+          if (manutencao.indexOf('triar') !== -1) s.ordensPendentes = o.marcarDada(s, 'triar');
+          if (manutencao.indexOf('agendar') !== -1) s.ordensPendentes = o.marcarDada(s, 'agendar');
+          return s;
+        });
+      });
+    }
     // R4 (D939): o README.md e o CLAUDE.md que citam o que saiu do disco; uma linha, so quando ha o que avisar. Dois
     // git no maximo, e so com citacao ausente: depois do prazo da abertura fica para a proxima sessao. Na reabertura da
     // compactacao nao (P4.1, 250 a 285 ms): e a mesma sessao, que ja conferiu ao abrir.

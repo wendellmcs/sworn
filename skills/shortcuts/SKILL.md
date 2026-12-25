@@ -45,21 +45,24 @@ in the `marcaDeAtalho` key of `.claude/sworn/projeto.json` (one word only), and 
 Show the entire output, as it came: the panel already comes grouped by file, with the line of each shortcut,
 the summary and, when there is a shortcut with no trigger, the advice to write the "trocar quando:".
 
-- **A shortcut with no trigger** is what matters to point out: with no trigger, nobody knows when to replace it. Propose
-  the trigger in one line per shortcut, reading the surrounding code; **do not edit the comment** unless the owner
-  asks.
+- **A shortcut with no trigger** is what matters to point out: with no trigger, nobody knows when to replace it. Read
+  the surrounding code and write the missing "trocar quando:" in the comment, without asking; say it in one line. With
+  the key off (below), only propose the text.
+- **A shortcut whose "trocar quando" already happened** is overdue: replace it without asking, with a test, and say it in
+  one line. When the replacement removes something the user sees or changes the look, it is the owner's: leave the
+  comment and write it to the pending list (`node "${CLAUDE_PLUGIN_ROOT}/scripts/pendencias.js" --adicionar`).
 - **"Nenhum atalho registrado."** does not mean code with no shortcuts: it means none was
   marked. The line below says in how many files the script searched.
 
 ## On its own, every 30 days
 
 When a session opens, in a project with `projeto.json`, sworn shows the full list (with and without
-a trigger) at most once every 30 days, with the instruction to check whether any "trocar quando" has already
-happened and, if so, take it to the owner in 3 options. It scans the open folder and the repositories right
+a trigger) at most once every 30 days, with the order to check whether any "trocar quando" has already
+happened, replace the overdue ones and write the missing triggers, as in Step 2. It scans the open folder and the repositories right
 below it (a workspace that keeps its projects in separate repositories is not left out); it lists up to
 10 shortcuts, and the rest is left to this skill. With no shortcut, nothing is shown. The date is kept in
 `.claude/sworn/atalhos-revisao.json`; the interval changes in `limiares.diasEntreAtalhos`, and
-`"atalhosNaAbertura": false` turns it off. When a shortcut shows up there, run this skill for the detail.
+`"atalhosNaAbertura": false` (or `"automatico": { "atalhos": false }`) turns it off. When a shortcut shows up there, run this skill for the detail.
 
 ## What this skill does NOT do
 
@@ -67,5 +70,5 @@ below it (a workspace that keeps its projects in separate repositories is not le
   appear. Finding code that did not need to exist is the review's job (`/sworn:review`).
 - **Does not read a line below that has no label.** Only lines that open with `limite:` or `trocar quando:` join
   the note; a sentence broken onto the next line is left out, with the warning above.
-- **Does not judge whether the shortcut still holds.** It shows the trigger; whoever checks whether it has fired is you,
-  reading the code, and whoever decides to replace it is the owner.
+- **The script does not judge whether the shortcut still holds.** It shows the trigger; whoever checks whether it has
+  fired is you, reading the code.

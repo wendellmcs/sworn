@@ -7,52 +7,41 @@ const path = require('node:path');
 /**
  * Pedido 6 (D752, D755): o que cada harness fora do Claude Code manda e entende, numa fonte so. A ponte.js le daqui
  * para levar a entrada de cada um ao formato do Claude Code, rodar o portao de hoje sem mudar e devolver a saida na
- * forma do harness; o instalador (Etapa 3) le daqui os eventos que cada um dispara e o matcher na lingua dele. Tudo o que esta aqui foi visto rodando na
- * sonda das sessoes 269-271 (as fixtures de test/fixtures/harness/), menos o shell do agy no Windows (inferido).
+ * forma do harness; o instalador (Etapa 3) le daqui os eventos que cada um dispara e o matcher na lingua dele. Tudo o
+ * que esta aqui foi visto rodando nas sondas (as fixtures de test/fixtures/harness/). O Qwen, o agy e o dsh sairam na
+ * D1025, a pedido do dono: ficam o Codex e o OpenCode.
  */
 
-const HARNESSES = ['codex', 'qwen', 'agy', 'dsh', 'opencode'];
+const HARNESSES = ['codex', 'opencode'];
 
 // Nome da ferramenta no harness -> nome no Claude Code. SHELL = PowerShell no Windows e Bash fora dele (o Codex chama
 // o shell de Bash e roda PowerShell no Windows). Ferramenta sem par segue com o proprio nome: nenhum matcher casa.
 const SHELL = 'SHELL';
 // Etapa 4b (D756, sonda s279): a pergunta com opcoes de cada um vira o AskUserQuestion, e o wait_agent do Codex, que
 // traz o texto do subagente, vira o SubagentHandback (um por subagente terminado, em fimDoWaitAgent). O nome
-// multi_agent_v1wait_agent e o que o Codex 0.162 manda no gancho, sem separador entre v1 e wait (sonda s279).
+// multi_agent_v1wait_agent e o que o Codex 0.162 manda no gancho, sem separador entre v1 e wait (sonda s279). Com os
+// modelos novos o despacho e o collaborationspawn_agent, e o texto do subagente so vem no SubagentStop (D1023).
 const FERRAMENTAS = {
   codex: { Bash: SHELL, request_user_input: 'AskUserQuestion', spawn_agent: 'Agent',
-    multi_agent_v1wait_agent: 'SubagentHandback' },
-  qwen: { run_shell_command: SHELL, write_file: 'Write', edit: 'Edit', agent: 'Agent', read_file: 'Read',
-    glob: 'Glob', ask_user_question: 'AskUserQuestion' },
-  agy: { run_command: SHELL, write_file: 'Write', edit_file: 'Edit', invoke_subagent: 'Agent', read_file: 'Read',
-    ask_question: 'AskUserQuestion', send_message: 'SubagentHandback' },
-  dsh: { pwsh: 'PowerShell', write: 'Write', edit: 'Edit', subagent: 'Agent', ask_user_question: 'AskUserQuestion',
-    send_message: 'SubagentHandback', glob: 'Glob', read: 'Read' },
+    collaborationspawn_agent: 'Agent', multi_agent_v1wait_agent: 'SubagentHandback' },
   opencode: { bash: 'Bash', write: 'Write', edit: 'Edit', task: 'Agent', read: 'Read', question: 'AskUserQuestion' }
 };
 
-// Evento do harness -> eventos do Claude Code que ele cobre. Codex, Qwen e dsh ja usam os nomes do Claude Code.
-// agy: sem abertura e sem evento do prompt; a PreInvocation faz os dois papeis (a ponte roda a abertura uma vez).
+// Evento do harness -> eventos do Claude Code que ele cobre. O Codex ja usa os nomes do Claude Code.
 // OpenCode: o plugin opencode/sworn.js manda o nome do gancho dele; o da compactacao e o SessionStart `compact` (D786).
 // Pendencia #27: a compactacao roda antes o PreCompact (o antes-do-compact.js refaz o handoff marcado), na 1.x e na 2.x.
 const COMPACTACAO_DO_OPENCODE = 'experimental.session.compacting';
 const EVENTOS = {
-  agy: { PreInvocation: ['SessionStart', 'UserPromptSubmit'], PreToolUse: ['PreToolUse'],
-    PostToolUse: ['PostToolUse'], Stop: ['Stop'] },
   opencode: { 'tool.execute.before': ['PreToolUse'], 'tool.execute.after': ['PostToolUse'],
     'experimental.chat.system.transform': ['SessionStart'], [COMPACTACAO_DO_OPENCODE]: ['PreCompact', 'SessionStart'],
     'chat.message': ['UserPromptSubmit'], 'session.idle': ['Stop'] }
 };
-// D786 passo 4: quem nao avisa a compactacao (sem evento conhecido): a ponte a ve pela queda do contexto.
-const COMPACTA_SEM_AVISO = ['agy', 'dsh'];
 
-// Eventos do Claude Code que Codex, Qwen e dsh disparam, vistos na sonda (o SessionEnd do Qwen nao chegou; o
-// SubagentStart/SubagentStop dele, na s278). O agy e o OpenCode, pela tabela EVENTOS. O instalador so grava gancho de
-// evento disparado, e o --conferir so espera esses.
+// Eventos do Claude Code que o Codex dispara, vistos na sonda (o SubagentStart e o SubagentStop, em 2026-12-24). O
+// OpenCode, pela tabela EVENTOS. O instalador so grava gancho de evento disparado, e o --conferir so espera esses.
 const DISPARA = {
-  codex: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SessionEnd'],
-  qwen: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop'],
-  dsh: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop']
+  codex: ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SessionEnd', 'SubagentStart',
+    'SubagentStop']
 };
 
 function eventosQueDispara(harness) {
@@ -114,17 +103,14 @@ function matcherDoHarness(harness, matcher) {
   return nomes.concat(extra).join('|');
 }
 
-// Quem repete o UserPromptSubmit no mesmo pedido: o Qwen a cada volta do laco (com prompt_id), o dsh a cada passo
-// (sem prompt_id) e o agy a cada PreInvocation. O valor diz o que identifica o pedido.
-const DEDUPLICAR = { qwen: 'prompt_id', dsh: 'prompt', agy: 'prompt' };
-// Quem nao manda stop_hook_active de verdade (o dsh manda sempre false): a ponte emula pelo estado.
-const EMULA_STOP = ['agy', 'dsh', 'opencode'];
+// Quem nao manda stop_hook_active de verdade: a ponte emula pelo estado.
+const EMULA_STOP = ['opencode'];
 // Quem nao tem abertura propria: a ponte roda a abertura uma vez por sessao.
-const ABRE_UMA_VEZ = ['agy', 'opencode'];
+const ABRE_UMA_VEZ = ['opencode'];
 
-// Agente de memoria do Codex (cwd em ~/.codex/memories) e auto-memoria do Qwen (grava em ~/.qwen/memories): o harness
-// dispara os ganchos do projeto para eles, mas nao e trabalho do projeto.
-const MEMORIA = /[\\/]\.(codex|qwen)[\\/]memories([\\/]|$)/i;
+// Agente de memoria do Codex (cwd em ~/.codex/memories): o harness dispara os ganchos do projeto para ele, mas nao e
+// trabalho do projeto.
+const MEMORIA = /[\\/]\.codex[\\/]memories([\\/]|$)/i;
 
 function eventosDoHarness(harness, bruta) {
   if (!HARNESSES.includes(harness) || !bruta || typeof bruta !== 'object') return [];
@@ -141,34 +127,19 @@ function nomeDaFerramenta(harness, nome, plataforma) {
 
 /**
  * Etapa 4b: o agente do sworn se chama sworn-<papel> fora do Claude Code (o `:` nao e garantido no nome; `sonda-leitor`
- * passou no Codex, no Qwen e no OpenCode, s278-s279) e volta como sworn:<papel>, o nome que os portoes conhecem.
+ * passou no Codex e no OpenCode, s278-s279) e volta como sworn:<papel>, o nome que os portoes conhecem.
  */
 function nomeDoAgente(nome) {
   return typeof nome === 'string' ? nome.replace(/^sworn-/, 'sworn:') : nome;
 }
 
 /**
- * Campos do agy, do OpenCode e do spawn_agent do Codex -> os do Claude Code; o resto do Codex, o Qwen e o dsh ja mandam
- * os do Claude Code. No spawn_agent, o modelo e o esforco sao os do Codex e ficam fora (a tabela da escada fala os do
- * Claude Code). A opcao em texto do ask_question do agy vira {label}; a que nao e texto fica como veio.
+ * Campos do OpenCode e do spawn_agent do Codex -> os do Claude Code; o resto do Codex ja manda os do Claude Code. No
+ * spawn_agent, o modelo e o esforco sao os do Codex e ficam fora (a tabela da escada fala os do Claude Code).
  */
 function camposDaFerramenta(harness, nome, args) {
   const a = args && typeof args === 'object' ? args : {};
-  if (harness === 'codex' && nome === 'spawn_agent') return { subagent_type: a.agent_type, prompt: a.message };
-  if (harness === 'agy') {
-    if (nome === 'ask_question' && Array.isArray(a.questions)) {
-      return { questions: a.questions.map((q) => q && typeof q === 'object' && Array.isArray(q.options)
-        ? Object.assign({}, q, { options: q.options.map((o) => typeof o === 'string' ? { label: o } : o) }) : q) };
-    }
-    if (nome === 'write_file') return { file_path: a.Path, content: a.Content };
-    if (nome === 'read_file') return { file_path: a.Path };
-    if (nome === 'edit_file') return { file_path: a.Path, old_string: a.Target, new_string: a.Replacement };
-    if (nome === 'run_command') return { command: a.CommandLine };
-    if (nome === 'send_message') return { message: a.Message };
-    if (nome === 'invoke_subagent') {
-      return { prompt: a.Prompt, description: a.Role, subagent_type: a.TypeName, model: a.Model };
-    }
-  }
+  if (harness === 'codex' && FERRAMENTAS.codex[nome] === 'Agent') return { subagent_type: a.agent_type, prompt: a.message };
   if (harness === 'opencode') {
     const r = Object.assign({}, a);
     if ('filePath' in a) { r.file_path = a.filePath; delete r.filePath; }
@@ -261,19 +232,8 @@ function textoDasPartes(partes) {
   return partes.filter((p) => p && p.type === 'text' && typeof p.text === 'string').map((p) => p.text).join('\n');
 }
 
-/** Entrada crua de um harness agy ou OpenCode -> a base no formato do Claude Code (sem a ferramenta). */
-function baseSemPadrao(harness, bruta, evento) {
-  if (harness === 'agy') {
-    const base = { session_id: bruta.conversationId, transcript_path: bruta.transcriptPath,
-      cwd: Array.isArray(bruta.workspacePaths) ? bruta.workspacePaths[0] : undefined, hook_event_name: evento };
-    if (bruta.toolCall && typeof bruta.toolCall === 'object') {
-      base.tool_name = bruta.toolCall.name;
-      base.tool_input = camposDaFerramenta(harness, bruta.toolCall.name, bruta.toolCall.args);
-    }
-    if (evento === 'SessionStart') base.source = 'startup';
-    if (evento === 'UserPromptSubmit') base.prompt = typeof bruta.lastUserInput === 'string' ? bruta.lastUserInput : '';
-    return base;
-  }
+/** Entrada crua do OpenCode -> a base no formato do Claude Code (sem a ferramenta). */
+function baseDoOpencode(bruta, evento) {
   const entrada = bruta.input && typeof bruta.input === 'object' ? bruta.input : {};
   const saida = bruta.output && typeof bruta.output === 'object' ? bruta.output : {};
   const props = bruta.properties && typeof bruta.properties === 'object' ? bruta.properties : {};
@@ -281,7 +241,7 @@ function baseSemPadrao(harness, bruta, evento) {
   if (evento === 'PreToolUse' || evento === 'PostToolUse') {
     base.tool_name = entrada.tool || bruta.tool_name;
     const args = evento === 'PreToolUse' ? saida.args : entrada.args;
-    base.tool_input = camposDaFerramenta(harness, base.tool_name, args);
+    base.tool_input = camposDaFerramenta('opencode', base.tool_name, args);
     if (evento === 'PostToolUse') base.tool_response = saida.output;
   }
   if (evento === 'SessionStart') {
@@ -303,11 +263,8 @@ function jsonDoTexto(v) {
 
 /**
  * Etapa 4b (sonda s279): a resposta da pergunta com opcoes, na forma de cada harness -> a do AskUserQuestion que o
- * marcar-trabalho.js conta, { answers: { <chave>: '<rotulos>' } }. Codex: texto JSON
- * {answers: {<id>: {answers: [..]}}}; dsh: texto JSON {answers: [{id, selected: [..], custom}]}; Qwen: llmContent com
- * "**<header>**: <rotulo>" por linha;
- * OpenCode: "<pergunta>"="<rotulo>". O que nao se le conta zero decisoes. O agy nao manda resposta no gancho (D756):
- * a ponte a le depois, na transcricao (respostaDoAgy).
+ * marcar-trabalho.js conta, { answers: { <chave>: '<rotulos>' } }. Codex: texto JSON {answers: {<id>: {answers: [..]}}};
+ * OpenCode: "<pergunta>"="<rotulo>". O que nao se le conta zero decisoes.
  */
 function respostaDaPergunta(harness, resp) {
   const answers = {};
@@ -315,49 +272,17 @@ function respostaDaPergunta(harness, resp) {
     const t = rotulos.filter((r) => typeof r === 'string' && r.trim() !== '').join(', ');
     if (typeof chave === 'string' && t) answers[chave] = t;
   };
-  if (harness === 'codex' || harness === 'dsh') {
+  if (harness === 'codex') {
     const j = jsonDoTexto(resp);
     const a = j && typeof j === 'object' ? j.answers : null;
-    if (harness === 'codex' && a && typeof a === 'object' && !Array.isArray(a)) {
+    if (a && typeof a === 'object' && !Array.isArray(a)) {
       for (const [k, v] of Object.entries(a)) por(k, v && Array.isArray(v.answers) ? v.answers : []);
-    }
-    if (harness === 'dsh' && Array.isArray(a)) {
-      for (const v of a) {
-        if (v && typeof v === 'object') por(v.id, (Array.isArray(v.selected) ? v.selected : []).concat(v.custom));
-      }
     }
     return { answers };
   }
-  let texto = typeof resp === 'string' ? resp : '';
-  if (harness === 'qwen') {
-    const c = resp && typeof resp === 'object' ? resp.llmContent : null;
-    texto = typeof c === 'string' ? c
-      : Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n') : '';
-  }
-  const re = harness === 'qwen' ? /^\*\*(.+?)\*\*: (.+)$/gm : /"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g;
-  const solta = (s) => (harness === 'qwen' ? s : s.replace(/\\(.)/g, '$1'));
-  let m;
-  while ((m = re.exec(texto)) !== null) por(solta(m[1]), [solta(m[2])]);
-  return { answers };
-}
-
-/**
- * D760 item 3 (sonda s290): a resposta do ask_question do agy entra na transcricao so depois do PostToolUse, no passo
- * de step_index = stepIdx dele, uma linha "A<n>: <resposta>" por pergunta ("A<n>: User Skipped" sem resposta).
- * `pendentes` = [{passo, perguntas}] que a ponte guardou -> { answers: { '<passo>.A<n>': resposta } }. Linha alem do
- * numero de perguntas fica fora: a resposta em texto livre com quebra de linha nao vira decisao.
- */
-function respostaDoAgy(texto, pendentes) {
-  const answers = {};
-  const lista = Array.isArray(pendentes) ? pendentes : [];
-  for (const linha of String(texto || '').split('\n')) {
-    const o = jsonDoTexto(linha);
-    const p = o && typeof o.content === 'string' ? lista.find((x) => x && x.passo === o.step_index) : null;
-    if (!p) continue;
-    for (const m of o.content.matchAll(/^A(\d+): (.*)$/gm)) {
-      if (Number(m[1]) <= p.perguntas && m[2].trim() && m[2] !== 'User Skipped') answers[p.passo + '.A' + m[1]] = m[2];
-    }
-  }
+  const solta = (s) => s.replace(/\\(.)/g, '$1');
+  const pares = (typeof resp === 'string' ? resp : '').matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g);
+  for (const m of pares) por(solta(m[1]), [solta(m[2])]);
   return { answers };
 }
 
@@ -379,25 +304,11 @@ function fimDoWaitAgent(base) {
 // OpenCode (sonda s278): o task devolve <task id="<sessao do filho>" ...><task_result>texto</task_result></task>.
 const RESULTADO_DO_TASK = /<task\b[^>]*?\bid="([^"]*)"[^>]*>[\s\S]*?<task_result>\r?\n?([\s\S]*?)\r?\n?<\/task_result>/;
 
-// D760 (registros da s278): no agy e no dsh o filho manda o resultado ao pai pelo send_message, e o gancho do filho
-// traz o texto, com o session_id dele. Nenhum dos dois diz o papel do filho; so o JSON do inspetor traz o campo
-// vereditos, que o briefing manda copiar. Sem ele, o handback segue sem tipo, e o gravar-veredito nao o le.
-const DO_INSPETOR = /"vereditos"\s*:/;
-// H6e2 (D898): o JSON do refutador traz o campo refutacoes, que o briefing tambem manda copiar.
-const DO_REFUTADOR = /"refutacoes"\s*:/;
-
-function doFilho(base) {
-  const msg = base.tool_input && typeof base.tool_input === 'object' ? base.tool_input.message : undefined;
-  const tipo = typeof msg !== 'string' ? undefined
-    : DO_INSPETOR.test(msg) ? 'sworn:inspector' : DO_REFUTADOR.test(msg) ? 'sworn:refuter' : undefined;
-  return Object.assign(base, { agent_id: base.session_id, agent_type: tipo });
-}
-
 /*
  * Fora do Claude Code nao ha a ferramenta Skill (nenhuma sonda viu uma): o harness carrega a skill lendo o SKILL.md
  * dela, pela leitura ou pelo shell. Depois dessa leitura a ponte poe o Skill que o Claude Code mandaria, e o manual
- * carregado, a rota cumprida e o uso contado (marcar-trabalho.js) valem igual. A pasta sworn-<nome> (a copia do dsh e
- * do OpenCode) e a skills/<nome> da raiz do sworn (a do Codex, do Qwen e do agy) dao sworn:<nome>; outra pasta
+ * carregado, a rota cumprida e o uso contado (marcar-trabalho.js) valem igual. A pasta sworn-<nome> (a copia do
+ * OpenCode) e a skills/<nome> da raiz do sworn (a do Codex) dao sworn:<nome>; outra pasta
  * skills/<nome>, a skill <nome> do projeto. No shell so conta o trecho do comando (entre ;, &&, || e |) que comeca por
  * um verbo de ler, le mais que zero linhas e nao grava em arquivo pelo >: o rm, o git add, o Set-Content e o head -c0
  * que citam o SKILL.md nao o leram. O SKILL.md que nao existe no disco tambem nao conta: a leitura dele falhou. O ~ e
@@ -507,8 +418,8 @@ function normalizar(harness, bruta, evento, opcoes) {
   if (!HARNESSES.includes(harness) || !bruta || typeof bruta !== 'object') return [];
   const t = bruta.tool_input;
   const copia = t && typeof t === 'object' ? camposDaFerramenta(harness, bruta.tool_name, t) : t;
-  const base = (harness === 'agy' || harness === 'opencode')
-    ? baseSemPadrao(harness, bruta, evento)
+  const base = harness === 'opencode'
+    ? baseDoOpencode(bruta, evento)
     : Object.assign({}, bruta, { hook_event_name: evento, tool_input: copia });
   if (base.agent_type !== undefined) base.agent_type = nomeDoAgente(base.agent_type);
   if (TEXTO_DO_PATCH[harness] && base.tool_name === 'apply_patch') {
@@ -529,7 +440,6 @@ function normalizar(harness, bruta, evento, opcoes) {
   }
   if (base.tool_name === 'AskUserQuestion') base.tool_response = respostaDaPergunta(harness, base.tool_response);
   if (harness === 'codex' && base.tool_name === 'SubagentHandback') return fimDoWaitAgent(base);
-  if ((harness === 'agy' || harness === 'dsh') && base.tool_name === 'SubagentHandback') return [doFilho(base)];
   const m = harness === 'opencode' && base.tool_name === 'Agent' && typeof base.tool_response === 'string'
     ? RESULTADO_DO_TASK.exec(base.tool_response) : null;
   if (m) {
@@ -543,14 +453,6 @@ function ehMemoria(entrada) {
   if (!entrada || typeof entrada !== 'object') return false;
   const arquivo = entrada.tool_input && typeof entrada.tool_input === 'object' ? entrada.tool_input.file_path : null;
   return [entrada.cwd, arquivo].some((c) => typeof c === 'string' && MEMORIA.test(c));
-}
-
-/** O que identifica o pedido do usuario, para nao rodar o portao do prompt de novo; null = nao deduplica. */
-function chaveDoPrompt(harness, entrada) {
-  const campo = DEDUPLICAR[harness];
-  if (!campo || !entrada) return null;
-  const v = entrada[campo];
-  return typeof v === 'string' ? v : null;
 }
 
 /**
@@ -571,6 +473,7 @@ function lerSaida(stdout) {
   if (j.continue === false) d.segurar = String(j.stopReason || '');
   if (typeof h.additionalContext === 'string' && h.additionalContext) d.contexto = h.additionalContext;
   if (typeof j.systemMessage === 'string' && j.systemMessage) d.aviso = j.systemMessage;
+  if (h.updatedInput && h.permissionDecision !== 'allow') d.trocaSemAllow = true;
   return d;
 }
 
@@ -603,16 +506,13 @@ function formaClaude(evento, d) {
   return s ? JSON.stringify(s) : '';
 }
 
-// Harnesses cujo Stop so leva ao modelo o `reason` de um block (no agy, do decision "continue"), nunca o contexto.
-const STOP_SO_LEVA_O_BLOCK = ['codex', 'qwen', 'dsh', 'agy'];
+// Harnesses cujo Stop so leva ao modelo o `reason` de um block, nunca o contexto.
+const STOP_SO_LEVA_O_BLOCK = ['codex'];
 
 /**
  * Stop com contexto ao modelo e sem block nem continue false, num harness que nao leva esse contexto: vira block.
- * Codex e Qwen: learn.chatgpt.com/docs/hooks, "Stop"; o additionalContext do Stop nao chegou no cx4 da s349 nem no qw1
- * da s354. dsh: o README do dsh-hooks-claude-code (:43 e :95) diz que o Stop so leva o reason do block; no dshl da s361
- * o aviso de saude saiu e o handoff nao veio. agy: o Stop nao tem contexto (sai vazio); o reason do continue chegou ao
- * modelo na sonda s269. O block continua o turno com o texto. O laco nao se repete: o portao-fecho nao avisa com
- * stop_hook_active (`portao-fecho.js:41`), que a ponte emula no agy e no dsh por esta mesma regra (`ponte.js`).
+ * Codex: learn.chatgpt.com/docs/hooks, "Stop"; o additionalContext do Stop nao chegou no cx4 da s349. O block continua o
+ * turno com o texto. O laco nao se repete: o portao-fecho nao avisa com stop_hook_active.
  */
 function stopViraBlock(harness, evento, d) {
   return STOP_SO_LEVA_O_BLOCK.includes(harness) && evento === 'Stop' && !!d.contexto && d.bloquear === undefined &&
@@ -621,26 +521,16 @@ function stopViraBlock(harness, evento, d) {
 
 /**
  * Decisao -> o stdout que o harness entende. Antes de tudo, o Stop com contexto vira block (`stopViraBlock`).
- * - Codex e Qwen: falam o formato do Claude Code e leem texto puro como contexto; a saida do portao vai como veio.
- * - dsh: texto puro some; vai tudo em JSON do Claude Code.
- * - agy: deny {decision, reason}; Stop segura com decision "continue"; contexto so na PreInvocation (injectSteps);
- *   passar = saida vazia, porque `{}` no PreToolUse nega. Sem canal ao usuario: o aviso nao chega (vai a matriz).
+ * - Codex: fala o formato do Claude Code e le texto puro como contexto; a saida do portao vai como veio.
+ *   Ele recusa com erro o updatedInput sem allow (D1023): a troca nao sai, nem o contexto, que fala dela. Com o
+ *   allow ele pularia a pergunta de permissao do usuario.
  * - OpenCode: a decisao em JSON simples; o plugin faz o throw, o contexto e o reenvio.
  */
 function escreverSaida(harness, evento, decisao) {
   let d = decisao || {};
   if (stopViraBlock(harness, evento, d)) d = { bloquear: d.contexto, aviso: d.aviso };
-  if (harness === 'codex' || harness === 'qwen') return d.bruto !== undefined ? d.bruto : formaClaude(evento, d);
-  if (harness === 'dsh') return formaClaude(evento, d);
-  if (harness === 'agy') {
-    if (d.negar !== undefined) return JSON.stringify({ decision: 'deny', reason: d.negar });
-    if (d.bloquear !== undefined) return JSON.stringify({ decision: 'continue', reason: d.bloquear });
-    const msg = d.segurar !== undefined ? d.segurar : d.contexto;
-    if (msg !== undefined && (evento === 'SessionStart' || evento === 'UserPromptSubmit')) {
-      return JSON.stringify({ injectSteps: [{ ephemeralMessage: msg }] });
-    }
-    return '';
-  }
+  if (harness === 'codex' && d.trocaSemAllow) return formaClaude(evento, { negar: d.negar, aviso: d.aviso });
+  if (harness === 'codex') return d.bruto !== undefined ? d.bruto : formaClaude(evento, d);
   if (harness === 'opencode') {
     const r = {};
     for (const k of CAMPOS) if (d[k] !== undefined) r[k] = d[k];
@@ -649,7 +539,6 @@ function escreverSaida(harness, evento, decisao) {
   return '';
 }
 
-module.exports = { HARNESSES, FERRAMENTAS, EVENTOS, EMULA_STOP, ABRE_UMA_VEZ, COMPACTA_SEM_AVISO, eventosDoHarness,
-  eventosQueDispara,
-  matcherDoHarness, normalizar, nomeDaFerramenta, camposDaFerramenta, ehMemoria, chaveDoPrompt, lerSaida, juntar,
-  escreverSaida, stopViraBlock, respostaDoAgy, arquivosDoPatch, TEXTO_DO_PATCH, daOpencode2 };
+module.exports = { HARNESSES, FERRAMENTAS, EVENTOS, EMULA_STOP, ABRE_UMA_VEZ, eventosDoHarness, eventosQueDispara,
+  matcherDoHarness, normalizar, nomeDaFerramenta, camposDaFerramenta, ehMemoria, lerSaida, juntar, escreverSaida,
+  stopViraBlock, arquivosDoPatch, TEXTO_DO_PATCH, daOpencode2 };

@@ -217,7 +217,7 @@ io.blindar(function () {
 
     // D786 passo 5 (s348, rodada ccds2: o DeepSeek recebeu "releia" e seguiu por Add-Content no PowerShell): o "releia"
     // do compact tambem e cobrado no shell do agente principal, antes de tudo (o escape e as travas sao do destrutivo).
-    // Todo comando salvo o que cita o handoff: ele e a releitura onde nao ha Read (Codex, dsh), e o PostToolUse
+    // Todo comando salvo o que cita o handoff: ele e a releitura onde nao ha Read (Codex), e o PostToolUse
     // (marcar-trabalho.js) o conta como cumprida. Uma contagem so com o portao do Write/Edit (reinjecao.cobrarOrdem),
     // mesmo balde e mesmo motivo.
     // atalho: o "grave primeiro" nao e cobrado aqui. limite: a skill do handoff roda comandos (a hora, os agentes

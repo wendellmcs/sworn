@@ -248,14 +248,23 @@ function comRotaSo(e, rota, saida) {
     if (!rota || e.agent_id || rota.entrada.apagar === true) return saida;
     const roteador = require('./lib/roteador.js');
     const tipos = roteador.daEdicao(rota.alvo, rota.entrada, rota.projeto);
-    if (!tipos.length) return saida;
+    // D1024: a referencia de topo que falta ao tipo deste arquivo; a marca em disco a deixa sair uma vez por prazo, e so
+    // a edicao de tamanho a pede
+    const daReferencia = require('./lib/ordem-da-referencia.js');
+    const referencia = daReferencia.mudancaGrande(rota.entrada, rota.disco)
+      ? daReferencia.ordemDaReferencia(rota.cwd, rota.projeto, rota.alvo, Date.now()) : null;
+    if (!tipos.length && !referencia) return saida;
     const temDesign = tipos.indexOf('tela') !== -1 && !!config.carregarDesign(rota.cwd);
     let textos = [];
     estado.alterar(e.session_id, function (st) {
-      const r = roteador.dar(st, tipos, { alvo: rota.alvo, temDesign: temDesign });
+      const r = roteador.dar(st, tipos, { alvo: rota.alvo, temDesign: temDesign, projeto: rota.projeto });
       st.rotasDadas = r.dadas;
       st.ordensPendentes = r.pendentes;
       textos = r.textos;
+      if (referencia) {
+        st.ordensPendentes = require('./lib/ordens.js').marcarDada(st, 'referencia');
+        textos = textos.concat(referencia.texto);
+      }
       return st;
     });
     if (!textos.length) return saida;
@@ -347,6 +356,7 @@ io.blindar(function () {
       return discoLido;
     };
     // Item 9 (s380): com ou sem projeto.json e design.json; sai so nas saidas que permitem (comRota).
+    rota.disco = discoDoAlvo;
     rota.a11y = avisoDaEdicao(alvo, entrada, projeto, discoDoAlvo);
     const esc = escopoLib.carregar(cwd, s.frente);
     const arquivoEmVigor = escopoLib.arquivoEmVigor(cwd, s.frente);
@@ -408,7 +418,7 @@ io.blindar(function () {
       const r = design.conferir(conteudo, sistema, antes, alvo);
       if (r.ok) return null;
       incrementar(e.session_id, 'token_fora_do_sistema');
-      return design.motivo(alvo, r.fora, sistema);
+      return design.motivo(alvo, r.fora, sistema, undefined, design.desvioSozinho(projeto));
     }
 
     // 1. Intocaveis: nega sempre, e o escopo nao libera.
@@ -499,6 +509,16 @@ io.blindar(function () {
       const semProjetoDesign = motivoDoDesign();
       if (semProjetoDesign) return negar(semProjetoDesign);
       if (!s.avisouSemConfig) {
+        // D1024: a edicao que vai configurar o projeto (marcar-trabalho.js, logo depois dela) nao ouve "rode o
+        // /sworn:init": a linha do que foi feito vem em seguida. Calado uma vez por sessao (o fecho carrega a marca): a
+        // edicao seguinte que ainda acha o projeto sem configuracao prova que ela nao veio, e o aviso sai. So cala com a
+        // marca gravada: o estado que nao grava calaria toda edicao, e o aviso nunca sairia (D420/PT-03).
+        let vai = false;
+        try {
+          vai = !s.esperouConfig && require('./lib/configurar-sozinho.js').vaiConfigurar(e);
+          if (vai) estado.alterar(e.session_id, function (x) { x.esperouConfig = true; return x; });
+        } catch (err) { vai = false; } // fail-open: sem a previsao ou sem a marca, sai o aviso de sempre; a edicao passa
+        if (vai) return io.permitir(comRota(e, rota, undefined));
         marcar(e.session_id, function (x) { x.avisouSemConfig = true; return x; });
         // D420/PT-04: `carregarProjeto` devolve null para AUSENTE e para PRESENTE-e-ilegivel (JSON quebrado, nao e
         // objeto, pasta, sem permissao); so o arquivo no disco separa os dois. Aqui, com o null ja lido, existir quer

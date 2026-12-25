@@ -359,7 +359,7 @@ test('D945 juiz: no modo auto nao reescreve; nega o modelo errado do inspetor e 
 
 // D946 (D944 estudo a, alavanca a1): o guia no fim do pedido ficava no contexto da conversa principal (~830 caracteres
 // por despacho, arrastados por dezenas de chamadas). No Claude Code, com a sessao, ele vai pela abertura do subagente
-// em todo modo, como no auto da D945; o pedido so muda pelo `model` do juiz. Pela ponte (Codex, agy e OpenCode nao
+// em todo modo, como no auto da D945; o pedido so muda pelo `model` do juiz. Pela ponte (Codex e OpenCode nao
 // disparam SubagentStart) ou com o estado da sessao que nao grava, o guia segue no fim do pedido.
 test('D946 juiz: fora do modo auto o guia vai pela abertura; pela ponte ou sem gravar, no pedido', () => {
   pasta(function (dir) {
@@ -384,7 +384,7 @@ test('D946 juiz: fora do modo auto o guia vai pela abertura; pela ponte ou sem g
     // o modo de permissao nao importa: o plano e o que aceita edicoes tambem
     assert.strictEqual(despacho({ subagent_type: 'sworn:reader', prompt: 'x' }, { permission_mode: 'plan' }), null);
     assert.strictEqual(guardado()['sworn:reader'], 'haiku');
-    // pela ponte: o guia no fim do pedido, e o tipo sem guia na abertura (qwen e dsh abrem o subagente e o levariam de
+    // pela ponte: o guia no fim do pedido, e o tipo sem guia na abertura (quem a dispara o levaria de
     // novo): MISTO enquanto o guardado do haiku acima esta na janela; passada ela, a chave sai
     const ponte = despacho({ subagent_type: 'general-purpose', prompt: 'x' }, {}, { SWORN_PONTE: '1' });
     assert.match(ponte.hookSpecificOutput.updatedInput.prompt, /^x\n\nGuidance for claude-haiku-5-5 /);

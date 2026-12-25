@@ -5,6 +5,18 @@
 const config = require('./lib/config.js');
 const lib = require('./lib/prova-no-fecho.js');
 
+// Por que a prova que se ligou sozinha nao roda agora (lib/prova-no-fecho.js, porQueNaoRoda), e como ela volta.
+const PARADA = {
+  desligada: 'o projeto.json traz "prova": false (ou a chave "automatico" desligada)',
+  lenta: 'ela passou de ' + (lib.TETO_MS / 1000) + ' s no fim do turno. Para tentar de novo: node prova-no-fecho.js ligar',
+  shell: 'ela falhou no fim do turno e passou na mao, sem o sworn ver mudanca no codigo. Para tentar de novo: node prova-no-fecho.js ligar',
+  comando: 'a provaDePronto do projeto.json mudou. Volta quando a de agora rodar verde de novo na conversa',
+  semProva: 'o projeto.json nao declara provaDePronto. Volta quando a declarada rodar verde na conversa',
+  grande: 'o sworn nao consegue conferir tudo o que ela roda (pastas ou arquivos demais). Para roda-la mesmo assim: ' +
+    'node prova-no-fecho.js ligar',
+  mudou: 'o que ela roda mudou (script, arquivo citado ou configuracao). Volta quando ela rodar verde de novo na conversa'
+};
+
 function main(argv, cwd, env) {
   const acao = argv[0];
   if (acao !== 'ligar' && acao !== 'desligar' && acao !== 'ver') {
@@ -15,7 +27,19 @@ function main(argv, cwd, env) {
   const projeto = config.carregarProjeto(raiz) || {};
   const prova = typeof projeto.provaDePronto === 'string' ? projeto.provaDePronto.trim() : '';
   if (acao === 'ver') {
-    const ligada = lib.provaLigada(raiz, env);
+    const entrada = lib.entrada(raiz, env);
+    const ligada = entrada && entrada.prova.trim();
+    if (entrada && entrada.sozinha) {
+      // sem prova declarada, o que a para mesmo com ela de volta (desligada, lenta, shell) vem antes
+      const vale = lib.porQueNaoRoda(entrada, prova, projeto);
+      const motivo = !prova && ['desligada', 'lenta', 'shell'].indexOf(vale) === -1 ? 'semProva' : vale;
+      // o `ligar` que a lenta e a shell pedem e recusado sem prova declarada
+      const antes = !prova && (motivo === 'lenta' || motivo === 'shell')
+        ? '. Antes, declare a provaDePronto no projeto.json' : '';
+      process.stdout.write('sworn: prova no fecho ' + (motivo ? 'parada em ' + raiz + ': ' + PARADA[motivo] + antes
+        : 'ligada (sozinha) em ' + raiz + ' (prova: ' + prova + '). Desligar: node prova-no-fecho.js desligar') + '\n');
+      return 0;
+    }
     // ligada para outro comando (o projeto.json mudou depois): o gancho nao roda o novo sem o dono ligar de novo
     if (ligada !== null && ligada !== prova) {
       process.stdout.write('sworn: prova no fecho parada em ' + raiz + ': foi ligada para "' + ligada + '", e o ' +

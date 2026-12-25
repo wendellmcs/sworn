@@ -141,7 +141,7 @@ io.blindar(function () {
     // sessao, por tipo, e o abrir-subagente.js o leva na abertura do subagente; o modelo do juiz sai numa negacao
     // curta, so desta chamada. Sem session_id nao ha onde guardar o guia, mas a negacao do modelo vale do mesmo jeito.
     // D946 (D944, alavanca a1): fora do modo auto tambem, no Claude Code: o guia no fim do pedido ficava no contexto
-    // da conversa principal, arrastado por todas as chamadas seguintes. Pela ponte (Codex, agy e OpenCode nao disparam
+    // da conversa principal, arrastado por todas as chamadas seguintes. Pela ponte (o OpenCode nao dispara
     // SubagentStart) ou com o estado que nao grava, o guia segue no fim do pedido, e o guardado do tipo sai.
     const temSessao = typeof e.session_id === 'string' && !!e.session_id;
     const auto = e.permission_mode === 'auto';

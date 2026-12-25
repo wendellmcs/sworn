@@ -10,7 +10,7 @@ const comum = require('./lib/comum.js');
  * Pendencia #25 (D964): no Windows, o processo filho chamado por nome solto ('git', 'taskkill') e
  * procurado primeiro na pasta atual, depois no PATH. Um git.exe plantado na pasta do projeto rodaria no lugar do git.
  * A busca so pula a pasta atual quando o processo PAI tem a variavel NoDefaultCurrentDirectoryInExePath (provado com
- * o node v24 na s383: a do env do filho nao conta). O Claude Code ja a liga; Codex, Qwen, OpenCode e o terminal, nao.
+ * o node v24 na s383: a do env do filho nao conta). O Claude Code ja a liga; Codex, OpenCode e o terminal, nao.
  */
 
 const RAIZ = path.join(__dirname, '..');

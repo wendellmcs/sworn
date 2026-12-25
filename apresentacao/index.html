@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.105.2</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.106.0</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -276,7 +276,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Cada passo da sessão tem um porteiro</p>
   <div class="grid4" style="gap:18px">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Ao abrir</p><p>Lê o estado do projeto e relembra as regras.</p></div>
-    <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79"><p class="k">Sua mensagem</p><p>Anota o pedido; propõe regra se você corrigiu.</p></div>
+    <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79"><p class="k">Sua mensagem</p><p>Anota o pedido; a sua correção vira regra.</p></div>
     <div class="card tight rise" style="--i:2; border-top:6px solid #B45309"><p class="k">Antes de escrever</p><p>Confere se o arquivo está no combinado.</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Antes de ler</p><p>Avisa quando um arquivo enorme será lido.</p></div>
     <div class="card tight rise" style="--i:4; border-top:6px solid #B45309"><p class="k">Antes do comando</p><p>Barra o que apaga ou pula a revisão.</p></div>
@@ -311,7 +311,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="eyebrow">As 8 travas</p>
   <p class="title" style="font-size:56px">O coração do sworn</p>
   <div class="grid4" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">1</div><h3>Entrevista inicial</h3></div><p>Conhece o projeto: varre os arquivos, faz as perguntas que a varredura não responde e grava as regras.</p><p class="pill aut">uma vez por projeto</p></div>
+    <div class="card tight rise" style="--i:0"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">1</div><h3>Configuração própria</h3></div><p>Conhece o projeto: a primeira edição varre os arquivos e grava a configuração, rigorosa em cada dúvida.</p><p class="pill aut">uma vez por projeto</p></div>
     <div class="card tight rise" style="--i:1"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">2</div><h3>Revisão cega</h3></div><p>Juízes independentes avaliam o trabalho sem saber quem o fez nem qual é a versão nova.</p><p class="pill cmd">quando pedida</p></div>
     <div class="card tight rise" style="--i:2"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">3</div><h3>Sem prova, sem “pronto”</h3></div><p>Disse que terminou sem mostrar o resultado, ou o teste falhou? A IA volta ao trabalho.</p><p class="pill dev">devolve</p></div>
     <div class="card tight rise" style="--i:3"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">4</div><h3>Fora do combinado</h3></div><p>Só se escreve nos arquivos que a tarefa declarou. O resto fica intocado.</p><p class="pill blq">bloqueia</p></div>
@@ -320,7 +320,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:6"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">7</div><h3>Criar sem procurar</h3></div><p>Antes de criar um arquivo, é preciso procurar se já existe um igual.</p><p class="pill blq">bloqueia</p></div>
     <div class="card tight rise" style="--i:7"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">8</div><h3>Régua afrouxada</h3></div><p>Um limite de qualidade nunca é afrouxado para o teste passar. Não há exceção.</p><p class="pill blq">bloqueia</p></div>
   </div>
-  <aside>As oito travas são o núcleo. A primeira é a entrevista que ensina ao sworn como o projeto funciona: sem ela, só as travas 3 e 5 agem. A segunda é a revisão cega, que tem uma seção própria mais adiante. Da terceira à oitava, são porteiros que agem sozinhos, sem custo de IA. A trava 8 é a mais rígida: nem com decisão registrada ela deixa a IA afrouxar um limite.</aside>
+  <aside>As oito travas são o núcleo. A primeira ensina ao sworn como o projeto funciona: ele se configura na primeira edição, e a entrevista do /sworn:init ajusta. Sem a configuração, só as travas 3 e 5 agem. A segunda é a revisão cega, que tem uma seção própria mais adiante. Da terceira à oitava, são porteiros que agem sozinhos, sem custo de IA. A trava 8 é a mais rígida: nem com decisão registrada ela deixa a IA afrouxar um limite.</aside>
 </section>
 <section id="portoes-a" class="alt" style="gap:28px">
   <p class="eyebrow">Portões extras · 1 de 2</p>
@@ -381,7 +381,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Respostas diretas</p><p>Seis regras de resposta, a cada abertura.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #2F6F4E"><p class="k">Menos código</p><p>Escada de 7 degraus antes de escrever código.</p></div>
     <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E"><p class="k">Em paralelo</p><p>Até 8 ajudantes, com um leitor leve e barato.</p></div>
-    <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Aprender</p><p>Sua correção vira proposta de regra nova.</p></div>
+    <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79"><p class="k">Aprender</p><p>Sua correção vira regra, com um desfazer.</p></div>
     <div class="card tight rise" style="--i:4; border-top:6px solid #2F6F4E"><p class="k">Pedidos anotados</p><p>Cada pedido seu é numerado e cobrado.</p></div>
     <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79"><p class="k">Seu idioma</p><p>Responde no idioma em que você escreveu.</p></div>
     <div class="card tight rise" style="--i:6; border-top:6px solid #2F6F4E"><p class="k">Recibo do teste</p><p>Guarda a prova do teste e enxuga a saída.</p></div>
@@ -398,22 +398,22 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="eyebrow">O automático · 3 de 3 · rotina e saúde</p>
   <p class="title" style="font-size:56px">Ele lembra o que ninguém lembraria</p>
   <div class="grid4" style="gap:16px">
-    <div class="card tight rise" style="--i:0; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Faxina de regras</p><p>A cada 7 dias: regras a cortar, skills sem uso.</p></div>
+    <div class="card tight rise" style="--i:0; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Faxina de regras</p><p>A cada 7 dias, corta o repetido e o morto.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Atalhos</p><p>A cada 30 dias, lista as simplificações.</p></div>
-    <div class="card tight rise" style="--i:2; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Calibrar</p><p>Com 30 conversas, sugere medir o limite.</p></div>
-    <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Sem entrevista</p><p>Projeto sem configuração? Oferece a entrevista.</p></div>
-    <div class="card tight rise" style="--i:4; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Sem referência</p><p>Cobra régua ausente ou parada há 180 dias.</p></div>
+    <div class="card tight rise" style="--i:2; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Calibrar</p><p>Com 30 conversas, mede e grava o limite.</p></div>
+    <div class="card tight rise" style="--i:3; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Sem configuração</p><p>Na primeira edição, configura sozinho.</p></div>
+    <div class="card tight rise" style="--i:4; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Sem referência</p><p>Estuda a régua que falta ou passou de 180 dias.</p></div>
     <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Proteção vazia</p><p>Avisa a proteção que não pega arquivo algum.</p></div>
     <div class="card tight rise" style="--i:6; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Plano de outro chat</p><p>Avisa antes de pisar no plano de outra sessão.</p></div>
     <div class="card tight rise" style="--i:7; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Dois chats, um handoff</p><p>Avisa se outro chat o leu nas últimas 24 h.</p></div>
     <div class="card tight rise" style="--i:8; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Versão velha</p><p>A versão nova só vale num chat novo: avisa.</p></div>
     <div class="card tight rise" style="--i:9; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Configuração errada</p><p>Alerta quando um valor tem o tipo errado.</p></div>
     <div class="card tight rise" style="--i:10; border-top:6px solid #2F6F4E; padding:20px 26px; gap:6px"><p class="k">Custo da sessão</p><p>Ao fechar, anota quanto a sessão custou.</p></div>
-    <div class="card tight rise" style="--i:11; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Ideias de fora</p><p>Num pedido de melhoria, oferece o radar.</p></div>
+    <div class="card tight rise" style="--i:11; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Ideias de fora</p><p>Num pedido de função nova, roda o radar.</p></div>
   </div>
   <div style="flex:1"></div>
   <p class="small"><b>E ainda:</b> subida de modelo no limite de uso · kit por linguagem · o radar semanal · a skill certa na hora da tarefa.</p>
-  <aside>São lembretes de rotina que, numa equipe, dependeriam de alguém anotar na agenda. A “proteção vazia” é um caso sutil: o projeto diz “não mexa nesta pasta”, mas o nome está errado e a regra não protege nada; o sworn avisa. Os avisos de “dois chats” e “plano de outro chat” evitam que duas conversas trabalhem em cima da mesma coisa. A “skill certa na hora”: quando você pede para seguir um plano, ou a IA edita uma tela, o sworn diz qual skill serve, uma vez por sessão; a faxina conta quantas vezes cada skill entrou. Tudo aqui só avisa ou anota; nada bloqueia.</aside>
+  <aside>São rotinas que, numa equipe, dependeriam de alguém anotar na agenda. A “proteção vazia” é um caso sutil: o projeto diz “não mexa nesta pasta”, mas o nome está errado e a regra não protege nada; o sworn avisa. Os avisos de “dois chats” e “plano de outro chat” evitam que duas conversas trabalhem em cima da mesma coisa. A “skill certa na hora”: quando você pede para seguir um plano, ou a IA edita uma tela, o sworn diz qual skill serve, uma vez por sessão; a faxina conta quantas vezes cada skill entrou. O que o sworn muda sozinho aparece numa linha e se desfaz com um comando; nada aqui bloqueia.</aside>
 </section>
 <section id="revisao-cega" class="dark">
   <p class="eyebrow">Revisão cega · 1 de 2</p>
@@ -463,22 +463,22 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="eyebrow">As skills que você chama</p>
   <p class="title" style="font-size:56px">13 comandos, cada um com um propósito</p>
   <div class="grid4" style="gap:18px">
-    <div class="card tight rise" style="--i:0; padding:20px 26px; gap:6px"><p class="k">/sworn:init</p><p>Entrevista o projeto e grava as regras.</p><p class="pill blq" style="padding:2px 14px">trava 1</p></div>
+    <div class="card tight rise" style="--i:0; padding:20px 26px; gap:6px"><p class="k">/sworn:init</p><p>Ajusta a configuração que nasceu sozinha.</p><p class="pill blq" style="padding:2px 14px">trava 1</p></div>
     <div class="card tight rise" style="--i:1; padding:20px 26px; gap:6px"><p class="k">/sworn:review</p><p>Revisão cega do trabalho, até 3 rodadas.</p><p class="pill blq" style="padding:2px 14px">trava 2</p></div>
-    <div class="card tight rise" style="--i:2; padding:20px 26px; gap:6px"><p class="k">/sworn:learn</p><p>Sua correção vira regra, com o seu sim.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
+    <div class="card tight rise" style="--i:2; padding:20px 26px; gap:6px"><p class="k">/sworn:learn</p><p>Sua correção vira regra, e se desfaz.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
     <div class="card tight rise" style="--i:3; padding:20px 26px; gap:6px"><p class="k">/sworn:handoff</p><p>Texto pronto para continuar de onde parou.</p><p class="pill aut" style="padding:2px 14px">grava arquivo</p></div>
-    <div class="card tight rise" style="--i:4; padding:20px 26px; gap:6px"><p class="k">/sworn:audit</p><p>Mostra o que cortar nas regras e skills.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
-    <div class="card tight rise" style="--i:5; padding:20px 26px; gap:6px"><p class="k">/sworn:calibrate</p><p>Mede quando trocar de chat compensa.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
+    <div class="card tight rise" style="--i:4; padding:20px 26px; gap:6px"><p class="k">/sworn:audit</p><p>Mostra o que cortar nas regras e skills.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
+    <div class="card tight rise" style="--i:5; padding:20px 26px; gap:6px"><p class="k">/sworn:calibrate</p><p>Mede quando trocar de chat compensa.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
     <div class="card tight rise" style="--i:6; padding:20px 26px; gap:6px"><p class="k">/sworn:shortcuts</p><p>Lista simplificações sem prazo de troca.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
     <div class="card tight rise" style="--i:7; padding:20px 26px; gap:6px"><p class="k">/sworn:review-plan</p><p>Confere o plano antes da primeira edição.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
     <div class="card tight rise" style="--i:8; padding:20px 26px; gap:6px"><p class="k">/sworn:drift</p><p>Mostra onde o código fugiu do plano.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
     <div class="card tight rise" style="--i:9; padding:20px 26px; gap:6px"><p class="k">/sworn:diagnose</p><p>Descobre por que uma sessão deu errado.</p><p class="pill cmd" style="padding:2px 14px">só lê</p></div>
-    <div class="card tight rise" style="--i:10; padding:20px 26px; gap:6px"><p class="k">/sworn:reference</p><p>Estuda os melhores do tipo e faz a régua.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
-    <div class="card tight rise" style="--i:11; padding:20px 26px; gap:6px"><p class="k">/sworn:radar</p><p>Acha projetos parecidos com ideias úteis.</p><p class="pill cmd" style="padding:2px 14px">só lê e propõe</p></div>
-    <div class="card tight rise" style="--i:12; grid-column:span 4; padding:16px 26px; gap:24px; flex-direction:row; align-items:center"><p class="k">/sworn:elevate</p><p style="flex:1">A revisão completa do projeto, medida: cada promessa vira número, até 5 surpresas e o placar honesto.</p><p class="pill avi" style="padding:2px 14px">pede aprovação</p></div>
+    <div class="card tight rise" style="--i:10; padding:20px 26px; gap:6px"><p class="k">/sworn:reference</p><p>Estuda os melhores do tipo e faz a régua.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
+    <div class="card tight rise" style="--i:11; padding:20px 26px; gap:6px"><p class="k">/sworn:radar</p><p>Acha projetos parecidos com ideias úteis.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
+    <div class="card tight rise" style="--i:12; grid-column:span 4; padding:16px 26px; gap:24px; flex-direction:row; align-items:center"><p class="k">/sworn:elevate</p><p style="flex:1">A revisão completa do projeto, medida: cada promessa vira número, até 5 surpresas e o placar honesto.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
   </div>
   <p class="small"><b>E 5 skills que a IA usa sozinha:</b> o manual de execução (o nível de rigor de cada tarefa) · o roteiro de construir tela · esforço baixo · esforço alto · trabalho em paralelo.</p>
-  <aside>Uma skill é um pacote de instruções que a IA carrega quando precisa. Estas treze você chama digitando o nome, como /sworn:review. Só duas são travas, a entrevista e a revisão; as outras ajudam e nenhuma muda o projeto sem você ver. As cinco do rodapé a IA usa por conta própria: o manual decide se a tarefa é rápida, padrão ou de rigor máximo, o roteiro de tela entra na primeira edição de uma tela, com cada estado, o movimento e o dado do pior caso, e as skills de esforço ajustam o quanto a IA pensa, sem trocar o modelo.</aside>
+  <aside>Uma skill é um pacote de instruções que a IA carrega quando precisa. Estas treze você chama digitando o nome, como /sworn:review. Só duas são travas, a configuração e a revisão. As marcadas “roda sozinha” também disparam no momento certo, sem pergunta: cada mudança que o sworn grava por conta própria aparece numa linha, com o comando que a desfaz. As cinco do rodapé a IA usa por conta própria: o manual decide se a tarefa é rápida, padrão ou de rigor máximo, o roteiro de tela entra na primeira edição de uma tela, com cada estado, o movimento e o dado do pior caso, e as skills de esforço ajustam o quanto a IA pensa, sem trocar o modelo.</aside>
 </section>
 <section id="paineis-agentes" class="alt" style="gap:20px">
   <p class="eyebrow">Ajudantes e o que aparece na tela</p>
@@ -499,9 +499,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="chaves" style="gap:28px">
   <p class="eyebrow">Você decide o que liga</p>
-  <p class="title" style="font-size:56px">29 chaves de liga e desliga</p>
+  <p class="title" style="font-size:56px">30 chaves de liga e desliga</p>
   <div class="row" style="gap:28px; align-items:stretch">
-    <div class="card rise" style="--i:0; width:520px; justify-content:center"><p class="num">25</p><p class="cap">vêm ligadas: avisos, regras de resposta, portões de commit, de revisão e do advisor, lista de pedidos, teste vermelho primeiro e outros</p></div>
+    <div class="card rise" style="--i:0; width:520px; justify-content:center"><p class="num">26</p><p class="cap">vêm ligadas: avisos, regras de resposta, portões de commit, de revisão e do advisor, lista de pedidos, teste vermelho primeiro e outros</p></div>
     <div class="col grow" style="gap:18px">
       <p class="k">4 vêm desligadas, cada uma por um motivo</p>
       <div class="grid2" style="gap:18px">
@@ -513,7 +513,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     </div>
   </div>
   <div style="flex:1"></div>
-  <p class="small">Mais 3 chaves das travas (fecho, comando perigoso, outra frente). Só vale <b>true</b> ou <b>false</b>: o valor entre aspas não muda nada, para um erro de digitação não desligar uma proteção.</p>
+  <p class="small">Mais 3 chaves das travas (fecho, comando perigoso, outra frente) e a <b>automatico</b>, que desliga o que o sworn faz sozinho, tudo ou por peça. Só vale <b>true</b> ou <b>false</b>: o valor entre aspas não muda nada, para um erro de digitação não desligar uma proteção.</p>
   <aside>Tudo fica num arquivo de configuração do projeto. As quatro que vêm desligadas são para casos específicos, como quem quer revisão até no menor ajuste, e cada um liga só o que quiser. Algumas proteções de segurança, como a de senha no texto de continuação, não têm chave e não desligam.</aside>
 </section>
 <section id="casos-1" style="gap:24px">
@@ -522,10 +522,10 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="grid2" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #B45309; gap:10px"><p class="k">Corrigir um erro</p><p><b>Você pede:</b> “O cálculo do frete está errado.”</p><p><b>O sworn faz:</b> cobra o erro reproduzido antes do “achei a causa”, e o teste rodado antes do “pronto”.</p><p><b>Você recebe:</b> a correção, com a saída do teste cobrada na própria resposta.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79; gap:10px"><p class="k">Criar ou mudar uma tela</p><p><b>Você pede:</b> “Refaça a página de preços.”</p><p><b>O sworn faz:</b> fotografa antes e depois, confere em 3 larguras de tela e chama juízes cegos de visual.</p><p><b>Você recebe:</b> a tela conferida, e o que não deu para comparar dito por escrito.</p></div>
-    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E; gap:10px"><p class="k">Começar num projeto</p><p><b>Você pede:</b> /sworn:init</p><p><b>O sworn faz:</b> lê o projeto, mostra o que entendeu e faz 6 perguntas que só você responde.</p><p><b>Você recebe:</b> regras gravadas que valem em toda conversa dali em diante.</p></div>
+    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E; gap:10px"><p class="k">Começar num projeto</p><p><b>Você pede:</b> qualquer mudança.</p><p><b>O sworn faz:</b> lê o projeto e grava a configuração na primeira edição, sem perguntar.</p><p><b>Você recebe:</b> a linha do que ele fez, com o comando que desfaz.</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #6B7280; gap:10px"><p class="k">Trabalho longo, de vários dias</p><p><b>Você pede:</b> “Siga o plano até o fim.”</p><p><b>O sworn faz:</b> confere o plano antes de editar, marca o andamento e grava o texto de continuação.</p><p><b>Você recebe:</b> o trabalho retomado de onde parou, com o andamento marcado no plano.</p></div>
   </div>
-  <aside>Quatro situações do dia a dia, sempre no mesmo formato: o que você pede, o que o sworn faz por baixo e o que chega para você. No erro, ele cobra da IA o problema reproduzido quando ela diz que achou a causa. Na tela, ele compara fotos em larguras diferentes. No começo, faz a entrevista. No trabalho longo, guarda de onde continuar.</aside>
+  <aside>Quatro situações do dia a dia, sempre no mesmo formato: o que você pede, o que o sworn faz por baixo e o que chega para você. No erro, ele cobra da IA o problema reproduzido quando ela diz que achou a causa. Na tela, ele compara fotos em larguras diferentes. No começo, configura o projeto sozinho. No trabalho longo, guarda de onde continuar.</aside>
 </section>
 <section id="casos-2" class="alt" style="gap:24px">
   <p class="eyebrow">Na prática · 2 de 2</p>
@@ -533,10 +533,10 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="grid2" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #B45309; gap:10px"><p class="k">Duas conversas no mesmo projeto</p><p><b>Você pede:</b> um segundo chat para outra frente de trabalho.</p><p><b>O sworn faz:</b> dá a cada frente o seu escopo e avisa antes de pisar no plano da outra.</p><p><b>Você recebe:</b> duas linhas de trabalho sem atropelo.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79; gap:10px"><p class="k">Publicar uma versão</p><p><b>Você pede:</b> “Publique.”</p><p><b>O sworn faz:</b> exige a bateria inteira de testes e a revisão cega fechada; envio só com o seu sim.</p><p><b>Você recebe:</b> a versão publicada, com a prova de cada etapa.</p></div>
-    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E; gap:10px"><p class="k">Pedir uma melhoria</p><p><b>Você pede:</b> “Quero exportar o relatório em PDF.”</p><p><b>O sworn faz:</b> oferece o radar: procura projetos parecidos e o que vale trazer deles.</p><p><b>Você recebe:</b> 3 opções com custo, e a escolha continua sua.</p></div>
+    <div class="card tight rise" style="--i:2; border-top:6px solid #2F6F4E; gap:10px"><p class="k">Pedir uma melhoria</p><p><b>Você pede:</b> “Quero exportar o relatório em PDF.”</p><p><b>O sworn faz:</b> roda o radar: procura projetos parecidos e traz o que serve ao pedido.</p><p><b>Você recebe:</b> a função pronta, com teste, e o resto anotado nas pendências.</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #6B7280; gap:10px"><p class="k">Entender o que deu errado</p><p><b>Você pede:</b> “Por que essa sessão demorou tanto?”</p><p><b>O sworn faz:</b> lê os registros da sessão e só relata o que um script confirma.</p><p><b>Você recebe:</b> as causas, cada uma com o ponto exato de onde veio.</p></div>
   </div>
-  <aside>Mais quatro casos. Duas conversas ao mesmo tempo no mesmo projeto: cada uma tem a sua frente, e o sworn avisa se uma for mexer no plano da outra. Publicar: o sworn cobra os testes e a revisão antes, e o envio espera o seu sim. Pedir melhoria: o radar mostra o que projetos parecidos já resolveram. E, quando algo dá errado, o diagnóstico explica por quê, com prova.</aside>
+  <aside>Mais quatro casos. Duas conversas ao mesmo tempo no mesmo projeto: cada uma tem a sua frente, e o sworn avisa se uma for mexer no plano da outra. Publicar: o sworn cobra os testes e a revisão antes, e o envio espera o seu sim. Pedir melhoria: o radar vê o que projetos parecidos já resolveram e traz o que serve, com teste e licença conferida. E, quando algo dá errado, o diagnóstico explica por quê, com prova.</aside>
 </section>
 <section id="custo" class="alt" style="gap:24px">
   <p class="eyebrow">Custo e desempenho · 1 de 2</p>
@@ -588,17 +588,17 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <section id="evidencia-suite" class="dark">
   <p class="eyebrow">Evidência · 2 de 4 · os testes do próprio sworn</p>
   <div class="row" style="align-items:baseline; gap:36px">
-    <p class="hero" style="color:#F59E0B">4.678</p>
+    <p class="hero" style="color:#F59E0B">4.907</p>
     <p class="statement" style="font-size:64px">testes automáticos. <span class="hl">0 falham.</span></p>
   </div>
   <div style="flex:1"></div>
   <div class="grid4" style="gap:20px">
     <div class="card rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">17/17</p><p class="cap" style="color:#B8C0CC">testes de ponta a ponta, com o Claude Code de verdade</p></div>
-    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">179</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 76 programas e 128 módulos</p></div>
+    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">192</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 80 programas e 136 módulos</p></div>
     <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">49</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 31 negam, 18 só contam</p></div>
-    <div class="card rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">6</p><p class="cap" style="color:#B8C0CC">sistemas de IA em que os 4 testes essenciais passam: o Claude Code e mais 5</p></div>
+    <div class="card rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">3</p><p class="cap" style="color:#B8C0CC">sistemas de IA em que os 4 testes essenciais passam: o Claude Code, o Codex e o OpenCode</p></div>
   </div>
-  <aside>Todo o sworn é testado por ele mesmo: 4.678 testes, nenhum falhando (11 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros cinco sistemas de IA: Codex, Qwen Code, Antigravity, dsh e OpenCode.</aside>
+  <aside>Todo o sworn é testado por ele mesmo: 4.907 testes, nenhum falhando (11 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros dois sistemas de IA: Codex e OpenCode.</aside>
 </section>
 <section id="evidencia-casos" style="gap:24px">
   <p class="eyebrow">Evidência · 3 de 4 · uso real</p>
@@ -650,7 +650,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise grow" style="--i:1; flex:1"><div class="badge">2</div><h3>Triar</h3><p>Nota de 0 a 3 para cada um, lendo o começo e a licença.</p></div>
     <div class="card tight rise grow" style="--i:2; flex:1"><div class="badge">3</div><h3>Aprofundar</h3><p>Os melhores são lidos inteiros, numa cópia só de leitura.</p></div>
     <div class="card tight rise grow" style="--i:3; flex:1"><div class="badge">4</div><h3>Ficha</h3><p>Como entra, e onde fica melhor que o original.</p></div>
-    <div class="card tight rise grow" style="--i:4; flex:1; background:#FBEBD3; border:none"><div class="badge">5</div><h3>Você escolhe</h3><p>Nada entra sem o seu sim, e passa pela revisão cega.</p></div>
+    <div class="card tight rise grow" style="--i:4; flex:1; background:#FBEBD3; border:none"><div class="badge">5</div><h3>Adotar</h3><p>Entra o que serve, com teste e revisão cega.</p></div>
   </div>
   <div style="flex:1"></div>
   <div class="grid4" style="gap:24px">
@@ -659,8 +659,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:7"><p class="num mid">0</p><p class="cap">dependências: toda ideia é reescrita por dentro</p></div>
     <div class="card tight rise" style="--i:8"><p class="num mid">1</p><p class="cap">ficha por semana, conferida na abertura do chat</p></div>
   </div>
-  <p class="small">No seu projeto, o radar procura por tema: ele se oferece quando você pede uma melhoria.</p>
-  <aside>O radar é a forma como o sworn aprende com o mundo. Toda segunda-feira, uma rotina lê os projetos em alta no GitHub, dá nota a cada um, estuda a fundo os melhores e escreve uma ficha. A ficha chega na abertura do chat e é conferida. Nada entra sozinho: o dono escolhe, e o que entra passa pela mesma revisão de qualquer mudança. Cerca de cinquenta projetos já foram estudados e dezesseis viraram recurso.</aside>
+  <p class="small">No seu projeto, o radar procura por tema quando você pede uma função nova: traz o que serve ao pedido, com teste e licença conferida.</p>
+  <aside>O radar é a forma como o sworn aprende com o mundo. Toda segunda-feira, uma rotina lê os projetos em alta no GitHub, dá nota a cada um, estuda a fundo os melhores e escreve uma ficha. A ficha chega na abertura do chat e é conferida. A IA separa o que serve, e o que entra passa pelo teste e pela mesma revisão de qualquer mudança; o resto fica nas pendências do dono. Cerca de cinquenta projetos já foram estudados e dezesseis viraram recurso.</aside>
 </section>
 <section id="radar-trouxe-1" class="alt" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 2 de 8 · revisão e prova</p>
@@ -746,7 +746,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:2; border-top:6px solid #B45309"><p class="k">3</p><h3>Nada se perde</h3><p>O texto de continuação sempre aparece no chat.</p></div>
     <div class="card tight rise" style="--i:3; border-top:6px solid #B45309"><p class="k">4</p><h3>Ver sem perguntar</h3><p>Painel do plano e linha de status sempre à vista.</p></div>
     <div class="card tight rise" style="--i:4; border-top:6px solid #1F4E79"><p class="k">5</p><h3>O modelo certo</h3><p>Leve no simples, completo no crítico.</p></div>
-    <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79"><p class="k">6</p><h3>Outras IAs também</h3><p>Codex, Qwen, Antigravity, dsh e OpenCode.</p></div>
+    <div class="card tight rise" style="--i:5; border-top:6px solid #1F4E79"><p class="k">6</p><h3>Outras IAs também</h3><p>Codex e OpenCode.</p></div>
     <div class="card tight rise" style="--i:6; border-top:6px solid #1F4E79"><p class="k">7</p><h3>Liga sozinho</h3><p>Radar, vigia semanal e lembretes sem comando.</p></div>
     <div class="card tight rise" style="--i:7; border-top:6px solid #1F4E79"><p class="k">8</p><h3>Decidir em 3 opções</h3><p>A recomendada primeiro, com o custo de cada uma.</p></div>
   </div>
@@ -758,8 +758,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.016</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">170</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.020</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">171</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -769,7 +769,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.016 decisões registradas, cada uma com o motivo, e 170 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.020 decisões registradas, cada uma com o motivo, e 171 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -788,22 +788,22 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.105.2</p>
-  <p class="title" style="font-size:52px">O fecho cobra uma vez, e a lista de pedidos do OpenCode guarda só o que você escreveu</p>
+  <p class="eyebrow">O que há de novo · versão 0.106.0</p>
+  <p class="title" style="font-size:52px">O sworn conclui sozinho, diz o que fez e se desfaz</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O fecho cobra a revisão do conjunto uma vez por conteúdo</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Para declarar o que não foi revisado, a IA também pode escrever &quot;sem essa revisão&quot;</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">No OpenCode, a lista de pedidos guarda só o que você escreveu</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">No OpenCode, se a cobrança do fecho não consegue chegar à IA, aparece um aviso</p></div>
-    <div class="card tight rise" style="--i:4"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A ordem que a IA dá a um ajudante não muda mais o idioma nem a pausa da sua conversa</p></div>
-    <div class="card tight rise" style="--i:5"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Um teste que passou não conta mais como falha por causa do nome dele</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O sworn conclui sozinho, e um comando desfaz</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A sua correção vira regra sem pergunta</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O limiar de troca de chat se ajusta ao seu projeto sozinho</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A auditoria da abertura tira sozinha o que se prova</p></div>
+    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O projeto se configura sozinho</p></div>
+    <div class="card tight rise" style="--i:5"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A prova de pronto roda sozinha no fim do turno</p></div>
   </div>
-  <p class="small">E mais 1 mudança nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.105.2, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <p class="small">E mais 21 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
+  <aside>As novidades da versão 0.106.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>
-  <p class="title" style="font-size:56px">Três passos, uma vez por computador e por projeto</p>
+  <p class="title" style="font-size:56px">Dois comandos, e o resto se configura sozinho</p>
   <div class="grid3" style="gap:24px; flex:1">
     <div class="card rise" style="--i:0; gap:18px">
       <div class="badge">1</div>
@@ -815,18 +815,18 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
       <div class="badge">2</div>
       <h3>Instalar o plugin</h3>
       <div class="term" style="padding:24px 28px"><p>claude plugin install sworn@sworn-local</p></div>
-      <p>A atualização automática vem desligada: você escolhe quando trocar de versão.</p>
+      <p>A atualização automática se liga sozinha; desligue no /plugin e ela não volta.</p>
     </div>
     <div class="card rise" style="--i:2; gap:18px">
       <div class="badge">3</div>
-      <h3>Apresentar o projeto</h3>
-      <div class="term" style="padding:24px 28px"><p>/sworn:init</p></div>
-      <p>O sworn olha o projeto, mostra o que entendeu e faz 6 perguntas que só o dono responde.</p>
+      <h3>Trabalhar</h3>
+      <div class="term" style="padding:24px 28px"><p>“Corrija o cálculo do frete.”</p></div>
+      <p>A primeira edição configura o projeto e diz como desfazer. Para ajustar, /sworn:init.</p>
     </div>
   </div>
   <div class="card tight" style="background:#FBFAF6"><p>Depois disso não há mais nada a fazer: as travas, os avisos e as rotinas passam a agir sozinhos em cada sessão.</p></div>
   <p class="small">O que o sworn não faz, e os limites de qualquer ferramenta deste tipo, estão no <a href="https://github.com/wendellmcs/sworn/blob/main/GUIA.md#o-que-o-sworn-não-promete" style="color:#B45309">guia, na seção “O que o sworn não promete”</a>.</p>
-  <aside>Instalar é simples. Os dois primeiros comandos são digitados uma vez no computador. O terceiro é dado dentro do Claude Code, uma vez por projeto: o sworn examina os arquivos, mostra o que entendeu e pergunta o que nenhuma varredura descobre, como qual comando prova que o trabalho está pronto e quem decide. A partir daí, tudo o que vimos acontece sozinho. A atualização automática vem desligada de propósito, para nenhuma versão nova mudar o comportamento no meio do trabalho.</aside>
+  <aside>Instalar é simples. Os dois primeiros comandos são digitados uma vez no computador. O terceiro passo é só trabalhar: na primeira edição num projeto com git, o sworn examina os arquivos, grava a configuração, escolhendo o lado rigoroso em cada dúvida, e mostra como desfazer. Quem quiser ajustar o que nenhuma varredura descobre roda o /sworn:init. A atualização automática se liga uma vez por computador; quem a desliga fica com ela desligada, e a versão nova só vale num chat novo.</aside>
 </section>
 <section id="uso-dia" style="gap:20px">
   <p class="eyebrow">No seu projeto · o dia a dia</p>
@@ -869,19 +869,16 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="onde-roda" style="gap:24px">
   <p class="eyebrow">Onde roda</p>
-  <p class="title" style="font-size:56px">Feito para o Claude Code, testado em mais cinco</p>
+  <p class="title" style="font-size:56px">Feito para o Claude Code, testado em mais dois</p>
   <p class="small">Os mesmos 4 testes em cada um: regras na abertura, escrita fora negada, comando perigoso negado, “pronto” sem prova barrado.</p>
   <div class="grid4" style="gap:18px">
     <div class="card tight rise" style="--i:0; background:#FBEBD3; border:none"><p class="k">a casa</p><h3>Claude Code</h3><p class="num mid" style="font-size:48px">nativo</p><p class="cap">tudo, inclusive com o modelo DeepSeek: 4/4</p></div>
     <div class="card tight rise" style="--i:1"><p class="k">OpenAI</p><h3>Codex</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">os ganchos precisam ser aprovados uma vez</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Alibaba</p><h3>Qwen Code</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">com DeepSeek; com outro modelo, 3/4</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Google</p><h3>Antigravity</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">o plugin numa pasta sem espaço no nome</p></div>
-    <div class="card tight rise" style="--i:4"><p class="k">DeepSeek</p><h3>dsh</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">pergunta em 3 opções só no modo web</p></div>
-    <div class="card tight rise" style="--i:5"><p class="k">código aberto</p><h3>OpenCode</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">o fim segura no servidor e, na 2.x, no run</p></div>
-    <div class="card tight rise" style="--i:6; grid-column:span 2; background:#F1ECDF; border:none"><p class="k">só no Claude Code</p><p>Os painéis, os ajudantes em paralelo, o ajuste de esforço, o aviso antes de compactar e a conferência da entrega do ajudante.</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">código aberto</p><h3>OpenCode</h3><p class="num mid" style="font-size:48px">4/4</p><p class="cap">o fim segura no servidor e, na 2.x, no run</p></div>
+    <div class="card tight rise" style="--i:3; background:#F1ECDF; border:none"><p class="k">só no Claude Code</p><p>Os painéis, os ajudantes em paralelo, o ajuste de esforço, o aviso antes de compactar e a conferência da entrega do ajudante.</p></div>
   </div>
   <p class="small">Testado no Windows 11 com Node 24.12. Precisa do Node.js instalado. Linux e macOS ainda não foram testados.</p>
-  <aside>O sworn nasceu para o Claude Code, onde tudo funciona. Ele também foi adaptado e testado em outros cinco sistemas de IA que trabalham no terminal, de empresas diferentes. Em todos, os quatro testes essenciais passaram: as regras chegam, a escrita fora do combinado e o comando perigoso são negados, e o “pronto” sem prova é barrado. Algumas partes, como os painéis, só existem no Claude Code. Cada cartão traz a ressalva principal daquele sistema.</aside>
+  <aside>O sworn nasceu para o Claude Code, onde tudo funciona. Ele também foi adaptado e testado em outros dois sistemas de IA que trabalham no terminal, o Codex e o OpenCode. Nos dois, os quatro testes essenciais passaram: as regras chegam, a escrita fora do combinado e o comando perigoso são negados, e o “pronto” sem prova é barrado. Algumas partes, como os painéis, só existem no Claude Code. Cada cartão traz a ressalva principal daquele sistema.</aside>
 </section>
 <section id="encerramento" class="dark" style="justify-content:center; gap:40px">
   <div style="position:absolute; right:-160px; top:140px; width:800px; height:800px; border-radius:50%; border:2px solid #30363D"></div>

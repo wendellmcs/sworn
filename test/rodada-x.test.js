@@ -504,7 +504,7 @@ test('RX-17 CONTROLE: fixture parcial nao ganha systemMessage nenhum (P1-12)', (
     // portao de escopo usa. Chave AUSENTE nao e tipo errado - o aviso e
     // estreito, e nao pode vazar para quem nao pediu.
     const dir = gravarCru(novoDir(), {
-      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['cofre/**'],
+      versaoConfig: 1, marchaPadrao: 'padrao', intocaveis: ['cofre/**'], automatico: { esforco: false },
       marchas: { aaa: ['**/pagamento/**'], padrao: ['app/**'], rapida: ['notas/**'] }
     });
     const r = escrita(dir, tmp, 'notas/a.md', 'rx17');
@@ -528,7 +528,7 @@ test('RX-18 MATA PECA: intocaveis com tipo errado AVISA, e a decisao nao muda', 
     assert.strictEqual(repetido.json, null, 'o aviso repetiu: ' + repetido.stdout);
 
     // e a decisao e a MESMA com a lista bem formada - o aviso nao decide nada
-    const certo = gravarProjeto(novoDir(), { intocaveis: ['cofre/**'] });
+    const certo = gravarProjeto(novoDir(), { intocaveis: ['cofre/**'], automatico: { esforco: false } });
     const semAviso = escrita(certo, tmp, 'notas/a.md', 'rx18b');
     permitiuPorDecisao(semAviso, 'RX-18 controle');
     assert.strictEqual(semAviso.json, null, 'lista bem formada nao pode avisar: ' + semAviso.stdout);

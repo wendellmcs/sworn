@@ -256,6 +256,34 @@ test('H6e1: a aprovacao grava o hash da ultima ronda em revisadosHash; sem ele, 
   });
 });
 
+test('D1024: a revisao fechada, aprovada ou no teto, cumpre a ordem do commit quando era o ultimo arquivo pedido', () => {
+  const caso = (voto, rondas, pedidos, cumpre) => comTmp((tmp) => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-repo-'));
+    try {
+      const abs = path.resolve(cwd, 'src/a.js');
+      fs.mkdirSync(path.join(tmp, 'sworn'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'sworn', 'or1.json'), JSON.stringify({ ordensPendentes: ['revisar'],
+        revisaoPedida: pedidos.map((p) => path.resolve(cwd, p)) }));
+      for (let n = 1; n <= rondas; n++) {
+        gravarMapa(cwd, n, { A: 'trabalho', B: 'HEAD' });
+        gravarRonda(cwd, n, [voto(n)]);
+      }
+      const r = rodar(['--sessao', 'or1'], cwd, tmp);
+      assert.strictEqual(r.json.encerrar, true, r.stdout);
+      const s = JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'or1.json'), 'utf8'));
+      assert.deepStrictEqual(s.revisoesFechadas, [abs]);
+      assert.strictEqual(s.contadores.ordem_revisar_cumprida, cumpre ? 1 : undefined);
+      assert.deepStrictEqual(s.ordensPendentes, cumpre ? [] : ['revisar']);
+    } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+  });
+  const aFavor = () => ({ lente: 'correcao', melhor: 'A', achados: [] });
+  const contra = (n) => ({ lente: 'correcao', melhor: 'B',
+    achados: [{ estado: 'confirmado', trecho: 'x', severidade: 'P1', arquivo: 'A.txt', linha: n * 10, descricao: 'quebra ' + n }] });
+  caso(aFavor, 2, ['src/a.js'], true);
+  caso(contra, 3, ['src/a.js'], true);
+  caso(aFavor, 2, ['src/a.js', 'src/b.js'], false);
+});
+
 test('091 #1: revisao aprovada grava o arquivo em revisadosAprovados; o teto nao grava', () => {
   comTmp((tmp) => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-repo-'));

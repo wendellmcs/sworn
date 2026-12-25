@@ -58,8 +58,7 @@ Step 2 of `/sworn:review-plan`), and don't read it into this conversation.
 `R.txt`). Dispatch both passes in the same burst.
 
 Outside Claude Code the agent is `sworn-inspector`: `spawn_agent` with `agent_type` in Codex (then `wait_agent`),
-`agent` in Qwen Code (load it with `tool_search` first), `task` with `subagent_type` in OpenCode. agy and dsh have only
-the default agent: put the body of `agents/inspector.md` before the prompt.
+`task` with `subagent_type` in OpenCode.
 
 **The hook writes** the verdict (`scripts/gravar-veredito.js`): it splits the answer into one file per lens in
 `vereditos/`, and never overwrites. What it warns it did not write, write by hand with the JSON the inspector returned.

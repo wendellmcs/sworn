@@ -106,7 +106,7 @@ test('A8-30: a tabela de ferramentas traz o catalogo.js com cada flag dele', () 
 });
 
 test('L4-s106-15/L4-s107-4: o GUIA diz onde o ligar-atualizacao grava e o que fazer quando ele recusa', () => {
-  const par = paragrafo('**O `/sworn:init` faz isso por você:**');
+  const par = paragrafo('**O sworn faz isso por você:**');
   const src = ler('scripts/ligar-atualizacao.js');
   assert.ok(/CLAUDE_CONFIG_DIR/.test(src) && /corrija o JSON/.test(src) && /instale primeiro/.test(src),
     'o scripts/ligar-atualizacao.js mudou a pasta ou as mensagens de recusa: acerte este teste e o paragrafo do GUIA.md');
@@ -119,12 +119,12 @@ test('L4-s106-15/L4-s107-4: o GUIA diz onde o ligar-atualizacao grava e o que fa
 test('A5-18/P16-README-r1-2: as linhas da abertura e do abrir-turno dizem o que eles mandam e gravam', () => {
   const abertura = ler('scripts/abertura.js');
   const turno = ler('scripts/abrir-turno.js');
-  assert.ok(/ordemDoInit/.test(abertura) && /ordemDoCalibrar/.test(abertura), 'a abertura mudou: acerte este teste');
+  assert.ok(/avisoDoInit/.test(abertura) && /calibrarSozinho/.test(abertura), 'a abertura mudou: acerte este teste');
   assert.ok(/radarOferta/.test(turno) && /pedidos\.registrar/.test(turno) && /volta/.test(turno),
     'o abrir-turno mudou: acerte este teste');
   const linhas = [linhaQueComeca('| a sessão abre, reabre ou compacta |'), linhaQueComeca('| `SessionStart`')];
   for (const l of linhas) {
-    assert.ok(l.includes('`/sworn:init`') && l.includes('`/sworn:calibrate`'), 'a linha da abertura nao cita a ordem do init e a do calibrar');
+    assert.ok(l.includes('a primeira edição configura') && l.includes('`/sworn:calibrate`'), 'a linha da abertura nao diz quem configura e quem calibra');
   }
   for (const l of [linhaQueComeca('| você manda um pedido |'), linhaQueComeca('| `UserPromptSubmit`')]) {
     assert.ok(l.includes('`/sworn:radar`'), 'a linha do abrir-turno nao cita a oferta do radar');

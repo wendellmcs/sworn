@@ -7,6 +7,7 @@ const marcha = require('./marcha.js');
 const saude = require('./saude.js');
 const correcao = require('./correcao.js');
 const calibracao = require('./calibracao.js');
+const automatico = require('./automatico.js');
 
 // Pedido 32 (plano dos pedidos 30-32, Tarefa 4 subitem 3): um botao por comando na faixa do mod, na hora certa.
 // Cada gatilho usa um sinal que ja existe (tabela do §2 do plano); nenhum processo novo por turno. O sessao.js
@@ -78,12 +79,14 @@ function daSessao(entrada) {
 
   // O abrir-turno.js poe a espera cheia no prompt em que sugere o aprender; o prompt seguinte ja a desce.
   if (s.esperaAprender === correcao.ESPERA_ENTRE_SUGESTOES) {
-    lista.push(botao('aprender', 'Isso pareceu uma correção sua: dá para virar regra das próximas vezes.', 'virar regra', '/sworn:learn'));
+    lista.push(botao('aprender', 'Isso pareceu uma correção sua: o pedido de virar regra já foi para a IA.', 'virar regra', '/sworn:learn'));
   }
 
-  if (e.temProjeto === false) lista.push(botao('init', 'Este projeto ainda não tem o sworn configurado.', 'configurar'));
+  if (e.temProjeto === false) lista.push(botao('init', 'Este projeto ainda não tem o sworn configurado: num repositório git, ele se configura ' +
+    'sozinho na primeira edição.', 'configurar'));
 
-  if (s.auditoriaAvisou === true) lista.push(botao('auditar', 'A auditoria automática achou regras ou skills para cortar.', 'ver o que cortar', '/sworn:audit'));
+  if (s.auditoriaAvisou === true) lista.push(botao('auditar', 'A auditoria automática achou regras ou skills para cortar: o ' +
+    'pedido já foi para a IA.', 'ver o que cortar', '/sworn:audit'));
 
   // O calibrar grava no projeto.json: so com ele carregado. "Nunca calibrado" = sem limiares.tokensDeContexto (o init
   // nao grava).
@@ -94,7 +97,8 @@ function daSessao(entrada) {
     let n = 0;
     try { n = e.contarConversas(); } catch (err) { n = 0; }
     if (n >= calibracao.AMOSTRA_MINIMA.sessoes) {
-      lista.push(botao('calibrar', 'Já há ' + n + ' conversas salvas: dá para calibrar quando trocar de chat.', 'calibrar', '/sworn:calibrate'));
+      lista.push(botao('calibrar', 'Já há ' + n + ' conversas salvas: ' + (automatico.ligada(projeto, 'calibrar')
+        ? 'o sworn calibra sozinho quando trocar de chat.' : 'dá para calibrar quando trocar de chat.'), 'calibrar', '/sworn:calibrate'));
     }
   }
 

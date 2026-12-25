@@ -595,7 +595,7 @@ function conferenciaDoEstilo(estilo, arquivoDado) {
 }
 
 // O aviso da saida sobre a conferencia do estilo: onde esta a lista e o que fazer com ela, e o --arquivo que nao valeu.
-function avisoDoEstilo(conferencia, arquivoDado) {
+function avisoDoEstilo(conferencia, arquivoDado, projeto) {
   const avisos = [];
   if (!conferencia) {
     return 'sem .claude/sworn/design.json na pasta onde a captura roda, o estilo foi gravado sem conferir' +
@@ -608,8 +608,8 @@ function avisoDoEstilo(conferencia, arquivoDado) {
   }
   if (conferencia.feita && conferencia.fora.length) {
     avisos.push(conferencia.fora.length + ' valor(es) fora do sistema de design, listados em estiloForaDoSistema.fora ' +
-      'do evidencia.json: troque cada um por um valor do .claude/sworn/design.json, ou peca ao dono que declare um ' +
-      'desvio para esta tela em "desvios" do design.json' +
+      'do evidencia.json: troque cada um por um valor do .claude/sworn/design.json, ou ' +
+      design.comoDesviar(projeto) +
       (arquivoDado ? '' : ' e rode de novo com --arquivo <o arquivo que desenha a tela>: sem ele, so o sistema vale'));
   }
   return avisos.join('; ');
@@ -653,7 +653,7 @@ function gravarEvidencia(dados, o, saida, conferencia) {
   if (dados.estilo.erro) fim.estiloNaoLido = dados.estilo.erro;
   else if (conferencia) fim.valoresForaDoSistema = conferencia.fora.length;
   if (dados.layout.erro) fim.layoutNaoLido = dados.layout.erro;
-  const aviso = avisoDoEstilo(conferencia, o.arquivo);
+  const aviso = avisoDoEstilo(conferencia, o.arquivo, require('./lib/config.js').carregarProjeto(process.cwd()));
   if (aviso) fim.avisoDoEstilo = aviso;
   if (dados.status >= 400) {
     fim.aviso = 'o servidor respondeu ' + dados.status + ': a foto e da pagina de erro; confira o endereco (ou o login, ' +

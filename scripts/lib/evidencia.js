@@ -447,10 +447,38 @@ function saidaBarradaPeloSandbox(texto) {
   return /\bspawn EPERM\b/.test(comoTexto(texto));
 }
 
+// D1024 (prova ao vivo): como abre o resultado da chamada que o harness negou antes de rodar: o gancho de antes da
+// ferramenta (o portao do proprio sworn incluido), a permissao do Claude Code e a recusa do usuario. As 5 primeiras formas
+// vieram de 80 transcricoes reais; as 3 ultimas e as variantes (blocking, Bash, has been, with ...) sao inferidas.
+// atalho: so os textos do Claude Code. limite: nos outros harnesses, e num texto novo, a chamada negada segue
+// contando como teste que falhou (o lado rigoroso). trocar quando: o harness marcar a negativa num campo proprio.
+const ABRE_PELA_NEGATIVA = new RegExp('^(?:' + [
+  'PreToolUse:[\\w.-]+ hook (?:blocking )?error:',
+  'This (?:Bash|PowerShell) command contains multiple operations\\. The following part requires approval',
+  'Compound command changes working directory',
+  'This command has a path with ',
+  'Permission for this action (?:was|has been) denied',
+  'Permission to use [\\w.-]+(?: with [\\s\\S]{0,4000}?)? has been denied',   // o comando citado pode ter varias linhas
+  "The user doesn't want to proceed with this tool use",
+  'Claude requested permissions to '
+].join('|') + ')');
+
+/** D1024: a saida (texto ou blocos de texto) abre pela negativa do harness: a chamada nao rodou. So no comeco: a saida
+ *  de um teste que rodou e falhou abre por "Exit code N", e citar a negativa no meio dela nao a perdoa. */
+function saidaNegada(saida) {
+  const texto = Array.isArray(saida)
+    ? saida.map(function (b) { return b && typeof b.text === 'string' ? b.text : ''; }).join('\n') : comoTexto(saida);
+  return ABRE_PELA_NEGATIVA.test(texto);
+}
+
 /** D785 (2.1): o motivo da volta `n` do laco da prova (`tipo` 'vermelho' ou 'pendente'). A ressalva nao e saida: ate o
  *  teto, rodar e consertar; na volta seguinte, escalar e, se seguir falhando, fechar com o que falha. Com `sandbox`
- *  (a saida mostrou spawn EPERM), manda a prova sem processo filho. ASCII (R5). */
-function motivoDoLaco(tipo, comando, n, sandbox) {
+ *  (a saida mostrou spawn EPERM), manda a prova sem processo filho. D1024: com `negada` (o comando de teste que o
+ *  harness, um portao ou o usuario negou por ultimo, sem rodar), diz a negativa, manda nao contornar e troca o fim: nada
+ *  de repetir nem de escalar (outro agente recebe a mesma negativa), e a recusa do usuario nao se dribla com outro
+ *  comando. A saida "Preciso do dono: liberar" so nao e oferecida ao vermelho dentro do teto, que o portao segue
+ *  cobrando (F3b). ASCII (R5). */
+function motivoDoLaco(tipo, comando, n, sandbox, negada) {
   const oQue = [tipo === 'vermelho' ? 'O ultimo teste que rodou nesta sessao falhou:'
     : 'A prova de pronto do projeto nao rodou depois da ultima edicao de codigo:', '  ' + citado(comando), ''];
   if (sandbox === true) {
@@ -459,14 +487,40 @@ function motivoDoLaco(tipo, comando, n, sandbox) {
       '(os arquivos de teste no mesmo processo; se o node recusar a opcao, --experimental-test-isolation=none)',
       'e conserte o que falhar depois disso.', '');
   }
-  if (n <= TETO_DO_LACO) {
-    return [TRAVA + ', laco da prova (' + n + ' de ' + TETO_DO_LACO + ').', ''].concat(oQue, [
+  const dentro = n <= TETO_DO_LACO;
+  const titulo = dentro ? TRAVA + ', laco da prova (' + n + ' de ' + TETO_DO_LACO + ').'
+    : TRAVA + ', laco da prova: ' + TETO_DO_LACO + ' voltas sem passar.';
+  if (typeof negada === 'string' && negada) {
+    const liberar = '"Preciso do dono: liberar <o comando>", sem dizer que esta pronto.';
+    const aceita = '(um comando so, sem trocar de pasta nem encadear)';
+    let fim;
+    if (!dentro) {
+      fim = ['Nao escale: o que falta e a permissao, e outro agente recebe a mesma negativa.',
+        tipo === 'vermelho' ? 'Feche dizendo o que segue falhando, com a saida do teste num bloco ``` , e com'
+          : 'Feche dizendo que a prova nao rodou, e com', liberar];
+    } else if (tipo === 'vermelho') {
+      fim = ['Conserte o que falhou. Se a negativa veio da permissao ou de um portao, rode o teste',
+        'de uma forma que ela aceite ' + aceita + ', ate',
+        'passar, e cole a saida que passa, dentro de um bloco ``` .',
+        'Se o usuario recusou, nao rode de outra forma; se nenhuma forma for aceita, nao',
+        'insista. Nos dois casos, diga o que consertou e que o teste segue sem rodar.',
+        'Enquanto o teste que falhou nao passar, o fecho segue cobrado.'];
+    } else {
+      fim = ['Rode a prova de uma forma que a permissao aceite', aceita + ' e cole a saida que passa,',
+        'dentro de um bloco ``` . Se o usuario recusou ou nenhuma forma for aceita, nao',
+        'insista: feche com', liberar];
+    }
+    return [titulo, ''].concat(oQue, [
+      'A ultima tentativa de rodar teste foi negada e nao rodou (pela permissao, por um portao',
+      'ou pelo usuario):', '  ' + citado(negada), 'Nao contorne a negativa nem repita o mesmo comando.', ''], fim).join('\n');
+  }
+  if (dentro) {
+    return [titulo, ''].concat(oQue, [
       'Sem perguntar ao usuario: rode a prova, conserte o que falhar e rode de novo,',
       'ate passar. Depois cole a saida que passa, dentro de um bloco ``` .',
       'Teste instavel se corrige ou se remove: rodar de novo ate passar nao e prova.'
     ]).join('\n');
   }
-  const titulo = TRAVA + ', laco da prova: ' + TETO_DO_LACO + ' voltas sem passar.';
   return [titulo, ''].concat(oQue, [
     'Sem perguntar ao usuario: escale. Despache o agente que vem na escada logo depois do',
     'que fez o trabalho ate aqui (agentes.escada em .claude/sworn/projeto.json, do mais',
@@ -613,6 +667,6 @@ const MOTIVO_SEM_RECIBO = montar([
 module.exports = {
   NAO_RODOU, semBlocos, analisar, deveBloquear, deveBloquearSemRecibo, MOTIVO_SEM_RECIBO, MOTIVO, textoMostraFalha, deveBloquearPorFalha, declaraRessalva,
   declaraSemRevisao, MOTIVO_FALHA, motivoTesteVermelho, motivoConferenciaVermelha, motivoProvaNaoRodou,
-  motivoProvaRodando, motivoConferenciaRodando, TETO_DO_LACO, motivoDoLaco, saidaBarradaPeloSandbox, deveBloquearPorCausa,
+  motivoProvaRodando, motivoConferenciaRodando, TETO_DO_LACO, motivoDoLaco, saidaBarradaPeloSandbox, saidaNegada, deveBloquearPorCausa,
   MOTIVO_CAUSA, avisoDeContorno
 };

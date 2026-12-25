@@ -14,9 +14,9 @@ const noProjeto = require('./caminho.js');
 const TETO_DA_SAIDA = 9000;
 const PASTA = path.join('.sworn', 'reabertura');
 const TETO_DE_ARQUIVOS = 10;
-// O nome de uma sessao: o uuid (no dsh, depois de `session-`), o `ses_` do OpenCode ou o de quem nao manda id. So
+// O nome de uma sessao: o uuid, o `ses_` do OpenCode ou o de quem nao manda id. So
 // estes a poda apaga; qualquer outro .md da pasta pode ser uma nota do dono, e fica.
-const NOME_DO_SWORN = /^(?:(?:session-)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|ses_[a-zA-Z0-9]+|sem-sessao)\.md$/i;
+const NOME_DO_SWORN = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|ses_[a-zA-Z0-9]+|sem-sessao)\.md$/i;
 
 function bytes(t) { return Buffer.byteLength(t, 'utf8'); }
 

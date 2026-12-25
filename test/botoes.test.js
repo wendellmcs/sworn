@@ -153,10 +153,11 @@ test('plano 082 (p5-36): os 7 textos e rotulos (8 menos o paralelo, 091 #5), sem
     // A7-10, R1 da s239 (P2 do lado novo): o revisar diz qual arquivo (o mesmo do comando)
     revisar: 'O arquivo src/a.js pede o cuidado mais alto do projeto: revise-o contra a referência antes de dar por ' +
       'pronto. [revisar]',
-    aprender: 'Isso pareceu uma correção sua: dá para virar regra das próximas vezes. [virar regra]',
-    init: 'Este projeto ainda não tem o sworn configurado. [configurar]',
-    auditar: 'A auditoria automática achou regras ou skills para cortar. [ver o que cortar]',
-    calibrar: 'Já há 557 conversas salvas: dá para calibrar quando trocar de chat. [calibrar]',
+    aprender: 'Isso pareceu uma correção sua: o pedido de virar regra já foi para a IA. [virar regra]',
+    init: 'Este projeto ainda não tem o sworn configurado: num repositório git, ele se configura sozinho ' +
+      'na primeira edição. [configurar]',
+    auditar: 'A auditoria automática achou regras ou skills para cortar: o pedido já foi para a IA. [ver o que cortar]',
+    calibrar: 'Já há 557 conversas salvas: o sworn calibra sozinho quando trocar de chat. [calibrar]',
     // A7-50: o padrao diz qual arquivo (o primeiro que pede o cuidado) e de onde vem a regra, como o revisar
     padrao: 'O arquivo src/a.js está entre os que o projeto.json marca com o cuidado mais alto: carregue o manual ' +
       'antes de seguir. Para mudar a marca, edite "marchas" em .claude/sworn/projeto.json. [carregar o manual]'

@@ -1455,31 +1455,6 @@ test('D786 passo 5 (s357): compactacao com a transcricao no limiar e sem aviso d
   });
 });
 
-// s359 (F2b): no agy e no dsh a ponte ve a compactacao pela queda e roda este compact com a transcricao ja baixa; o
-// tamanho de antes vem no `sworn_pico` da entrada, e e ele que se mede.
-test('D786 passo 5 (s359): o compact da ponte mede o pico de antes da queda, nao a transcricao ja compactada', () => {
-  comTmp((rein, base) => {
-    const dir = projeto({ '.claude/sworn/projeto.json': JSON.stringify({ versaoConfig: 1,
-      marchaPadrao: 'padrao', modoContinuo: false, limiares: { tokensDeContexto: 28000 } }) });
-    const baixa = path.join(dir, 'baixa.jsonl');
-    fs.writeFileSync(baixa, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 5000,
-      cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }) + '\n');
-    const alta = path.join(dir, 'alta.jsonl');
-    fs.writeFileSync(alta, JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 28000,
-      cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }) + '\n');
-    const compactar = (id, pico, transcricao) => rodarScript('abertura.js', { session_id: id, cwd: dir,
-      source: 'compact', transcript_path: transcricao || baixa, sworn_pico: pico }, base).stdout;
-    try {
-      assert.strictEqual(compactar('f2b1', 28000).indexOf(ORDEM_GRAVAR), 0, 'o pico no limiar nao pediu o handoff');
-      assert.strictEqual(compactar('f2b2', 27999).indexOf('depois da compactacao'), -1, 'abaixo do limiar pediu');
-      // pico que nao e numero (a entrada e de fora): vale a transcricao, como no compact com evento
-      assert.strictEqual(compactar('f2b3', '1', alta).indexOf(ORDEM_GRAVAR), 0, 'o pico torto escondeu a transcricao');
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
 // s348 (rodada ccds2: o DeepSeek recebeu "releia" e seguiu por Add-Content no PowerShell, sem reler): a mesma cobranca
 // no portao do shell (portao-destrutivo.js), com uma contagem so.
 

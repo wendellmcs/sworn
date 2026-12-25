@@ -168,6 +168,12 @@ test('ligacao D1013: o manual e o init chamam o /sworn:elevate, e ele chama as p
   assert.ok(secao(manual, '5.').includes('/sworn:elevate'), 'a excecao ao "AAA nunca aumenta o pedido"');
   assert.ok(secao(ler('skills/init/SKILL.md'), 'Step 8').includes('/sworn:elevate'), 'o fecho do init');
   const s = ler('skills/elevate/SKILL.md');
+  // D1024: segue sem perguntar; a surpresa reversivel entra, a outra vira pendencia, e do dono so o que e dele
+  assert.doesNotMatch(s, /the owner approves|ask the owner \*\*once\*\*/);
+  assert.match(s, /reversible and inside the goal/);
+  assert.ok(s.includes('scripts/pendencias.js" --adicionar'), 'a surpresa que nao entra vai as pendencias');
+  assert.match(s, /over US\$ 10/);
+  assert.ok(s.includes('"automatico": { "elevar": false }'), 'como desligar');
   for (const c of ['/sworn:reference', '/sworn:radar', '/sworn:review-plan', '/sworn:parallel', '/sworn:review',
     '/sworn:learn', 'sworn:effort-high', 'scripts/elevar.js" --gravar partida', 'scripts/elevar.js" --gravar etapa',
     'scripts/elevar.js" --gravar chegada', 'scripts/elevar.js" --placar']) assert.ok(s.includes(c), c);

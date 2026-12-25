@@ -1,6 +1,6 @@
 ---
 name: effort-low
-description: Lowers the reasoning effort of the main conversation to low until the end of the turn. Use at the start of each turn of a task the playbook's Step 0 classified as Fast gear (typo, text, rename, one-off config). Changes only the effort, never the model.
+description: Lowers the reasoning effort of the main conversation to low until the end of the turn. Use at the start of each turn of a task the playbook's Step 0 classified as Fast gear (typo, text, rename, one-off config), or when sworn orders it. Changes only the effort, never the model.
 effort: low
 user-invocable: false
 ---
@@ -11,6 +11,10 @@ conversation runs at low effort until the end of the turn that called this skill
 chat, is back at the session effort (measured by sworn on Claude Code 2.1.311), so the playbook calls this skill again
 at the start of each turn of a Fast task (playbook, §2). There is nothing to run. Low effort is not a lower gate:
 "Fast" never means improvised, and the gear's gate still decides what is verified (playbook, §2).
+
+**On its own:** sworn orders it when the edited file is in the project's fast gear (`marchas.rapida`) and no other route came in. Load it only if the
+whole task is that size: with code that changes behavior, or a review in the turn, do not.
+`"automatico": { "esforco": false }` in `.claude/sworn/projeto.json` turns the order off.
 
 ## What this skill does NOT do
 

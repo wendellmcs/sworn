@@ -1,5 +1,95 @@
 # Changelog
 
+## 0.106.0 — o sworn conclui sozinho, diz o que fez e se desfaz
+
+**Mudado**
+
+- **O sworn conclui sozinho, e um comando desfaz.** Cada mudança que ele grava por conta própria mostra uma linha com o que
+  fez, como desfazer e como desligar. O `desfazer.js` lista e desfaz; o que você desfez não volta. A chave nova
+  `automatico` do `projeto.json` desliga tudo ou uma peça.
+- **A sua correção vira regra sem pergunta.** Antes o `/sworn:learn` parava em 3 opções. Agora ele grava, e um script confere
+  que as palavras são suas, das últimas 24 horas: texto colado, arquivo, página e subagente não viram regra. A regra que contradiz outra não entra
+  e fica nas pendências para você.
+- **O limiar de troca de chat se ajusta ao seu projeto sozinho.** Com 30 conversas, a abertura mede e grava, sem atrasar a
+  sessão. Antes ela mandava o agente medir e perguntar. O limiar que você já gravou fica.
+- **A auditoria da abertura tira sozinha o que se prova.** Regra repetida letra por letra sai do `regras.md`; skill igual a
+  outra, ou que só manda para arquivo apagado, vai para `.claude/sworn/arquivo/`. Do resto, a IA diz o que vale cortar, sem
+  parar em 3 opções. `"automatico": { "auditar": false }` desliga os cortes.
+- **O projeto se configura sozinho.** Na primeira edição do Claude num repositório git, o sworn grava a configuração com o que
+  inferiu, no lado rigoroso em cada dúvida. A linha do que ele fez aparece para você na hora, sem depender de a IA repetir, e
+  nessa edição o aviso "rode o /sworn:init" não sai. Repositório só lido não ganha arquivo. O `/sworn:init` vira ajuste
+  opcional: a abertura não pergunta mais. Se a marcha mais rigorosa (`aaa`) estava vazia, ela ganha os caminhos sensíveis.
+- **A prova de pronto roda sozinha no fim do turno**, depois que passou uma vez nesta máquina pela permissão de sempre. Projeto
+  clonado não roda nada antes disso, e a prova desliga se o comando ou o script que ele chama mudar.
+- **A atualização automática do plugin se liga sozinha**, uma vez por computador. Se você a desligar no `/plugin`, ela não volta.
+- **Referência, projetos parecidos, tela e revisão completa deixam de parar para perguntar.** Falta a referência de topo do tipo
+  que você está editando e a edição é grande (10 linhas novas ou mais): a IA estuda até 2 produtos líderes, grava a ficha e segue. Você pede função nova: ela procura projetos
+  parecidos, traz o que serve ao pedido, com teste e licença conferida, e deixa o resto nas pendências. A tela que precisa de um
+  valor fora do sistema de design declara o desvio só para ela, com o motivo. A chave `automatico` desliga cada uma.
+- **Atalho vencido no código é trocado com teste**, e a marcha rápida baixa o esforço sozinha quando a tarefa é só um ajuste.
+- **Os portões do sworn entram sozinhos no Codex e no OpenCode.** Ao abrir o Claude Code num projeto
+  configurado, o sworn grava os ganchos do harness que está na sua máquina e que o projeto já usa, e diz o que falta você
+  fazer. O projeto usa o harness quando tem a pasta ou o arquivo dele: `.codex` (Codex), `.opencode`
+  ou `opencode.json`. No Codex vale também o projeto que você já abriu e
+  confiou nele. O `AGENTS.md` sozinho não conta, porque outras ferramentas o usam. Quando o sworn atualiza, ele regrava os
+  ganchos que apontavam para a versão anterior ou para uma cópia que sumiu. Tudo fica dentro do projeto, o seu arquivo de configuração é mesclado,
+  `desfazer.js` devolve o que havia e `"automatico": { "harness": false }` desliga. Aprovar os ganchos no `/hooks` do
+  Codex continua com você, e as skills do plugin no Codex pedem o `instalar.js codex` rodado à mão uma vez por versão.
+- **Para quem mantém o plugin: a manutenção da semana vira ordem ao agente.** No repositório do sworn, a ficha do vigia ou
+  do radar que chegou é triada sem pergunta, a ficha que não chega faz o agente conferir a tarefa agendada que já existe, e
+  a conferência dos guias de modelo roda quando passa de 30 dias. Nenhum gancho abre rede, e criar tarefa agendada segue
+  pela permissão normal. `"automatico": { "vigia": false, "modelos": false }` volta ao aviso de antes. No seu projeto,
+  nada muda.
+- **A auditoria conta certo a ordem de revisar.** Commit feito depois da revisão pronta aparecia como recusa sua.
+- **No Codex e no OpenCode, o inspetor da revisão cega roda um nível de esforço acima do da sua sessão.** Com a sessão em
+  high, ele vai a xhigh, se o modelo tiver esse nível. Antes, no Codex, ele rodava sempre em low, e no OpenCode, no nível da
+  sessão. A revisão gasta mais tokens; `juizAcima: false` no `projeto.json` desliga.
+- **No Codex, o sworn passa a acompanhar os ajudantes dos modelos novos.** Neles a ferramenta de abrir ajudante mudou de
+  nome, e os portões não a reconheciam. O veredito da revisão agora é gravado quando o ajudante termina.
+- **Se você já usa o sworn no Codex:** abra o projeto no Claude Code uma vez (ele regrava os ganchos) ou rode o
+  `instalar.js codex` de novo, e aprove os ganchos novos no `/hooks`.
+
+**Removido**
+
+- **O sworn não roda mais no Qwen Code, no Antigravity (agy) nem no `dsh`.** Fora do Claude Code, ficam o Codex e o
+  OpenCode. Os ganchos que você já tinha gravado num desses três não travam nada, mas também não protegem mais: a ação passa
+  sem portão. O `HARNESSES.md`, seção "Harnesses que saíram", diz o que apagar em cada um.
+
+**Corrigido**
+
+- **No Codex, some o erro "updatedInput without permissionDecision:allow".** Ele aparecia quando o sworn tentava reescrever
+  um comando ou o pedido a um ajudante, coisa que o Codex não aceita.
+- **No OpenCode, o portão de fecho funciona com `XDG_DATA_HOME` definido.** Antes o sworn procurava a conversa só na pasta
+  padrão e, sem achar, deixava passar o "pronto" sem prova.
+- **Teste que a permissão negou não conta mais como teste que falhou.** Quando o Claude Code, ou um portão, negava o comando
+  de teste antes de ele rodar, o fecho dizia "o último teste falhou" e mandava rodar de novo, três vezes, o que a permissão
+  não deixava, e depois mandava passar o trabalho a outro agente, que receberia a mesma negativa. Agora ele diz que a
+  tentativa foi negada, manda rodar de uma forma que a permissão aceite e, se não houver ou se você recusou, o agente fecha
+  com "Preciso do dono: liberar o comando". A prova que não rodou continua sendo cobrada, e o teste que falhou de verdade
+  antes da negativa continua cobrado até passar. A conferência da tela negada também não conta mais como reprovada. Vale
+  no Claude Code; nos outros harnesses fica como antes.
+- **A parada que afirma sucesso agora diz por que foi barrada.** Quando a IA fechava com "Preciso do dono:" ou "Espero:" e,
+  na mesma resposta, dizia que algo estava pronto, o fecho barrava sem explicar, e ela repetia a mesma parada até gastar as
+  voltas. Agora o motivo diz a saída: repetir a parada sem afirmar sucesso. O rótulo sem pedido (`**Preciso do dono:**`
+  sozinho, ou dois rótulos vazios seguidos) deixa de valer como parada, e o pedido escrito na linha logo abaixo passa a valer.
+- **A negativa da permissão é lida do campo que o Claude Code grava**, e não só do texto da saída. A chamada ou a edição
+  rejeitada não conta como teste que falhou nem como edição feita.
+- **"De agora em diante, nunca use X" aciona o aprendizado.** Antes só "nunca mais" e "da próxima vez" acionavam. Vale
+  também "a partir de agora", "daqui em diante" e "from now on", com "nunca", "sempre" ou "não", quando abre a frase (com
+  "ok", "por favor" ou "agente" antes, se houver, com ou sem vírgula). No meio da frase ("os testes, de agora em diante, sempre rodam") é
+  descrição do sistema e não aciona.
+- **Reinstalar no Codex não derruba mais a aprovação dos seus ganchos.** O Codex guarda o que você aprovou no `/hooks` pela
+  posição do gancho, e o instalador punha os do sworn sempre no fim. Agora eles voltam ao mesmo lugar.
+- **O instalador não estraga nem para no meio.** Arquivo seu que não está em UTF-8 fica como está, com um aviso. Arquivo que
+  não se deixa gravar vira um passo com o nome dele; se for o dos ganchos, nada mais é gravado. Pasta com apóstrofo no nome
+  não quebra mais o plugin do OpenCode.
+- **No OpenCode, a abertura que falha ganha uma segunda chance**, e no Codex o bloqueio chega mesmo quando a ferramenta não
+  manda os argumentos.
+- **O handoff gravado pelo shell é reconhecido em mais formas:** comando dentro de aspas, Python, `1>` e caminho do Git Bash.
+- **`HISTORY.md` e `COPYING` não pedem mais referência de topo**, como o CHANGELOG e a licença, e a ficha com data no futuro
+  não conta como em dia.
+- **A linha "a prova passou, e o sworn passa a rodá-la sozinho" aparece para você na hora**, sem depender de a IA repetir.
+
 ## 0.105.2 — o fecho cobra uma vez, e a lista de pedidos do OpenCode guarda só o que você escreveu
 
 **Mudado**

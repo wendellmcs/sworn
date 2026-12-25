@@ -1,25 +1,23 @@
 'use strict';
 
 /**
- * Plano 091 (D556, D559): as ordens da abertura que fazem um comando do sworn acontecer sozinho, no momento certo.
- * Ordem = texto que o modelo recebe e cumpre no turno (molde saude.instrucaoAoModelo); o que grava algo do dono segue
- * com o sim dele, e a ordem manda perguntar em 3 opcoes. Cada funcao devolve '' quando nao e hora e nunca lanca:
- * nada daqui derruba a abertura. Textos em ASCII (D532): saem por gancho.
+ * Plano 091 (D556, D559): o que a abertura faz acontecer sozinho, no momento certo. calibrarSozinho dispara a medicao do
+ * limiar (D1024) e devolve se disparou. As ordens sao texto que o modelo recebe e cumpre no turno (molde
+ * saude.instrucaoAoModelo), '' quando nao e hora. Nenhuma lanca: nada daqui derruba a abertura. Textos em ASCII (D532):
+ * saem por gancho.
  */
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const caminho = require('./caminho.js');
 const config = require('./config.js');
-const { ehObjeto } = require('./texto.js');
+const { ehObjeto, semBom } = require('./texto.js');
+require('./busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 const MARCA_CALIBRAR = 'calibrar-ordem.json';
-// O "perguntar de novo em 30 dias" do mock: a ordem do calibrar sai no maximo uma vez nesse intervalo.
-const DIAS_ENTRE_ORDENS_DO_CALIBRAR = 30;
-
-/** 250000 -> "250 mil". */
-function emMil(n) {
-  return Math.round(n / 1000) + ' mil';
-}
+const DIAS_ENTRE_MEDIDAS = 30;
 
 /** A marca ainda vale? Ausente, ilegivel ou no futuro (relogio voltou) = vencida, como a da auditoria. */
 function marcaValendo(arquivo, agora, dias) {
@@ -40,37 +38,44 @@ function contarConversas(cwd, agora) {
     path.join(path.dirname(estado.caminhoSessao('x')), 'cache', 'calibrar.json'), agora);
 }
 
+/** Roda o scripts/calibrar.js num processo solto: a abertura nao espera a leitura das conversas. Devolve se ele comecou. */
+function medirEmSegundoPlano(args) {
+  const filho = spawn(process.execPath, [path.join(__dirname, '..', 'calibrar.js')].concat(args),
+    { detached: true, stdio: 'ignore', env: process.env, windowsHide: true, cwd: os.tmpdir() });
+  filho.on('error', function () { /* sem quem ouvisse, o erro derrubaria a abertura; a falta do pid ja o diz */ });
+  filho.unref();
+  return filho.pid !== undefined;
+}
+
 /**
- * #4: o projeto tem 30+ conversas e nunca calibrou (sem `limiares.tokensDeContexto`): ordem de medir e perguntar.
- * O padrao citado e o que vale hoje: o do modo continuo quando ligado (continuo.js), senao o do saude.js.
- * Efeito no disco: ao devolver a ordem, grava a marca dos 30 dias (MARCA_CALIBRAR), antes de quem chama a imprimir;
- * se a gravacao falhar, o erro e engolido e a ordem sai de novo na abertura seguinte.
- * `opcoes.agora` (ms) e `opcoes.contarConversas` (funcao) existem para o teste.
+ * #4 e D1024: o projeto tem 30+ conversas e nunca calibrou (sem `limiares.tokensDeContexto`): mede e grava o limiar
+ * sozinho, no maximo uma vez a cada 30 dias. Quem grava e o calibrar.js --sozinho, e o turno seguinte diz o que ele fez.
+ * A marca do intervalo sai ANTES do disparo e, se ela nao grava, nada dispara: sem ela, mediria a cada abertura.
+ * O disparo que nem comecou a apaga: a abertura seguinte tenta de novo.
+ * Devolve true quando disparou. `opcoes.agora` (ms), `contarConversas` e `rodar` (funcoes) existem para o teste.
  */
-function ordemDoCalibrar(cwd, projeto, opcoes) {
+function calibrarSozinho(cwd, projeto, sessao, opcoes) {
   try {
     const o = opcoes || {};
-    if (!cwd || !ehObjeto(projeto)) return '';
-    if (ehObjeto(projeto.limiares) && projeto.limiares.tokensDeContexto !== undefined) return '';
+    const automatico = require('./automatico.js');
+    if (!cwd || !automatico.ligada(projeto, 'calibrar')) return false;
+    if (ehObjeto(projeto.limiares) && projeto.limiares.tokensDeContexto !== undefined) return false;
     const agora = typeof o.agora === 'number' && isFinite(o.agora) ? o.agora : Date.now();
-    const marca = config.caminhoEmSworn(cwd, MARCA_CALIBRAR);
-    if (marcaValendo(marca, agora, DIAS_ENTRE_ORDENS_DO_CALIBRAR)) return '';
+    if (marcaValendo(config.caminhoEmSworn(cwd, MARCA_CALIBRAR), agora, DIAS_ENTRE_MEDIDAS)) return false;
+    if (automatico.foiDesfeita(cwd, 'calibrar', 'limiar')) return false;
     const n = typeof o.contarConversas === 'function' ? o.contarConversas() : contarConversas(cwd, agora);
-    if (!(n >= require('./calibracao.js').AMOSTRA_MINIMA.sessoes)) return '';
-    const continuo = require('./continuo.js');
-    const padrao = continuo.ativo(projeto) ? continuo.TOKENS_CONTEXTO : require('./saude.js').LIMIARES_PADRAO.tokensDeContexto;
-    try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_CALIBRAR), JSON.stringify({ ultima: new Date(agora).toISOString() }) + '\n', 'utf8'); } catch (e) { /* sai de novo na proxima */ }
-    return [
-      'sworn: ja ha ' + n + ' conversas salvas neste projeto e o limiar de troca de chat',
-      'nunca foi calibrado (vale o padrao, ' + emMil(padrao) + ' tokens).',
-      'Faca no seu primeiro turno, depois de atender o pedido:',
-      '1. Rode /sworn:calibrate (so mede; nao grava).',
-      '2. Mostre o limiar sugerido e pergunte pelo AskUserQuestion, em 3 opcoes:',
-      '   gravar o sugerido (recomendada), manter o padrao, perguntar de novo em 30 dias.',
-      'So grave com o sim.'
-    ].join('\n');
+    if (!(n >= require('./calibracao.js').AMOSTRA_MINIMA.sessoes)) return false;
+    const marca = config.paraGravarEmSworn(cwd, MARCA_CALIBRAR);
+    fs.writeFileSync(marca, JSON.stringify({ ultima: new Date(agora).toISOString() }) + '\n', 'utf8');
+    let comecou = false;
+    try {
+      comecou = (o.rodar || medirEmSegundoPlano)(['--sozinho', '--sessao', String(sessao || ''), '--raiz', cwd]);
+    } finally {
+      if (!comecou) caminho.apagarArquivo(marca);
+    }
+    return comecou;
   } catch (e) {
-    return '';
+    return false;
   }
 }
 
@@ -84,23 +89,39 @@ function arquivoDaRecusa(env) {
 
 // atalho: raiz comparada sem maiuscula em todo sistema. limite: pastas que so diferem na caixa (Linux) contam como uma. trocar quando: aparecer projeto no Linux com duas pastas que so diferem na caixa.
 function chaveDaRaiz(raiz) {
-  return path.resolve(String(raiz)).toLowerCase();
+  let real = path.resolve(String(raiz));
+  // D1024: a mesma pasta por outro caminho (link, nome curto do Windows) e a mesma
+  try { real = fs.realpathSync.native(real); } catch (e) { /* a pasta que ja nao existe vale como veio */ }
+  return real.toLowerCase();
 }
 
-/** As raizes recusadas; lista ilegivel ou ausente = nenhuma (fala de novo, nunca cala por engano). */
+/** As raizes recusadas; null quando a lista existe e nao se le (JSON quebrado, tipo errado, sem permissao). */
 function recusadas(env) {
+  let texto;
+  // ENOTDIR: ha um arquivo no lugar da pasta (no Windows sai como ENOENT), entao a lista tambem nao existe
+  try { texto = fs.readFileSync(arquivoDaRecusa(env), 'utf8'); } catch (e) {
+    return e.code === 'ENOENT' || e.code === 'ENOTDIR' ? [] : null;
+  }
   try {
-    const l = JSON.parse(fs.readFileSync(arquivoDaRecusa(env), 'utf8')).raizes;
-    return Array.isArray(l) ? l.map(chaveDaRaiz) : [];
+    const l = JSON.parse(semBom(texto)).raizes;
+    return Array.isArray(l) ? l.map(chaveDaRaiz) : null;
   } catch (e) {
-    return [];
+    return null;
   }
 }
 
-/** Grava o "nunca" de `raiz`. Devolve true se ficou gravado (ja estar na lista conta). */
+/** O "nunca" vale para `raiz`? A lista que existe e nao se le conta como "nunca": configurar por engano grava no projeto. */
+function initRecusado(raiz, env) {
+  const lista = recusadas(env);
+  return lista === null || lista.indexOf(chaveDaRaiz(raiz)) !== -1;
+}
+
+/** Grava o "nunca" de `raiz`. Devolve true se ficou gravado (ja estar na lista conta). A lista que nao se le fica como
+ *  esta: gravar por cima apagaria os outros "nunca". */
 function recusarInit(raiz, env) {
   try {
     const lista = recusadas(env);
+    if (lista === null) return false;
     const chave = chaveDaRaiz(raiz);
     if (lista.indexOf(chave) !== -1) return true;
     const arquivo = arquivoDaRecusa(env);
@@ -113,27 +134,44 @@ function recusarInit(raiz, env) {
 }
 
 /**
- * #7: projeto sem .claude/sworn/projeto.json e sem o "nunca" gravado: ordem de perguntar em 3 opcoes e, com o sim,
- * rodar o init. Presente e ilegivel fica calado: a abertura ja tem aviso proprio para isso. `opcoes.comandoNunca` e o
- * comando pronto de gravar o "nunca" (a abertura monta, com o caminho do plugin); `opcoes.env` existe para o teste.
+ * #7 e D1024: projeto sem .claude/sworn/projeto.json e sem o "nunca" gravado: o aviso de que a primeira edicao o
+ * configura (lib/configurar-sozinho.js) ou, onde ela nao configura, de como ligar. Com a lista dos "nunca" ilegivel, o
+ * aviso e sobre ela. Calado com o projeto.json presente e ilegivel (a abertura ja tem aviso proprio) e quando a raiz do
+ * repositorio ja tem o sworn (`onde.jaTem`). `opcoes.comandoNunca` e o comando pronto de gravar o "nunca" (a abertura
+ * monta, com o caminho do plugin); `opcoes.env` e `opcoes.casa` existem para o teste.
  */
-function ordemDoInit(cwd, projeto, opcoes) {
+function avisoDoInit(cwd, projeto, opcoes) {
   try {
     const o = opcoes || {};
     if (!cwd || projeto) return '';
     if (fs.existsSync(config.caminhoEmSworn(cwd, 'projeto.json'))) return '';
-    if (recusadas(o.env).indexOf(chaveDaRaiz(cwd)) !== -1) return '';
+    const onde = require('./configurar-sozinho.js').ondeConfigurar(cwd, o);
+    if (onde && onde.jaTem) return '';
+    if (recusadas(o.env) === null) {
+      const lista = arquivoDaRecusa(o.env);
+      return ['sworn: a lista dos projetos em que o dono disse "nunca" nao se le:',
+        /^[\x20-\x7e]+$/.test(lista) ? lista : ARQUIVO_INIT_RECUSADO + ', na pasta sworn da configuracao do Claude',
+        'Enquanto isso, nenhum projeto novo se configura sozinho, e aqui os portoes',
+        'de escopo e de intocaveis ficam desligados. Conte ao dono: conferir a',
+        'permissao de leitura e o JSON ({"raizes": []}) resolve; apagar o arquivo',
+        'tambem, mas perde cada "nunca".'].join('\n');
+    }
+    if (initRecusado(cwd, o.env) || (onde && initRecusado(onde.raiz, o.env))) return '';
     return [
       'sworn: este projeto ainda nao tem o sworn configurado',
       '(.claude/sworn/projeto.json). Sem ele, os portoes de escopo e de',
-      'intocaveis ficam desligados.',
-      'No seu primeiro turno, antes de editar qualquer arquivo, pergunte pelo',
-      'AskUserQuestion, em 3 opcoes: configurar agora com /sworn:init',
-      '(recomendada; 6 perguntas), depois (pergunto na proxima sessao), nunca',
-      'neste projeto. Com "agora", rode o /sworn:init na mesma resposta.',
-      'Com "nunca", rode: ' + (typeof o.comandoNunca === 'string' && o.comandoNunca
-        ? o.comandoNunca : 'node <plugin>/scripts/recusar-init.js <pasta do projeto>')
-    ].join('\n');
+      'intocaveis ficam desligados.'
+    ].concat(onde && onde.desfeita ? [
+      'A configuracao daqui foi desfeita e nao se repete sozinha. Se o dono',
+      'pedir os portoes, rode /sworn:init.'
+    ] : onde ? [
+      'A sua primeira edicao o configura sozinha, e o sworn diz o que fez e',
+      'como desfazer. Nao pergunte isso ao dono.'
+    ] : [
+      'Aqui ele nao se configura sozinho (so num repositorio git, fora da',
+      'pasta pessoal e do CI). Se o dono pedir os portoes, rode /sworn:init.'
+    ]).concat('Se o dono disser que nao quer o sworn aqui, rode: ' + (typeof o.comandoNunca === 'string' && o.comandoNunca
+      ? o.comandoNunca : 'node <plugin>/scripts/recusar-init.js <pasta do projeto>')).join('\n');
   } catch (e) {
     return '';
   }
@@ -153,8 +191,8 @@ function naPastaDoSworn(rel, raiz) {
 
 /**
  * Como carregar a skill `nome` do sworn. No Claude Code, pela ferramenta Skill. Pela ponte, lendo o SKILL.md inteiro,
- * que a ponte conta como carregar (harness.js): a copia do dsh e do OpenCode fica em .agents/skills/sworn-<nome>/ do
- * projeto; a do Codex, do Qwen e do agy, em skills/<nome>/ da pasta do sworn (naPastaDoSworn).
+ * que a ponte conta como carregar (harness.js): a copia do OpenCode fica em .agents/skills/sworn-<nome>/ do
+ * projeto; a do Codex, em skills/<nome>/ da pasta do sworn (naPastaDoSworn).
  */
 function comoCarregar(nome) {
   if (!naPonte()) return 'carregue pela ferramenta Skill o sworn:' + nome;
@@ -184,32 +222,64 @@ function motivoSemManual(alvo) {
 
 /*
  * Tarefa 6 (mock D559, secao 5): a retroalimentacao. Cada ordem conta "dada", "cumprida" (a skill pedida rodou depois,
- * na mesma sessao, pelo agente principal) e "recusada pelo dono" nos contadores do TURNO (`s.contadores`), que o fecho
+ * na mesma sessao, pelo agente principal; na de revisar, tambem as revisoes pedidas que fecharam; nas de manutencao,
+ * que nao tem skill, o comando que roda o script: comandoRodou) e "recusada" nos contadores do TURNO (`s.contadores`), que o fecho
  * descarrega em .claude/sworn/contadores.json. Familia propria `ordem_<tipo>_<fase>`, fora dos baldes das travas:
  * a chave e montada numa variavel, e o leitor de baldes (test/auxiliar-baldes.js) so ve nome literal.
  * "Dada" conta uma vez por pendencia (`s.ordensPendentes`, campo da sessao): o commit negado de novo e a mesma ordem.
  * Recusa so tem sinal no commit (a marca sem-revisao); nas outras, a auditoria mostra "-".
  */
-// G4a (D928): as 8 ultimas sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
-// o defeito, G4i, o teste, e D1013, o pedido de revisar ou elevar o projeto inteiro).
-const TIPOS_DE_ORDEM = ['aprender', 'auditar', 'calibrar', 'init', 'revisar', 'manual',
-  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar'];
+// G4a (D928): as 8 da segunda linha sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
+// o defeito, G4i, o teste, e D1013, o pedido de revisar ou elevar o projeto inteiro). D1024: as 5 da terceira linha e, na
+// etapa 6, as 3 de manutencao (SCRIPT_DA_ORDEM), que so a abertura do repositorio do sworn da.
+const TIPOS_DE_ORDEM = ['aprender', 'auditar', 'revisar', 'manual',
+  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar',
+  'rapida', 'radar', 'referencia', 'atalhos', 'handoff',
+  'guias', 'triar', 'agendar'];
 // A skill que cumpre cada ordem: o tipo fica em portugues (e a chave guardada no contadores.json), a skill e o
 // comando. O manual e qualquer skill com "padrao" no nome (a do projeto) ou o playbook do plugin. A tela pede a design
 // (G4c), o roteiro de construir a tela; o manual cumpre so a ordem do manual.
-const SKILL_DA_ORDEM = { aprender: 'learn', auditar: 'audit', calibrar: 'calibrate', init: 'init', revisar: 'review',
+const SKILL_DA_ORDEM = { aprender: 'learn', auditar: 'audit', revisar: 'review',
   tela: 'design', plano: 'review-plan', etapa: 'drift', diagnosticar: 'diagnose', aaa: 'effort-high',
-  elevar: 'elevate' };
+  elevar: 'elevate', rapida: 'effort-low', radar: 'radar', referencia: 'reference', atalhos: 'shortcuts',
+  handoff: 'handoff' };
 const MANUAL = /padrao|^(sworn:)?playbook$/i;
 const PLAYBOOK = /^(sworn:)?playbook$/i;
 const FASES = ['dada', 'cumprida', 'recusada'];
+// a revogada (revogar) nao e fase da ordem: fica ao lado, e a auditoria a mostra entre parenteses
+const GUARDADAS = FASES.concat('revogada');
 const ROTULO = { revisar: 'revisar antes do commit', tela: 'design da tela', plano: 'revisar o plano',
   etapa: 'conferir a etapa com o plano', diagnosticar: 'diagnosticar a sessao', aaa: 'esforco alto',
-  bug: 'reproduzir o defeito', teste: 'teste vermelho primeiro', elevar: 'revisao completa' };
+  bug: 'reproduzir o defeito', teste: 'teste vermelho primeiro', elevar: 'revisao completa',
+  rapida: 'esforco baixo', radar: 'projetos parecidos', referencia: 'referencia de topo', atalhos: 'revisar os atalhos',
+  handoff: 'handoff', guias: 'conferir os guias dos modelos', triar: 'triar a ficha da semana',
+  agendar: 'conferir a tarefa agendada do vigia' };
 // G4h e G4i: as ordens que nenhuma skill cumpre: so o teste visto vermelho (recibo-da-prova.js), o defeito reproduzido
 // ou o teste novo falhando primeiro. Uma skill que as cumprisse as calaria cedo: o playbook entra no comeco da tarefa,
 // antes de qualquer teste.
 const CUMPRE_O_VERMELHO = ['bug', 'teste'];
+// D1024 (etapa 6): as ordens de manutencao. Nenhuma skill as cumpre: so o comando que roda o script com o argumento
+// `com` e sai com um dos codigos de `saidas` (sem `saidas`, so o 0). O modelos.js sai com 1 quando achou guia mudado ou
+// modelo novo: a conferencia foi feita, e o que ela achou vira pendencia do dono.
+const SCRIPT_DA_ORDEM = {
+  guias: { script: 'modelos.js', com: '--conferir', saidas: [0, 1] },
+  triar: { script: 'vigia-triar.js', com: '--como' },
+  agendar: { script: 'vigia-puxar.js', com: '--repo' }
+};
+// `node <caminho>/<script> ... <com>` na mesma linha: o nome do script inteiro (outros-modelos.js e modelos.json nao
+// servem) e o argumento inteiro (--conferir-tudo nao serve).
+const ATE_O_SCRIPT = /(?<![\w.-])node(?:\.exe)?["']?\s[^\n;&|]*?(?<![\w.-])/.source;
+const ATE_O_ARGUMENTO = /(?![\w.-])[^\n;&|]*?\s/.source;
+// O `;`, o `&` e o `|` entre aspas fechadas na mesma linha sao texto do caminho ou do argumento (pasta `R&D`), e nao
+// separador: saem trocados por espaco antes da conferencia (letra ou `_` grudaria no `node` de um `bash -c "a&&node ..."`).
+const ENTRE_ASPAS = /"[^"\n]*"|'[^'\n]*'/g;
+const semSeparadorEntreAspas = (comando) => comando.replace(ENTRE_ASPAS, (trecho) => trecho.replace(/[;&|]/g, ' '));
+const PADRAO_DO_SCRIPT = {};
+for (const tipo of Object.keys(SCRIPT_DA_ORDEM)) {
+  const o = SCRIPT_DA_ORDEM[tipo];
+  PADRAO_DO_SCRIPT[tipo] = new RegExp(ATE_O_SCRIPT + o.script.replace('.', '[.]') + ATE_O_ARGUMENTO + o.com + '(?![\\w-])');
+}
+const temScript = (tipo) => Object.prototype.hasOwnProperty.call(SCRIPT_DA_ORDEM, tipo);
 const RECUSA_MEDIDA = ['revisar'];
 // A5-37 (D735): o que o "-" esconde e o passo.
 const NOTA_DA_RECUSA = [
@@ -232,7 +302,7 @@ function pendentes(s) {
   return s.ordensPendentes;
 }
 
-// As tres funcoes recebem o estado de dentro de um estado.alterar, somam em `s.contadores` e devolvem a lista pendente
+// As funcoes abaixo recebem o estado de dentro de um estado.alterar, somam em `s.contadores` e devolvem a lista pendente
 // nova; o script a grava (`s.ordensPendentes = ordens.marcarDada(s, ...)`), para o leitor de campos do estado
 // (portao-fecho.test) ver quem grava o campo, como no `revisadosAprovados`.
 
@@ -246,9 +316,21 @@ function marcarDada(s, tipo) {
   return lista;
 }
 
+/** A ordem pendente deixou de valer: sai da lista e conta como revogada, que a auditoria mostra ao lado das
+ *  dadas (linhasDasOrdens). Ninguem a descumpriu. */
+function revogar(s, tipo) {
+  if (!ehObjeto(s)) return [];
+  const lista = pendentes(s);
+  const i = lista.indexOf(tipo);
+  if (i === -1) return lista;
+  lista.splice(i, 1);
+  somar(s, tipo, 'revogada');
+  return lista;
+}
+
 /** A skill `nome` cumpre a ordem `tipo`: a de SKILL_DA_ORDEM (com ou sem o "sworn:"); o manual, pelo MANUAL. */
 function skillCumpre(tipo, nome) {
-  if (typeof nome !== 'string' || CUMPRE_O_VERMELHO.indexOf(tipo) !== -1) return false;
+  if (typeof nome !== 'string' || CUMPRE_O_VERMELHO.indexOf(tipo) !== -1 || temScript(tipo)) return false;
   if (tipo === 'manual') return MANUAL.test(nome);
   const skill = SKILL_DA_ORDEM[tipo];
   return nome === tipo || (!!skill && (nome === skill || nome === 'sworn:' + skill));
@@ -264,11 +346,12 @@ function cumprirSe(s, cumpre) {
   return s.ordensPendentes;
 }
 
-/** A skill `nome` rodou: cumpre as ordens pendentes dela (skillCumpre). */
+/** A skill `nome` rodou: cumpre as ordens pendentes dela (skillCumpre). D1024: menos a de revisar, que so a revisao
+ *  fechada cumpre (cumprirRevisar): carregar a skill nao e revisar. */
 function marcarCumprida(s, nome) {
   if (!ehObjeto(s)) return [];
   if (typeof nome !== 'string') return pendentes(s);
-  return cumprirSe(s, function (tipo) { return skillCumpre(tipo, nome); });
+  return cumprirSe(s, function (tipo) { return tipo !== 'revisar' && skillCumpre(tipo, nome); });
 }
 
 /** G4h e G4i: um teste rodou e falhou (o vermelho de verdade do recibo-da-prova.js): cumpre as de CUMPRE_O_VERMELHO. */
@@ -277,7 +360,30 @@ function vermelhoVisto(s) {
   return cumprirSe(s, function (tipo) { return CUMPRE_O_VERMELHO.indexOf(tipo) !== -1; });
 }
 
-/** O dono recusou a ordem `tipo` pendente. Sem ordem pendente nao conta. */
+/** D1024 (etapa 6): as ordens de manutencao que o `comando`, saido com `codigo`, cumpre. Barata de proposito: o
+ *  recibo-da-prova.js a chama em todo comando do shell. Limite: e contagem, nao portao; a linha que so cita o comando
+ *  (`echo node modelos.js --conferir`) conta, e no comando composto o codigo e o do ultimo elo. O node, o script e o
+ *  argumento tem de estar no mesmo elo: o `;`, o `&` e o `|` separam (o `--repo` de outro comando nao cumpre), menos
+ *  entre aspas fechadas. Limites: a aspa solta de um elo que fecha em outro esconde o separador entre as duas, e no
+ *  comando passado entre aspas a outro shell (`bash -c "..."`) os elos de dentro contam como um so. */
+function ordensDoComando(comando, codigo) {
+  if (typeof comando !== 'string' || comando.indexOf('.js') === -1) return [];
+  const elos = semSeparadorEntreAspas(comando);
+  return Object.keys(SCRIPT_DA_ORDEM).filter(function (tipo) {
+    const o = SCRIPT_DA_ORDEM[tipo];
+    return (o.saidas || [0]).indexOf(codigo) !== -1 && comando.indexOf(o.script) !== -1 && PADRAO_DO_SCRIPT[tipo].test(elos);
+  });
+}
+
+/** O `comando` rodou e saiu com `codigo`: cumpre as ordens de manutencao pendentes dele (ordensDoComando). */
+function comandoRodou(s, comando, codigo) {
+  if (!ehObjeto(s)) return [];
+  const tipos = ordensDoComando(comando, codigo);
+  if (!tipos.length) return pendentes(s);
+  return cumprirSe(s, function (tipo) { return tipos.indexOf(tipo) !== -1; });
+}
+
+/** A ordem `tipo` pendente foi recusada. Sem ordem pendente nao conta. */
 function marcarRecusada(s, tipo) {
   if (!ehObjeto(s)) return [];
   const lista = pendentes(s);
@@ -285,6 +391,37 @@ function marcarRecusada(s, tipo) {
   s.ordensPendentes = lista.filter(function (t) { return t !== tipo; });
   somar(s, tipo, 'recusada');
   return s.ordensPendentes;
+}
+
+/** D1024: cada arquivo que o commit negado pediu (`revisaoPedida`) ja teve a revisao fechada nesta sessao? Vale a que
+ *  fechou antes da ultima edicao: aqui se conta se a revisao foi feita; quem cobra a mudanca de depois e o portao. */
+function revisaoFeita(s) {
+  const commit = require('./commit.js');
+  const pedidos = Array.isArray(s.revisaoPedida) ? s.revisaoPedida : [];
+  return pedidos.length > 0 && pedidos.every(function (p) { return commit.aprovado(s.revisoesFechadas, p); });
+}
+
+/** O que a ordem de revisar pede depois de mais um commit negado: com ela ainda pendente, os arquivos de antes
+ *  continuam pedidos (outro repositorio da mesma sessao); sem ela, so os deste commit. */
+function pedidosDaRevisao(s, pedidos) {
+  const novos = Array.isArray(pedidos) ? pedidos : [];
+  if (!ehObjeto(s)) return novos;
+  const ja = pendentes(s).indexOf('revisar') !== -1 && Array.isArray(s.revisaoPedida) ? s.revisaoPedida : [];
+  return ja.concat(novos.filter(function (p) { return ja.indexOf(p) === -1; }));
+}
+
+function eRevisar(tipo) { return tipo === 'revisar'; }
+
+/** Uma revisao fechou (apurar-ronda.js): cumpre a ordem de revisar se era o ultimo arquivo pedido. */
+function cumprirRevisar(s) {
+  if (!ehObjeto(s)) return [];
+  return revisaoFeita(s) ? cumprirSe(s, eRevisar) : pendentes(s);
+}
+
+/** O commit saiu com a marca sem-revisao: a ordem pendente acaba cumprida (revisaoFeita) ou recusada. */
+function encerrarRevisar(s) {
+  if (!ehObjeto(s)) return [];
+  return revisaoFeita(s) ? cumprirSe(s, eRevisar) : marcarRecusada(s, 'revisar');
 }
 
 /*
@@ -333,10 +470,10 @@ function marcarUso(s, nome) {
 function totaisDasOrdens(cwd) {
   const saida = {};
   try {
-    const dados = JSON.parse(require('./texto.js').semBom(fs.readFileSync(config.caminhoEmSworn(cwd, 'contadores.json'), 'utf8')));
+    const dados = JSON.parse(semBom(fs.readFileSync(config.caminhoEmSworn(cwd, 'contadores.json'), 'utf8')));
     if (!ehObjeto(dados)) return saida;
     for (const tipo of TIPOS_DE_ORDEM) {
-      for (const fase of FASES) {
+      for (const fase of GUARDADAS) {
         const v = dados[chaveDaOrdem(tipo, fase)];
         if (typeof v === 'number' && isFinite(v)) saida[chaveDaOrdem(tipo, fase)] = v;
       }
@@ -377,13 +514,17 @@ function linhasDasOrdens(antes, agora, dias) {
     const dada = delta(chaveDaOrdem(tipo, 'dada'));
     const cumprida = delta(chaveDaOrdem(tipo, 'cumprida'));
     const recusada = delta(chaveDaOrdem(tipo, 'recusada'));
-    if (!dada && !cumprida && !recusada) { nunca.push(ROTULO[tipo] || tipo); continue; }
+    // a revogada deixou de valer antes de alguem a cumprir; de qual janela era a ordem, a conta nao sabe: vai ao lado
+    const revogada = delta(chaveDaOrdem(tipo, 'revogada'));
+    // a ordem de manutencao so e dada no repositorio do sworn: no projeto do usuario ela nao e "nunca disparada"
+    if (!dada && !cumprida && !recusada && !revogada) { if (!temScript(tipo)) nunca.push(ROTULO[tipo] || tipo); continue; }
     const mede = RECUSA_MEDIDA.indexOf(tipo) !== -1;
     if (!mede) semRecusa = true;
-    usadas.push((ROTULO[tipo] || tipo) + ' ' + dada + '/' + cumprida + '/' + (mede ? recusada : '-'));
+    usadas.push((ROTULO[tipo] || tipo) + ' ' + dada + '/' + cumprida + '/' + (mede ? recusada : '-') +
+      (revogada ? ' (' + revogada + (revogada === 1 ? ' revogada)' : ' revogadas)') : ''));
   }
   if (!usadas.length) return [];
-  const linhas = ['- ordens ' + janelaDe(dias, 'do') + ' que o sworn deu ao Claude (dadas / cumpridas / recusadas pelo dono):',
+  const linhas = ['- ordens ' + janelaDe(dias, 'do') + ' que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
     '  ' + usadas.join('; ')];
   if (nunca.length) linhas.push('  nunca disparadas: ' + nunca.join(', '));
   return semRecusa ? linhas.concat(NOTA_DA_RECUSA) : linhas;
@@ -424,8 +565,8 @@ function linhasDoUso(antes, agora, dias) {
 }
 
 module.exports = {
-  ARQUIVO_INIT_RECUSADO, ordemDoCalibrar, ordemDoInit, recusarInit, naPonte, naPastaDoSworn, comoCarregar, motivoSemManual,
-  TIPOS_DE_ORDEM, SKILL_DA_ORDEM, CUMPRE_O_VERMELHO,
-  ROTULO, MANUAL, chaveDaOrdem, skillCumpre, marcarDada, marcarCumprida, vermelhoVisto, marcarRecusada, skillsDoPlugin, marcarUso,
-  totaisDasOrdens, linhasDasOrdens, linhasDoUso, arquivoDaRecusa, deltaEntre, janelaDe
+  ARQUIVO_INIT_RECUSADO, calibrarSozinho, avisoDoInit, recusadas, recusarInit, initRecusado, naPonte, naPastaDoSworn, comoCarregar, motivoSemManual,
+  TIPOS_DE_ORDEM, SKILL_DA_ORDEM, CUMPRE_O_VERMELHO, SCRIPT_DA_ORDEM, ordensDoComando, comandoRodou,
+  ROTULO, MANUAL, chaveDaOrdem, skillCumpre, marcarDada, marcarCumprida, revogar, vermelhoVisto, marcarRecusada, cumprirRevisar, encerrarRevisar, skillsDoPlugin, marcarUso,
+  totaisDasOrdens, linhasDasOrdens, linhasDoUso, arquivoDaRecusa, deltaEntre, janelaDe, pedidosDaRevisao
 };

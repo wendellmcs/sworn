@@ -1,11 +1,11 @@
 'use strict';
 
-const { INI, pedidoCasa, ehObjeto } = require('./texto.js');
+const { INI, pedidoCasa } = require('./texto.js');
 
 /**
  * T3b (D611): o radar do usuario (/sworn:radar) se oferece sozinho quando o dono pede melhoria, sugestao ou
- * funcao nova. Aqui mora so o detector e o texto; quem busca e a skill, e so depois do sim dele. O gancho
- * (abrir-turno.js) nunca roda o radar.
+ * funcao nova. Aqui mora so o detector e o texto; quem busca e a skill. D1024: vira ordem, sem pergunta. O gancho
+ * (abrir-turno.js) nunca roda o radar: gancho nao abre rede (D148).
  *
  * Molde: correcao.js. Conservador de proposito: perder uma oferta e so nao oferecer (o dono ainda roda
  * /sworn:radar); oferecer em relato de bug ou em pedido de commit e ruido. Por isso cada padrao exige a cara
@@ -18,8 +18,6 @@ const { INI, pedidoCasa, ehObjeto } = require('./texto.js');
  * O resto de falso positivo o proprio modelo descarta pela instrucao, e a oferta sai no maximo 1 vez por sessao
  * (quem conta e o abrir-turno.js, pela marca ofereceuRadar do estado da sessao).
  */
-const CHAVE = 'oferecerRadar';
-
 // Vontade do dono, em primeira pessoa ou plural: "quero", "gostaria de", "i want to", "we need to".
 const VONTADE_PT = '(?:quero|queria|gostaria\\s+de|preciso|precisamos|vou\\s+querer|vamos|podemos|pensando\\s+em|que\\s+tal|e\\s+se)';
 const VONTADE_EN = "(?:i\\s+want(?:\\s+to)?|i\\s+wanna|i\\s+need(?:\\s+to)?|i(?:'d|\\s+would)\\s+like(?:\\s+to)?|we\\s+(?:want|need)(?:\\s+to)?|let's|can\\s+we|could\\s+we|what\\s+about|how\\s+about)";
@@ -83,24 +81,18 @@ function parecePedidoDeMelhoria(prompt) {
   return pedidoCasa(prompt, PADROES);
 }
 
-/** Ligado por padrao, com ou sem projeto.json. So `false` desliga (como sugerirAprender). */
-function ligada(projeto) {
-  return !(ehObjeto(projeto) && projeto[CHAVE] === false);
-}
-
-/** O que o modelo recebe quando o prompt parece pedido de melhoria. ASCII puro: sai por hook. Nada roda sem o sim. */
+/** O que o modelo recebe quando o prompt parece pedido de melhoria. ASCII puro: sai por hook. D1024: ordem, sem pergunta. */
 const INSTRUCAO_DA_OFERTA = [
   'sworn: a mensagem do usuario parece um pedido de MELHORIA, sugestao ou funcao nova para o projeto dele.',
   'Se for, faca nesta mesma resposta:',
-  '1. Atenda o pedido.',
-  '2. No fim, ofereca o radar pelo AskUserQuestion, em 3 opcoes:',
-  '   (a) buscar projetos parecidos com o tema deste pedido (recomendada; custo estimado:',
-  '   cerca de US$ 1,20 e 6 minutos numa sessao Sonnet, medido com 11 projetos lidos e 4 a fundo);',
-  '   (b) agora nao;',
-  '   (c) nao oferecer mais neste projeto (grava "oferecerRadar": false em .claude/sworn/projeto.json).',
-  'Nada roda sem o sim: com o (a), rode /sworn:radar com a busca por tema (o tema e o deste pedido);',
-  'o (c) so grava a chave depois da escolha dele. Se o pedido nao for de melhoria ou de funcao nova',
-  'do projeto (relato de bug, pergunta de codigo, commit), ignore este aviso.'
+  '1. Rode /sworn:radar com o tema deste pedido, sem perguntar: ate 5 projetos parecidos lidos a fundo, so material',
+  '   publico. Nunca rode codigo de terceiro nem instale dependencia por causa dele.',
+  '2. Atenda o pedido. O que o radar trouxe e serve a ele entra junto, com teste, revisao cega e a licenca conferida;',
+  '   o resto vai para as pendencias (a skill traz o comando).',
+  '3. Diga ao dono, em uma linha, que o radar rodou (custo estimado: US$ 1,20 e 6 minutos), o que entrou, o que',
+  '   ficou nas pendencias e como desligar.',
+  'Desligar: "oferecerRadar": false em .claude/sworn/projeto.json. Se o pedido nao for de melhoria ou de funcao',
+  'nova do projeto (relato de bug, pergunta de codigo, commit), ignore este aviso.'
 ].join('\n');
 
-module.exports = { CHAVE, parecePedidoDeMelhoria, ligada, INSTRUCAO_DA_OFERTA, PROJETO_PT, PROJETO_EN };
+module.exports = { parecePedidoDeMelhoria, INSTRUCAO_DA_OFERTA, PROJETO_PT, PROJETO_EN };

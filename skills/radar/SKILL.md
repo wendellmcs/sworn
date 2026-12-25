@@ -1,13 +1,15 @@
 ---
 name: radar
-description: Searches for public projects similar to yours and returns a card per project: what is worth bringing in, how it fits, effort, value and license; the week's trending list on GitHub is for the plugin maintainer. Only reads and proposes; the chosen one goes in with a test and blind review, only with your yes. Use when you want to know what similar projects bring to yours, when accepting the radar offer after a feature request, or when the opening warns that the week's radar has arrived.
+description: Searches for public projects similar to yours and returns a card per project: what to bring, how it fits, effort, value and license; the week's trending list on GitHub is for the plugin maintainer. What serves your request goes in without asking, tested, blind reviewed and license-checked; the rest goes to the pending list. Use when you want to know what similar projects bring to yours, when sworn orders it after a feature request, or when the opening says the week's radar arrived.
 ---
 
 # `/sworn:radar` — what similar projects bring to this project
 
 The radar looks for public projects **similar to what you are building** (or to the theme of the request you just
 made) and crosses each one with your project: what is worth bringing in, **how it fits** and **how it ends up better
-than the original**. It only reads and proposes: what you choose goes in like any task, only with your yes.
+than the original**. After a feature request, sworn orders it once per session: what serves the request goes in like any
+task, and the rest goes to the pending list. Called with no request to build, it changes no code: every candidate goes
+to the pending list. `"oferecerRadar": false` in `projeto.json` turns the order off, and then the owner chooses.
 
 The list of the projects **trending this week** on GitHub belongs to the plugin **maintainer** (the repository of
 sworn itself); in your project, the list is the search by theme.
@@ -25,10 +27,9 @@ Everything in the chat, in the user's language.
    [`references/mantenedor.md`](references/mantenedor.md) with the `Read` tool first; in user mode, never.
 2. **User mode** — in any other project. What the project is comes from `projeto.json` (type,
    canonical sources, what the project does) and from the README; say in one line what you understood. Without
-   `projeto.json`, the radar runs with the README. Without either, ask the owner what the project
-   does before searching.
+   `projeto.json`, the radar runs with the README. Without either, infer it from the code and say it is an inference.
 3. **The list** in user mode is the **search by theme**, never the trending: up to 10 public repositories
-   similar to the theme. When the radar comes from the hook's offer (the owner just asked for an improvement
+   similar to the theme. When the radar comes from sworn's order (the owner just asked for an improvement
    or a new feature), the theme is that of the request; when they call the command directly, it is what the project
    does. Say the theme in one line. The search is by WebSearch (`site:github.com <theme>`) or by the GitHub
    search, `https://github.com/search?q=<theme>&type=repositories`, read by WebFetch. If the owner passes their own
@@ -97,6 +98,9 @@ rewriting.
 license: the rule, the two tests that guard it and the row in `ORIGENS.md` are in the maintainer reference.
 
 ## Step 4 — the interview (user mode)
+
+The interview happens only when the owner called the command themselves. In sworn's order there is none: a candidate
+whose fit is uncertain stays `inspiração`, and the doubt goes to "O que ficou sem saber".
 
 When the fit of a candidate is uncertain, ask before deciding: **at most 3 questions**, all at
 once, through `AskUserQuestion`, each with 3 options and the recommended one first:
@@ -205,14 +209,28 @@ Once the card is written, check it (in maintainer mode, the one that arrived: th
 The script only reads, in any folder: with `"ok": false`, fix what `problemas` points to and run
 again; after two fixes without `ok`, stop and tell the owner, in plain words, the card's path, each problem that is
 left (from `problemas`) and that the card did not pass the check. The radar's card
-does not go into `referencias` — the script refuses `--gravar` with `--tipo radar`: what you
-choose goes in through Step 6.
+does not go into `referencias` — the script refuses `--gravar` with `--tipo radar`: what is worth
+taking goes in through Step 6.
 
 ## Step 6 — the close-out
 
-Show the candidates from highest value to lowest, one line each (repo, verdict, how it fits), and
-ask through `AskUserQuestion` (with every candidate in `descartar` there is nothing to take: leave option 1 out and
-recommend option 2):
+Show the candidates from highest value to lowest, one line each (repo, verdict, how it fits), and go on without asking:
+
+- **What serves the request goes in**: a candidate with verdict `adotar` whose idea answers what the owner asked for,
+  with the license checked (Step 3). It enters as part of that task: red test first, your own version of the idea, the
+  minimum of code, and the blind review of `/sworn:review`. sworn never runs third-party code, and a
+  new dependency is not installed on this path.
+- **The rest goes to the pending list**, one line per candidate that is `adotar` or `inspiração`:
+
+      node "${CLAUDE_PLUGIN_ROOT}/scripts/pendencias.js" --adicionar --dono <who> --texto "<repo: the idea, how it fits, effort>"
+
+- Still the owner's: a new dependency, removing something the user sees, the look of a screen. Those also go to the
+  pending list.
+
+Say in one line what went in, from which repository, and what went to the list.
+
+**In maintainer mode, or with `"oferecerRadar": false`, the owner chooses**: ask through `AskUserQuestion` (with every
+candidate in `descartar` there is nothing to take: leave option 1 out and recommend option 2):
 
 1. **Take the best candidate (recommended)** — "I assemble the proposal for `<repo>` and it becomes a task."
 2. **Keep the card without applying** — "The card stays; nothing changes in the project."
@@ -223,18 +241,17 @@ the maintainer reference):
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/vigia-triar.js" --radar --semana <AAAA-MM-DD> --como "<opção N: repo or nada a adotar; D### if a decision was recorded>"
 
-Once a candidate is chosen, **study it through `/sworn:reference` before the proposal** — only it, not the
+Once the owner chose a candidate, **study it through `/sworn:reference` before the proposal** — only it, not the
 others on the card: its layers (what is seen, texts with `arquivo:linha` of the commit read) give the
-proposal the evidence the triage doesn't have, and the card that comes out can, with the owner's yes, become the
-reference that `/sworn:review` puts next to the work. State the cost first; if the owner declines,
-assemble the proposal with what the radar already read and say so.
+proposal the evidence the triage doesn't have, and the card that comes out becomes the
+reference that `/sworn:review` puts next to the work.
 
 The proposal says, in 3 options and the recommended one first: what the original does, what the project already has
 that is similar, and what ends up **better than the original** in each path (with the effort and the risk), and, for
 each path, its **automatic trigger** (the hook event, the signal it reads and the action, so the piece turns on by
 itself in every project that uses it, with no command to remember) and how its **measured use** will be checked
 (the record, the counter or the opening line that shows it ran in another project). The path
-chosen becomes a task like any other: red test first, the minimum of code that solves it, and the blind
+chosen, like the candidate that went in on its own, becomes a task like any other: red test first, the minimum of code that solves it, and the blind
 review of `/sworn:review` (the `enxuto` lens judges the code that didn't need to exist) before
 calling it done. It is only done with the trigger wired: a test of the project proves that the event turns the piece
 on (in maintainer mode, in `test/fiacao.test.js`, and the piece's row in `ORIGENS.md` names the trigger). A deliberate simplification carries the comment `atalho: <o que>. limite: <até onde
@@ -243,7 +260,7 @@ taken appears as "já estudado".
 
 ## What this skill does NOT do
 
-- **It applies nothing by itself.** It reads and proposes; the project only changes with your yes, in Step 6.
+- **It brings in nothing outside the request.** What does not serve it goes to the pending list, in Step 6.
 - **It doesn't install or execute** third-party code (the study copy is only read, and sworn deletes it), and
   doesn't log in.
 - **It doesn't copy code under an incompatible license.** ELv2, AGPL, closed or no license: only the idea.

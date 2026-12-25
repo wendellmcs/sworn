@@ -222,9 +222,14 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   // diferentes, entao vale a sessao inteira.
   'impressoesDaProva',
   // Plano 091 (#7): a ordem do init sai uma vez por sessao; sem isto, o fecho do turno a apagava e o compact repetia.
-  'ordemDoInit',
+  'avisoDoInit',
   // Plano 091 (#6): o manual carregado vale a sessao inteira; sem isto, o portao do manual negava de novo a cada turno.
   'manualCarregado',
+  // D1024: quantas vezes cada automacao ja tentou nesta sessao (lib/automatico.js), o teto que impede o laco.
+  'automaticoTentativas',
+  // D1024: as linhas que um processo solto deixou para o turno seguinte dizer (deixarDito); o estado e do projeto, nao de
+  // uma sessao, e o fecho nao passa por ele.
+  'linhas',
   // Plano 091 (#1): os arquivos com revisao aprovada (apurar-ronda.js); o portao do commit os deixa passar.
   'revisadosAprovados',
   // H6e1 (15.0): o sha-256 do conteudo que a revisao aprovada julgou, { caminho: hash }; o portao do commit cobra de
@@ -239,6 +244,9 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   // F2a (D828.3): os arquivos com a revisao fechada no teto, { caminho: blob no HEAD daquela hora } (apurar-ronda.js); o
   // portao do commit manda commita-los com a marca, sem perguntar.
   'revisadosNoTeto',
+  // D1024: os arquivos que o commit negado mandou revisar (portao-commit.js) e os que ja tiveram a revisao fechada,
+  // aprovada ou no teto (apurar-ronda.js); juntos dizem se a ordem de revisar foi cumprida (ordens.js).
+  'revisaoPedida', 'revisoesFechadas',
   // #33 (0.100.2): a ordem do handoff no meio do turno (marcar-trabalho.js) ja saiu; a compactacao a rearma (abertura.js).
   'avisouMeioDoTurno',
   // Plano 091 T6: as ordens dadas e ainda nao cumpridas (lib/ordens.js); a skill que roda depois as cumpre.
@@ -254,8 +262,8 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   // D914 (H12c): o arquivo que o subagente nao gravou chega no fim dele e e cobrado no fecho (lib/entrega-pedida.js).
   'entregaFaltando',
   // D794: a prova que o gancho do fecho rodou vale nos turnos seguintes ate a proxima edicao (portao-fecho.js); a que
-  // passou do teto nao roda de novo na sessao.
-  'provaDoGancho', 'provaDoGanchoEstourou',
+  // passou do teto nao roda de novo na sessao. D1024: a que falhou no gancho e passou na mao, sem edicao no meio, para.
+  'provaDoGancho', 'provaDoGanchoEstourou', 'provaDoGanchoFalhou', 'provaDoGanchoFoto',
   // D721 (A1-06): o aviso do padrao invalido em comandosBloqueados sai 1 vez por sessao (portao-destrutivo.js).
   'avisouBloqueadoInvalido',
   // D786 passo 3: a compactacao depois de um aviso de saude rearma so o gatilho de tamanho (abertura.js,
@@ -286,7 +294,10 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   // D945: o guia do modelo por tipo de subagente no modo auto (portao-juiz.js grava, abrir-subagente.js le); vale a
   // sessao, porque o despacho e a abertura do subagente podem cair em turnos diferentes. D946: em todo modo, com a
   // hora de cada guia (guiaQuando), que marca o tipo despachado em dois modelos ao mesmo tempo.
-  'guiaDoSubagente', 'guiaQuando'];
+  'guiaDoSubagente', 'guiaQuando',
+  // D1024: o portao de escopo calou o "rode o /sworn:init" na edicao que ia configurar o projeto (portao-escopo.js);
+  // uma vez por sessao: se a marca morresse no fecho, a sessao de uma edicao por turno nunca ouviria o aviso.
+  'esperouConfig'];
 const CAMPOS_DO_TURNO = ['trabalhoReal', 'bloqueouNesteTurno', 'buscouNesteTurno', 'contadores', 'gravouHandoff',
   // D785 (2.1): a edicao de codigo do turno e a volta do laco da prova (portao-fecho.js).
   'arquivoDoHandoff', 'editouCodigo', 'lacoDaProva',

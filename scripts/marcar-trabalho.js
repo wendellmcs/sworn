@@ -85,6 +85,7 @@ function ordemNoMeioDoTurno(e, gravouAgora) {
     if (primeira && !gravouAgora) {
       atual.handoffDaSessao = null;
       atual.handoffDoGatilho = true;
+      atual.ordensPendentes = require('./lib/ordens.js').marcarDada(atual, 'handoff');
       delete atual.gravouHandoff;
       delete atual.trabalhoDepoisDoHandoff;
     }
@@ -98,7 +99,7 @@ function ordemNoMeioDoTurno(e, gravouAgora) {
 // neste turno (o AskUserQuestion so conta a decisao do dono; perguntar nao e trabalho).
 io.blindar(function () {
   io.lerEntrada(function (e) {
-    // s351 (D786 passo 5): o handoff que o shell acabou de gravar conta como o do Write (Codex, agy e dsh nao tem
+    // s351 (D786 passo 5): o handoff que o shell acabou de gravar conta como o do Write (o Codex nao tem
     // Write).
     const ferramenta = String(e.tool_name || '').toLowerCase();
     const doShell = ferramenta === 'bash' || ferramenta === 'powershell' ?
@@ -148,7 +149,7 @@ io.blindar(function () {
           delete s.ordemDoCompact;
         }
       }
-      // s348: onde nao ha Read (Codex, dsh), o comando de shell que cita o handoff e a releitura
+      // s348: onde nao ha Read (Codex), o comando de shell que cita o handoff e a releitura
       // (reinjecao.comandoCitaHandoff; portao-destrutivo.js o deixa passar).
       if (!e.agent_id && (nome === 'bash' || nome === 'powershell') && ordem && ordem.tipo === 'reler' &&
           require('./lib/reinjecao.js').comandoCitaHandoff((e.tool_input || {}).command, ordem.arquivo)) {
@@ -200,6 +201,9 @@ io.blindar(function () {
           }
           // Plano 091 (#1): editado depois de aprovado volta para a lista do portao do commit (lib/commit.js).
           if (Array.isArray(s.revisadosAprovados)) s.revisadosAprovados = require('./lib/commit.js').semAprovado(s.revisadosAprovados, arquivo);
+          // D1024: com edicao no meio, o verde depois da falha no gancho e conserto, nao diferenca de shell
+          delete s.provaDoGanchoFalhou;
+          delete s.provaDoGanchoFoto;
           // D785 (2.1): marca do TURNO; o laco da prova do portao do fecho so cobra o turno que editou codigo.
           if (saude.ehArquivoDeCodigo(arquivo)) s.editouCodigo = true;
           // H6f (15.9): o teste que o agente principal edita pede um vermelho antes do pronto (lib/vermelho-antes.js).
@@ -218,7 +222,11 @@ io.blindar(function () {
             // D786 passo 3: marca da SESSAO (a do turno morre no fecho): depois da compactacao, a abertura manda
             // reler este arquivo. So o agente principal: o handoff que um subagente grava nao continua esta conversa.
             // D786 passo 5: o handoff novo do agente principal cumpre a ordem do compact (reler ou gravar).
-            if (!e.agent_id) { s.handoffDaSessao = s.arquivoDoHandoff; delete s.ordemDoCompact; }
+            if (!e.agent_id) {
+              s.handoffDaSessao = s.arquivoDoHandoff;
+              delete s.ordemDoCompact;
+              s.ordensPendentes = require('./lib/ordens.js').marcarCumprida(s, 'handoff');
+            }
           }
         }
       }
@@ -270,7 +278,24 @@ io.blindar(function () {
     const naoEntrou = require('./lib/edicao-entrou.js').conferir(e.tool_name, e.tool_input,
       typeof e.cwd === 'string' && e.cwd ? e.cwd : process.cwd());
     if (naoEntrou) aviso = aviso ? aviso + '\n\n' + naoEntrou : naoEntrou;
-    if (aviso) return io.permitir({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: aviso } });
+    // D1024: a primeira edicao configura o projeto sozinha (lib/configurar-sozinho.js), e a linha diz o que ela fez
+    // Pelos dois canais (molde do portao-apelido): o `systemMessage` chega ao dono sem depender do modelo (na prova ao
+    // vivo de 2026-12-24 o modelo nao repetiu a linha), e o contexto manda o agente contar, com a mesma frase do
+    // abrir-turno.js, para o harness que nao tem canal ao usuario. A falha nao leva a ordem: nada foi feito.
+    let configurou = '';
+    let aoAgente = '';
+    try {
+      configurou = require('./lib/configurar-sozinho.js').configurar(e);
+      if (configurou) aoAgente = 'Diga ao dono, no fim desta resposta, o que o sworn fez sozinho neste projeto:\n' + configurou;
+    } catch (err) {
+      configurou = aoAgente = 'sworn: a configuracao automatica nao rodou inteira (' + require('./lib/texto.js').causaDoErro(err) +
+        '). Rode /sworn:init se quiser configurar este projeto. A sua edicao segue igual.';
+    }
+    if (aoAgente) aviso = aviso ? aviso + '\n\n' + aoAgente : aoAgente;
+    if (aviso) {
+      return io.permitir(Object.assign(configurou ? { systemMessage: configurou } : {},
+        { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: aviso } }));
+    }
     io.permitir();
   });
 });

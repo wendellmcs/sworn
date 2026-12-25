@@ -16,7 +16,7 @@
   <a href="LICENSE"><img alt="licença MIT" src="https://img.shields.io/badge/licen%c3%a7a-MIT-2f6f4e"></a>
   <img alt="versão publicada, lida do plugin.json" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwendellmcs%2Fsworn%2Fmain%2F.claude-plugin%2Fplugin.json&query=%24.version&label=vers%c3%a3o&color=1f4e79">
   <img alt="plugin do Claude Code" src="https://img.shields.io/badge/Claude%20Code-plugin-555555">
-  <img alt="roda também no Codex, Qwen Code, Antigravity, dsh e OpenCode" src="https://img.shields.io/badge/harnesses-6-1f4e79">
+  <img alt="roda também no Codex e no OpenCode" src="https://img.shields.io/badge/harnesses-3-1f4e79">
   <img alt="testado no Windows" src="https://img.shields.io/badge/testado-Windows-b45309">
 </p>
 
@@ -126,7 +126,7 @@ mais barato ao mais caro, cada um com o modelo e o esforço dele.
 <!-- pagina:travas -->
 | # | Trava |
 |---|---|
-| 1 | **Entrevista → configuração sob medida**<br>O `/sworn:init` varre o repositório e faz seis perguntas que varredura nenhuma responde. Regra genérica não serve a projeto nenhum. |
+| 1 | **Entrevista → configuração sob medida**<br>A primeira edição num repositório git varre o projeto e grava a configuração sozinha, rigorosa em cada dúvida e com desfazer; o `/sworn:init` faz as seis perguntas que varredura nenhuma responde. Regra genérica não serve a projeto nenhum. |
 | 2 | **Revisão cega A/B**<br>`/sworn:review`: o inspetor vê dois lados sem autoria e parte de reprovar; um script apura. Quem fez é o pior juiz do próprio trabalho. |
 | 3 | **Fecho sem evidência**<br>Devolve o turno que alega sucesso sem saída colada, depois de um teste que falhou, sem a prova de pronto do projeto ou com caixa do plano ainda aberta. |
 | 4 | **Arquivo fora do escopo declarado**<br>Nega a escrita. Correção que passeia por arquivo que ninguém pediu é como a regressão chega à produção. |
@@ -194,9 +194,9 @@ de tela, o plano a seguir, a etapa marcada no plano, a sessão que deu errado e 
 
 ### Aprender e estudar
 
-- **Correção vira regra,** proposta em 3 opções e gravada só com o seu sim (`sugerirAprender`).
-- **A auditoria roda sozinha** a cada 7 dias: peso de instrução, skills repetidas, regras que se
-  contradizem (`auditarNaAbertura`); os atalhos deliberados são listados a cada 30 dias (`atalhosNaAbertura`).
+- **Correção vira regra,** gravada sozinha, só do que você escreveu, e desfeita por um comando (`sugerirAprender`).
+- **A auditoria roda sozinha** a cada 7 dias e tira regra repetida e skill morta ou duplicada, tudo com desfazer;
+  também aponta peso de instrução, skills que se sobrepõem e regras que se contradizem (`auditarNaAbertura`); os atalhos deliberados são listados a cada 30 dias (`atalhosNaAbertura`).
 - **Estudar antes de construir:** o `/sworn:reference` põe o melhor do seu tipo de produto como régua, e o
   `/sworn:radar` acha projetos públicos parecidos e o que vale trazer (`oferecerRadar`; o vigia da semana,
   do mantenedor do plugin, é o `vigia`).
@@ -206,16 +206,16 @@ de tela, o plano a seguir, a etapa marcada no plano, a sessão que deu errado e 
 <!-- pagina:comandos -->
 | Comando | O que faz |
 |---|---|
-| `/sworn:init` | Varre o repositório, mostra o que inferiu, faz seis perguntas que varredura nenhuma responde e grava a configuração do projeto. |
+| `/sworn:init` | Ajusta a configuração que a primeira edição gravou sozinha: varre o repositório, mostra o que inferiu, faz seis perguntas que varredura nenhuma responde e grava a configuração do projeto. |
 | `/sworn:review` | Revisão cega A/B de um arquivo mudado: um inspetor com todas as lentes, que parte de reprovar, apuração por script, no máximo 3 rondas. |
-| `/sworn:elevate` | A revisão completa do projeto inteiro, medida: cada promessa vira um número com guardas de custo, três caminhos diferentes por eixo-chave, até 5 surpresas que você aprova e um placar honesto no fim. Também o primeiro passo de um projeto novo. |
+| `/sworn:elevate` | A revisão completa do projeto inteiro, medida: cada promessa vira um número com guardas de custo, três caminhos diferentes por eixo-chave, até 5 surpresas (as reversíveis entram sozinhas, as outras esperam você) e um placar honesto no fim. Também o primeiro passo de um projeto novo. |
 | `/sworn:review-plan` | Confere o plano antes de codar: cada caminho, símbolo e comando citado existe, cada passo aberto tem o comando que o prova; depois a revisão cega lê o plano. |
 | `/sworn:drift` | Mostra onde o código se afastou do plano. |
 | `/sworn:handoff` | Escreve a continuação do trabalho: caminhos, `HEAD`, etapa atual, decisões tomadas, pendências. |
 | `/sworn:diagnose` | Quando uma sessão deu errado, descobre por quê, e só relata o que um script confirma nas transcrições. |
-| `/sworn:learn` | Transforma uma correção sua em regra proposta `gatilho -> ação`; só grava depois do seu OK. |
+| `/sworn:learn` | Transforma uma correção sua em regra `gatilho -> ação` e grava, depois de um script conferir que as palavras são suas. |
 | `/sworn:audit` | Pesa as instruções do projeto, aponta o que cortar e mostra o modelo e o esforço com que os subagentes rodaram de fato. |
-| `/sworn:calibrate` | Mede, nas suas conversas, quando um chat novo compensa, e sugere o limiar. |
+| `/sworn:calibrate` | Mede, nas suas conversas, quando um chat novo compensa, e grava o limiar. Com 30 conversas, roda sozinho. |
 | `/sworn:shortcuts` | Lista os atalhos deliberados do código e marca os que não dizem quando trocar. |
 | `/sworn:reference` | Estuda 2-3 produtos líderes do mesmo tipo e grava uma ficha com a fonte de cada achado. |
 | `/sworn:radar` | Acha projetos públicos parecidos e diz o que vale trazer, com esforço, valor e licença. |
@@ -235,12 +235,11 @@ claude plugin marketplace add wendellmcs/sworn
 claude plugin install sworn@sworn-local
 ```
 
-Precisa do Node.js no `PATH`. Depois rode `/sworn:init` no seu projeto; as travas 3 e 5 já funcionam antes
-dele, e o `/sworn:init` liga a atualização automática com o seu sim. Política de empresa, máquina só com
+Precisa do Node.js no `PATH`. Depois é só trabalhar: a primeira edição num repositório git configura o projeto e
+liga a atualização automática, e diz como desfazer cada uma; o `/sworn:init` ajusta as respostas. Política de empresa, máquina só com
 SSH e atualização à mão estão no [guia](GUIA.md#como-instalar).
 
-**Funciona onde você trabalha.** Os mesmos portões rodam no **Codex, Qwen Code, Antigravity (agy), `dsh` e
-OpenCode**: `node "<plugin>/scripts/instalar.js" <harness>` grava os ganchos no seu projeto e
+**Funciona onde você trabalha.** Os mesmos portões rodam no **Codex e no OpenCode**: `node "<plugin>/scripts/instalar.js" <harness>` grava os ganchos no seu projeto e
 `--conferir <harness>` prova que eles rodaram. Os limites de cada harness estão em [HARNESSES.md](HARNESSES.md).
 
 Cada portão e aviso acima diz a sua chave; `travas.fecho`, `travas.destrutivo` e `travas.outraFrente`
@@ -257,8 +256,8 @@ desligam as travas 3 e 5. As travas 4, 6, 7 e 8 não têm.
 
 ## Bom saber
 
-Só os portões de gancho são cobrados; as regras injetadas são instrução que o modelo segue. O sworn nunca
-aprende sozinho: uma regra só é gravada com o seu sim. Foi testado no Windows; Linux e macOS não foram
+Só os portões de gancho são cobrados; as regras injetadas são instrução que o modelo segue. Uma correção
+que você escreveu vira regra sem pergunta, e texto de arquivo, de página ou de subagente nunca vira. Foi testado no Windows; Linux e macOS não foram
 testados. O experimento inteiro, cada limite e cada chave estão no [guia](GUIA.md).
 
 ## Licença

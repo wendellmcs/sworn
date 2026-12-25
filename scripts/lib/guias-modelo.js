@@ -343,8 +343,12 @@ function avisoDeRenovacao(raiz, estado, hoje) {
     ' (ele diz se saiu modelo novo ou se a pagina oficial de algum guia mudou).';
 }
 
+// D1024 (etapa 6): a frase que a abertura junta ao lembrete acima quando da a ordem de conferir (lib/ordens.js, guias).
+const ORDEM_DE_CONFERIR = 'Ordem do sworn (D1024): rode agora, sem perguntar, e diga o resultado em uma linha. Modelo novo ou ' +
+  'guia mudado vira pendencia (pendencias.js --adicionar): o guia novo so entra com o sim do dono.';
+
 module.exports = {
-  FAMILIAS, PASTA, TETO_DO_GUIA, TETO_DO_PEDIDO, SECOES, OVERVIEW, impressao, conferirFormato, blocoDoTexto,
+  ORDEM_DE_CONFERIR, FAMILIAS, PASTA, TETO_DO_GUIA, TETO_DO_PEDIDO, SECOES, OVERVIEW, impressao, conferirFormato, blocoDoTexto,
   citacoesQueNaoConferem, ler, pronto, bloco, familiaDoDespacho, comGuia, modelosNovos, conferir, arquivoDoEstado,
   diaLocal: require('./texto.js').diaLocal, ultimaConferencia, avisoDeRenovacao
 };

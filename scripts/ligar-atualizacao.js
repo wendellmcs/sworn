@@ -12,15 +12,18 @@ const { ehObjeto } = textoLib;
  * forma que liga, provada na s15 (D347), e `autoUpdate: true` na entrada do marketplace em `extraKnownMarketplaces`
  * do <CLAUDE_CONFIG_DIR ou ~/.claude>/settings.json. Na abertura seguinte o Claude Code copia a chave.
  *
- *   node ligar-atualizacao.js [--gravar]
+ *   node ligar-atualizacao.js [--gravar [--sozinho]]
  *
- * Sem --gravar so diz o que faria (D11). Sai 0 com a chave proposta, gravada ou ja ligada; 1 sem gravar nada quando
- * o settings.json nao se le como objeto JSON (nunca regrava o arquivo do usuario por cima do que nao entendeu; o
- * arquivo vazio vale como {}) ou quando o marketplace nao aparece em lugar nenhum (sem o `source`, a entrada nova
- * nao funcionaria).
+ * Sem --gravar so diz o que faria (D11). Com --sozinho (a configuracao sozinha chama, D1024), a atualizacao que a pessoa
+ * desligou (`autoUpdate: false`) fica como esta: sai 0 com "FICA DESLIGADA". Sai 0 com a chave proposta, gravada ou ja
+ * ligada; 1 sem gravar nada quando o settings.json nao se le como objeto JSON (nunca regrava o arquivo do usuario por
+ * cima do que nao entendeu; o arquivo vazio vale como {}) ou quando o marketplace nao aparece em lugar nenhum (sem o
+ * `source`, a entrada nova nao funcionaria). Com --sozinho, sai 1 tambem quando o known_marketplaces.json nao se le.
  */
 const MARKETPLACE = 'sworn-local';
 const gravar = process.argv.indexOf('--gravar') !== -1;
+// D1024: quem chama e a configuracao sozinha, e nao uma pessoa: o `autoUpdate: false` escrito foi escolha, e fica.
+const sozinho = process.argv.indexOf('--sozinho') !== -1;
 const pastaConfig = path.dirname(require('./lib/gasto.js').pastaDosProjetos());
 const alvo = path.join(pastaConfig, 'settings.json');
 const PERMISSAO = 'confira se voce pode ler e gravar o arquivo e a pasta dele, e rode de novo';
@@ -70,6 +73,7 @@ const SEM_CONHECIDO = {
 let conhecido = null;
 let semConhecido = null;   // uma chave de SEM_CONHECIDO, ou 'naoAbriu'
 let causaNaoAbriu = '';
+let desligadoNaTela = false; // o "Disable auto-update" do /plugin grava ali
 let textoConhecidos = null;
 try { textoConhecidos = fs.readFileSync(CONHECIDOS, 'utf8'); } catch (e) {
   if (e && e.code === 'ENOENT') semConhecido = 'ausente';
@@ -81,6 +85,7 @@ if (textoConhecidos !== null) {
   if (!ehObjeto(conhecidos)) semConhecido = 'ilegivel';
   else {
     const meu = conhecidos[MARKETPLACE];
+    desligadoNaTela = ehObjeto(meu) && meu.autoUpdate === false;
     if (meu === undefined) semConhecido = 'semEntrada';
     else if (ehObjeto(meu) && ehSource(meu.source)) conhecido = meu.source;
     else semConhecido = 'torto';
@@ -148,6 +153,15 @@ const atual = extras[MARKETPLACE];
 if (atual && atual.autoUpdate === true && ehSource(atual.source)) {
   process.stdout.write('JA LIGADA: a atualizacao automatica do ' + MARKETPLACE + ' ja esta ligada em ' + alvo + '.\n');
   process.exit(0);
+}
+if (sozinho && (desligadoNaTela || (atual && atual.autoUpdate === false))) {
+  process.stdout.write('FICA DESLIGADA: a atualizacao automatica do ' + MARKETPLACE + ' foi desligada em ' +
+    (atual && atual.autoUpdate === false ? alvo : CONHECIDOS) + '.\n');
+  process.exit(0);
+}
+if (sozinho && (semConhecido === 'naoAbriu' || semConhecido === 'ilegivel')) {
+  recusarSemOPlugin('o ' + CONHECIDOS + ' ' + TEXTO_SEM_CONHECIDO + ', e sem ele nao sei se a atualizacao foi desligada na tela',
+    'confira a permissao e o JSON desse arquivo, e rode de novo');
 }
 
 // Entrada nova precisa do `source`: o do known_marketplaces.json, que o Claude Code gravou na instalacao.

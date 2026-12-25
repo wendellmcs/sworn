@@ -110,7 +110,7 @@ test('compactacao: no config.toml, a chave do topo se troca no lugar; a de dentr
       'model_auto_compact_token_limit = 1\n');
     const r = compactacao.gravarNoCodex(dir, 250000);
     assert.strictEqual(r.antes, '90000');
-    assert.strictEqual(ler(toml(dir)), '# do dono\nmodel = "x"\nmodel_auto_compact_token_limit = 300000\n\n' +
+    assert.strictEqual(ler(toml(dir)), '# do dono\nmodel = "x"\nmodel_auto_compact_token_limit = 300000 # meu\n\n' +
       '[profiles.p]\nmodel_auto_compact_token_limit = 1\n');
     // so na tabela: a do topo entra na 1a linha (sempre o topo do TOML), a da tabela fica
     escrever(toml(dir), '[profiles.p]\r\nmodel_auto_compact_token_limit = 1\r\n');
@@ -121,6 +121,90 @@ test('compactacao: no config.toml, a chave do topo se troca no lugar; a de dentr
     escrever(toml(dir), '\uFEFFmodel = "x"\n');
     compactacao.gravarNoCodex(dir, 250000);
     assert.strictEqual(ler(toml(dir)), '\uFEFFmodel_auto_compact_token_limit = 300000\nmodel = "x"\n');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('compactacao: a gravacao que falha no meio deixa o arquivo da pessoa inteiro, nos dois harnesses', () => {
+  const dir = pasta();
+  const casos = [[settings(dir), '{"env":{"FOO":"1"}}', compactacao.gravarNoClaude], [toml(dir), 'model = "x"\n', compactacao.gravarNoCodex]];
+  try {
+    for (const [arq, texto, gravar] of casos) {
+      escrever(arq, texto);
+      const original = fs.writeFileSync;
+      fs.writeFileSync = function (alvo, dados) { // disco cheio: grava so o comeco
+        original.call(fs, alvo, String(dados).slice(0, 3));
+        throw Object.assign(new Error('disco cheio'), { code: 'ENOSPC' });
+      };
+      let r;
+      try { r = gravar(dir, 250000); } finally { fs.writeFileSync = original; }
+      assert.match(r.erro, /nao consegui gravar/);
+      assert.strictEqual(ler(arq), texto);
+      assert.deepStrictEqual(fs.readdirSync(path.dirname(arq)), [path.basename(arq)], 'sobrou o arquivo do lado');
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('compactacao: a troca do arquivo guarda a permissao que ele tinha', () => {
+  const dir = pasta();
+  const original = fs.writeFileSync;
+  const chmod = fs.chmodSync;
+  const modos = [];
+  try {
+    escrever(settings(dir), '{}');
+    fs.chmodSync(settings(dir), 0o444);
+    const tinha = fs.statSync(settings(dir)).mode & 0o777;
+    const repostos = [];
+    fs.chmodSync = function (alvo, modo) { repostos.push(modo); return chmod.apply(fs, arguments); };
+    fs.writeFileSync = function (alvo, dados, op) { modos.push(op && op.mode); return original.apply(fs, arguments); };
+    compactacao.gravarNoClaude(dir, 250000);
+    assert.deepStrictEqual(modos, [tinha]);
+    assert.deepStrictEqual(repostos, [tinha], 'o umask corta o modo da criacao: so o chmod o repoe');
+  } finally {
+    fs.writeFileSync = original;
+    fs.chmodSync = chmod;
+    fs.chmodSync(settings(dir), 0o666);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('compactacao: o arquivo que e um link continua link, e o destino dele recebe o ponto', () => {
+  const dir = pasta();
+  const real = fs.realpathSync;
+  const lerLink = fs.readlinkSync;
+  try {
+    const destino = path.join(dir, 'fora', 'config.toml');
+    escrever(destino, 'model = "x"\n');
+    escrever(toml(dir), 'link');
+    // o Windows so cria link de arquivo com permissao propria: aqui o que muda e a resposta do realpath
+    fs.realpathSync = Object.assign(function (alvo) { return path.resolve(alvo) === toml(dir) ? destino : real.apply(fs, arguments); }, real);
+    compactacao.gravarInteiro(toml(dir), 'novo');
+    assert.strictEqual(ler(destino), 'novo');
+    assert.strictEqual(ler(toml(dir)), 'link');
+    // o link para um arquivo que ainda nao existe: cria-se la
+    const depois = path.join(dir, 'fora', 'ainda-nao.toml');
+    fs.realpathSync = Object.assign(function () { throw Object.assign(new Error('x'), { code: 'ENOENT' }); }, real);
+    fs.readlinkSync = function () { return path.join('..', 'fora', 'ainda-nao.toml'); };
+    compactacao.gravarInteiro(toml(dir), 'criado');
+    assert.strictEqual(ler(depois), 'criado');
+    assert.strictEqual(ler(toml(dir)), 'link');
+  } finally {
+    fs.realpathSync = real;
+    fs.readlinkSync = lerLink;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('compactacao: no config.toml, a chave entre aspas e a mesma chave: troca no lugar e o manter a respeita', () => {
+  const dir = pasta();
+  try {
+    for (const aspa of ['"', "'"]) {
+      const linha = aspa + 'model_auto_compact_token_limit' + aspa + ' = 120000\n';
+      escrever(toml(dir), linha);
+      assert.strictEqual(compactacao.gravarNoCodex(dir, 250000, { manter: true }).antes, '120000');
+      assert.strictEqual(ler(toml(dir)), linha);
+      compactacao.gravarNoCodex(dir, 250000);
+      assert.strictEqual(ler(toml(dir)), 'model_auto_compact_token_limit = 300000\n');
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -185,7 +269,7 @@ test('calibrar.js --gravar e --manter levam o ponto junto com o limiar', () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('instalar.js: o Codex ganha o ponto da compactacao no .codex/config.toml; o Qwen nao ganha chave', () => {
+test('instalar.js: o Codex ganha o ponto da compactacao no .codex/config.toml', () => {
   const tmp = pasta();
   const antes = process.env.SWORN_TMP;
   process.env.SWORN_TMP = path.join(tmp, 'estado');
@@ -198,8 +282,6 @@ test('instalar.js: o Codex ganha o ponto da compactacao no .codex/config.toml; o
     const r = instalar.instalar('codex', p);
     assert.strictEqual(ler(toml(p.projeto)), 'model_auto_compact_token_limit = 250000\n');
     assert.ok(r.gravados.includes(toml(p.projeto)), r.gravados.join('\n'));
-    instalar.instalar('qwen', p);
-    assert.ok(!/autoCompact|compact/i.test(ler(path.join(p.projeto, '.qwen', 'settings.json'))));
     // config.toml que nao se le vira passo, sem derrubar o resto
     fs.rmSync(toml(p.projeto));
     fs.mkdirSync(toml(p.projeto));
@@ -480,4 +562,34 @@ test('R3g: gravarNoClaude deixa o settings.local.json fora do git, numa linha so
   const ge = compactacao.gravarNoClaude(path.join(espaco, ' x'), 250000);
   assert.strictEqual(ge.exclude, '/ x/.claude/settings.local.json');
   assert.strictEqual(comum.git(espaco, ['status', '--porcelain']), '');
+});
+
+test('compactacao: a troca automatica so calcula, e so sobre o ponto que o proprio sworn pos', () => {
+  const dir = pasta();
+  try {
+    escrever(path.join(dir, '.claude', 'sworn', 'ligado', 'codex', 'instalado.json'), '{}');
+    // sem ponto: quem o apagou nao o quer de volta, e nada se cria
+    assert.deepStrictEqual(compactacao.pontosPara(dir, [250000], 175000), { arquivos: [], erros: [] });
+    assert.ok(!fs.existsSync(settings(dir)) && !fs.existsSync(toml(dir)));
+    compactacao.gravarPontos(dir, 250000);
+    const antes = [ler(settings(dir)), ler(toml(dir))];
+    const r = compactacao.pontosPara(dir, [250000], 175000);
+    assert.deepStrictEqual(r.arquivos.map((a) => a.rel), ['.claude/settings.local.json', '.codex/config.toml']);
+    assert.ok(/"258000"/.test(r.arquivos[0].novo) && /= 225000/.test(r.arquivos[1].novo), JSON.stringify(r));
+    assert.deepStrictEqual([ler(settings(dir)), ler(toml(dir))], antes, 'gravou, e so podia calcular');
+    // o valor que nao e de nenhum limiar do sworn e da pessoa
+    assert.deepStrictEqual(compactacao.pontosPara(dir, [200000], 175000), { arquivos: [], erros: [] });
+    escrever(settings(dir), '{torto');
+    const torto = compactacao.pontosPara(dir, [250000], 175000);
+    assert.deepStrictEqual(torto.arquivos.map((a) => a.rel), ['.codex/config.toml']);
+    assert.ok(torto.erros.length === 1 && /nao e JSON valido/.test(torto.erros[0]), JSON.stringify(torto));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('D1024: "automatico": false no projeto cala a gravacao do ponto na abertura', () => {
+  const env = config();
+  const dir = comum.repo(comum.pasta('r3g-desligado'), { 'a.txt': 'a\n' });
+  assert.strictEqual(compactacao.gravarNaAbertura(dir, { automatico: false }, env), null);
+  assert.ok(!fs.existsSync(settings(dir)) && !fs.existsSync(feitos(env)), 'gravou com tudo desligado');
+  assert.match(compactacao.gravarNaAbertura(dir, { automatico: { calibrar: false } }, env), /CLAUDE_CODE_AUTO_COMPACT_WINDOW/);
 });

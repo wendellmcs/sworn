@@ -60,30 +60,36 @@ test('radar-oferta: entrada que nao e texto nunca dispara, e o relatorio de suba
   assert.strictEqual(oferta.parecePedidoDeMelhoria(relatorio), false);
 });
 
-test('radar-oferta: ligada por padrao; so false desliga (como sugerirAprender)', () => {
-  assert.strictEqual(oferta.CHAVE, 'oferecerRadar');
-  assert.strictEqual(oferta.ligada(undefined), true);
-  assert.strictEqual(oferta.ligada(null), true);
-  assert.strictEqual(oferta.ligada({}), true);
-  assert.strictEqual(oferta.ligada({ oferecerRadar: true }), true);
-  assert.strictEqual(oferta.ligada({ oferecerRadar: 'false' }), true, '"false" entre aspas nao desliga (D388, D415)');
-  assert.strictEqual(oferta.ligada({ oferecerRadar: 0 }), true);
-  assert.strictEqual(oferta.ligada({ oferecerRadar: false }), false);
-  assert.strictEqual(oferta.ligada([]), true);
+test('radar-oferta: quem diz se o radar esta ligado e o automatico.js, e a chave antiga segue valendo (D1024)', () => {
+  const auto = require('../scripts/lib/automatico.js');
+  // a funcao propria so lia oferecerRadar e ignorava a chave automatico: saiu, para ninguem voltar a chama-la
+  assert.strictEqual(oferta.ligada, undefined);
+  assert.strictEqual(auto.ligada({}, 'radar'), true);
+  assert.strictEqual(auto.ligada({ oferecerRadar: true }, 'radar'), true);
+  assert.strictEqual(auto.ligada({ oferecerRadar: 'false' }, 'radar'), true, '"false" entre aspas nao desliga (D388, D415)');
+  assert.strictEqual(auto.ligada({ oferecerRadar: 0 }, 'radar'), true);
+  assert.strictEqual(auto.ligada({ oferecerRadar: false }, 'radar'), false);
+  assert.strictEqual(auto.ligada({ automatico: { radar: false } }, 'radar'), false);
 });
 
 test('radar-oferta: a instrucao e ASCII puro (sai por hook) e traz o combinado', () => {
   const t = oferta.INSTRUCAO_DA_OFERTA;
   assert.match(t, /^[\x00-\x7f]*$/, 'additionalContext tem de ser ASCII: ' + JSON.stringify(t));
-  assert.match(t, /AskUserQuestion, em 3 opcoes/);
-  assert.ok(t.indexOf('recomendada') !== -1, 'a recomendada marcada');
-  // s116: o custo da busca por tema medido no -p (US$ 1,17, 352 s, 11 lidos e 4 a fundo), nao o da lista de 2.
-  assert.ok(t.indexOf('US$ 1,20') !== -1 && /Sonnet/.test(t) && /11 projetos lidos e 4 a fundo/.test(t) &&
-    t.indexOf('0,30 a 0,60') === -1, 'o custo medido da busca por tema');
-  assert.ok(t.indexOf('agora nao') !== -1, 'a opcao de adiar');
-  assert.ok(t.indexOf('"oferecerRadar": false') !== -1, 'a opcao de nunca mais, com a chave');
+  // D1024: ordem, sem pergunta
+  assert.ok(!/AskUserQuestion|opcoes|sem o sim/.test(t), t);
+  assert.match(t, /sem perguntar/);
+  assert.match(t, /ate 5/, 'o teto do que se le a fundo');
+  assert.match(t, /licenca/);
+  assert.match(t, /teste/);
+  assert.match(t, /revisao cega/);
+  assert.match(t, /pendencias/);
+  assert.match(t, /nunca rode codigo/i);
+  assert.ok(t.indexOf('"oferecerRadar": false') !== -1, 'como desligar, com a chave');
   assert.ok(t.indexOf('/sworn:radar') !== -1, 'qual comando roda com o sim');
   assert.match(t, /busca por tema|tema deste pedido/, 'projetos parecidos com o tema do pedido');
-  assert.match(t, /Nada roda sem o sim/);
+  assert.ok(t.indexOf('/sworn:radar') < t.indexOf('Atenda o pedido'), 'o radar vem antes do trabalho em que ele entra');
+  assert.match(t, /o radar rodou \(custo estimado: US\$ 1,20 e 6 minutos\)/, 'o custo, dito como estimativa');
+  assert.match(t, /uma linha, que o radar rodou.*\n?.*como desligar/, 'o dono fica sabendo do gasto');
+  assert.ok(t.indexOf('scripts/') === -1, 'caminho relativo nao existe no projeto do usuario; a skill traz o comando');
   assert.match(t, /ignore/, 'quando nao e pedido de melhoria, ignora');
 });

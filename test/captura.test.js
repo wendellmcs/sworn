@@ -367,11 +367,13 @@ test('E3 item 2: o aviso do estilo diz o que fazer, e o desvio so vale com --arq
   // Conferido e tudo dentro do sistema: nada a dizer.
   assert.strictEqual(avisoDoEstilo({ feita: true, fora: [] }, null), '');
   // Sem --arquivo, o desvio da tela nao vale: o aviso diz que e o --arquivo que o faz valer.
-  const semArquivo = avisoDoEstilo({ feita: true, fora: [1, 2] }, null);
-  assert.match(semArquivo, /^2 valor\(es\) fora do sistema de design, listados em estiloForaDoSistema\.fora do evidencia\.json: troque cada um por um valor do \.claude\/sworn\/design\.json, ou peca ao dono que declare um desvio para esta tela em "desvios" do design\.json e rode de novo com --arquivo <o arquivo que desenha a tela>: sem ele, so o sistema vale$/);
+  const dono = { automatico: { design: false } };
+  const semArquivo = avisoDoEstilo({ feita: true, fora: [1, 2] }, null, dono);
+  assert.match(semArquivo, /^2 valor\(es\) fora do sistema de design, listados em estiloForaDoSistema\.fora do evidencia\.json: troque cada um por um valor do \.claude\/sworn\/design\.json, ou peca ao dono que declare um desvio para esta tela em "desvios" do \.claude\/sworn\/design\.json e rode de novo com --arquivo <o arquivo que desenha a tela>: sem ele, so o sistema vale$/);
   // Com --arquivo, o desvio ja foi aplicado: nada de mandar passar o --arquivo de novo.
-  const comArquivo = avisoDoEstilo({ feita: true, fora: [1] }, 'src/a.css');
-  assert.match(comArquivo, /^1 valor\(es\) fora .*ou peca ao dono que declare um desvio para esta tela em "desvios" do design\.json$/);
+  const comArquivo = avisoDoEstilo({ feita: true, fora: [1] }, 'src/a.css', dono);
+  assert.match(avisoDoEstilo({ feita: true, fora: [1] }, 'src/a.css', {}), /ou declare voce mesmo um desvio .* em uma linha$/);
+  assert.match(comArquivo, /^1 valor\(es\) fora .*ou peca ao dono que declare um desvio para esta tela em "desvios" do \.claude\/sworn\/design\.json$/);
   assert.doesNotMatch(comArquivo, /rode de novo com --arquivo/);
   // A conferencia que nao rodou (feita: false) nao fala de valores fora.
   assert.strictEqual(avisoDoEstilo({ feita: false, fora: [1] }, null), '');

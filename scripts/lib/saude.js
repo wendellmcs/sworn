@@ -250,13 +250,16 @@ function foraDoProjeto(arquivo, raiz) {
  * que a sessao lancou com esse id, ou null), o aviso de fim cujo lancamento ficou antes da cauda lida conta como prova.
  * D991: o teste rodado com o trabalho guardado pelo `git stash` nao conta (testesNoStash), salvo quando a saida diz que
  * nada havia a guardar.
+ * D1024: a chamada que o harness negou antes de rodar (evidencia.saidaNegada) nao e teste que falhou, prova rodada nem
+ * conferencia reprovada. Quando a ultima tentativa de rodar teste foi negada, o comando dela vai em `testeNegado` (o
+ * campo so aparece quando existe); a tentativa aceita depois, mesmo ainda rodando, o apaga.
  */
 function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   const t = transcricoes.ler(caminho);
   if (t === null) return null;
   // Tardios de proposito: saude.js carrega em quase todo gancho, e estes dois (com o que puxam) so servem ao fecho.
   const rodouTeste = require('./medicao-travas.js').rodouTeste;
-  const { textoMostraFalha, saidaBarradaPeloSandbox } = require('./evidencia.js');
+  const { textoMostraFalha, saidaBarradaPeloSandbox, saidaNegada } = require('./evidencia.js');
   const casa = casaComAProva(prova);
   const ehProva = function (comando, inteiro) { return casa !== null && casa(comando, inteiro); };
   const provasEmPedacos = [].concat(prova).filter(function (p) { return typeof p === 'string'; }).flatMap(pedacosDaProva);
@@ -280,10 +283,22 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   // D988: as chamadas que nao rodaram (negadas) ou falharam, e as que a cauda mostra
   const falhas = new Set();
   const vistas = new Set();
+  // D1024: das que falharam, as que o harness negou antes de rodar (permissao ou portao): nao sao teste nem prova
+  const negadas = new Set();
+  let testeNegado = null;                 // o comando de teste negado, se a ultima tentativa de teste foi a negada
   t.eventos.forEach(function (ev) {
     if (!ev.id) return;
     if (ev.tipo === 'chamada') vistas.add(ev.id);
-    else if (ev.tipo === 'resultado' && ev.falhou === true) falhas.add(ev.id);
+    else if (ev.tipo === 'resultado') {
+      // D1024 (F4): o que o harness marcou como rejeitado (ev.negada, lib/transcricoes.js) nao rodou, com qualquer texto
+      // e com ou sem a marca de erro. O texto da saida (saidaNegada) e a reserva para a transcricao sem o campo: a
+      // versao antiga e os outros harnesses.
+      if (ev.negada === true) { negadas.add(ev.id); falhas.add(ev.id); } // em `falhas` tambem: a edicao rejeitada nao e edicao
+      if (ev.falhou === true) {
+        falhas.add(ev.id);
+        if (saidaNegada(ev.saida)) negadas.add(ev.id);
+      }
+    }
   });
   const lancadaAntes = function (id) {
     if (vistas.has(id) || !opcoes || typeof opcoes.provaLancada !== 'function') return null;
@@ -338,12 +353,20 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
       const daProva = ehProva(entrada.command);
       const fundo = entrada.run_in_background === true;
       const lido = String(entrada.command).slice(0, COMANDO_LIDO);
+      const ehTeste = daProva || rodouTeste([entrada.command], COMANDOS_DE_TESTE) ||
+        (/git stash/.test(entrada.command) && ehProva(entrada.command, true));
+      // D1024: a chamada negada nunca rodou: nao e conferencia da tela, nao data a prova, nao vira o ultimo teste nem
+      // fica "rodando"
+      if (ev.id && negadas.has(ev.id)) {
+        if (ehTeste) testeNegado = entrada.command;
+        return;
+      }
       if (ev.id && CONFERENCIA_DA_TELA.test(lido)) {
         conferencias[ev.id] = { comando: entrada.command, lido: lido, fundo: fundo, pos: ev.pos };
       }
       if (daProva && !fundo) { ultimaProva = ev.pos; idDaProva = ev.id || null; comandoDaProva = entrada.command; }
-      if (ev.id && (daProva || rodouTeste([entrada.command], COMANDOS_DE_TESTE) ||
-        (/git stash/.test(entrada.command) && ehProva(entrada.command, true)))) {
+      if (ev.id && ehTeste) {
+        testeNegado = null;   // D1024: a tentativa aceita apaga a negativa ja na partida; o fim de um teste de antes, nao
         pendentes[ev.id] = entrada.command;
         posDe[ev.id] = ev.pos;
         if (fundo) emFundo[ev.id] = { pos: ev.pos, daProva: daProva };
@@ -361,7 +384,8 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
         }
       }
     } else if (ev.tipo === 'resultado' && ev.id in pendentes && !(ev.id in emFundo && LANCADO.test(ev.saida || ''))) {
-      // O lancamento que nao chegou a rodar (negado, erro na hora) nao tera aviso de fim: vale como o de primeiro plano.
+      // O lancamento que nao chegou a rodar (erro na hora) nao tera aviso de fim: vale como o de primeiro plano. O
+      // negado pelo harness nem chega aqui (D1024: nao entra em `pendentes`).
       delete emFundo[ev.id];
       anotar(pendentes[ev.id], ev.falhou === true, ev.saida, ev.pos);
       if (posDe[ev.id] > ultimaProva && valeInteira(pendentes[ev.id], ev.saida)) provou(ev.id, posDe[ev.id]);
@@ -406,6 +430,8 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   });
   const r = { ultimoTeste: ultimoTeste, provaPendente: casa !== null && ultimaEdicao > ultimaProva,
     provaRodando: casa !== null && provaRodando };
+  // D1024: so aparece quando a ultima tentativa de teste foi negada (o laco da prova diz isso no motivo)
+  if (testeNegado !== null) r.testeNegado = testeNegado;
   // so aparece quando ha uma rodando, como a ultimaConferencia
   if (rodandoId !== undefined) { r.conferenciaRodando = true; r.comandoDaConferenciaRodando = conferencias[rodandoId].comando; }
   // R2b: so aparece quando alguma conferencia da tela terminou na cauda lida.
@@ -803,8 +829,8 @@ function avisoDeSaude(gatilhos, alarme, rodando) {
     'O handoff espera todos terminarem; nao pare nenhum. O aviso volta quando o ultimo terminar.', ''
   ]) : [], [
     // s335 (revisao, microcopy): "nada" sozinho deixava em duvida se era para agir; o atalho do alarme e opcional.
-    alarme ? 'Faca assim: nada e obrigatorio; para baixar o custo ja, compacte a conversa (/compact; no Qwen Code, ' +
-      '/compress).' : 'Faca assim: nada, voce nao precisa agir.',
+    alarme ? 'Faca assim: nada e obrigatorio; para baixar o custo ja, compacte a conversa (/compact).' :
+      'Faca assim: nada, voce nao precisa agir.',
     'O Claude grava o handoff (/sworn:handoff, o texto que continua o trabalho)' +
       (espera ? ' quando o ultimo terminar' : '') + ' e segue nesta conversa.',
     'Quando ela for compactada (resumida sozinha para caber), o sworn manda o Claude reler o handoff.'
@@ -825,9 +851,9 @@ function esperaAoModelo(rodando, porque) {
 // s353 (D786 passo 5, cx10): fora do Claude Code nao ha "/sworn:handoff"; o Ministral no Codex nao achou a skill e
 // tentou gravar em .codex/sworn/, que o sandbox nega. Toda ordem de rodar o handoff (aqui e em reinjecao.js) leva o
 // nome da skill nos outros harnesses (instalar.js:220) e a pasta onde o sworn marca o arquivo (D788).
-// s363 (F9, qw8): o Qwen sem tela negou a skill e o luna leu "grave direto" como contornar a recusa; o caminho sem a
+// s363 (F9): um harness sem tela negou a skill e o luna leu "grave direto" como contornar a recusa; o caminho sem a
 // skill mora aqui, para valer em toda ordem de gravar, e diz que e o pedido.
-// s365 (F10, qw10): com a skill primeiro, o luna leu o "grave direto" que vinha depois da negacao como desvio. Fora
+// s365 (F10): com a skill primeiro, o luna leu o "grave direto" que vinha depois da negacao como desvio. Fora
 // do Claude Code a gravacao direta vem primeiro e a skill fica de atalho; no Claude Code o "/sworn:handoff" segue
 // antes deste parentese.
 const ONDE_GRAVAR_O_HANDOFF = '(fora do Claude Code, grave o handoff direto em ' +
@@ -1054,7 +1080,7 @@ function instrucaoDaPergunta(rodando) {
  */
 function ehArquivoDeHandoff(caminho) {
   if (typeof caminho !== 'string' || !caminho) return false;
-  // s363 (F8): barras repetidas (o grok no dsh mandou `\\` dobrada, que o Windows aceita) nao abrem pedaco vazio. A
+  // s363 (F8): barras repetidas (um modelo mandou `\\` dobrada, que o Windows aceita) nao abrem pedaco vazio. A
   // troca da barra invertida fica como estava: e o ponto barra_invertida da matriz (plataforma.js:165).
   const partes = caminho.replace(/\\/g, '/').split(/\/+/);
   const nome = partes[partes.length - 1];
@@ -1064,15 +1090,33 @@ function ehArquivoDeHandoff(caminho) {
 }
 
 // s351: comando que pode gravar arquivo (cmdlet ou utilitario de escrita, redirecionamento, escrita por script). O `>`
-// depois de digito (`2>&1`, `2>$null`), de `=` (`=>`) ou de `-` (`->`) nao grava o handoff.
+// depois de digito (`2>&1`, `2>$null`), de `=` (`=>`) ou de `-` (`->`) nao grava o handoff; o `1>` que nao vai a outro
+// canal (`1>&2`) grava. Do Python: write_text, write_bytes e o open com modo de escrita.
+// os argumentos do open, ate dois parenteses para dentro, sem sair dele: a virgula de outra chamada nao conta
+const ARGUMENTOS = '(?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*';
 const ESCRITA_NO_SHELL = new RegExp('(^|[\\s|;&(])(set-content|add-content|out-file|new-item|copy-item|move-item|' +
-  'tee-object|tee|cp|mv|copy|move)\\b|(^|[^\\d=-])>|writealltext|writefile', 'i');
+  'tee-object|tee|cp|mv|copy|move)\\b|(^|[^\\d=-])>|(^|\\s)1>(?!&)|writealltext|writefile|' +
+  'write_text|write_bytes|\\bopen\\((?:' + ARGUMENTOS + ',)?\\s*(?:mode\\s*=\\s*)?([\'"])[wax][bt+]*\\5', 'i');
 // s351: trecho do comando que pode ser um caminho: entre aspas (sem quebra de linha) ou solto.
 const TRECHO_DO_COMANDO = /'([^'\r\n]+)'|"([^"\r\n]+)"|([^\s'"`;|&<>(){}]+)/g;
 const JANELA_DO_SHELL_MS = 120 * 1000;
 
+/** Os trechos do comando que podem ser um caminho; o que esta entre aspas e tem espaco (bash -lc "...") tambem por dentro. */
+function trechosDoComando(comando) {
+  const r = [];
+  for (const m of comando.matchAll(TRECHO_DO_COMANDO)) {
+    const aspas = m[1] || m[2];
+    r.push(aspas || m[3]);
+    if (aspas && /[\s('"]/.test(aspas)) r.push(...trechosDoComando(aspas));
+  }
+  return r;
+}
+
+// No Windows, o /c/pasta do Git Bash e o C:/pasta.
+const doGitBash = (caminho) => process.platform === 'win32' ? caminho.replace(/^\/([a-z])\//i, '$1:/') : caminho;
+
 /**
- * s351 (D786 passo 5): o handoff que um comando de shell acabou de gravar; o Codex, o agy e o dsh nao tem Write (no
+ * s351 (D786 passo 5): o handoff que um comando de shell acabou de gravar; o Codex nao tem Write (no
  * ao vivo cx6 o handoff foi gravado por Set-Content e nao virou marca). Gravado = o comando escreve
  * (ESCRITA_NO_SHELL), cita um nome de handoff (ehArquivoDeHandoff) e esse arquivo mudou ha no maximo 2 minutos.
  * Devolve o caminho absoluto, resolvido no `cwd`, ou null.
@@ -1081,14 +1125,14 @@ const JANELA_DO_SHELL_MS = 120 * 1000;
  * variavel nao se acha. trocar quando: uma rodada ao vivo mostrar uma dessas formas.
  */
 function handoffGravadoPeloShell(comando, cwd, agora) {
-  if (typeof comando !== 'string' || !ESCRITA_NO_SHELL.test(comando)) return null;
+  if (typeof comando !== 'string') return null;
+  // a aspa escapada (\") de um comando dentro do outro vale como aspa
+  const limpo = comando.replace(/\\+(?=["'])/g, '');
+  if (!ESCRITA_NO_SHELL.test(limpo)) return null;
   const base = typeof cwd === 'string' && cwd ? cwd : process.cwd();
-  const trechos = new RegExp(TRECHO_DO_COMANDO.source, 'g');
-  let m;
-  while ((m = trechos.exec(comando)) !== null) {
-    const trecho = m[1] || m[2] || m[3];
+  for (const trecho of trechosDoComando(limpo)) {
     if (!ehArquivoDeHandoff(trecho)) continue;
-    const arquivo = path.resolve(base, trecho);
+    const arquivo = path.resolve(base, doGitBash(trecho));
     try {
       const st = fs.statSync(arquivo);
       // H1 (revisao do A5-08, s372): sem `agora` valido, o NaN nunca marcava o handoff gravado pelo shell.

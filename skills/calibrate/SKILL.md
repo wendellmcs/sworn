@@ -1,6 +1,6 @@
 ---
 name: calibrate
-description: Measures, in the project's own conversations, from how many context tokens switching chats still pays off, and suggests the switch threshold. Only writes to projeto.json with the owner's explicit yes. Use when the owner asks whether the chat-switch threshold fits this project, or after a few weeks of use.
+description: Measures, in the project's own conversations, from how many context tokens switching chats still pays off, and writes the measured switch threshold to projeto.json. The session opening already does it alone with 30 conversations. Use when the owner asks whether the chat-switch threshold fits this project, or after a few weeks of use.
 ---
 
 # `/sworn:calibrate` — the switch threshold measured in your project
@@ -9,6 +9,9 @@ The chat-switch warning by size goes off at 175 thousand tokens (the default). T
 a single project (the plugin author's sessions). This skill measures **yours**: it reads the transcripts that Claude Code keeps
 for this project, calculates what each context band costs, what a switch costs here, and simulates the
 switch at the end of the owner's turn for each threshold from 150 thousand up to below the alarm.
+
+**The opening already does this by itself**, once the project has 30 conversations and no written threshold, and the next
+turn says what changed. This skill is for the owner who wants to see the numbers, measure again or pick another number.
 
 **Only numbers leave the script.** It reads the text of the conversations to count, but no excerpt goes to the
 output. Even so, do not paste the output outside this conversation unless the owner asks.
@@ -35,8 +38,7 @@ and call `/sworn:calibrate` again; and stop. Do not read or open the `.jsonl` fi
 
 1. **The sample:** how many sessions, from what date to what date, and how much they cost in total.
 2. **The suggestion** (`sugestao`): the threshold and the reason. If `suficiente` comes back `false`, say in
-   so many words that the current threshold stays and show the reason the script gave, and do not propose writing
-   anything. When the reason is a small sample, say it is worth running again after a few more weeks of use; when it
+   so many words that the current threshold stays and show the reason the script gave, and write nothing. When the reason is a small sample, say it is worth running again after a few more weeks of use; when it
    is the alarm at 150 thousand or below, say there is no threshold below the alarm to compare, and that to
    calibrate, the alarm (`limiares.tokensAlarme` in `projeto.json`) has to be above 150 thousand.
 3. **Why that number:** the `simulacao` row for the suggested threshold and the two neighbors.
@@ -47,20 +49,21 @@ and call `/sworn:calibrate` again; and stop. Do not read or open the `.jsonl` fi
 5. **Where the work stops** (`paradas`), only if the owner wants: the agent's last message before each
    owner reply, by type. It is the number that continuous mode wants to lower.
 
-## Step 3 — write only with the owner's yes
+## Step 3 — write, and say how to go back
 
 `limiarAtual` is what holds today, and `limiarAtualDe` says where it comes from: `projeto.json` (written),
 `modo continuo` (the 250 thousand warning of continuous mode switched on) or `padrao do plugin`; say the origin along with the
-number. If the suggestion equals `limiarAtual`, say that the current threshold is already the measured one and that there is nothing to
-write. If it differs and the sample is sufficient, take the decision to the owner in three options, the
-recommended first: write the suggestion; keep the current threshold; another number they choose. Only after
-the explicit yes, write **through the command**, passing only the integer ("200 thousand" becomes `200000`):
+number. With a sufficient sample, **do not ask: write it**, through the command, passing only the integer:
 
     node "${CLAUDE_PLUGIN_ROOT}/scripts/calibrar.js" --gravar <tokens>
 
-"Keep" is also written, with `--manter` in place of `--gravar <tokens>`: the command writes the threshold in
-force (the output carries `manteve: true`). Without it, the project stays "never calibrated" and the calibrate button
-comes back in every chat.
+If the suggestion equals `limiarAtual`, write it with `--manter` in place of `--gravar <tokens>` (the output carries
+`manteve: true`): without it the project stays "never calibrated" and the calibrate button comes back in every chat.
+Two exceptions, where the number is the owner's: they named one in this request ("200 thousand" becomes `200000`), and
+then that one goes in; or `limiarAtualDe` is `projeto.json` and they only asked whether it fits, and then show the
+two numbers and write nothing until they say so.
+
+After writing, say in one line the old number, the new one, and that `--gravar <old number>` goes back.
 
 The command accepts from 50000 up to below the alarm; in `projeto.json` it touches only `limiares.tokensDeContexto`
 and preserves the rest. It also moves the harness's compaction point along with the threshold (the `compactacao`

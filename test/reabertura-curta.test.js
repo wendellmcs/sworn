@@ -216,7 +216,7 @@ test('P3.2: a poda leva so a reabertura de sessao, e a nota do dono na pasta fic
     datar(nome, i * 2);
   };
   const notas = ['minhas-notas.md', 'README.md', 'session-notes-2026-12-19-reuniao-com-a-equipe.md'];
-  const sessoes = ['sem-sessao.md', 'ses_4f2aB9c1dffe7QkLmN.md', 'session-0cfa604e-25cc-41ed-a8d4-5ed31a4d59df.md'];
+  const sessoes = ['sem-sessao.md', 'ses_4f2aB9c1dffe7QkLmN.md'];
   for (let i = 10; i < 22; i++) sessoes.push('be793d5e-3f60-40b7-8e54-0de26718fb' + i + '.md');
   notas.concat(sessoes).forEach(por);
   // o que nao se apaga (a pasta faz o unlink falhar, como o arquivo preso por outro programa) nao segura os seguintes:
