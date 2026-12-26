@@ -11,8 +11,8 @@ const MARCA = 'referencia-ordem.json';
 const DIAS = 180;
 const DIA_MS = 86400000;
 // O estudo custa buscas na web e uma ficha: a correcao de uma frase nao o paga.
-// atalho: conta uma edicao por vez. limite: um trabalho grande feito so de edicoes pequenas nao recebe a ordem. trocar
-// quando: a auditoria mostrar projeto trabalhado por semanas sem ela.
+// atalho: conta uma edicao por vez. limite: um trabalho grande feito so de edicoes pequenas nao recebe a ordem.
+// trocar quando: a auditoria mostrar projeto trabalhado por semanas sem ela.
 const LINHAS_DO_ESTUDO = 10;
 const FICHA = /^(?:\.\/)?\.claude\/sworn\/referencias\/.+\.md$/i;
 const TEXTO = /\.(?:md|markdown|txt)$/i;

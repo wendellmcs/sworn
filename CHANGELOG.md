@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.108.1 — o leitor de tela anda pelos títulos da apresentação, e a lista de atalhos mostra o gatilho de todos
+
+**Corrigido**
+
+- **Na apresentação, o título de cada slide é um cabeçalho.** Era um parágrafo com cara de título, e quem usa leitor de
+  tela não conseguia pular de slide em slide pelos títulos. Agora a capa tem o `h1` e cada um dos outros 42 slides tem um
+  `h2`. A aparência não muda: fotografados antes e depois, com a animação de entrada desligada, os 43 slides saíram
+  iguais ponto a ponto.
+- **O `/sworn:shortcuts` mostra o gatilho de troca dos 38 atalhos.** Em 21 deles o "limite" e o "trocar quando" estavam
+  no meio de uma linha do comentário, e a lista só lê o rótulo que começa a linha: saíam como sem "trocar quando". Os
+  comentários foram reescritos com um rótulo por linha; nenhum código mudou.
+- **Dois testes da suíte não falham mais com a máquina carregada.** O teste da prova que passa do tempo dava 2 segundos a
+  um programa que, medido com a suíte inteira rodando junto, levou até 3 para começar; agora dá 6. O teste das descargas
+  ao mesmo tempo passou a contar as chamadas que esperaram além do prazo: sem nenhuma, cobra a soma exata; com alguma,
+  aceita a perda que o código já declarava. Nos dois, o defeito de verdade continua reprovando, provado quebrando o
+  código de propósito.
+
 ## 0.108.0 — o arquivo que executa depois só se edita nomeado no escopo, e o modo auto volta a consertar o comando sozinho
 
 **Novo**

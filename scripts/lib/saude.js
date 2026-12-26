@@ -688,8 +688,8 @@ function agentesRodando(caminho, agora) {
 }
 
 // H1 (A5-10, A5-17, s372): o journal se le so ate este teto. Medido em 449 journals: o maior com 69 KB.
-// atalho: o que passa do teto fica de fora. limite: o `started` vem antes do `result`, entao o agente cujo `result`
-// ficou depois do teto parece aberto e o handoff espera ate o silencio (SILENCIO_DO_AGENTE_MS); nunca sai antes.
+// atalho: o que passa do teto fica de fora.
+// limite: o `started` vem antes do `result`, entao o agente cujo `result` ficou depois do teto parece aberto e o handoff espera ate o silencio (SILENCIO_DO_AGENTE_MS); nunca sai antes.
 // trocar quando: um journal real passar de 1 MB (a quarta parte do teto: a folga para subir o teto antes do corte).
 const TETO_DO_JOURNAL = 4 * 1024 * 1024;
 // H1 (A5-16, s372): o agentId vira nome de arquivo (path.join); medido nos 449, todo id casa isto.

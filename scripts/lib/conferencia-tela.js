@@ -100,9 +100,9 @@ function compararLargura(largura, tela, referencia, sistema) {
 // a referencia costuma ser outro produto (a ficha do /sworn:reference), e o nome que so um lado tem e conteudo
 // diferente, nao algo que sumiu. Diferenca: a referencia tem o elemento naquela largura e a tela, que o tem em outra,
 // nao. A presenca conta, nao a contagem. O nome mostrado se corta em NOME_NA_DIFERENCA; o par se acha pelo inteiro.
-// atalho: o "tem em alguma largura" de um lado sai so do que a leitura dele alcancou. limite: a arvore cortada no teto
-// (ITENS_MAXIMOS) em todas as larguras pode esconder um elemento comum, que entao nao se compara. trocar quando: a
-// captura gravar a arvore inteira, ou o corte em todas as larguras aparecer numa conferencia real.
+// atalho: o "tem em alguma largura" de um lado sai so do que a leitura dele alcancou.
+// limite: a arvore cortada no teto (ITENS_MAXIMOS) em todas as larguras pode esconder um elemento comum, que entao nao se compara.
+// trocar quando: a captura gravar a arvore inteira, ou o corte em todas as larguras aparecer numa conferencia real.
 const NOME_NA_DIFERENCA = 200;
 const SEPARADOR = '\u0000';
 

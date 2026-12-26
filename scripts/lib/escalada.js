@@ -232,10 +232,9 @@ function registrar(e, escada, tipo, id, pedido, n, refeito) {
   e.pendentes.push(Object.assign({ id: id, de: tipo, para: para, motivo: pedido.motivo, n: n },
     deNovo ? { deNovo: true } : {}, pedido.automatico === true ? { automatico: true } : {},
     CAUSAS.has(pedido.causa) ? { causa: pedido.causa } : {}));
-  // atalho: a ligacao da cadeia e por destino, nao por pedido. limite: dois pedidos ao mesmo destino ao mesmo tempo
-  // dividem uma ligacao (vale o n do ultimo); e o despacho que nao vem deixa a ligacao (e a marca `refazer`) para a
-  // proxima abertura do destino, mesmo sem relacao (A2-63): o n so conta, e a marca gasta o re-despacho do topo
-  // daquela abertura. trocar quando: o SubagentStart trouxer quem pediu o despacho.
+  // atalho: a ligacao da cadeia e por destino, nao por pedido.
+  // limite: dois pedidos ao mesmo destino ao mesmo tempo dividem uma ligacao (vale o n do ultimo); e o despacho que nao vem deixa a ligacao (e a marca `refazer`) para a proxima abertura do destino, mesmo sem relacao (A2-63): o n so conta, e a marca gasta o re-despacho do topo daquela abertura.
+  // trocar quando: o SubagentStart trouxer quem pediu o despacho.
   if (para !== null) e.aguardando[para] = n;
   if (deNovo) e.refazer[tipo] = true;
   e.lidos = e.lidos.concat([id]).slice(-LIDOS_GUARDADOS);

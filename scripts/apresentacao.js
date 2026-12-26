@@ -177,7 +177,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 #palco { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; font: 32px/1.2 sans-serif; }
 #palco * { margin: 0; }
 #palco h3 { font-size: 44px; font-weight: 600; }
-#palco p, #palco li, #palco h3 { overflow-wrap: break-word; text-wrap: pretty; }
+#palco p, #palco li, #palco h1, #palco h2, #palco h3 { overflow-wrap: break-word; text-wrap: pretty; }
 #palco > section { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; box-sizing: border-box; overflow: hidden; }
 #palco > section:not(.on) { display: none; }
 #palco aside { display: none; }

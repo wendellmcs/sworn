@@ -93,9 +93,9 @@ function travar(trava) {
       if (e.code !== 'EEXIST' && e.code !== 'EPERM' && e.code !== 'EBUSY') throw e;
       // a trava de um processo que morreu sem soltar: velha demais, e tomada. A que nao se apaga (outro processo a
       // segura, ou e uma pasta) cai no prazo como a nova: o laco nunca gira sem fim.
-      // atalho: olhar a idade e apagar sao dois passos. limite: dois processos que acham a mesma trava velha no mesmo
-      // instante podem, o segundo, apagar a trava nova do primeiro. trocar quando: houver trava velha de verdade (so
-      // depois de um processo morto no meio) com mais de um processo esperando.
+      // atalho: olhar a idade e apagar sao dois passos.
+      // limite: dois processos que acham a mesma trava velha no mesmo instante podem, o segundo, apagar a trava nova do primeiro.
+      // trocar quando: houver trava velha de verdade (so depois de um processo morto no meio) com mais de um processo esperando.
       let velha = false;
       try { velha = Date.now() - fs.statSync(trava).mtimeMs > TRAVA_VELHA_MS; } catch (x) { velha = false; }
       if (velha) {
@@ -172,8 +172,8 @@ function registrar(raiz, frente, prompt, agora) {
   retomar.protegerPasta(path.join(raiz, PASTA)); // P3.2: as mensagens do dono ficam fora do git do projeto
   const trava = path.join(raiz, rel) + '.trava';
   // sem a trava no prazo (ou sem poder cria-la), o gancho grava assim mesmo: o pedido do dono nao se perde.
-  // atalho: gravar sem a trava. limite: um marcar que segure a trava por mais de 2 s troca a lista por cima deste
-  // pedido. trocar quando: o marcar passar a demorar (lista enorme, disco lento) ou isso for visto acontecer.
+  // atalho: gravar sem a trava. limite: um marcar que segure a trava por mais de 2 s troca a lista por cima deste pedido.
+  // trocar quando: o marcar passar a demorar (lista enorme, disco lento) ou isso for visto acontecer.
   let travou = false;
   try { travou = travar(trava); } catch (e) { travou = false; }
   try {

@@ -154,8 +154,8 @@ function avisoDaEdicao(sessao, cwd, alvo, projeto, opcoes) {
     let historico = historicoDoEstado(s.areaQuente && s.areaQuente[kRepo]);
     const novo = !historico.quentes;
     if (novo && historico.falhas >= TENTATIVAS) return null;
-    // atalho: o historico se le uma vez por sessao, sem conferir o HEAD. limite: os commits desta sessao nao entram na
-    // conta (poucos contra 500). trocar quando: uma sessao longa passar a commitar o bastante para mudar quem e quente.
+    // atalho: o historico se le uma vez por sessao, sem conferir o HEAD. limite: os commits desta sessao nao entram na conta (poucos contra 500).
+    // trocar quando: uma sessao longa passar a commitar o bastante para mudar quem e quente.
     if (novo) {
       const commits = ((opcoes && opcoes.commits) || COMMITS_POR_TENTATIVA)[historico.falhas];
       historico = lerHistorico(path.join(cwd, repo), Object.assign({}, opcoes, { commits: commits })) || { falhas: historico.falhas + 1 };

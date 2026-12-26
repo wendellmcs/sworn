@@ -53,8 +53,8 @@ const ALTERA_POR_COMANDO = new RegExp('(^|[|;&({\\r\\n])\\s*' +
   '(?![\\w-])|(^|[^2=-])>(?!&\\d)|2>(?!&\\d|\\s*(?:/dev/null|\\$null|nul)(?![\\w.]))' +
   '|\\.(delete|moveto|copyto)\\s*\\(|::\\s*(write\\w*|append\\w*|delete|move|copy|create\\w*)\\s*\\(', 'i');
 // s352: o que esta entre aspas e o padrao procurado (`grep -rn "Array<string>" src`), nao comando nem redirecionamento.
-// atalho: as aspas saem inteiras antes do ALTERA_POR_COMANDO. limite: `bash -c "rm x"` e `"$(rm x)"` passam como
-// busca. trocar quando: uma rodada ao vivo mostrar o comando que altera escondido entre aspas.
+// atalho: as aspas saem inteiras antes do ALTERA_POR_COMANDO. limite: `bash -c "rm x"` e `"$(rm x)"` passam como busca.
+// trocar quando: uma rodada ao vivo mostrar o comando que altera escondido entre aspas.
 const ENTRE_ASPAS = /'[^'\r\n]*'|"[^"\r\n]*"/g;
 
 /**

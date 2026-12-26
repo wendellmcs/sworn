@@ -312,9 +312,9 @@ test('fiacao: todo scripts/*.js e citado por algum teste', () => {
 // da suite: levavam cerca de 245 s em vez de 42 s e davam falso vermelho por prazo. A 1a rodada roda tudo em paralelo
 // e pula esses testes pelo nome; a 2a roda so eles, um arquivo por vez. O que amarra as duas e o nome do teste, e um
 // teste fora da regra some calado: a 1a rodada o pula e a 2a nao le o arquivo dele.
-// atalho: ler o texto dos testes. limite: navegador aberto sem a constante NAVEGADOR nao e visto; titulo montado em
-// tempo de execucao conta como sem nome; uma linha na coluna 0 que comeca com `}` ou `test(` dentro de um texto de
-// varias linhas fecha o teste antes da hora. trocar quando: um teste de navegador passar por aqui sem ser visto.
+// atalho: ler o texto dos testes.
+// limite: navegador aberto sem a constante NAVEGADOR nao e visto; titulo montado em tempo de execucao conta como sem nome; uma linha na coluna 0 que comeca com `}` ou `test(` dentro de um texto de varias linhas fecha o teste antes da hora.
+// trocar quando: um teste de navegador passar por aqui sem ser visto.
 const NOME_DA_2A_RODADA = 'ponta.a.ponta';
 const ARQUIVOS_DA_2A_RODADA = ['test/captura.test.js', 'test/tela-cega.test.js'];
 const SUITE = 'node --test --test-skip-pattern=' + NOME_DA_2A_RODADA + ' test/*.test.js && ' +

@@ -478,9 +478,9 @@ function internoDe(nome, args, cmd, ps) {
     return { texto: textos.join(' '), ps: ps };
   } else if (nome === 'cmd') {
     // cmd /c "echo x > a.css": a barra invertida do Windows e caminho, como no PowerShell.
-    // atalho: le o de dentro com TODAS as regras do PowerShell (crase escapa, aspa simples, here-string, Join-Path),
-    // nao so a da barra. limite: o cmd.exe nao tem nenhuma delas, e `echo a`> x.css` (crase literal no cmd) nao se
-    // le. trocar quando: o cmd tiver leitor proprio.
+    // atalho: le o de dentro com TODAS as regras do PowerShell (crase escapa, aspa simples, here-string, Join-Path), nao so a da barra.
+    // limite: o cmd.exe nao tem nenhuma delas, e `echo a`> x.css` (crase literal no cmd) nao se le.
+    // trocar quando: o cmd tiver leitor proprio.
     const ic = args.findIndex(function (a) { return !a.q && /^\/[ck]$/i.test(a.t); });
     if (ic !== -1) return { texto: textos.slice(ic + 1).join(' '), ps: true };
   } else if (INTERPRETADOR_PS.has(nome)) {

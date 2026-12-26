@@ -467,8 +467,8 @@ function saidaBarradaPeloSandbox(texto) {
 // D1024 (prova ao vivo): como abre o resultado da chamada que o harness negou antes de rodar: o gancho de antes da
 // ferramenta (o portao do proprio sworn incluido), a permissao do Claude Code e a recusa do usuario. As 5 primeiras formas
 // vieram de 80 transcricoes reais; as 3 ultimas e as variantes (blocking, Bash, has been, with ...) sao inferidas.
-// atalho: so os textos do Claude Code. limite: nos outros harnesses, e num texto novo, a chamada negada segue
-// contando como teste que falhou (o lado rigoroso). trocar quando: o harness marcar a negativa num campo proprio.
+// atalho: so os textos do Claude Code. limite: nos outros harnesses, e num texto novo, a chamada negada segue contando como teste que falhou (o lado rigoroso).
+// trocar quando: o harness marcar a negativa num campo proprio.
 const ABRE_PELA_NEGATIVA = new RegExp('^(?:' + [
   'PreToolUse:[\\w.-]+ hook (?:blocking )?error:',
   'This (?:Bash|PowerShell) command contains multiple operations\\. The following part requires approval',

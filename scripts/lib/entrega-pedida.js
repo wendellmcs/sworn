@@ -24,8 +24,8 @@ const MAX_CAMINHOS = 10;
 const MAX_PENDENTES = 10;
 // O briefing e a 1a mensagem do usuario da transcricao: le em blocos ate a linha dela, sem cortar a linha.
 const BLOCO = 256 * 1024;
-// atalho: teto da leitura. limite: briefing que passa de 16 MB nao e conferido (passa calado). trocar quando: o
-// Claude Code gravar briefing desse tamanho.
+// atalho: teto da leitura. limite: briefing que passa de 16 MB nao e conferido (passa calado).
+// trocar quando: o Claude Code gravar briefing desse tamanho.
 const TETO = 16 * 1024 * 1024;
 
 /** Os caminhos que o briefing pede para gravar, sem repetir, ate MAX_CAMINHOS. */

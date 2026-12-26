@@ -251,9 +251,9 @@ function emSegundoPlano(args, env) {
 
 // ---- o clone de estudo e so para ler ----
 
-// atalho: reconhecer pela forma do comando. limite: o que roda por outro caminho (um alias, um script de fora que chama
-// o do clone, bash -c com o texto montado) passa. trocar quando: um estudo real mostrar codigo do clone rodando por
-// uma forma que esta lista nao ve.
+// atalho: reconhecer pela forma do comando.
+// limite: o que roda por outro caminho (um alias, um script de fora que chama o do clone, bash -c com o texto montado) passa.
+// trocar quando: um estudo real mostrar codigo do clone rodando por uma forma que esta lista nao ve.
 const INTERPRETES = /^(node|nodejs|deno|bun|python[0-9.]*|py|pypy[0-9]*|ruby|perl|php|bash|sh|zsh|dash|ksh|fish|pwsh|powershell|cmd|wscript|cscript|source|\.)$/i;
 const CONSTRUTORES = /^(npm|npx|pnpm|pnpx|yarn|bunx|cargo|make|gmake|cmake|ninja|pip[0-9.]*|pipx|poetry|uv|go|mvn|mvnw|gradle|gradlew|dotnet|composer|bundle|rake|gem|mix|swift)$/i;
 const PREFIXOS = /^(sudo|env|nohup|time|exec|nice|command|xargs|&|call|start)$/i;

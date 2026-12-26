@@ -49,6 +49,25 @@ test('cada slide da ordem existe, e todo arquivo de slide esta na ordem', () => 
   }
 });
 
+// #74: o titulo de cada slide e cabecalho, para o leitor de tela andar de titulo em titulo: h1 na capa, h2 nos outros,
+// um so por slide (os cartoes seguem em h3). O visor da aos dois a mesma quebra de linha do paragrafo: sem ela o titulo
+// quebraria em outro ponto.
+test('cada slide tem um cabecalho so, h1 na capa e h2 nos outros, e o visor quebra a linha deles como a do paragrafo', () => {
+  const deck = JSON.parse(ler(FONTE + '/deck.json'));
+  const conta = (t, re) => (t.match(re) || []).length;
+  for (const id of deck.order) {
+    const t = ler(FONTE + '/slides/' + id + '.html');
+    const capa = id === deck.order[0];
+    assert.strictEqual(conta(t, /<h1[\s>]/g), capa ? 1 : 0, id + ': h1 so na capa');
+    assert.strictEqual(conta(t, /<h2[\s>]/g), capa ? 0 : 1, id + ': um h2, o titulo do slide');
+    assert.strictEqual(conta(t, /<\/h[12]>/g), 1, id + ': o cabecalho abre e fecha uma vez');
+    assert.strictEqual(conta(t, /<p class="title[\s"]/g), 0, id + ': titulo em paragrafo o leitor de tela nao acha');
+  }
+  const pagina = ap.montar(RAIZ);
+  assert.strictEqual(conta(pagina, /<h[12][\s>]/g), deck.order.length, 'a pagina monta um cabecalho por slide');
+  assert.match(pagina, /#palco p, #palco li, #palco h1, #palco h2, #palco h3 \{ overflow-wrap: break-word; text-wrap: pretty; \}/);
+});
+
 test('nem codigo de decisao nem e-mail na fonte e na pagina, que sao publicas', () => {
   const textos = [PAGINA, FONTE + '/deck.json', FONTE + '/deck.css']
     .concat(fs.readdirSync(path.join(RAIZ, FONTE, 'slides')).map((a) => FONTE + '/slides/' + a));

@@ -487,8 +487,8 @@ function lerComando(cmd, fundo, opts) {
 // dele nao abre cano (`grep -n "rm -f\|rm -rf" a.js` barrava como apagar no fim do cano). Fica de fora quem roda algo:
 // a substituicao de comando no segmento (`$(...)`, crase, `${ ...; }`), que o shell de fora expande, e o `--pre` do rg, que roda o
 // seu valor. O padrao que ainda se rele (soTexto, abaixo) perde so o cano: as outras regras leem o que ele traz.
-// atalho: so o token 0 diz se o segmento e busca. limite: com prefixo (`LC_ALL=C grep`, `sudo grep`, `env grep`) o
-// padrao segue relido e o `|` dele barra, para o lado seguro. trocar quando: uma busca com prefixo barrar uso real.
+// atalho: so o token 0 diz se o segmento e busca. limite: com prefixo (`LC_ALL=C grep`, `sudo grep`, `env grep`) o padrao segue relido e o `|` dele barra, para o lado seguro.
+// trocar quando: uma busca com prefixo barrar uso real.
 const BUSCA =/^(?:grep|egrep|fgrep|zgrep|rg|findstr|select-string|sls)$/;
 const SUBSTITUI = /\$\(|`|\$\{[\s|]/;
 function padraoDeBusca(seg) {
@@ -1618,12 +1618,9 @@ function bloqueadoPeloProjeto(comando, projeto) {
 // dentro do shell (.NET, Node, Python) nao tem verbo nem nome que o leitor confira.
 // So conta quando roda de fato: a do .NET no PowerShell, a de script com o interpretador rodando codigo na linha
 // (`node -e`, `python -c`). Sem isso `grep -rn "unlinkSync(" src` barrava.
-// atalho: lista de APIs e de formas de rodar codigo, nao a classe inteira. limite: pega o caso da leva 13 e as formas
-// comuns; nao ve o interpretador dentro de `bash -c "..."`, de `xargs`, depois de `do`/`then` ou em variavel
-// (`& $py -c`), nem `Path(x).unlink(missing_ok=True)`, `require('fs').unlink(` assincrono, `fsp.rm(`, o `unlink` do
-// perl e o `File.delete` do ruby; e barra a busca que cita `$x.Delete()` ou `[IO.File]::Delete` (revisao A5d, r3, 9 P1
-// no teto, s369). trocar quando: uma leva mostrar o modelo apagando por uma dessas formas - ai a conferencia vira
-// depois do comando (o que sumiu fora do escopo), nao mais uma forma na lista.
+// atalho: lista de APIs e de formas de rodar codigo, nao a classe inteira.
+// limite: pega o caso da leva 13 e as formas comuns; nao ve o interpretador dentro de `bash -c "..."`, de `xargs`, depois de `do`/`then` ou em variavel (`& $py -c`), nem `Path(x).unlink(missing_ok=True)`, `require('fs').unlink(` assincrono, `fsp.rm(`, o `unlink` do perl e o `File.delete` do ruby; e barra a busca que cita `$x.Delete()` ou `[IO.File]::Delete` (revisao A5d, r3, 9 P1 no teto, s369).
+// trocar quando: uma leva mostrar o modelo apagando por uma dessas formas - ai a conferencia vira depois do comando (o que sumiu fora do escopo), nao mais uma forma na lista.
 // revisao A5d (r3): o `.Delete()` so conta depois de `)` ou de `$var`, a chamada do PowerShell; senao a busca por
 // `cache.delete()` no Select-String barrava
 const API_DOTNET = new RegExp('\\[(?:System\\.)?IO\\.(?:File|Directory|FileInfo|DirectoryInfo)\\]::Delete\\b|' +

@@ -222,9 +222,9 @@ io.blindar(function () {
     // Todo comando salvo o que cita o handoff: ele e a releitura onde nao ha Read (Codex), e o PostToolUse
     // (marcar-trabalho.js) o conta como cumprida. Uma contagem so com o portao do Write/Edit (reinjecao.cobrarOrdem),
     // mesmo balde e mesmo motivo.
-    // atalho: o "grave primeiro" nao e cobrado aqui. limite: a skill do handoff roda comandos (a hora, os agentes
-    // rodando), e o shell segue livre ate o handoff novo. trocar quando: uma rodada ao vivo mostrar o modelo seguindo
-    // pelo shell sem gravar o handoff pedido.
+    // atalho: o "grave primeiro" nao e cobrado aqui.
+    // limite: a skill do handoff roda comandos (a hora, os agentes rodando), e o shell segue livre ate o handoff novo.
+    // trocar quando: uma rodada ao vivo mostrar o modelo seguindo pelo shell sem gravar o handoff pedido.
     // Tudo no try: este bloco roda antes do portao destrutivo, e uma excecao aqui (que o io.blindar viraria permitir)
     // nunca pode deixar passar o comando destrutivo. Falhou: sem cobranca, e o comando segue para os portoes abaixo.
     let motivoDaOrdem = null;

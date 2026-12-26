@@ -379,8 +379,8 @@ export function criarV2(rodar, lerGanchos = ponte.lerGanchos) {
           const d = (x.properties && x.properties.data) || x.data || {};
           let ev;
           if (x.type === 'session.execution.succeeded') ev = { type: 'session.idle', properties: { sessionID: d.sessionID } };
-          // atalho: o nome do evento de sessao apagada na 2.x nao foi visto na sonda. limite: so limpa a memoria do
-          // plugin. trocar quando: uma sonda mostrar o nome certo.
+          // atalho: o nome do evento de sessao apagada na 2.x nao foi visto na sonda. limite: so limpa a memoria do plugin.
+          // trocar quando: uma sonda mostrar o nome certo.
           else if (x.type === 'session.deleted' || x.type === 'session.removed') {
             ev = { type: 'session.deleted', properties: { info: { id: d.sessionID || d.id } } };
           }

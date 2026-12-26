@@ -128,7 +128,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 #palco { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; font: 32px/1.2 sans-serif; }
 #palco * { margin: 0; }
 #palco h3 { font-size: 44px; font-weight: 600; }
-#palco p, #palco li, #palco h3 { overflow-wrap: break-word; text-wrap: pretty; }
+#palco p, #palco li, #palco h1, #palco h2, #palco h3 { overflow-wrap: break-word; text-wrap: pretty; }
 #palco > section { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; box-sizing: border-box; overflow: hidden; }
 #palco > section:not(.on) { display: none; }
 #palco aside { display: none; }
@@ -163,15 +163,15 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.108.0</p>
-  <p class="hero rise" style="--i:1; width:1100px">sworn</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.108.1</p>
+  <h1 class="hero rise" style="--i:1; width:1100px">sworn</h1>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
   <aside>Abertura. O nome sworn vem do inglês “sob juramento”: a IA é cobrada a mostrar a prova quando diz que terminou, como uma testemunha que jurou dizer a verdade. A apresentação explica, para quem não programa, tudo o que o plugin faz, do começo ao fim de uma sessão de trabalho.</aside>
 </section>
 <section id="uma-frase" style="gap:48px">
   <p class="eyebrow">Em uma frase</p>
-  <p class="statement rise" style="--i:0; width:1560px">Pense na IA como um estagiário <span class="hl">brilhante e apressado</span>. O sworn é o supervisor que confere cada passo.</p>
+  <h2 class="statement rise" style="--i:0; width:1560px">Pense na IA como um estagiário <span class="hl">brilhante e apressado</span>. O sworn é o supervisor que confere cada passo.</h2>
   <div style="flex:1"></div>
   <div class="row">
     <div class="card grow rise" style="--i:1">
@@ -194,7 +194,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="agenda" class="alt" style="gap:28px">
   <p class="eyebrow">O roteiro</p>
-  <p class="title">Treze paradas, do problema ao seu projeto</p>
+  <h2 class="title">Treze paradas, do problema ao seu projeto</h2>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; flex-direction:row; align-items:center; gap:18px; padding:18px 24px"><div class="badge" style="flex:none">1</div><div class="col" style="gap:2px"><h3 style="font-size:28px">O que é</h3><p style="font-size:24px">a ideia em uma frase</p></div></div>
     <div class="card tight rise" style="--i:1; flex-direction:row; align-items:center; gap:18px; padding:18px 24px"><div class="badge" style="flex:none">2</div><div class="col" style="gap:2px"><h3 style="font-size:28px">O problema</h3><p style="font-size:24px">11 vícios da IA</p></div></div>
@@ -214,7 +214,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="problema" style="gap:28px">
   <p class="eyebrow">O problema</p>
-  <p class="title" style="font-size:56px">Toda IA que programa pega os mesmos 11 vícios</p>
+  <h2 class="title" style="font-size:56px">Toda IA que programa pega os mesmos 11 vícios</h2>
   <div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:14px 40px; margin-top:8px">
     <div class="row" style="gap:18px; align-items:flex-start"><p class="pill blq">1</p><div class="col" style="gap:2px"><p style="font-size:24px; font-weight:700">Diz “pronto, os testes passam” sem ter testado</p><p class="small">→ devolve a vez até ela mostrar o resultado</p></div></div>
     <div class="row" style="gap:18px; align-items:flex-start"><p class="pill blq">2</p><div class="col" style="gap:2px"><p style="font-size:24px; font-weight:700">Conserta uma coisa e mexe em três que ninguém pediu</p><p class="small">→ proíbe mexer fora do combinado</p></div></div>
@@ -232,7 +232,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="antes-depois" class="alt">
   <p class="eyebrow">Um pedido simples, duas histórias</p>
-  <p class="title">“Corrija o botão de salvar”</p>
+  <h2 class="title">“Corrija o botão de salvar”</h2>
   <div class="row" style="margin-top:8px; align-items:stretch">
     <div class="card grow rise" style="--i:0; background:#FFFFFF">
       <p class="pill dev">Sem o sworn</p>
@@ -253,7 +253,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="como-funciona">
   <p class="eyebrow">Como funciona</p>
-  <p class="title">Um porteiro em cada porta</p>
+  <h2 class="title">Um porteiro em cada porta</h2>
   <p class="lead" style="width:1500px">Regra escrita num pedido se perde numa conversa longa. Por isso o sworn não pede: ele instala <b>ganchos</b>, pequenos programas que o Claude Code chama sozinho em momentos fixos.</p>
   <div class="row" style="align-items:center; gap:28px; margin-top:12px">
     <div class="card rise" style="--i:0; width:380px; align-items:center; text-align:center"><p class="k">1</p><h3>A IA quer agir</h3><p>escrever, rodar, perguntar, encerrar</p></div>
@@ -273,7 +273,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="jornada" class="alt" style="gap:28px">
   <p class="eyebrow">A jornada de uma sessão</p>
-  <p class="title" style="font-size:56px">Cada passo da sessão tem um porteiro</p>
+  <h2 class="title" style="font-size:56px">Cada passo da sessão tem um porteiro</h2>
   <div class="grid4" style="gap:18px">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Ao abrir</p><p>Lê o estado do projeto e relembra as regras.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79"><p class="k">Sua mensagem</p><p>Anota o pedido; a sua correção vira regra.</p></div>
@@ -297,7 +297,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="custo-zero" class="dark">
   <p class="eyebrow">Por que isso é barato</p>
-  <p class="title">Programas comuns, não outra IA</p>
+  <h2 class="title">Programas comuns, não outra IA</h2>
   <p class="lead" style="width:1500px">Quem confere é um script fixo. Ele responde em segundos, sempre igual, e não cobra por pensamento.</p>
   <div style="flex:1"></div>
   <div class="grid3">
@@ -309,7 +309,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="travas" style="gap:28px">
   <p class="eyebrow">As 8 travas</p>
-  <p class="title" style="font-size:56px">O coração do sworn</p>
+  <h2 class="title" style="font-size:56px">O coração do sworn</h2>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">1</div><h3>Configuração própria</h3></div><p>Conhece o projeto: a primeira edição varre os arquivos e grava a configuração, rigorosa em cada dúvida.</p><p class="pill aut">uma vez por projeto</p></div>
     <div class="card tight rise" style="--i:1"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">2</div><h3>Revisão cega</h3></div><p>Juízes independentes avaliam o trabalho sem saber quem o fez nem qual é a versão nova.</p><p class="pill cmd">quando pedida</p></div>
@@ -324,7 +324,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="portoes-a" class="alt" style="gap:28px">
   <p class="eyebrow">Portões extras · 1 de 2</p>
-  <p class="title" style="font-size:56px">Antes de gravar, publicar e te perguntar</p>
+  <h2 class="title" style="font-size:56px">Antes de gravar, publicar e te perguntar</h2>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0"><h3>Commit sem revisão</h3><p>Código mudado só entra no histórico com revisão cega aprovada.</p><p class="pill blq">bloqueia</p></div>
     <div class="card tight rise" style="--i:1"><h3>Aprovação presa ao conteúdo</h3><p>Aprovou e depois mudou? A aprovação se perde.</p><p class="pill blq">bloqueia</p></div>
@@ -339,7 +339,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="portoes-b" style="gap:28px">
   <p class="eyebrow">Portões extras · 2 de 2</p>
-  <p class="title" style="font-size:56px">Antes de dizer “pronto”</p>
+  <h2 class="title" style="font-size:56px">Antes de dizer “pronto”</h2>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0"><h3>Revisão aprovada</h3><p>Código escrito só fecha com revisão cega aprovada.</p><p class="pill dev">devolve</p></div>
     <div class="card tight rise" style="--i:1"><h3>Vermelho antes do verde</h3><p>O teste precisa falhar antes da correção.</p><p class="pill dev">devolve</p></div>
@@ -356,7 +356,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="auto-contexto" class="alt" style="gap:28px">
   <p class="eyebrow">O automático · 1 de 3 · memória e custo</p>
-  <p class="title" style="font-size:56px">Ele cuida do tamanho da conversa</p>
+  <h2 class="title" style="font-size:56px">Ele cuida do tamanho da conversa</h2>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Regras de volta</p><p>Ao abrir e após resumir, relembra o combinado.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79"><p class="k">Conversa longa</p><p>Manda gravar a continuação e segue no mesmo chat.</p></div>
@@ -376,7 +376,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="auto-qualidade" style="gap:28px">
   <p class="eyebrow">O automático · 2 de 3 · jeito de trabalhar</p>
-  <p class="title" style="font-size:56px">Ele educa a IA sem você repetir</p>
+  <h2 class="title" style="font-size:56px">Ele educa a IA sem você repetir</h2>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Respostas diretas</p><p>Seis regras de resposta, a cada abertura.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #2F6F4E"><p class="k">Menos código</p><p>Escada de 7 degraus antes de escrever código.</p></div>
@@ -396,7 +396,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="auto-rotina" class="alt" style="gap:18px">
   <p class="eyebrow">O automático · 3 de 3 · rotina e saúde</p>
-  <p class="title" style="font-size:56px">Ele lembra o que ninguém lembraria</p>
+  <h2 class="title" style="font-size:56px">Ele lembra o que ninguém lembraria</h2>
   <div class="grid4" style="gap:16px">
     <div class="card tight rise" style="--i:0; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Faxina de regras</p><p>A cada 7 dias, corta o repetido e o morto.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79; padding:20px 26px; gap:6px"><p class="k">Atalhos</p><p>A cada 30 dias, lista as simplificações.</p></div>
@@ -417,7 +417,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="revisao-cega" class="dark">
   <p class="eyebrow">Revisão cega · 1 de 2</p>
-  <p class="title">Quem escreveu não julga</p>
+  <h2 class="title">Quem escreveu não julga</h2>
   <p class="lead" style="width:1560px">Quem escreve tende a achar o próprio trabalho bom. Por isso o trabalho vai a um juiz independente em duas cópias, <b>A</b> e <b>B</b>, sem dizer qual é a nova. Ele lê uma vez e responde por todas as lentes que o risco pede.</p>
   <div class="row" style="align-items:center; gap:24px; margin-top:8px">
     <div class="col rise" style="--i:0; gap:16px; width:200px">
@@ -440,7 +440,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="revisao-rondas" style="gap:26px">
   <p class="eyebrow">Revisão cega · 2 de 2</p>
-  <p class="title" style="font-size:56px">Rodadas com teto: no máximo três</p>
+  <h2 class="title" style="font-size:56px">Rodadas com teto: no máximo três</h2>
   <div class="grid3" style="gap:20px">
     <div class="card tight rise" style="--i:0"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">1</div><h3>Descobre</h3></div><p>O risco da mudança decide quantas lentes o juiz usa. Sem erro novo, aprova já.</p></div>
     <div class="card tight rise" style="--i:1"><div class="row" style="gap:14px; align-items:center"><div class="badge" style="width:56px; height:56px; font-size:28px">2</div><h3>Confere</h3></div><p>Só acontece se a primeira achou erro: confere o conserto e mais nada.</p></div>
@@ -461,7 +461,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="comandos" style="gap:18px; padding:84px 128px 72px">
   <p class="eyebrow">As skills que você chama</p>
-  <p class="title" style="font-size:56px">13 comandos, cada um com um propósito</p>
+  <h2 class="title" style="font-size:56px">13 comandos, cada um com um propósito</h2>
   <div class="grid4" style="gap:18px">
     <div class="card tight rise" style="--i:0; padding:20px 26px; gap:6px"><p class="k">/sworn:init</p><p>Ajusta a configuração que nasceu sozinha.</p><p class="pill blq" style="padding:2px 14px">trava 1</p></div>
     <div class="card tight rise" style="--i:1; padding:20px 26px; gap:6px"><p class="k">/sworn:review</p><p>Revisão cega do trabalho, até 3 rodadas.</p><p class="pill blq" style="padding:2px 14px">trava 2</p></div>
@@ -482,7 +482,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="paineis-agentes" class="alt" style="gap:20px">
   <p class="eyebrow">Ajudantes e o que aparece na tela</p>
-  <p class="title" style="font-size:56px">Três ajudantes e o painel à vista</p>
+  <h2 class="title" style="font-size:56px">Três ajudantes e o painel à vista</h2>
   <div class="grid2" style="gap:20px; flex:1">
     <div class="col" style="gap:14px">
       <div class="card tight rise" style="--i:0"><h3>Inspetor</h3><p>O juiz cego: lê uma vez, por todas as lentes.</p></div>
@@ -499,7 +499,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="chaves" style="gap:28px">
   <p class="eyebrow">Você decide o que liga</p>
-  <p class="title" style="font-size:56px">30 chaves de liga e desliga</p>
+  <h2 class="title" style="font-size:56px">30 chaves de liga e desliga</h2>
   <div class="row" style="gap:28px; align-items:stretch">
     <div class="card rise" style="--i:0; width:520px; justify-content:center"><p class="num">26</p><p class="cap">vêm ligadas: avisos, regras de resposta, portões de commit, de revisão e do advisor, lista de pedidos, teste vermelho primeiro e outros</p></div>
     <div class="col grow" style="gap:18px">
@@ -518,7 +518,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="casos-1" style="gap:24px">
   <p class="eyebrow">Na prática · 1 de 2</p>
-  <p class="title" style="font-size:56px">Você pede, o sworn cuida, você recebe</p>
+  <h2 class="title" style="font-size:56px">Você pede, o sworn cuida, você recebe</h2>
   <div class="grid2" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #B45309; gap:10px"><p class="k">Corrigir um erro</p><p><b>Você pede:</b> “O cálculo do frete está errado.”</p><p><b>O sworn faz:</b> cobra o erro reproduzido antes do “achei a causa”, e o teste rodado antes do “pronto”.</p><p><b>Você recebe:</b> a correção, com a saída do teste cobrada na própria resposta.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79; gap:10px"><p class="k">Criar ou mudar uma tela</p><p><b>Você pede:</b> “Refaça a página de preços.”</p><p><b>O sworn faz:</b> fotografa antes e depois, confere em 3 larguras de tela e chama juízes cegos de visual.</p><p><b>Você recebe:</b> a tela conferida, e o que não deu para comparar dito por escrito.</p></div>
@@ -529,7 +529,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="casos-2" class="alt" style="gap:24px">
   <p class="eyebrow">Na prática · 2 de 2</p>
-  <p class="title" style="font-size:56px">Mais quatro situações do dia a dia</p>
+  <h2 class="title" style="font-size:56px">Mais quatro situações do dia a dia</h2>
   <div class="grid2" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #B45309; gap:10px"><p class="k">Duas conversas no mesmo projeto</p><p><b>Você pede:</b> um segundo chat para outra frente de trabalho.</p><p><b>O sworn faz:</b> dá a cada frente o seu escopo e avisa antes de pisar no plano da outra.</p><p><b>Você recebe:</b> duas linhas de trabalho sem atropelo.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #1F4E79; gap:10px"><p class="k">Publicar uma versão</p><p><b>Você pede:</b> “Publique.”</p><p><b>O sworn faz:</b> exige a bateria inteira de testes e a revisão cega fechada; envio só com o seu sim.</p><p><b>Você recebe:</b> a versão publicada, com a prova de cada etapa.</p></div>
@@ -540,7 +540,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="custo" class="alt" style="gap:24px">
   <p class="eyebrow">Custo e desempenho · 1 de 2</p>
-  <p class="title" style="font-size:56px">Quanto custa ter um porteiro</p>
+  <h2 class="title" style="font-size:56px">Quanto custa ter um porteiro</h2>
   <div class="grid3" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0"><p class="k">As travas</p><p class="num mid">0</p><p class="cap">tokens de IA para barrar: as travas são programas comuns, que respondem em segundos</p></div>
     <div class="card tight rise" style="--i:1"><p class="k">A revisão</p><p class="num mid">1</p><p class="cap">juiz por arquivo e por rodada; dois só quando a mudança mexe em código e em tela</p></div>
@@ -553,7 +553,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="economia" style="gap:24px">
   <p class="eyebrow">Custo e desempenho · 2 de 2</p>
-  <p class="title" style="font-size:56px">Onde ele economiza, com número medido</p>
+  <h2 class="title" style="font-size:56px">Onde ele economiza, com número medido</h2>
   <div class="grid3" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #2F6F4E"><p class="k">Leitor leve</p><p class="num mid">9× menos</p><p class="cap">o ajudante de leitura abre com 6.347 tokens, contra cerca de 56 mil do padrão</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #2F6F4E"><p class="k">Revisão cega</p><p class="num mid">8× menos</p><p class="cap">arquivo novo: US$ 0,18 por rodada, contra cerca de US$ 1,44 com um juiz por lente</p></div>
@@ -566,7 +566,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="evidencia-medicao" style="gap:28px">
   <p class="eyebrow">Evidência · 1 de 4 · o experimento</p>
-  <p class="title" style="font-size:56px">Medimos com e sem o sworn</p>
+  <h2 class="title" style="font-size:56px">Medimos com e sem o sworn</h2>
   <p class="lead" style="width:1560px; font-size:30px">20 tarefas com armadilhas, 3 vezes cada, no modelo Sonnet: 60 execuções de cada lado.</p>
   <div class="row" style="gap:40px; align-items:stretch; flex:1">
     <div class="col grow" style="gap:30px; justify-content:center">
@@ -587,10 +587,10 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="evidencia-suite" class="dark">
   <p class="eyebrow">Evidência · 2 de 4 · os testes do próprio sworn</p>
-  <div class="row" style="align-items:baseline; gap:36px">
-    <p class="hero" style="color:#F59E0B">5.014</p>
-    <p class="statement" style="font-size:64px">testes automáticos. <span class="hl">0 falham.</span></p>
-  </div>
+  <h2 class="row" style="align-items:baseline; gap:36px">
+    <span class="hero" style="color:#F59E0B">5.016</span>
+    <span class="statement" style="font-size:64px">testes automáticos. <span class="hl">0 falham.</span></span>
+  </h2>
   <div style="flex:1"></div>
   <div class="grid4" style="gap:20px">
     <div class="card rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">17/17</p><p class="cap" style="color:#B8C0CC">testes de ponta a ponta, com o Claude Code de verdade</p></div>
@@ -598,11 +598,11 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">51</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 33 negam, 18 só contam</p></div>
     <div class="card rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">3</p><p class="cap" style="color:#B8C0CC">sistemas de IA em que os 4 testes essenciais passam: o Claude Code, o Codex e o OpenCode</p></div>
   </div>
-  <aside>Todo o sworn é testado por ele mesmo: 5.014 testes, nenhum falhando (13 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros dois sistemas de IA: Codex e OpenCode.</aside>
+  <aside>Todo o sworn é testado por ele mesmo: 5.016 testes, nenhum falhando (13 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros dois sistemas de IA: Codex e OpenCode.</aside>
 </section>
 <section id="evidencia-casos" style="gap:24px">
   <p class="eyebrow">Evidência · 3 de 4 · uso real</p>
-  <p class="title" style="font-size:56px">No dia a dia, as travas agem de verdade</p>
+  <h2 class="title" style="font-size:56px">No dia a dia, as travas agem de verdade</h2>
   <p class="small">Vezes em que cada porteiro agiu, contadas pelo próprio sworn no projeto em que ele é desenvolvido.</p>
   <div class="col" style="gap:12px; flex:1; justify-content:center">
     <div class="row" style="align-items:center; gap:16px"><p style="width:460px; text-align:right; font-size:26px">“Pronto” sem prova, devolvido</p><div class="rise" style="--i:0; width:1000px; height:40px; background:#B45309; border-radius:0 4px 4px 0"></div><p style="font-size:26px; font-weight:700">340</p></div>
@@ -620,7 +620,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="evidencia-terminal" class="alt" style="gap:20px">
   <p class="eyebrow">Evidência · 4 de 4 · na prática</p>
-  <p class="title" style="font-size:56px">Como isso aparece na tela, e o que o uso ensinou</p>
+  <h2 class="title" style="font-size:56px">Como isso aparece na tela, e o que o uso ensinou</h2>
   <div class="row" style="gap:32px; align-items:stretch; flex:1">
     <div class="term rise" style="--i:0; width:900px; justify-content:center">
       <p class="note">exemplo ilustrativo</p>
@@ -644,7 +644,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="radar-como" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 1 de 8 · o radar</p>
-  <p class="title" style="font-size:56px">Toda semana, o sworn procura ideias lá fora</p>
+  <h2 class="title" style="font-size:56px">Toda semana, o sworn procura ideias lá fora</h2>
   <div class="row" style="gap:20px; align-items:stretch">
     <div class="card tight rise grow" style="--i:0; flex:1"><div class="badge">1</div><h3>Buscar</h3><p>Os projetos em alta da semana, toda segunda às 10:30.</p></div>
     <div class="card tight rise grow" style="--i:1; flex:1"><div class="badge">2</div><h3>Triar</h3><p>Nota de 0 a 3 para cada um, lendo o começo e a licença.</p></div>
@@ -664,7 +664,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="radar-trouxe-1" class="alt" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 2 de 8 · revisão e prova</p>
-  <p class="title" style="font-size:56px">O que estudamos, e o que trouxemos</p>
+  <h2 class="title" style="font-size:56px">O que estudamos, e o que trouxemos</h2>
   <div class="col" style="gap:0">
     <div style="display:grid; grid-template-columns:360px 1fr 1fr 1fr; gap:28px; padding:0 0 10px; border-bottom:2px solid #1F2937"><p class="k">Projeto</p><p class="k">O que ele faz</p><p class="k">Virou no sworn</p><p class="k">Onde ficou melhor</p></div>
     <div class="rise" style="--i:1; display:grid; grid-template-columns:360px 1fr 1fr 1fr; gap:28px; padding:14px 0; border-bottom:1px solid #E3DDCD; font-size:24px; line-height:1.35"><p><span style="color:#6B7280">google /</span><br><b>elephant-goldfish-model</b></p><p>Um agente planeja, outros revisam o plano</p><p>Conferência do plano e do desvio</p><p style="color:#2F6F4E">Um script confere cada caminho e comando citado</p></div>
@@ -678,7 +678,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="radar-trouxe-2" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 3 de 8 · memória e continuidade</p>
-  <p class="title" style="font-size:56px">Nada se perde entre uma conversa e outra</p>
+  <h2 class="title" style="font-size:56px">Nada se perde entre uma conversa e outra</h2>
   <div class="col" style="gap:0">
     <div style="display:grid; grid-template-columns:360px 1fr 1fr 1fr; gap:28px; padding:0 0 10px; border-bottom:2px solid #1F2937"><p class="k">Projeto</p><p class="k">O que ele faz</p><p class="k">Virou no sworn</p><p class="k">Onde ficou melhor</p></div>
     <div class="rise" style="--i:1; display:grid; grid-template-columns:360px 1fr 1fr 1fr; gap:28px; padding:14px 0; border-bottom:1px solid #E3DDCD; font-size:24px; line-height:1.35"><p><span style="color:#6B7280">akitaonrails /</span><br><b>ai-memory</b></p><p>Memória permanente para agentes</p><p>Texto de continuação relido como dado, não como ordem</p><p style="color:#2F6F4E">Sem servidor extra para instalar</p></div>
@@ -691,7 +691,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="radar-trouxe-3" class="alt" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 4 de 8 · telas, rotina e estudo</p>
-  <p class="title" style="font-size:56px">Telas, rotina e o estudo dos melhores</p>
+  <h2 class="title" style="font-size:56px">Telas, rotina e o estudo dos melhores</h2>
   <div class="col" style="gap:0">
     <div style="display:grid; grid-template-columns:360px 1fr 1fr 1fr; gap:28px; padding:0 0 10px; border-bottom:2px solid #1F2937"><p class="k">Projeto</p><p class="k">O que ele faz</p><p class="k">Virou no sworn</p><p class="k">Onde ficou melhor</p></div>
     <div class="rise" style="--i:1; display:grid; grid-template-columns:360px 1fr 1fr 1fr; gap:28px; padding:14px 0; border-bottom:1px solid #E3DDCD; font-size:24px; line-height:1.35"><p><span style="color:#6B7280">nextlevelbuilder /</span><br><b>ui-ux-pro-max-skill</b></p><p>Sistema de design para IA</p><p>Arquivo de design com desvios declarados</p><p style="color:#2F6F4E">Desvio sem motivo e prazo reprova</p></div>
@@ -705,7 +705,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="radar-melhor" class="dark" style="gap:28px">
   <p class="eyebrow">De onde vêm as ideias · 5 de 8 · o que melhoramos</p>
-  <p class="title" style="font-size:56px">Quatro regras para trazer uma ideia de fora</p>
+  <h2 class="title" style="font-size:56px">Quatro regras para trazer uma ideia de fora</h2>
   <div class="grid2" style="gap:28px; flex:1">
     <div class="card rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="k" style="color:#F59E0B">1 · Instrução vira programa</p><h3 style="color:#FFFEFA">Onde o original pede “confira”, o sworn confere</h3><p style="color:#B8C0CC">Um script verifica caminho, comando e prova. Não depende de a IA lembrar.</p></div>
     <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="k" style="color:#F59E0B">2 · Conselho vira trava</p><h3 style="color:#FFFEFA">Onde o original sugere, o sworn barra</h3><p style="color:#B8C0CC">A ação só passa quando a prova aparece na resposta.</p></div>
@@ -716,7 +716,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="cursos" class="alt" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 6 de 8 · cursos e documentação</p>
-  <p class="title" style="font-size:56px">O que os cursos do Claude Code ensinaram</p>
+  <h2 class="title" style="font-size:56px">O que os cursos do Claude Code ensinaram</h2>
   <div class="grid2" style="gap:24px; flex:1">
     <div class="card tight rise" style="--i:0; gap:24px"><p class="k">7 cursos da Claude Academy</p>
       <p><b>“Procure teste enfraquecido”</b> → o juiz de correção pergunta por teste pulado ou apagado</p>
@@ -739,7 +739,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="ideias-dono" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 7 de 8 · o dono</p>
-  <p class="title" style="font-size:56px">As ideias do dono que moldaram o sworn</p>
+  <h2 class="title" style="font-size:56px">As ideias do dono que moldaram o sworn</h2>
   <div class="grid4" style="gap:20px; flex:1">
     <div class="card tight rise" style="--i:0; border-top:6px solid #B45309"><p class="k">1</p><h3>Porteiro, não conselheiro</h3><p>A trava barra na hora, sem outra IA no meio.</p></div>
     <div class="card tight rise" style="--i:1; border-top:6px solid #B45309"><p class="k">2</p><h3>Juízes às cegas</h3><p>Revisão antes de salvar, repetida até zerar os erros.</p></div>
@@ -755,11 +755,11 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="historia" class="dark" style="gap:24px">
   <p class="eyebrow">De onde vêm as ideias · 8 de 8 · a jornada</p>
-  <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
+  <h2 class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</h2>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.029</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">173</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.030</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">174</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -769,11 +769,11 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.029 decisões registradas, cada uma com o motivo, e 173 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.030 decisões registradas, cada uma com o motivo, e 174 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
-  <p class="title" style="font-size:56px">O que muda no bolso e na confiança</p>
+  <h2 class="title" style="font-size:56px">O que muda no bolso e na confiança</h2>
   <div class="grid3" style="gap:20px">
     <div class="card tight rise" style="--i:0"><p class="num mid" style="font-size:64px">0 → 17</p><p class="cap">em 60 execuções, a IA passou a mostrar a prova ao dizer “pronto”</p></div>
     <div class="card tight rise" style="--i:1"><p class="num mid" style="font-size:64px">28</p><p class="cap">vezes em que a IA ia baixar a régua de qualidade e a trava negou, no uso real</p></div>
@@ -788,21 +788,19 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.108.0</p>
-  <p class="title" style="font-size:52px">O arquivo que executa depois só se edita nomeado no escopo, e o modo auto volta a consertar o comando sozinho</p>
+  <p class="eyebrow">O que há de novo · versão 0.108.1</p>
+  <h2 class="title" style="font-size:52px">O leitor de tela anda pelos títulos da apresentação, e a lista de atalhos mostra o gatilho de todos</h2>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O gancho do git, o fluxo do CI e o gancho do husky só se editam com a pasta deles nomeada no escopo</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">No modo auto do Claude Code 2.1.353 em diante, o sworn volta a consertar a chamada sozinho</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O README ganhou a seção &quot;O que você ganha&quot;</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A apresentação ganhou a segurança e o inventário</p></div>
-    <div class="card tight rise" style="--i:4"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A vitrine dizia números velhos</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Na apresentação, o título de cada slide é um cabeçalho</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O /sworn:shortcuts mostra o gatilho de troca dos 38 atalhos</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">Dois testes da suíte não falham mais com a máquina carregada</p></div>
   </div>
   <p class="small">A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.108.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <aside>As novidades da versão 0.108.1, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>
-  <p class="title" style="font-size:56px">Dois comandos, e o resto se configura sozinho</p>
+  <h2 class="title" style="font-size:56px">Dois comandos, e o resto se configura sozinho</h2>
   <div class="grid3" style="gap:24px; flex:1">
     <div class="card rise" style="--i:0; gap:18px">
       <div class="badge">1</div>
@@ -829,7 +827,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="na-caixa" class="dark" style="gap:26px">
   <p class="eyebrow">No seu projeto · o inventário</p>
-  <p class="title" style="font-size:56px">O que vem na caixa</p>
+  <h2 class="title" style="font-size:56px">O que vem na caixa</h2>
   <div class="grid3" style="gap:20px">
     <div class="card rise" style="--i:0"><p class="num mid">17</p><p class="cap">skills: 13 comandos que você chama e 4 que a IA carrega sozinha, na hora certa</p></div>
     <div class="card rise" style="--i:1"><p class="num mid">3</p><p class="cap">ajudantes: o inspetor cego, o refutador e o leitor leve, 89% mais barato de abrir que um ajudante comum</p></div>
@@ -843,7 +841,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="uso-dia" style="gap:20px">
   <p class="eyebrow">No seu projeto · o dia a dia</p>
-  <p class="title" style="font-size:56px">Você pede como sempre. O sworn cuida do resto</p>
+  <h2 class="title" style="font-size:56px">Você pede como sempre. O sworn cuida do resto</h2>
   <div class="grid3" style="gap:20px">
     <div class="card tight rise" style="--i:0"><div class="badge" style="width:64px; height:64px; font-size:32px">1</div><h3>Peça normalmente</h3><p>Converse com o Claude Code como já faz. O sworn mede o tamanho da tarefa e escolhe o rigor sozinho: rápido, padrão ou máximo.</p></div>
     <div class="card tight rise" style="--i:1"><div class="badge" style="width:64px; height:64px; font-size:32px">2</div><h3>Ele trabalha vigiado</h3><p>Escrever fora do combinado ou rodar um comando perigoso é barrado na hora. Um “pronto” sem a prova, quando o sworn percebe, volta para a IA.</p></div>
@@ -856,7 +854,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="uso-ganhos" class="alt" style="gap:26px">
   <p class="eyebrow">No seu projeto · que ganhos esperar</p>
-  <p class="title" style="font-size:56px">O que o sworn agrega, seja qual for o projeto</p>
+  <h2 class="title" style="font-size:56px">O que o sworn agrega, seja qual for o projeto</h2>
   <div class="grid4" style="gap:20px; flex:1">
     <div class="card tight rise" style="--i:0; gap:14px">
       <p class="k">Segurança</p>
@@ -888,7 +886,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 </section>
 <section id="onde-roda" style="gap:24px">
   <p class="eyebrow">Onde roda</p>
-  <p class="title" style="font-size:56px">Feito para o Claude Code, testado em mais dois</p>
+  <h2 class="title" style="font-size:56px">Feito para o Claude Code, testado em mais dois</h2>
   <p class="small">Os mesmos 4 testes em cada um: regras na abertura, escrita fora negada, comando perigoso negado, “pronto” sem prova barrado.</p>
   <div class="grid4" style="gap:18px">
     <div class="card tight rise" style="--i:0; background:#FBEBD3; border:none"><p class="k">a casa</p><h3>Claude Code</h3><p class="num mid" style="font-size:48px">nativo</p><p class="cap">tudo, inclusive com o modelo DeepSeek: 4/4</p></div>
@@ -903,7 +901,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:-160px; top:140px; width:800px; height:800px; border-radius:50%; border:2px solid #30363D"></div>
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B"></div>
   <p class="eyebrow rise" style="--i:0">Para levar</p>
-  <p class="statement rise" style="--i:1; font-size:72px; width:1180px">A IA continua rápida. Agora ela <span class="hl">mostra a prova</span>.</p>
+  <h2 class="statement rise" style="--i:1; font-size:72px; width:1180px">A IA continua rápida. Agora ela <span class="hl">mostra a prova</span>.</h2>
   <div class="col" style="gap:18px; width:1100px">
     <p class="lead rise" style="--i:2">· Porteiros barram o erro antes que ele aconteça, sem outra IA e sem custo extra.</p>
     <p class="lead rise" style="--i:3">· Revisores às cegas julgam o trabalho, e um script conta os votos.</p>

@@ -589,18 +589,26 @@ test('#65: a trava do projeto sai do caminho real, e o link de pasta cai na mesm
 
 // #65 (D1030): duas sessoes do mesmo projeto que fecham o turno juntas liam o mesmo contadores.json, somavam cada
 // uma a sua parte e a que gravava por ultimo apagava a soma da outra. A descarga agora e uma por vez por projeto.
-test('#65: descargas de varios processos no mesmo projeto somam todas, sem perder nenhuma', async () => {
+// #76 (D1036): sem a trava no prazo a descarga grava assim mesmo (fail-open declarado), e com a maquina carregada o
+// prazo estoura: em 88 rodadas medidas com a suite inteira rodando junto, 19 perderam soma, e todas as 19 tinham
+// chamada que passou do prazo. O teste mede cada chamada: sem nenhuma fora do prazo cobra a soma exata; com alguma,
+// aceita so a perda que o fail-open declara.
+test('#65: descargas de varios processos no mesmo projeto somam todas, sem perder nenhuma', async (t) => {
   const base = comum.temporaria('sworn-teste-');
   const proj = comum.temporaria('sworn-proj-');
   const PROCESSOS = 4;
   const VEZES = 40;
+  const fonte = path.join(__dirname, '..', 'scripts', 'lib', 'estado.js');
+  // o prazo sai do proprio estado.js: se ele mudar, a medida do teste acompanha
+  const PRAZO = Number((/const PRAZO_TRAVA_MS = (\d+);/.exec(fs.readFileSync(fonte, 'utf8')) || [])[1]);
+  assert.ok(PRAZO > 0, 'o prazo da trava se le do estado.js');
   try {
     fs.mkdirSync(path.join(proj, '.claude', 'sworn'), { recursive: true });
     const { spawn } = require('node:child_process');
     const um = () => new Promise((resolve, reject) => {
       const p = spawn(process.execPath, ['-e',
-        'const e = require(process.argv[1]); let ok = 0; for (let i = 0; i < ' + VEZES + '; i++) { if (e.descarregar(process.argv[2], { a: 1, b: 2 })) ok++; } process.stdout.write(String(ok));',
-        path.join(__dirname, '..', 'scripts', 'lib', 'estado.js'), proj],
+        'const e = require(process.argv[1]); let ok = 0; let lentas = 0; for (let i = 0; i < ' + VEZES + '; i++) { const t0 = Date.now(); if (e.descarregar(process.argv[2], { a: 1, b: 2 })) ok++; if (Date.now() - t0 >= ' + PRAZO + ') lentas++; } process.stdout.write(ok + " " + lentas);',
+        fonte, proj],
       { env: Object.assign({}, process.env, { SWORN_TMP: base }), windowsHide: true });
       let saida = '';
       p.stdout.on('data', (d) => { saida += d; });
@@ -608,9 +616,22 @@ test('#65: descargas de varios processos no mesmo projeto somam todas, sem perde
       p.on('close', (codigo) => resolve({ codigo, saida }));
     });
     const feitos = await Promise.all(Array.from({ length: PROCESSOS }, um));
-    for (const f of feitos) assert.deepStrictEqual(f, { codigo: 0, saida: String(VEZES) });
+    let lentas = 0;
+    for (const f of feitos) {
+      const m = /^(\d+) (\d+)$/.exec(f.saida);
+      assert.ok(f.codigo === 0 && m && Number(m[1]) === VEZES, 'cada processo devolve ok nas ' + VEZES + ': ' + JSON.stringify(f));
+      lentas += Number(m[2]);
+    }
     const dados = JSON.parse(fs.readFileSync(path.join(proj, '.claude', 'sworn', 'contadores.json'), 'utf8'));
-    assert.deepStrictEqual(dados, { a: PROCESSOS * VEZES, b: 2 * PROCESSOS * VEZES });
+    if (lentas === 0) {
+      assert.deepStrictEqual(dados, { a: PROCESSOS * VEZES, b: 2 * PROCESSOS * VEZES });
+    } else {
+      // chamada que esperou o prazo inteiro pode ter gravado sem a trava: a soma nunca passa do total, e b segue o dobro de a
+      t.diagnostic(lentas + ' descarga(s) passaram do prazo de ' + PRAZO + ' ms (maquina carregada): soma ' + dados.a + ' de ' + (PROCESSOS * VEZES));
+      assert.ok(Number.isInteger(dados.a) && dados.a > 0 && dados.a <= PROCESSOS * VEZES, 'a soma fica entre 1 e o total: ' + JSON.stringify(dados));
+      assert.deepStrictEqual(Object.keys(dados).sort(), ['a', 'b']);
+      assert.strictEqual(dados.b, 2 * dados.a);
+    }
     // a trava nao fica no projeto nem sobra na pasta dos portoes
     assert.deepStrictEqual(fs.readdirSync(path.join(proj, '.claude', 'sworn')).sort(), ['contadores.json']);
     const sobras = fs.existsSync(path.join(base, 'sworn')) ? fs.readdirSync(path.join(base, 'sworn')).filter((n) => /trava/.test(n)) : [];

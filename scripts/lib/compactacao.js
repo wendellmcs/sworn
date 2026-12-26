@@ -116,8 +116,8 @@ function foraDoGit(raiz) {
   } catch (e) { return null; }
 }
 
-// atalho: o topo do TOML sao as linhas antes do 1o cabecalho [tabela]; a chave nova entra na 1a linha, que e sempre
-// topo. limite: uma string de varias linhas com "[" no comeco de linha antes da chave confunde a busca.
+// atalho: o topo do TOML sao as linhas antes do 1o cabecalho [tabela]; a chave nova entra na 1a linha, que e sempre topo.
+// limite: uma string de varias linhas com "[" no comeco de linha antes da chave confunde a busca.
 // trocar quando: o plugin tiver um leitor de TOML.
 function gravarNoCodex(raiz, limiar, opcoes) {
   const valor = ponto(limiar);

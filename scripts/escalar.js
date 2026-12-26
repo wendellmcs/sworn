@@ -30,8 +30,8 @@ function transcricaoDoSubagente(e) {
   return path.join(path.dirname(t), path.basename(t, '.jsonl'), 'subagents', nome);
 }
 
-// atalho: so a transcricao do Claude Code. limite: nas pontes (Codex, OpenCode) a negacao nao e lida e o degrau
-// preso sobe so pelo B5. trocar quando: a ponte gravar a negacao com o agent_id.
+// atalho: so a transcricao do Claude Code. limite: nas pontes (Codex, OpenCode) a negacao nao e lida e o degrau preso sobe so pelo B5.
+// trocar quando: a ponte gravar a negacao com o agent_id.
 function negacoesDoSubagente(e) {
   const arquivo = transcricaoDoSubagente(e);
   if (!arquivo) return 0;

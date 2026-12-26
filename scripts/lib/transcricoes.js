@@ -21,8 +21,8 @@ const CAUDA_DO_TRANSCRIPT = 256 * 1024;
 // #61 (D1030): ate onde a cauda cresce quando ela comeca no meio de uma linha gigante (ler)
 const TETO_DA_CAUDA = 16 * 1024 * 1024;
 // A linha cortada pelo comeco da cauda que, inteira, passa disto e linha gigante (o resultado de uma ferramenta).
-// atalho: tamanho fixo em vez de medir as linhas do arquivo. limite: a linha de ate 32 KB cortada segue de fora, como
-// qualquer linha de antes da cauda. trocar quando: um transcript real perder a medida por isso.
+// atalho: tamanho fixo em vez de medir as linhas do arquivo. limite: a linha de ate 32 KB cortada segue de fora, como qualquer linha de antes da cauda.
+// trocar quando: um transcript real perder a medida por isso.
 const PEDACO_DE_LINHA_GIGANTE = 32 * 1024;
 const BANCO = /^(.+\.db)#([^#]+)$/i;
 

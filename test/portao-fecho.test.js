@@ -3112,20 +3112,21 @@ test('D794: sem a chave local o laco de hoje segue (o gancho nao roda nada); a p
     // novo na sessao (cada volta gastaria o teto inteiro)
     const pnf = require('../scripts/lib/prova-no-fecho.js');
     fs.writeFileSync(path.join(dir, 'prova.js'), 'require("fs").writeFileSync(' + JSON.stringify(marca) + ', "x");' +
-      'setTimeout(function () {}, 5000);');
+      'setTimeout(function () {}, 20000);');
     pnf.ligar(dir, 'node prova.js', { CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') });
     gravar(tmp, 'g3', dir, 'Edit', 'a.js');
-    const t = fechoComClaudeEmTmp(tmp, 'g3', dir, 'Segue o que mudou.', { transcript_path: pendente }, 2000);
+    const t = fechoComClaudeEmTmp(tmp, 'g3', dir, 'Segue o que mudou.', { transcript_path: pendente }, 6000);
     assert.ok(t.json && t.json.decision === 'block' && /1 de 3/.test(t.json.reason) && !/e falhou/.test(t.json.reason),
       'estourou o teto: o laco de hoje: ' + t.stdout);
-    assert.ok(/passou do limite de tempo de 2 s\. Rode voce a prova neste turno \(node prova\.js\)/.test(t.json.reason),
+    assert.ok(/passou do limite de tempo de 6 s\. Rode voce a prova neste turno \(node prova\.js\)/.test(t.json.reason),
       'o modelo sabe que o gancho tentou e o que fazer: ' + t.json.reason);
-    // a prova grava a marca logo ao comecar; o teto (2 s) da folga ao node lento subir antes de ser morto
+    // a prova grava a marca logo ao comecar. #73 (D1036): com a suite inteira rodando junto, o node pelo shell levou ate
+    // 3.082 ms para subir e gravar (264 medidas, 3 acima de 2 s); o teto de 6 s da o dobro do pior caso medido
     assert.ok(fs.existsSync(marca), "a prova chegou a rodar antes do teto");
     fs.rmSync(marca, { force: true });
     rodar('marcar-trabalho.js', { session_id: 'g3', cwd: dir, tool_name: 'Bash', tool_input: { command: 'ls' } }, tmp);
     gravar(tmp, 'g3', dir, 'Edit', 'a.js');
-    const t2 = fechoComClaudeEmTmp(tmp, 'g3', dir, 'Segue o que mudou.', { transcript_path: pendente }, 2000);
+    const t2 = fechoComClaudeEmTmp(tmp, 'g3', dir, 'Segue o que mudou.', { transcript_path: pendente }, 6000);
     assert.ok(t2.json && t2.json.decision === 'block' && !/passou do limite de tempo/.test(t2.json.reason), t2.stdout);
     assert.strictEqual(fs.existsSync(marca), false, 'nesta sessao o gancho nao roda de novo a prova que estourou');
   });

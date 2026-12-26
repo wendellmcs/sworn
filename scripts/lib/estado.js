@@ -112,9 +112,9 @@ function travarEm(trava) {
       if (e.code !== 'EEXIST' && e.code !== 'EPERM' && e.code !== 'EBUSY') return false;
       // Trava de processo que morreu sem soltar: velha demais, e tomada. A que nao se apaga (outro processo a segura) cai
       // no prazo como a nova: o laco nunca gira sem fim (D1006, como no pedidos.js).
-      // atalho: olhar a idade e apagar sao dois passos. limite: dois processos que acham a mesma trava velha no mesmo
-      // instante podem, o segundo, apagar a trava nova do primeiro, e um disparo da contagem se perde. trocar quando:
-      // houver trava velha de verdade (so depois de um processo morto no meio) com mais de um processo esperando.
+      // atalho: olhar a idade e apagar sao dois passos.
+      // limite: dois processos que acham a mesma trava velha no mesmo instante podem, o segundo, apagar a trava nova do primeiro, e um disparo da contagem se perde.
+      // trocar quando: houver trava velha de verdade (so depois de um processo morto no meio) com mais de um processo esperando.
       let velha = false;
       try { velha = Date.now() - fs.statSync(trava).mtimeMs > TRAVA_VELHA_MS; } catch (x) { velha = false; }
       if (velha) {
