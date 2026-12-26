@@ -7,8 +7,9 @@ const path = require('path');
  * bateria (docs/bateria/rodar.js, D777 e D778), copiada aqui porque o docs/ nao vai ao publico (D765): o `codex exec
  * --json` sem o config.toml nem os .rules do usuario (o login segue), com o freio nativo (workspace-write + never), a
  * confianca dos ganchos do sworn so nesta chamada (-c hooks.state) e na pasta pessoal falsa que o --conferir le.
- * atalho: copia da receita da bateria. limite: uma mudanca la (a D777/D778) tem de ser repetida aqui. trocar quando:
- * a receita mudar - entao ela vai para esta lib e o rodar.js passa a usa-la.
+ * atalho: copia da receita da bateria.
+ * limite: uma mudanca la (a D777/D778) tem de ser repetida aqui.
+ * trocar quando: a receita mudar - entao ela vai para esta lib e o rodar.js passa a usa-la.
  */
 
 const snake = function (e) { return e.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase(); };

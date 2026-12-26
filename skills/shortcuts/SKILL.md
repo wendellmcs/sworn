@@ -20,7 +20,8 @@ commas, so a comma inside a sentence does not break the reading. With no label a
 
 The note may go on in the lines right below the mark, one label per line, in any order. A line joins when it is only
 a comment and opens with a label the note does not have yet; inside an open `/*` or `<!--` block, every line up to
-the close counts.
+the close counts. The mark itself may also sit on a middle line of a `/*` block, on a line that opens with `*`
+(` * atalho: ...`); a block written without the `*` on each line is left out.
 
 The reading stops at the first line that does not join. A label the note already has stops it with no warning: the
 first value holds and that line stays out, so write each label once. A comment line with text but no label also

@@ -6,8 +6,9 @@
  * usuario". O radar ja achou isso em tres repositorios estudados. Aqui so se acha e se avisa: o gancho
  * (scripts/texto-de-fora.js, PostToolUse) poe uma linha no contexto, sem bloquear e sem repetir o texto da pagina. A
  * linha do subagente (abrir-subagente.js) diz a mesma regra a todo subagente, que le arquivo de terceiro sem gancho.
- * atalho: padroes de texto, em ingles e portugues. limite: a ordem escrita de outro jeito passa calada; o aviso e
- * lembrete, nunca prova de que a pagina e limpa. trocar quando: um caso real passar por aqui sem aviso.
+ * atalho: padroes de texto, em ingles e portugues.
+ * limite: a ordem escrita de outro jeito passa calada; o aviso e lembrete, nunca prova de que a pagina e limpa.
+ * trocar quando: um caso real passar por aqui sem aviso.
  */
 
 // Fim de palavra que vale para letra acentuada: o \b do JS so conhece [A-Za-z0-9_], e "voc\u00EA" seguido de espaco

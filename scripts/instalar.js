@@ -296,8 +296,9 @@ function agentesDaRaiz(raiz, passos, pasta, so) {
  * ficam fora (o subagente usa o modelo da sessao); o esforco, fora do Codex.
  * D1028 (#53, passo 3): com o modelo do advisor imitado (a chave `advisor` do projeto.json, lib/advisor.js), o
  * modelos/advisor.md vira o sworn-advisor, o unico agente com `model`; sem ele, o arquivo nao e gravado.
- * atalho: a string do TOML pelo JSON.stringify. limite: texto sem caractere de controle alem de tab e quebra de linha
- * (o JSON deixa o DEL cru, e o TOML o recusa). trocar quando: um agents/*.md trouxer um.
+ * atalho: a string do TOML pelo JSON.stringify.
+ * limite: texto sem caractere de controle alem de tab e quebra de linha (o JSON deixa o DEL cru, e o TOML o recusa).
+ * trocar quando: um agents/*.md trouxer um.
  */
 function gravarAgentes(harness, projeto, raiz, gravados, passos, modeloDoAdvisor) {
   const lista = agentesDaRaiz(raiz, passos);

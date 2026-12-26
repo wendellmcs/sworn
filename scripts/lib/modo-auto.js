@@ -17,9 +17,9 @@ const CONSERTO = [2, 1, 353];
  * a versao; as linhas da transcricao (`transcript_path`) a trazem no campo `version` da raiz. So a raiz conta: o
  * `version` de dentro (a entrada de uma ferramenta, o resultado dela) e dado da conversa. A linha cortada pelo comeco
  * da cauda, ou torta, fica de fora. `bytes` troca o tamanho da cauda.
- * atalho: so a cauda de sempre (256 KB). limite: se as ultimas linhas forem um resultado maior que ela, a versao nao
- * se le e o sworn nega como antes do conserto (uma ida e volta a mais, nada quebra). trocar quando: a negacao do modo
- * auto aparecer numa sessao de Claude Code consertado.
+ * atalho: so a cauda de sempre (256 KB).
+ * limite: se as ultimas linhas forem um resultado maior que ela, a versao nao se le e o sworn nega como antes do conserto (uma ida e volta a mais, nada quebra).
+ * trocar quando: a negacao do modo auto aparecer numa sessao de Claude Code consertado.
  */
 function versaoDoClaudeCode(caminho, bytes) {
   if (typeof caminho !== 'string' || !caminho) return null;

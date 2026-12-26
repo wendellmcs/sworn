@@ -9,10 +9,9 @@
  * Fora da medida, porque nenhum evento de ferramenta mostra que foram seguidos: a leitura grande (o resto do arquivo
  * pode nao ser preciso), o aviso do commit e o texto de fora (pedem cuidado, nao uma acao).
  *
- * atalho: "falso alarme" = o turno fechou sem a acao pedida. limite: o sworn nao ve o dano que vem depois (o pacote
- * inventado instalado, o trecho quente quebrado), entao "seguiu sem dano" e "ignorou o aviso" contam igual; e a
- * conferencia do pacote so casa o comando que o aviso mostrou (npm view, pip index...), nao o npm info nem a busca na
- * web. trocar quando: alguma regra tiver sinal de dano (o teste que quebra no trecho quente, o pacote desinstalado).
+ * atalho: "falso alarme" = o turno fechou sem a acao pedida.
+ * limite: o sworn nao ve o dano que vem depois (o pacote inventado instalado, o trecho quente quebrado), entao "seguiu sem dano" e "ignorou o aviso" contam igual; e a conferencia do pacote so casa o comando que o aviso mostrou (npm view, pip index...), nao o npm info nem a busca na web.
+ * trocar quando: alguma regra tiver sinal de dano (o teste que quebra no trecho quente, o pacote desinstalado).
  *
  * As funcoes de `s` rodam dentro de um estado.alterar e devolvem a lista nova; quem chama a grava
  * (`s.avisosEmAberto = acerto.observar(s, ...)`), para o leitor de campos do estado (portao-fecho.test) ver quem grava.

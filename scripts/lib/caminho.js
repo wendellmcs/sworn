@@ -75,8 +75,9 @@ function dentroPeloCaminhoReal(arquivo, cwd) {
  * passa; sem resposta do git (pasta de um .zip, git ausente) nao da para saber de quem ele e, e nao grava. O .zip aberto
  * dentro de um repositorio do dono, ou com um `git init` sem `git add`, responde como o link do dono, e passa. Sem link
  * no caminho, que e o caso comum, nenhum processo roda.
- * atalho: confere antes da escrita, nao no instante dela. limite: guarda contra o link que veio no clone, nao contra
- * quem troca o arquivo entre as duas chamadas. trocar quando: o Node tiver O_NOFOLLOW no Windows.
+ * atalho: confere antes da escrita, nao no instante dela.
+ * limite: guarda contra o link que veio no clone, nao contra quem troca o arquivo entre as duas chamadas.
+ * trocar quando: o Node tiver O_NOFOLLOW no Windows.
  */
 function linkLevaParaFora(raiz, rel) {
   let p = raiz;

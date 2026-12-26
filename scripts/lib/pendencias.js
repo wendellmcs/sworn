@@ -87,8 +87,9 @@ function hojeValido(hoje) {
  * Pendencia #1 (seguranca, D841): um repositorio clonado pode trazer a pasta .sworn ou o PENDENCIAS.md como link
  * simbolico (ou junction); gravar por ele escreveria fora do projeto. Devolve o TEXTO da recusa, ou null quando
  * pode gravar; sem conseguir conferir (lstat falhou por outro motivo que "nao existe"), recusa tambem.
- * atalho: confere o link na hora da leitura, nao no instante da escrita. limite: guarda contra o link que veio no
- * clone, nao contra quem troca o arquivo entre as duas chamadas. trocar quando: o Node tiver O_NOFOLLOW no Windows.
+ * atalho: confere o link na hora da leitura, nao no instante da escrita.
+ * limite: guarda contra o link que veio no clone, nao contra quem troca o arquivo entre as duas chamadas.
+ * trocar quando: o Node tiver O_NOFOLLOW no Windows.
  */
 function recusaPorLink(raiz) {
   for (const [rel, nome, deVerdade] of [['.sworn', 'a pasta .sworn', 'uma pasta'], [ARQUIVO, ARQUIVO, 'um arquivo']]) {

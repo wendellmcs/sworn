@@ -149,6 +149,52 @@ function linhaDaMarca(linha, listaDeMarcas) {
   return null;
 }
 
+// D1039: a linha de dentro de um comentario de bloco, a que abre com o asterisco (` * texto`). O grupo e o texto dela.
+const ASTERISCO = /^\s*\*(.*)$/;
+
+/**
+ * D1039: se a linha termina com um `/*` (ou `/**`) aberto, que nao fecha nela. O `//` antes dele engole o resto da
+ * linha, e o que esta dentro de um `/* x *\/` ja fechado nao conta. Le a linha uma vez.
+ */
+function deixaBlocoAberto(crua) {
+  if (crua.indexOf('/*') === -1) return false;
+  let fechadoAte = -1;
+  for (const c of comecos(crua)) {
+    if (c < fechadoAte) continue;
+    if (crua.startsWith('//', c - 2)) return false;
+    const abre = crua.startsWith('/**', c - 3) ? c - 3 : (crua.startsWith('/*', c - 2) ? c - 2 : -1);
+    if (abre === -1) continue; // #, -- e <!-- nao abrem este bloco
+    const f = crua.indexOf('*/', abre + 2); // de abre + 2: o `/**\/` vazio fecha nele mesmo
+    if (f === -1) return true;
+    fechadoAte = f + 2;
+  }
+  return false;
+}
+
+/**
+ * D1039: se a linha de baixo ainda esta dentro do bloco: esta linha abriu um, ou segue a cadeia dele (abre com
+ * asterisco e nao traz o fecho).
+ * atalho: dentro do bloco, so conta a cadeia de linhas que abrem com asterisco, e so o bloco que abre no inicio da linha ou depois de espaco. limite: bloco escrito sem asterisco em cada linha, linha vazia no meio dele, bloco aberto colado em outro caractere (a chave do JSX, o parentese de uma chamada) e comentario HTML de varias linhas com a marca numa linha do meio ficam fora da lista. trocar quando: um atalho escrito assim faltar no painel.
+ */
+function segueNoBloco(crua, noBloco) {
+  return deixaBlocoAberto(crua) || (noBloco && ASTERISCO.test(crua) && crua.indexOf('*/') === -1);
+}
+
+/**
+ * D1039: a marca numa linha de dentro de um bloco aberto (` * atalho: ...`), no formato do `linhaDaMarca`, ou null.
+ * A linha inteira e comentario: a marca vem logo depois do asterisco.
+ */
+function marcaNoBloco(crua, listaDeMarcas) {
+  const a = ASTERISCO.exec(crua);
+  if (!a) return null;
+  // o primeiro fecho da linha fecha o bloco: o que vem depois dele e codigo, nao texto do atalho
+  const f = a[1].indexOf('*/');
+  const texto = f === -1 ? a[1] : a[1].slice(0, f);
+  const m = reMarca(listaDeMarcas).exec(texto);
+  if (!m) return null;
+  return { corpo: m[1], nota: texto.trim(), emBloco: true, fechou: f !== -1 };
+}
+
 /** { oque, limite, gatilho } do texto depois da marca. Rotulo que falta vem null. */
 function rotulos(corpo) {
   const lidos = { limite: null, gatilho: null };
@@ -217,8 +263,11 @@ function varrerContando(arquivos, ler, listaDeMarcas) {
     lidos++;
     // A6 (s220, R1 :148): CR puro tambem quebra linha (antes o arquivo inteiro virava uma).
     const linhas = texto.split(/\r\n|\r|\n/);
+    // D1039: a linha de cima deixou um `/*` aberto; a marca numa linha do meio do bloco nao traz prefixo na frente
+    let noBloco = false;
     for (let i = 0; i < linhas.length; i++) {
-      const marca = linhaDaMarca(linhas[i], listaDeMarcas);
+      const marca = (noBloco && marcaNoBloco(linhas[i], listaDeMarcas)) || linhaDaMarca(linhas[i], listaDeMarcas);
+      noBloco = segueNoBloco(linhas[i], noBloco);
       if (!marca) continue;
       const c = continuacao(linhas, i, marca, listaDeMarcas);
       const a = rotulos([marca.corpo].concat(c.aceitas).join(' '));

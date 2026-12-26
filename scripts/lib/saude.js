@@ -1127,9 +1127,9 @@ const doGitBash = (caminho) => process.platform === 'win32' ? caminho.replace(/^
  * ao vivo cx6 o handoff foi gravado por Set-Content e nao virou marca). Gravado = o comando escreve
  * (ESCRITA_NO_SHELL), cita um nome de handoff (ehArquivoDeHandoff) e esse arquivo mudou ha no maximo 2 minutos.
  * Devolve o caminho absoluto, resolvido no `cwd`, ou null.
- * atalho: o comando que escreve e a hora do arquivo decidem, nao o destino da escrita. limite: um comando que escreve
- * outra coisa e so le um handoff gravado nos ultimos 2 minutos tambem marca; caminho com espaco fora de aspas ou em
- * variavel nao se acha. trocar quando: uma rodada ao vivo mostrar uma dessas formas.
+ * atalho: o comando que escreve e a hora do arquivo decidem, nao o destino da escrita.
+ * limite: um comando que escreve outra coisa e so le um handoff gravado nos ultimos 2 minutos tambem marca; caminho com espaco fora de aspas ou em variavel nao se acha.
+ * trocar quando: uma rodada ao vivo mostrar uma dessas formas.
  */
 function handoffGravadoPeloShell(comando, cwd, agora) {
   if (typeof comando !== 'string') return null;

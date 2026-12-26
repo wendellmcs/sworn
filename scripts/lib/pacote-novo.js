@@ -221,9 +221,9 @@ function escaparRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 /**
  * O padrao do nome dentro de um manifesto: o nome inteiro, entre separadores de manifesto, sem caixa.
- * atalho: busca no texto, sem ler o formato de cada manifesto. limite: a palavra solta numa descricao (`"para express"`)
- * conta como declarada e o aviso nao sai (so falta aviso, nunca nega). trocar quando: um falso declarado for visto em
- * projeto real; entao ler as chaves de dependencia de cada formato.
+ * atalho: busca no texto, sem ler o formato de cada manifesto.
+ * limite: a palavra solta numa descricao (`"para express"`) conta como declarada e o aviso nao sai (so falta aviso, nunca nega).
+ * trocar quando: um falso declarado for visto em projeto real; entao ler as chaves de dependencia de cada formato.
  */
 function padraoDoNome(nome, eco) {
   let corpo = escaparRegex(nome);

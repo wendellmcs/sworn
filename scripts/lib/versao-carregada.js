@@ -21,8 +21,9 @@ function maisNova(a, b) {
  * O aviso, ou null. `opcoes.raiz`: a raiz do plugin que roda (padrao, a deste arquivo); `opcoes.env`: o ambiente
  * (padrao, o do processo), de onde sai CLAUDE_CONFIG_DIR. Manifesto ilegivel lanca (a abertura diz que nao rodou);
  * installed_plugins.json ausente ou torto e silencio.
- * atalho: toda entrada `<nome>@*` conta, de qualquer escopo. limite: vale enquanto o sworn e instalado so no escopo do
- * usuario. trocar quando: uma instalacao no escopo de projeto mais nova, noutro projeto, der aviso falso.
+ * atalho: toda entrada `<nome>@*` conta, de qualquer escopo.
+ * limite: vale enquanto o sworn e instalado so no escopo do usuario.
+ * trocar quando: uma instalacao no escopo de projeto mais nova, noutro projeto, der aviso falso.
  */
 function aviso(opcoes) {
   const o = opcoes || {};

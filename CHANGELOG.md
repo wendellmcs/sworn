@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.108.3 — a lista de atalhos vê a marca escrita no meio de um comentário de bloco
+
+**Corrigido**
+
+- **O atalho escrito numa linha do meio de um comentário de bloco entra na lista.** O `/sworn:shortcuts` só achava a
+  marca `atalho:` logo depois da abertura de um comentário (`//`, `#`, `--`, `/*`, `<!--`). A marca escrita numa linha
+  de dentro de um bloco `/* ... */`, a que abre com asterisco (` * atalho: ...`), ficava de fora, e o atalho não
+  aparecia nem na lista nem na conferência antes do commit. Agora ela conta, com o `limite:` e o `trocar quando:` das
+  linhas de baixo. Medido no próprio sworn: a lista foi de 39 para 60 atalhos, todos com gatilho de troca.
+- **O fecho do bloco no meio da linha encerra o atalho.** Numa linha como ` * atalho: x */ f();`, o código depois do
+  fecho não entra no texto do atalho, e a linha de baixo não é lida como comentário.
+- Ficam de fora, declarados: o bloco escrito sem asterisco em cada linha, a linha vazia no meio dele, o bloco aberto
+  colado em outro caractere (a chave do JSX, o parêntese de uma chamada) e o comentário HTML de várias linhas com a
+  marca numa linha do meio. Linha que abre com asterisco fora de um bloco aberto, como um item de lista, não conta.
+- **Um teste do sworn deixou de reprovar em falso com a máquina carregada.** O teste dos dois despachos em paralelo
+  do juiz soltava a trava a 0,2 s do prazo de quem esperava por ela; com a máquina lenta, um dos dois desistia e o
+  teste reprovava sem haver defeito. Agora a rodada em que um deles esperou o prazo inteiro se repete, e a folga é
+  de 0,8 s. Só o teste mudou.
+
 ## 0.108.2 — a foto da tela sai com as animações já no fim, e duas fotos da mesma página saem iguais
 
 **Corrigido**

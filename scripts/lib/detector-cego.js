@@ -69,8 +69,9 @@ function ehDaLente(vd) { return !!vd && typeof vd.lente === 'string' && vd.lente
  * camada 1 casa com um achado da lente no arquivo do trabalho (`<rotulo>.txt`, sem caixa) ate PERTO linhas dele. A
  * camada 2 nao tem linha: o que nela tambem estava no fonte ja saiu no montar, e o resto e so do detector. O achado
  * da lente sem linha que se leia nao casa com nada e vai a `soLente`, com `linha: null`.
- * atalho: casa por linha, nao pelo valor citado no texto da lente. limite: dois valores na mesma linha casam com um
- * achado so da lente. trocar quando: o veredito trouxer o valor citado num campo proprio.
+ * atalho: casa por linha, nao pelo valor citado no texto da lente.
+ * limite: dois valores na mesma linha casam com um achado so da lente.
+ * trocar quando: o veredito trouxer o valor citado num campo proprio.
  */
 function cruzar(detector, vereditos) {
   const arquivo = String(detector && detector.rotulo) + '.txt';

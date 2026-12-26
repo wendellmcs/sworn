@@ -311,6 +311,98 @@ test('varrer: frase fechada, codigo, comentario vazio, marca nova ou rotulo repe
   ]);
 });
 
+// D1039 (pendencia 78): a marca escrita numa linha do meio de um comentario de bloco (` * atalho: ...`, sem prefixo na
+// propria linha) ficava fora da lista: 20 atalhos do proprio repositorio, todos em scripts/, nunca apareceram.
+test('D1039: a marca em linha de continuacao de comentario de bloco entra, com os rotulos da linha e das de baixo', () => {
+  const conteudo = {
+    // JSDoc com os tres rotulos na linha da marca (scripts/lib/automatico.js)
+    'jsdoc.js': '/**\n * Faz x.\n * atalho: a. limite: b. trocar quando: c.\n */\nfunction f() {}\n',
+    // um rotulo por linha de baixo, dois espacos depois do asterisco e o fecho na ultima (scripts/portao-fecho.js)
+    'rotulos.js': '/**\n * Faz x.\n *  atalho: a.\n *  limite: b.\n *  trocar quando: c. */\nf();\n',
+    // bloco de um asterisco so, em CRLF, e a marca aceita
+    'um.css': '/*\r\n * shortcut: a. trocar quando: c.\r\n */\r\n',
+    // o fecho na linha da marca: a linha de baixo ja nao e do comentario
+    'fecho.js': '/** doc.\n * atalho: a sem ponto */\ntrocar quando: z.\n',
+    // duas marcas em linhas seguidas (scripts/lib/prova-no-fecho.js): dois achados, nenhum emenda no outro
+    'duas.js': '/**\n * atalho: a. trocar quando: b.\n * atalho: c. trocar quando: d.\n */\n',
+    // o bloco abre depois de codigo, e depois de um /* x */ ja fechado (com um // dentro dele)
+    'depois.js': 'x(); /* nota\n * atalho: a. */\ny(); /* z // w */ /* nota\n * ponytail: b. */\n',
+    // a linha do bloco que cita um // nao corta a cadeia
+    'cita.js': '/**\n * ver // aqui\n * atalho: a.\n */\n',
+    // dentro do bloco a linha inteira e comentario: a primeira marca manda
+    'primeira.js': '/**\n * atalho: a. limite: b // atalho: c.\n */\n',
+    // a frase quebrada na linha de baixo avisa, como fora de bloco (D689)
+    'cortado.js': '/**\n * atalho: a sem ponto\n * resto da frase. trocar quando: c.\n */\n'
+  };
+  assert.deepStrictEqual(atalhos.varrer(Object.keys(conteudo), (a) => conteudo[a], PADRAO), [
+    { arquivo: 'jsdoc.js', linha: 3, oque: 'a.', limite: 'b.', gatilho: 'c.' },
+    { arquivo: 'rotulos.js', linha: 3, oque: 'a.', limite: 'b.', gatilho: 'c.' },
+    { arquivo: 'um.css', linha: 2, oque: 'a.', limite: null, gatilho: 'c.' },
+    { arquivo: 'fecho.js', linha: 2, oque: 'a sem ponto', limite: null, gatilho: null },
+    { arquivo: 'duas.js', linha: 2, oque: 'a.', limite: null, gatilho: 'b.' },
+    { arquivo: 'duas.js', linha: 3, oque: 'c.', limite: null, gatilho: 'd.' },
+    { arquivo: 'depois.js', linha: 2, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'depois.js', linha: 4, oque: 'b.', limite: null, gatilho: null },
+    { arquivo: 'cita.js', linha: 3, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'primeira.js', linha: 2, oque: 'a.', limite: 'b // atalho: c.', gatilho: null },
+    { arquivo: 'cortado.js', linha: 2, oque: 'a sem ponto', limite: null, gatilho: null, talvezCortado: true }
+  ]);
+});
+
+// D1039: so a cadeia de linhas com asterisco logo abaixo de um /* aberto conta. O item de lista de um .md, que tambem
+// abre com asterisco, nao e comentario.
+test('D1039: fora de bloco aberto, a linha que abre com asterisco nao e atalho', () => {
+  for (const texto of [
+    // item de lista de .md, sozinho e depois de outro item
+    '* atalho: x\n',
+    'Lista:\n\n* atalho: x\n* shortcut: y\n',
+    // o bloco ja fechou: na mesma linha, vazio, numa linha so dele ou no fim de uma linha da cadeia
+    '/* x */\n* atalho: y\n',
+    '/**/\n * atalho: y\n',
+    '/**\n * doc\n */\n * atalho: y\n',
+    '/**\n * doc */\n * atalho: y\n',
+    // o /* dentro de um // ou de uma string nao abre bloco
+    '// ver /* x\n * atalho: y\n',
+    'const s = "/* x";\n * atalho: y\n',
+    // limite declarado: a linha sem asterisco (vazia ou de texto) corta a cadeia
+    '/**\n\n * atalho: y\n */\n',
+    '/**\ntexto\n * atalho: y\n */\n',
+    // negrito de .md, marca com maiuscula e marca no meio da linha nao sao a convencao
+    '/**\n **atalho:** y\n * Atalho: z\n * ver atalho: w\n */\n'
+  ]) {
+    assert.deepStrictEqual(atalhos.varrer(['x.md'], function () { return texto; }, PADRAO), [], JSON.stringify(texto));
+  }
+});
+
+// D1039 (ronda 1 da revisao): dentro do bloco o primeiro fecho da linha fecha o comentario; o codigo que vem depois dele
+// nao e texto do atalho, e a linha de baixo ja nao e do bloco.
+test('D1039: o fecho no meio da linha da marca fecha o bloco, e o codigo depois dele fica fora do texto', () => {
+  const conteudo = {
+    // sem o corte, o texto levava o codigo e a linha de baixo era lida como resto da frase (talvezCortado)
+    'codigo.js': '/**\n * atalho: a sem ponto */ f();\ng(); // nota\n',
+    // o rotulo que aparece no codigo depois do fecho nao e do atalho
+    'rotulo.js': '/**\n * atalho: a. limite: b. */ const limite = 1; // trocar quando: nunca\n',
+    // depois do fecho a mesma linha abre outro bloco: a marca da linha de baixo e outro atalho
+    'reabre.js': '/**\n * atalho: a. */ f(); /* nota\n * atalho: b.\n */\n',
+    'dois.js': '/**\n * atalho: a. */ f(); /* limite: b. */\n'
+  };
+  assert.deepStrictEqual(atalhos.varrer(Object.keys(conteudo), (a) => conteudo[a], PADRAO), [
+    { arquivo: 'codigo.js', linha: 2, oque: 'a sem ponto', limite: null, gatilho: null },
+    { arquivo: 'rotulo.js', linha: 2, oque: 'a.', limite: 'b.', gatilho: null },
+    { arquivo: 'reabre.js', linha: 2, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'reabre.js', linha: 3, oque: 'b.', limite: null, gatilho: null },
+    { arquivo: 'dois.js', linha: 2, oque: 'a.', limite: null, gatilho: null }
+  ]);
+});
+
+test('D1039: linha longa com muito bloco fechado antes do bloco aberto termina rapido', { timeout: 10000 }, () => {
+  const texto = '/* x */ '.repeat(100000) + '/* y\n * atalho: a.\n */\n' + '/* '.repeat(100000) + '\n * atalho: b. */\n';
+  const inicio = process.cpuUsage();
+  assert.deepStrictEqual(atalhos.varrer(['x.js'], function () { return texto; }, PADRAO).map((a) => [a.linha, a.oque]),
+    [[2, 'a.'], [5, 'b.']]);
+  assert.ok(comum.cpuDesde(inicio) < 5000, 'levou ' + comum.cpuDesde(inicio) + ' ms');
+});
+
 const GASTO = [
   { arquivo: 'scripts/lib/gasto.js', linha: 118, oque: 'soma em memória, sem leitura por partes.',
     limite: 'transcrição de até 50 MB.', gatilho: 'aparecer transcrição maior.' },

@@ -24,10 +24,9 @@ const MARCA = '# sworn: sem-revisao';
  * 'Bash' como bash; sem ferramenta, o ehCommit le dos dois jeitos e basta um achar o commit (o portao nao libera
  * por ter lido no idioma errado). Sem ferramenta, a marca sai da leitura do bash, e a pasta da primeira leitura que
  * acha a chamada (a do bash, se ela acha).
- * atalho: o apelido do git no arquivo de configuracao (`git ci`, alias.ci = commit) nao se le; o dado na linha
- * (`git -c alias.ci=commit ci`) se le (#23). limite: o commit por apelido do arquivo passa sem o portao.
- * trocar quando: um apelido de commit aparecer no uso real (ler `git config --get alias.<sub>` so para o subcomando
- * que o git nao tem).
+ * atalho: o apelido do git no arquivo de configuracao (`git ci`, alias.ci = commit) nao se le; o dado na linha (`git -c alias.ci=commit ci`) se le (#23).
+ * limite: o commit por apelido do arquivo passa sem o portao.
+ * trocar quando: um apelido de commit aparecer no uso real (ler `git config --get alias.<sub>` so para o subcomando que o git nao tem).
  */
 const shell = require('./estilo-shell.js');
 
