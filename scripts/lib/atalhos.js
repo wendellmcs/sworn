@@ -77,7 +77,10 @@ function comecos(linha) {
       else i = fim;
       continue;
     }
-    if (i > 0 && linha[i - 1] !== ' ' && linha[i - 1] !== '\t') continue;
+    const colado = i > 0 && linha[i - 1] !== ' ' && linha[i - 1] !== '\t';
+    // D1040: o bloco aberto logo depois de chave (JSX) ou de parentese (chamada) e comentario; qualquer outro prefixo
+    // colado segue fora: e o do glob (`pasta/*`, `x=/*`) e o do endereco (`http://`)
+    if (colado && !((linha[i - 1] === '{' || linha[i - 1] === '(') && linha.startsWith('/*', i))) continue;
     const prefixo = PREFIXOS.find(function (p) { return linha.startsWith(p, i); });
     if (prefixo) {
       achados.push(i + prefixo.length);
@@ -121,9 +124,12 @@ function rotuloEm(texto, nome) { return new RegExp('\\b' + nome + ':', 'i').exec
 
 /**
  * A linha com a marca num comentario, lida uma vez so, ou null. `corpo`: o texto depois da marca. `nota`: o comentario
- * inteiro, aparado e sem fecho. `emBloco`: o comentario abriu `/*` ou `<!--`. `fechou`: a linha termina em `*\/` ou `-->`.
+ * inteiro, aparado e sem fecho. `emBloco`: o comentario abriu `/*` ou `<!--`. `fecho`: o fecho do bloco que abriu
+ * (`*\/` ou `-->`), ou null fora de bloco. `fechou`: o bloco fechou na linha (D1040: no primeiro `fecho` depois da
+ * marca, no meio dela ou no fim), ou a linha termina em `*\/` ou `-->`. `depois`: onde a linha segue depois desse
+ * fecho, ou -1 se o comentario vai ate o fim dela. Com `desde`, so olha os comentarios que comecam dali em diante.
  */
-function linhaDaMarca(linha, listaDeMarcas) {
+function linhaDaMarca(linha, listaDeMarcas, desde) {
   const crua = String(linha);
   const naFrente = new RegExp('\\s*(?:' + listaDeMarcas.join('|') + '):', 'y');
   const todos = comecos(crua);
@@ -132,18 +138,25 @@ function linhaDaMarca(linha, listaDeMarcas) {
   const depoisDeBarras = function (k) { return barrasAbertas(crua, todos, k); };
   for (let k = 0; k < todos.length; k++) {
     const c = todos[k];
+    if (c < (desde || 0)) continue;
     naFrente.lastIndex = c;
     if (!naFrente.test(crua)) continue;
-    const resto = crua.slice(c);
-    const m = reMarca(listaDeMarcas).exec(semFecho(resto));
+    // D690: o que vem antes do texto do comentario termina no prefixo que abre bloco (o /** tambem); o /* de
+    // `// ver /* atalho:` esta dentro do //, e a linha de baixo e codigo
+    const emBloco = !depoisDeBarras(k) && /(\/\*\*?|<!--)$/.test(crua.slice(0, c));
+    const fecho = !emBloco ? null : (crua.startsWith('<!--', c - 4) ? '-->' : '*/');
+    // D1040: o primeiro fecho do tipo que abriu fecha o comentario; o que vem depois dele e codigo, nao texto do atalho
+    const f = emBloco ? crua.indexOf(fecho, c) : -1;
+    const texto = f === -1 ? semFecho(crua.slice(c)) : crua.slice(c, f);
+    const m = reMarca(listaDeMarcas).exec(texto);
     if (!m) continue;
     return {
       corpo: m[1],
-      nota: semFecho(resto).trim(),
-      // D690: o que vem antes do texto do comentario termina no prefixo que abre bloco (o /** tambem); o /* de
-      // `// ver /* atalho:` esta dentro do //, e a linha de baixo e codigo
-      emBloco: !depoisDeBarras(k) && /(\/\*\*?|<!--)$/.test(crua.slice(0, c)),
-      fechou: FIM_DE_BLOCO.test(crua)
+      nota: texto.trim(),
+      emBloco: emBloco,
+      fecho: fecho,
+      fechou: f !== -1 || FIM_DE_BLOCO.test(crua),
+      depois: f === -1 ? -1 : f + fecho.length
     };
   }
   return null;
@@ -174,7 +187,7 @@ function deixaBlocoAberto(crua) {
 /**
  * D1039: se a linha de baixo ainda esta dentro do bloco: esta linha abriu um, ou segue a cadeia dele (abre com
  * asterisco e nao traz o fecho).
- * atalho: dentro do bloco, so conta a cadeia de linhas que abrem com asterisco, e so o bloco que abre no inicio da linha ou depois de espaco. limite: bloco escrito sem asterisco em cada linha, linha vazia no meio dele, bloco aberto colado em outro caractere (a chave do JSX, o parentese de uma chamada) e comentario HTML de varias linhas com a marca numa linha do meio ficam fora da lista. trocar quando: um atalho escrito assim faltar no painel.
+ * atalho: dentro do bloco, so conta a cadeia de linhas que abrem com asterisco, e so o bloco que abre no inicio da linha, depois de espaco ou colado numa chave ou num parentese que abre (D1040: o JSX e a chamada). limite: bloco escrito sem asterisco em cada linha, linha vazia no meio dele, bloco aberto colado em qualquer outro caractere (o parentese que fecha, o sinal de igual, uma letra: sao os do glob) e comentario HTML de varias linhas com a marca numa linha do meio ficam fora da lista. trocar quando: um atalho escrito assim faltar no painel.
  */
 function segueNoBloco(crua, noBloco) {
   return deixaBlocoAberto(crua) || (noBloco && ASTERISCO.test(crua) && crua.indexOf('*/') === -1);
@@ -192,7 +205,8 @@ function marcaNoBloco(crua, listaDeMarcas) {
   const texto = f === -1 ? a[1] : a[1].slice(0, f);
   const m = reMarca(listaDeMarcas).exec(texto);
   if (!m) return null;
-  return { corpo: m[1], nota: texto.trim(), emBloco: true, fechou: f !== -1 };
+  const depois = f === -1 ? -1 : crua.length - a[1].length + f + 2;
+  return { corpo: m[1], nota: texto.trim(), emBloco: true, fecho: '*/', fechou: f !== -1, depois: depois };
 }
 
 /** { oque, limite, gatilho } do texto depois da marca. Rotulo que falta vem null. */
@@ -226,7 +240,8 @@ function soComentario(crua, emBloco) {
  * D687/D689: as linhas logo abaixo da `marca` (a de `linhaDaMarca`, na linha `i`) que abrem com rotulo ainda nao usado
  * (`limite:`, `trocar quando:`), em `aceitas`, e a `nota` com elas no fim. So conta a linha que e so comentario (a que
  * e codigo com comentario no fim nao conta; dentro de bloco `/*` ou `<!--` aberto, toda linha ate o fecho), nao vazia
- * e sem marca, depois de linha sem `*\/` ou `-->` no fim; rotulo repetido abre outra nota.
+ * e sem marca, depois de linha em que o comentario nao fechou (D1040: dentro de bloco, o primeiro fecho do tipo que
+ * abriu, em qualquer ponto da linha; fora dele, o `*\/` ou `-->` no fim dela); rotulo repetido abre outra nota.
  * A linha sem rotulo nao entra: nenhuma regra de texto separa a quebra da frase de cima de um comentario alheio
  * (D689). `paraEmSemRotulo` diz que a leitura parou numa linha dessas.
  */
@@ -238,14 +253,16 @@ function continuacao(linhas, i, marca, listaDeMarcas) {
   let paraEmSemRotulo = false;
   for (let j = i + 1; j < linhas.length && !fechou; j++) {
     const crua = linhas[j];
-    const texto = soComentario(crua, marca.emBloco);
+    // D1040: dentro do bloco, o primeiro fecho do tipo que abriu fecha o comentario; o que vem depois dele e codigo
+    const f = marca.emBloco ? crua.indexOf(marca.fecho) : -1;
+    const texto = soComentario(f === -1 ? crua : crua.slice(0, f), marca.emBloco);
     if (!texto || outraMarca.test(texto)) break; // codigo, comentario vazio ou outra marca
     const rotulo = ROTULO_NO_INICIO.exec(texto);
     if (!rotulo) { paraEmSemRotulo = true; break; }
     if (rotuloEm(nota, rotulo[1])) break; // rotulo repetido abre outra nota
     aceitas.push(texto);
     nota += ' ' + texto;
-    fechou = FIM_DE_BLOCO.test(crua);
+    fechou = f !== -1 || FIM_DE_BLOCO.test(crua);
   }
   return { aceitas: aceitas, nota: nota, paraEmSemRotulo: paraEmSemRotulo };
 }
@@ -266,8 +283,17 @@ function varrerContando(arquivos, ler, listaDeMarcas) {
     // D1039: a linha de cima deixou um `/*` aberto; a marca numa linha do meio do bloco nao traz prefixo na frente
     let noBloco = false;
     for (let i = 0; i < linhas.length; i++) {
-      const marca = (noBloco && marcaNoBloco(linhas[i], listaDeMarcas)) || linhaDaMarca(linhas[i], listaDeMarcas);
+      let marca = (noBloco && marcaNoBloco(linhas[i], listaDeMarcas)) || linhaDaMarca(linhas[i], listaDeMarcas);
       noBloco = segueNoBloco(linhas[i], noBloco);
+      // D1040: o bloco fechou no meio da linha e outro comentario com marca vem depois dele: cada um e um atalho, e so
+      // o ultimo le as linhas de baixo
+      while (marca && marca.depois !== -1) {
+        const outra = linhaDaMarca(linhas[i], listaDeMarcas, marca.depois);
+        if (!outra) break;
+        const so = rotulos(marca.corpo);
+        achados.push({ arquivo: arquivo, linha: i + 1, oque: so.oque, limite: so.limite, gatilho: so.gatilho });
+        marca = outra;
+      }
       if (!marca) continue;
       const c = continuacao(linhas, i, marca, listaDeMarcas);
       const a = rotulos([marca.corpo].concat(c.aceitas).join(' '));

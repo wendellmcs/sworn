@@ -403,6 +403,110 @@ test('D1039: linha longa com muito bloco fechado antes do bloco aberto termina r
   assert.ok(comum.cpuDesde(inicio) < 5000, 'levou ' + comum.cpuDesde(inicio) + ' ms');
 });
 
+// D1040 (#79): o bloco aberto colado na chave do JSX ou no parentese de uma chamada e comentario. Os outros colados
+// seguem fora: sao os do glob (`pasta/*`), e o `//` colado e o de um endereco.
+test('D1040: o bloco aberto logo depois de chave ou de parentese conta como comentario', () => {
+  const conteudo = {
+    'uma.jsx': '<div>\n  {/* atalho: a. limite: b. trocar quando: c. */}\n</div>\n',
+    'varias.jsx': '{/* atalho: a.\n    limite: b.\n    trocar quando: c. */}\n<p />\n',
+    'cadeia.jsx': '{/**\n  * atalho: a.\n  * limite: b.\n  */}\n',
+    'chamada.js': 'f(/* atalho: a. trocar quando: c. */ x);\n',
+    'aberto.js': 'g(/*\n * atalho: a.\n */ y);\n'
+  };
+  assert.deepStrictEqual(atalhos.varrer(Object.keys(conteudo), (a) => conteudo[a], PADRAO), [
+    { arquivo: 'uma.jsx', linha: 2, oque: 'a.', limite: 'b.', gatilho: 'c.' },
+    { arquivo: 'varias.jsx', linha: 1, oque: 'a.', limite: 'b.', gatilho: 'c.' },
+    { arquivo: 'cadeia.jsx', linha: 2, oque: 'a.', limite: 'b.', gatilho: null },
+    { arquivo: 'chamada.js', linha: 1, oque: 'a.', limite: null, gatilho: 'c.' },
+    { arquivo: 'aberto.js', linha: 2, oque: 'a.', limite: null, gatilho: null }
+  ]);
+  // limite declarado: colado em qualquer outro caractere, e qualquer outro prefixo colado, seguem fora
+  for (const linha of ['ls pasta/* atalho: x', 'ls [ab]/* atalho: x', 'cp {a,b}/* atalho: x', 'x=/* atalho: y',
+    'f()/* atalho: x */', 'f(// atalho: x', 'a{-- atalho: x', 'f(# atalho: x', 'x{<!-- atalho: y -->']) {
+    assert.strictEqual(umaLinha(linha, PADRAO), null, linha);
+  }
+  for (const texto of ['ls pasta/*\n * atalho: x\n', 'x=/*\n * atalho: y\n', 'f(//\n * atalho: x\n']) {
+    assert.deepStrictEqual(atalhos.varrer(['x.sh'], function () { return texto; }, PADRAO), [], JSON.stringify(texto));
+  }
+});
+
+// D1040 (#79, ronda 1 da revisao): o bloco que fecha no meio da linha nao esconde o que vem depois dele. Outro comentario
+// com marca na mesma linha e outro atalho, e so o ultimo le as linhas de baixo.
+test('D1040: cada comentario com marca na mesma linha e um atalho', () => {
+  const conteudo = {
+    'dois.js': 'f(/* atalho: a. trocar quando: t. */ x, /* atalho: b. */ y);\n',
+    'tres.c': '/* atalho: a. */ /* atalho: b. limite: l. */ /* atalho: c. */\n',
+    'html.html': '<!-- atalho: a. --> <p>oi</p> <!-- atalho: b. -->\n',
+    // depois do bloco fechado, o comentario de linha: a nota dele segue na linha de baixo
+    'misto.js': '/* atalho: a. */ f(); // atalho: b.\n// limite: l.\n',
+    // o ultimo bloco fica aberto: as linhas de baixo sao dele
+    'aberto.js': '/* atalho: a. */ f(); /* atalho: b.\n   limite: l. */\n',
+    // na linha do meio de um bloco: ele fecha e a linha abre outro com marca
+    'cadeia.js': '/**\n * atalho: a. */ f(); /* atalho: b. */\n',
+    // depois do fecho, o comentario sem marca nao e atalho
+    'sem.js': '/* atalho: a. */ f(); /* b */ // c\n'
+  };
+  assert.deepStrictEqual(atalhos.varrer(Object.keys(conteudo), (a) => conteudo[a], PADRAO), [
+    { arquivo: 'dois.js', linha: 1, oque: 'a.', limite: null, gatilho: 't.' },
+    { arquivo: 'dois.js', linha: 1, oque: 'b.', limite: null, gatilho: null },
+    { arquivo: 'tres.c', linha: 1, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'tres.c', linha: 1, oque: 'b.', limite: 'l.', gatilho: null },
+    { arquivo: 'tres.c', linha: 1, oque: 'c.', limite: null, gatilho: null },
+    { arquivo: 'html.html', linha: 1, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'html.html', linha: 1, oque: 'b.', limite: null, gatilho: null },
+    { arquivo: 'misto.js', linha: 1, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'misto.js', linha: 1, oque: 'b.', limite: 'l.', gatilho: null },
+    { arquivo: 'aberto.js', linha: 1, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'aberto.js', linha: 1, oque: 'b.', limite: 'l.', gatilho: null },
+    { arquivo: 'cadeia.js', linha: 2, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'cadeia.js', linha: 2, oque: 'b.', limite: null, gatilho: null },
+    { arquivo: 'sem.js', linha: 1, oque: 'a.', limite: null, gatilho: null }
+  ]);
+});
+
+// D1040 (#79): na linha que abre o bloco e na linha de baixo, o primeiro fecho do tipo que abriu fecha o comentario; o
+// codigo depois dele nao e texto do atalho. Dentro de um `//` o `*/` e texto, como sempre foi.
+test('D1040: o fecho no meio da linha fecha o bloco que a marca abriu, na linha dela e na de baixo', () => {
+  const conteudo = {
+    'c.c': '/* atalho: x. trocar quando: y. */ int z;\n',
+    'p.html': '<!-- atalho: x. trocar quando: y. --> <p>oi</p>\n',
+    // o fecho e o do tipo que abriu: o do outro tipo e texto
+    'tipo.js': '/* atalho: x --> y. */ f();\n',
+    'tipo.html': '<!-- atalho: x */ y. --> <p>oi</p>\n',
+    // depois do fecho a linha abre outro bloco: a linha de baixo e de outro comentario
+    'reabre.js': '/* atalho: a. */ f(); /*\n * limite: b.\n */\n',
+    // o fecho na linha de baixo: pela linha que abre o bloco e pela linha do meio dele
+    'baixo.js': '/* atalho: a.\n   limite: b. */ f();\n',
+    'baixo.html': '<!-- atalho: a.\n     limite: b. --> <p>oi</p>\n',
+    'cadeia.js': '/**\n * atalho: a.\n * limite: b. */ f(); /*\n * trocar quando: c.\n */\n',
+    'barras.js': '// ver /* atalho: x */ y\n',
+    // o fecho que vale e o primeiro depois da marca: nem o do bloco fechado antes dela, nem o ultimo da linha
+    'dois.js': '/* nada */ /* atalho: a. */ f(); /* b */\n',
+    'baixo2.js': '/* atalho: a.\n   limite: b. */ f(); /* c */\n',
+    // comentario de linha nao tem fecho: o `*/` na linha de baixo e texto
+    'linha.js': '// atalho: a.\n// limite: b */ c\n',
+    // o que ja valia e segue: a linha que termina num fecho encerra a nota, mesmo fora de bloco
+    'fim.js': '// atalho: a. */\n// limite: b.\n',
+    'fimbaixo.js': '// atalho: a.\n// limite: b. -->\n// trocar quando: c.\n'
+  };
+  assert.deepStrictEqual(atalhos.varrer(Object.keys(conteudo), (a) => conteudo[a], PADRAO), [
+    { arquivo: 'c.c', linha: 1, oque: 'x.', limite: null, gatilho: 'y.' },
+    { arquivo: 'p.html', linha: 1, oque: 'x.', limite: null, gatilho: 'y.' },
+    { arquivo: 'tipo.js', linha: 1, oque: 'x --> y.', limite: null, gatilho: null },
+    { arquivo: 'tipo.html', linha: 1, oque: 'x */ y.', limite: null, gatilho: null },
+    { arquivo: 'reabre.js', linha: 1, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'baixo.js', linha: 1, oque: 'a.', limite: 'b.', gatilho: null },
+    { arquivo: 'baixo.html', linha: 1, oque: 'a.', limite: 'b.', gatilho: null },
+    { arquivo: 'cadeia.js', linha: 2, oque: 'a.', limite: 'b.', gatilho: null },
+    { arquivo: 'barras.js', linha: 1, oque: 'x */ y', limite: null, gatilho: null },
+    { arquivo: 'dois.js', linha: 1, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'baixo2.js', linha: 1, oque: 'a.', limite: 'b.', gatilho: null },
+    { arquivo: 'linha.js', linha: 1, oque: 'a.', limite: 'b */ c', gatilho: null },
+    { arquivo: 'fim.js', linha: 1, oque: 'a.', limite: null, gatilho: null },
+    { arquivo: 'fimbaixo.js', linha: 1, oque: 'a.', limite: 'b.', gatilho: null }
+  ]);
+});
+
 const GASTO = [
   { arquivo: 'scripts/lib/gasto.js', linha: 118, oque: 'soma em memória, sem leitura por partes.',
     limite: 'transcrição de até 50 MB.', gatilho: 'aparecer transcrição maior.' },

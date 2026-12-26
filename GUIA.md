@@ -1347,7 +1347,10 @@ Atalho de propósito leva o comentário `atalho: <o que>. limite: <até onde val
 `trocar quando:`, em qualquer ordem. Comentário sem rótulo na linha de baixo não entra. Se a nota não tem ponto
 final, a lista avisa, embaixo do atalho, que essa linha ficou de fora. Para ela entrar, comece-a com um dos rótulos, ou
 leve o resto da frase para a linha de cima. A marca também vale numa linha do meio de um comentário de bloco, a que
-abre com asterisco (` * atalho: ...`); bloco escrito sem o asterisco em cada linha fica de fora. Na revisão cega, a lente `enxuto` pergunta o que dava para não escrever.
+abre com asterisco (` * atalho: ...`); bloco escrito sem o asterisco em cada linha fica de fora. O comentário de bloco
+aberto logo depois de uma chave ou de um parêntese (`{/* atalho: ... */}`, `f(/* atalho: ... */ x)`) também conta. O
+bloco acaba no fecho dele, mesmo no meio da linha: o código que vem depois não entra no texto, e outro comentário com
+a marca na mesma linha é outro atalho. Na revisão cega, a lente `enxuto` pergunta o que dava para não escrever.
 Não há número de redução medido aqui: a 0.9.0 não promete um. Desligar neste projeto: a chave `menosCodigo` com `false`
 em `.claude/sworn/projeto.json` (só o booleano `false` desliga; vale para a abertura e para os subagentes).
 

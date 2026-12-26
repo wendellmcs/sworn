@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.108.4 — a lista de atalhos vê o comentário colado numa chave ou num parêntese
+
+**Corrigido**
+
+- **O atalho escrito num comentário aberto logo depois de uma chave ou de um parêntese entra na lista.** O
+  `/sworn:shortcuts` só contava o `/*` no início da linha ou depois de um espaço. O comentário do JSX
+  (`{/* atalho: ... */}`) e o de dentro de uma chamada (`f(/* atalho: ... */ x)`) ficavam de fora, numa linha só ou em
+  bloco de várias linhas, e o atalho não aparecia nem na lista nem na conferência antes do commit. Agora os dois contam.
+- **O fecho do bloco no meio da linha encerra o atalho, também na linha que abre o comentário e na de baixo.** Em
+  `/* atalho: x. */ int z;` o código depois do fecho entrava no texto do atalho; em duas linhas, o resto da linha do
+  fecho entrava no `limite:`. Agora o texto acaba no fecho do tipo que abriu (`*/` para `/*`, `-->` para `<!--`).
+- **Dois comentários com a marca na mesma linha são dois atalhos.** Antes o segundo virava texto do primeiro.
+- Ficam de fora, declarados: o `/*` colado em qualquer outro caractere (o parêntese que fecha, o sinal de igual, uma
+  letra: são os do padrão de arquivos, como `pasta/*`), e os outros começos de comentário colados (`//`, `#`, `--`,
+  `<!--`). Dentro de um comentário `//`, o `*/` segue sendo texto.
+
 ## 0.108.3 — a lista de atalhos vê a marca escrita no meio de um comentário de bloco
 
 **Corrigido**
