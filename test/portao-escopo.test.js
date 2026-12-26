@@ -539,6 +539,109 @@ test('F6-04: o que o escopo declara "Fora" conta em fora_declarado; o que so nao
   });
 });
 
+// D1034 (#69, ideia do andrewyng/openworker reescrita aqui): o arquivo que executa depois, sem ninguem chamar (gancho
+// do git, fluxo do CI, gancho do husky), so se edita com a pasta dele escrita num item do "Dentro". Vale na marcha
+// rapida e com o curinga largo: a ordem de mexer ali que veio de um arquivo lido nao passa calada.
+test('D1034: o arquivo que executa depois so passa com a pasta nomeada no Dentro, em qualquer marcha', () => {
+  comTmp((tmp) => {
+    // tudo na marcha rapida: sem o piso, nenhum destes pediria escopo
+    const dir = montarProjeto({ marchas: { aaa: [], padrao: ['src/**'], rapida: ['**'] } });
+    const PISOS = ['.github/workflows/ci.yml', '.git/hooks/pre-commit', '.husky/pre-commit', 'pacote/.husky/pre-push',
+      '.GitHub/Workflows/ci.yml'];
+    const motivo = (r) => r.json.hookSpecificOutput.permissionDecisionReason;
+    let n = 0;
+    const tenta = (arquivo, ferramenta) => rodar({ session_id: 'p' + (++n), cwd: dir, hook_event_name: 'PreToolUse',
+      tool_name: ferramenta || 'Write', tool_input: ferramenta === 'NotebookEdit'
+        ? { notebook_path: path.join(dir, arquivo) } : { file_path: path.join(dir, arquivo) } }, tmp);
+    // sem escopo nenhum
+    for (const alvo of PISOS) {
+      const r = tenta(alvo);
+      assert.strictEqual(negou(r), true, alvo + ' passou sem escopo');
+      assert.match(motivo(r), /executa depois/);
+      assert.ok(motivo(r).includes(alvo), motivo(r));
+      // sem escopo no disco, o motivo manda criar o arquivo e mostra a forma, em vez de mandar acrescentar um item
+      assert.match(motivo(r), /nao ha escopo declarado/, motivo(r));
+      assert.match(motivo(r), /escreva \.sworn\/escopo\.md/);
+      assert.ok(motivo(r).includes('  ## Dentro\n  - `' + alvo + '`'), motivo(r));
+      assert.doesNotMatch(motivo(r), /acrescente ao "Dentro"/);
+      const s = lerEstado(tmp, 'p' + n);
+      assert.strictEqual(s.contadores.executa_depois, 1, 'balde proprio: ' + JSON.stringify(s.contadores));
+      assert.strictEqual(s.contadores.fora_do_escopo, undefined);
+      assert.strictEqual(s.contadores.sem_escopo, undefined);
+    }
+    // o Edit e o NotebookEdit tambem
+    assert.strictEqual(negou(tenta('.husky/pre-commit', 'Edit')), true);
+    assert.strictEqual(negou(tenta('.github/workflows/nota.ipynb', 'NotebookEdit')), true);
+    // o curinga largo casa o alvo, mas nao nomeia a pasta: nao libera
+    for (const largo of ['**', '.github/**', '.git*/**', '**/*.yml', '.husky*/**', 'x.github/workflows/**',
+      '*.github/workflows/**', '*.husky/**', '*.git/hooks/**']) {
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- ' + largo + '\n- .git/**\n- **/pre-commit\n- **/pre-push\n');
+      for (const alvo of PISOS) assert.strictEqual(negou(tenta(alvo)), true, alvo + ' passou com ' + largo);
+    }
+    // o motivo ensina a forma que libera, com a pasta do alvo
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- **\n');
+    const ensina = motivo(tenta('.github/workflows/ci.yml'));
+    assert.ok(ensina.includes('fica em .github/workflows/'), ensina);
+    assert.ok(ensina.includes('(por exemplo `.github/workflows/**`,'), 'a forma que libera, pronta para copiar: ' + ensina);
+    assert.match(ensina, /acrescente ao "Dentro" de \.sworn\/escopo\.md/);
+    assert.doesNotMatch(ensina, /nao ha escopo declarado/);
+    // a forma ensinada e a da pasta do proprio alvo (o padrao do escopo parte da raiz) e vem entre crases, como o
+    // leitor do escopo a le inteira: copiada do aviso tal como esta, ela libera (a pasta com " (" no nome tambem)
+    for (const [alvo, forma] of [['pacote/.husky/pre-push', 'pacote/.husky/**'], ['.husky/pre-commit', '.husky/**'],
+      ['a/b/.git/hooks/pre-commit', 'a/b/.git/hooks/**'], ['.GitHub/Workflows/ci.yml', '.GitHub/Workflows/**'],
+      ['pacotes/app (novo)/.husky/pre-commit', 'pacotes/app (novo)/.husky/**'],
+      ['a - b/.github/workflows/ci.yml', 'a - b/.github/workflows/**'], ['c #1/.husky/x', 'c #1/.husky/**']]) {
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- **\n');
+      const dito = motivo(tenta(alvo));
+      const copiado = /\(por exemplo (`[^`]+`), ou o caminho inteiro/.exec(dito);
+      assert.ok(copiado, alvo + ': ' + dito);
+      assert.strictEqual(copiado[1], '`' + forma + '`');
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- ' + copiado[1] + '\n');
+      liberou(tenta(alvo));
+    }
+    // a pasta escrita no item, e o item casando o alvo: passa
+    const LIBERA = [['.github/workflows/ci.yml', '.github/workflows/ci.yml'], ['.github/workflows/**', '.github/workflows/ci.yml'],
+      ['.github/workflows/*.yml', '.github/workflows/ci.yml'], ['.git/hooks/pre-commit', '.git/hooks/pre-commit'],
+      ['.husky/**', '.husky/pre-commit'], ['**/.husky/**', 'pacote/.husky/pre-push'],
+      ['pacote/.husky/pre-push', 'pacote/.husky/pre-push']];
+    for (const [item, alvo] of LIBERA) {
+      escrever(dir, '.sworn/escopo.md', '## Dentro\n- `' + item + '` (o dono pediu)\n');
+      liberou(tenta(alvo));
+    }
+    // o item que nomeia a pasta mas nao casa o alvo, ou nomeia a de outro piso, nao libera
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- .github/workflows/outro.yml\n- .husky/**\n- **\n');
+    assert.strictEqual(negou(tenta('.github/workflows/ci.yml')), true);
+    assert.strictEqual(negou(tenta('.git/hooks/pre-commit')), true);
+    // o "Fora" segue ganhando do "Dentro", no balde dele
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- .husky/**\n## Fora de escopo\n- .husky/pre-commit\n');
+    const fora = tenta('.husky/pre-commit');
+    assert.strictEqual(negou(fora), true);
+    assert.strictEqual(lerEstado(tmp, 'p' + n).contadores.fora_declarado, 1);
+    // o vizinho que so parece: passa como sempre (marcha rapida, sem escopo)
+    fs.rmSync(path.join(dir, '.sworn', 'escopo.md'));
+    for (const livre of ['.github/dependabot.yml', '.github/workflows.md', 'docs/.husky.md', '.git/config', 'lib/hooks/a.js',
+      '.githooks/pre-commit', 'a.husky/pre-commit', 'docs/workflows/ci.yml']) {
+      liberou(tenta(livre));
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+test('D1034: na worktree do subagente o piso vale pelo caminho de dentro dela; sem projeto.json o portao segue desligado', () => {
+  comTmp((tmp) => {
+    const dir = montarProjeto({ marchas: { aaa: [], padrao: [], rapida: ['**'] } });
+    const naWorktree = rodar(entrada(dir, '.claude/worktrees/agente-1/.husky/pre-commit'), tmp);
+    assert.strictEqual(negou(naWorktree), true, JSON.stringify(naWorktree.json));
+    assert.match(naWorktree.json.hookSpecificOutput.permissionDecisionReason, /executa depois/);
+    escrever(dir, '.sworn/escopo.md', '## Dentro\n- .husky/pre-commit\n');
+    liberou(rodar(entrada(dir, '.claude/worktrees/agente-1/.husky/pre-commit'), tmp));
+    fs.rmSync(dir, { recursive: true, force: true });
+    const semProjeto = comum.temporaria('sworn-proj-');
+    liberou(rodar(entrada(semProjeto, '.github/workflows/ci.yml'), tmp));
+    fs.rmSync(semProjeto, { recursive: true, force: true });
+  });
+});
+
 // F2-16: o escopo de uma frente cujo arquivo fica FORA do projeto (pasta escopos/ que e link) nao libera nada.
 test('F2-16: frente vinculada cuja pasta e link para FORA do projeto nao libera o escopo (junction de verdade)', (t) => {
   comTmp((tmp) => {

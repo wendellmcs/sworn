@@ -241,6 +241,60 @@ test('a fonte com defeito diz o arquivo e o campo: JSON quebrado, sem title, sem
   });
 });
 
+// Pedido do dono de 2026-12-25: o slide do custo dizia 29 programas e 29 chaves com 18 e 30 no disco. Os dois
+// numeros passam a sair do hooks.json e do projeto.js, para nao envelhecerem calados.
+test('custo-zero: os programas, os momentos e as chaves do slide sao os do hooks.json e os do projeto.js', () => {
+  const slide = ler(FONTE + '/slides/custo-zero.html');
+  const ganchos = JSON.parse(ler('hooks/hooks.json')).hooks;
+  const programas = Object.keys(ganchos).reduce((n, ev) => n + ganchos[ev].reduce((m, g) => m + g.hooks.length, 0), 0);
+  const chaves = require('../scripts/lib/projeto.js').CHAVES_LIGA_DESLIGA.length;
+  const vigia = slide.match(/<p class="num">(\d+)<\/p><p class="cap">programas vigiando os (\d+) momentos/);
+  assert.ok(vigia, 'o cartao "N programas vigiando os M momentos" sumiu do slide');
+  assert.deepStrictEqual(vigia.slice(1).map(Number), [programas, Object.keys(ganchos).length],
+    'os programas e os momentos do slide diferem do hooks/hooks.json');
+  const liga = slide.match(/<p class="num">(\d+)<\/p><p class="cap">chaves de liga e desliga/);
+  assert.ok(liga, 'o cartao "N chaves de liga e desliga" sumiu do slide');
+  assert.strictEqual(Number(liga[1]), chaves, 'as chaves do slide diferem de CHAVES_LIGA_DESLIGA');
+  // o slide da jornada repete a conta, no cartao e na nota do apresentador
+  const jornada = ler(FONTE + '/slides/jornada.html');
+  const ditos = Array.from(jornada.matchAll(/(\d+) programas (?:pendurados|no total)/g)).map((m) => Number(m[1]));
+  assert.deepStrictEqual(ditos, [programas, programas], 'os programas do slide da jornada diferem do hooks/hooks.json');
+});
+
+// Pedido do dono de 2026-12-26: o slide do inventario. Os numeros dele sao os do trecho `pagina:inventario` do README
+// (que o test/pagina.test.js confere contra o disco), mais o fluxo (workflows/) e as chaves (projeto.js); o slide dos
+// comandos conta os mesmos comandos e as mesmas skills que entram sozinhas.
+test('na-caixa: os numeros do slide do inventario sao os do README e os do disco, e o slide dos comandos concorda', () => {
+  const readme = ler('README.pt-BR.md');
+  const trecho = readme.slice(readme.indexOf('<!-- pagina:inventario -->'), readme.indexOf('<!-- /pagina:inventario -->'));
+  const [skills, comandos, sozinhas, agentes, ganchos, momentos, scripts] =
+    (trecho.match(/\*\*\d+\*\*/g) || []).map((n) => Number(n.replace(/\*/g, '')));
+  assert.ok(scripts > 0, 'o trecho pagina:inventario do README.pt-BR.md nao traz os sete numeros');
+  const slide = ler(FONTE + '/slides/na-caixa.html');
+  const cartao = (re, nome) => {
+    const m = slide.match(new RegExp('<p class="num mid">(\\d+)</p><p class="cap">' + re));
+    assert.ok(m, 'o cartao "' + nome + '" sumiu do slide na-caixa');
+    return m.slice(1).map(Number);
+  };
+  assert.deepStrictEqual(cartao('skills: (\\d+) comandos que você chama e (\\d+) que', 'skills'), [skills, comandos, sozinhas]);
+  assert.deepStrictEqual(cartao('ajudantes', 'ajudantes'), [agentes]);
+  assert.deepStrictEqual(cartao('ganchos nos (\\d+) momentos', 'ganchos'), [ganchos, momentos]);
+  assert.deepStrictEqual(cartao('scripts', 'scripts'), [scripts]);
+  assert.deepStrictEqual(cartao('chaves de liga e desliga', 'chaves'),
+    [require('../scripts/lib/projeto.js').CHAVES_LIGA_DESLIGA.length]);
+  // os programas de IA sao os do selo do README (que o test/pagina.test.js iguala a frase dos testes); o fluxo
+  // paralelo saiu de cartao para o rodape: "1" num cartao quase nao informa (achado da revisao cega, ronda 1)
+  assert.deepStrictEqual(cartao('programas de IA', 'programas de IA'),
+    [Number((readme.match(/badge\/harnesses-(\d+)-/) || [])[1])]);
+  assert.deepStrictEqual([Number((slide.match(/<b>E (\d+) fluxo paralelo:<\/b>/) || [])[1])],
+    [fs.readdirSync(path.join(RAIZ, 'workflows')).filter((n) => /\.js$/.test(n)).length],
+  'o rodape do slide na-caixa conta outro numero de fluxos que a pasta workflows/');
+  const doSlideDosComandos = ler(FONTE + '/slides/comandos.html');
+  assert.deepStrictEqual([Number((doSlideDosComandos.match(/>(\d+) comandos, cada um/) || [])[1]),
+    Number((doSlideDosComandos.match(/E (\d+) skills que a IA usa sozinha/) || [])[1])], [comandos, sozinhas],
+  'o slide dos comandos conta outros comandos ou outras skills que entram sozinhas');
+});
+
 test('os contadores do slide da historia vem do deck.json ("pedidos" e "decisoes"), nunca texto fixo', () => {
   const fonte = ler(FONTE + '/slides/historia.html');
   assert.ok(fonte.includes('{{pedidos}}') && fonte.includes('{{decisoes}}'), 'historia.html sem as marcas {{pedidos}} e {{decisoes}}');

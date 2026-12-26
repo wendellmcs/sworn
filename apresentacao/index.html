@@ -163,7 +163,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="position:absolute; right:80px; top:380px; width:320px; height:320px; border-radius:50%; background:#F59E0B; display:flex; align-items:center; justify-content:center">
     <p style="font-family:'Fraunces', Georgia, serif; font-size:44px; font-weight:600; line-height:1.1; color:#0D1117; text-align:center; width:240px">sob<br>juramento</p>
   </div>
-  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.107.0</p>
+  <p class="eyebrow rise" style="--i:0">Um plugin para o Claude Code · versão 0.108.0</p>
   <p class="hero rise" style="--i:1; width:1100px">sworn</p>
   <p class="statement rise" style="--i:2; font-size:64px; width:1100px">A IA trabalha rápido. O sworn <span class="hl">exige a prova</span> antes do “pronto”.</p>
   <p class="lead rise" style="--i:3; width:1000px">Tudo o que ele faz, explicado sem jargão: cada passo vigiado, o que acontece sozinho, os comandos e as evidências.</p>
@@ -291,9 +291,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div class="row" style="gap:20px; align-items:center">
     <p class="pill blq">bloqueia</p><p class="pill dev">devolve</p><p class="pill avi">avisa</p><p class="pill aut">automático</p>
     <div style="flex:1"></div>
-    <p class="small">11 eventos do Claude Code · 29 programas pendurados neles</p>
+    <p class="small">11 eventos do Claude Code · 18 programas pendurados neles</p>
   </div>
-  <aside>O Claude Code tem onze eventos em que pode chamar um programa, e o sworn usa todos, com 29 programas no total. Os cinco cartões que começam com “antes” são o mesmo evento (antes de usar uma ferramenta), separados pelo tipo de ação para ficar claro. A cor no topo do cartão diz o tipo de resposta: âmbar bloqueia, vermelho devolve a vez para a IA, azul avisa, verde faz sozinho.</aside>
+  <aside>O Claude Code tem onze eventos em que pode chamar um programa, e o sworn usa todos, com 18 programas no total. Os cinco cartões que começam com “antes” são o mesmo evento (antes de usar uma ferramenta), separados pelo tipo de ação para ficar claro. A cor no topo do cartão diz o tipo de resposta: âmbar bloqueia, vermelho devolve a vez para a IA, azul avisa, verde faz sozinho.</aside>
 </section>
 <section id="custo-zero" class="dark">
   <p class="eyebrow">Por que isso é barato</p>
@@ -302,8 +302,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <div style="flex:1"></div>
   <div class="grid3">
     <div class="card rise" style="--i:0"><p class="num">0</p><p class="cap">tokens de IA gastos pelas travas 3 a 8: só a entrevista inicial e a revisão cega usam IA</p></div>
-    <div class="card rise" style="--i:1"><p class="num">29</p><p class="cap">programas vigiando os 11 momentos da sessão, todos com tempo-limite de segundos</p></div>
-    <div class="card rise" style="--i:2"><p class="num">29</p><p class="cap">chaves de liga e desliga: o projeto escolhe quais avisos e portões opcionais quer</p></div>
+    <div class="card rise" style="--i:1"><p class="num">18</p><p class="cap">programas vigiando os 11 momentos da sessão, todos com tempo-limite de segundos</p></div>
+    <div class="card rise" style="--i:2"><p class="num">30</p><p class="cap">chaves de liga e desliga: o projeto escolhe quais avisos e portões opcionais quer</p></div>
   </div>
   <aside>Ponto importante para quem se preocupa com custo: a maior parte do sworn não usa IA nenhuma. As travas 3 a 8 são programas comuns que leem o que a IA quer fazer e respondem sim ou não. Só duas peças gastam IA: a entrevista inicial do projeto, uma vez, e a revisão cega, só quando é pedida. Os avisos e portões opcionais têm chaves de liga e desliga; os de segurança, como a senha no handoff, não desligam.</aside>
 </section>
@@ -477,8 +477,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="card tight rise" style="--i:11; padding:20px 26px; gap:6px"><p class="k">/sworn:radar</p><p>Acha projetos parecidos com ideias úteis.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
     <div class="card tight rise" style="--i:12; grid-column:span 4; padding:16px 26px; gap:24px; flex-direction:row; align-items:center"><p class="k">/sworn:elevate</p><p style="flex:1">A revisão completa do projeto, medida: cada promessa vira número, até 5 surpresas e o placar honesto.</p><p class="pill aut" style="padding:2px 14px">roda sozinha</p></div>
   </div>
-  <p class="small"><b>E 5 skills que a IA usa sozinha:</b> o manual de execução (o nível de rigor de cada tarefa) · o roteiro de construir tela · esforço baixo · esforço alto · trabalho em paralelo.</p>
-  <aside>Uma skill é um pacote de instruções que a IA carrega quando precisa. Estas treze você chama digitando o nome, como /sworn:review. Só duas são travas, a configuração e a revisão. As marcadas “roda sozinha” também disparam no momento certo, sem pergunta: cada mudança que o sworn grava por conta própria aparece numa linha, com o comando que a desfaz. As cinco do rodapé a IA usa por conta própria: o manual decide se a tarefa é rápida, padrão ou de rigor máximo, o roteiro de tela entra na primeira edição de uma tela, com cada estado, o movimento e o dado do pior caso, e as skills de esforço ajustam o quanto a IA pensa, sem trocar o modelo.</aside>
+  <p class="small"><b>E 4 skills que a IA usa sozinha:</b> o manual de execução (o nível de rigor de cada tarefa) · o roteiro de construir tela · esforço baixo · esforço alto. <b>E um fluxo:</b> o trabalho em paralelo.</p>
+  <aside>Uma skill é um pacote de instruções que a IA carrega quando precisa. Estas treze você chama digitando o nome, como /sworn:review. Só duas são travas, a configuração e a revisão. As marcadas “roda sozinha” também disparam no momento certo, sem pergunta: cada mudança que o sworn grava por conta própria aparece numa linha, com o comando que a desfaz. As quatro skills do rodapé a IA usa por conta própria: o manual decide se a tarefa é rápida, padrão ou de rigor máximo, o roteiro de tela entra na primeira edição de uma tela, com cada estado, o movimento e o dado do pior caso, e as skills de esforço ajustam o quanto a IA pensa, sem trocar o modelo. O trabalho em paralelo é um fluxo, não uma skill: ele divide sozinho o pedido que lista três ou mais tarefas independentes.</aside>
 </section>
 <section id="paineis-agentes" class="alt" style="gap:20px">
   <p class="eyebrow">Ajudantes e o que aparece na tela</p>
@@ -588,17 +588,17 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <section id="evidencia-suite" class="dark">
   <p class="eyebrow">Evidência · 2 de 4 · os testes do próprio sworn</p>
   <div class="row" style="align-items:baseline; gap:36px">
-    <p class="hero" style="color:#F59E0B">5.003</p>
+    <p class="hero" style="color:#F59E0B">5.014</p>
     <p class="statement" style="font-size:64px">testes automáticos. <span class="hl">0 falham.</span></p>
   </div>
   <div style="flex:1"></div>
   <div class="grid4" style="gap:20px">
     <div class="card rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">17/17</p><p class="cap" style="color:#B8C0CC">testes de ponta a ponta, com o Claude Code de verdade</p></div>
-    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">194</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 80 programas e 136 módulos</p></div>
-    <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">50</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 32 negam, 18 só contam</p></div>
+    <div class="card rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">195</p><p class="cap" style="color:#B8C0CC">arquivos de teste para 80 programas e 137 módulos</p></div>
+    <div class="card rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">51</p><p class="cap" style="color:#B8C0CC">contadores do que as travas fizeram: 33 negam, 18 só contam</p></div>
     <div class="card rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">3</p><p class="cap" style="color:#B8C0CC">sistemas de IA em que os 4 testes essenciais passam: o Claude Code, o Codex e o OpenCode</p></div>
   </div>
-  <aside>Todo o sworn é testado por ele mesmo: 5.003 testes, nenhum falhando (13 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros dois sistemas de IA: Codex e OpenCode.</aside>
+  <aside>Todo o sworn é testado por ele mesmo: 5.014 testes, nenhum falhando (13 ficam pulados de propósito, por dependerem do ambiente). Os 17 de ponta a ponta abrem o Claude Code de verdade e conferem que as travas agem. O último número mostra o alcance: além do Claude Code, os testes essenciais passam em outros dois sistemas de IA: Codex e OpenCode.</aside>
 </section>
 <section id="evidencia-casos" style="gap:24px">
   <p class="eyebrow">Evidência · 3 de 4 · uso real</p>
@@ -758,8 +758,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="title" style="font-size:56px">Como chegamos aqui, pedido a pedido</p>
   <div class="grid4" style="gap:20px">
     <div class="card tight rise" style="--i:0; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">321</p><p class="cap" style="color:#B8C0CC">pedidos do dono, numerados</p></div>
-    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.026</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
-    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">172</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
+    <div class="card tight rise" style="--i:1; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">1.029</p><p class="cap" style="color:#B8C0CC">decisões registradas, cada uma com o porquê</p></div>
+    <div class="card tight rise" style="--i:2; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">173</p><p class="cap" style="color:#B8C0CC">versões publicadas</p></div>
     <div class="card tight rise" style="--i:3; background:#161B22; border-color:#30363D"><p class="num mid" style="color:#F59E0B">4</p><p class="cap" style="color:#B8C0CC">meses: de agosto a novembro de 2026</p></div>
   </div>
   <div style="flex:1"></div>
@@ -769,7 +769,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     <div class="rise" style="--i:6; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Outubro</p><p style="color:#B8C0CC">Painéis, trabalho em paralelo, a escada de modelos e o nome sworn.</p></div>
     <div class="rise" style="--i:7; border-top:4px solid #F59E0B; padding-top:16px"><p class="k" style="color:#F59E0B">Novembro</p><p style="color:#B8C0CC">Mais 5 IAs, os cursos, o radar e a revisão até zerar.</p></div>
   </div>
-  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.026 decisões registradas, cada uma com o motivo, e 172 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
+  <aside>A jornada em números: em cerca de quatro meses, o dono fez 321 pedidos numerados, que viraram 1.029 decisões registradas, cada uma com o motivo, e 173 versões publicadas. Em agosto vieram a pesquisa e as primeiras travas; em setembro, os portões e a revisão cega; em outubro, os painéis, o paralelo e o novo nome; em novembro, as outras IAs, os cursos e o radar.</aside>
 </section>
 <section id="ganhos" style="gap:26px">
   <p class="eyebrow">Os ganhos</p>
@@ -788,18 +788,17 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <aside>O resumo dos ganhos, todos com número medido. Os dois primeiros são de confiança: a IA passa a mostrar a prova, e a régua de qualidade não baixa sem o dono. Os cinco seguintes são de custo: o sworn lê menos, abre ajudantes mais leves e manda gravar a continuação antes que cada mensagem fique cara. Os dois últimos são de qualidade de resposta: respostas um quarto mais curtas, e as regras do sworn venceram as 12 comparações contra um modo de resposta ultrarresumido.</aside>
 </section>
 <section id="novidades" class="dark" style="gap:26px">
-  <p class="eyebrow">O que há de novo · versão 0.107.0</p>
-  <p class="title" style="font-size:52px">O pedido em lista roda em paralelo sozinho, e o escopo mora em .sworn/</p>
+  <p class="eyebrow">O que há de novo · versão 0.108.0</p>
+  <p class="title" style="font-size:52px">O arquivo que executa depois só se edita nomeado no escopo, e o modo auto volta a consertar o comando sozinho</p>
   <div class="grid2" style="gap:20px">
-    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O pedido que lista tarefas roda em paralelo sozinho</p></div>
-    <div class="card tight rise" style="--i:1"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O plano à vista no OpenCode 1.x</p></div>
-    <div class="card tight rise" style="--i:2"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O advisor no Codex e no OpenCode</p></div>
-    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O escopo da tarefa mudou de lugar: agora é .sworn/escopo.md</p></div>
-    <div class="card tight rise" style="--i:4"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O escopo não autoriza apagar a si mesmo</p></div>
-    <div class="card tight rise" style="--i:5"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O /sworn:parallel não pede mais o aceite de custo</p></div>
+    <div class="card tight rise" style="--i:0"><p class="k">Novo</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O gancho do git, o fluxo do CI e o gancho do husky só se editam com a pasta deles nomeada no escopo</p></div>
+    <div class="card tight rise" style="--i:1"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">No modo auto do Claude Code 2.1.353 em diante, o sworn volta a consertar a chamada sozinho</p></div>
+    <div class="card tight rise" style="--i:2"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">O README ganhou a seção &quot;O que você ganha&quot;</p></div>
+    <div class="card tight rise" style="--i:3"><p class="k">Mudado</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A apresentação ganhou a segurança e o inventário</p></div>
+    <div class="card tight rise" style="--i:4"><p class="k">Corrigido</p><p style="font-size:28px; line-height:1.3; color:#F3F4F6">A vitrine dizia números velhos</p></div>
   </div>
-  <p class="small">E mais 8 mudanças nesta versão. A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
-  <aside>As novidades da versão 0.107.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
+  <p class="small">A lista completa de cada versão está no <a href="https://github.com/wendellmcs/sworn/blob/main/CHANGELOG.md" style="color:#F59E0B">CHANGELOG</a>.</p>
+  <aside>As novidades da versão 0.108.0, tiradas do registro de mudanças a cada versão publicada. Este slide se refaz sozinho: quem publica a versão roda um comando que lê as novidades e monta a página de novo.</aside>
 </section>
 <section id="instalar" class="alt" style="gap:28px">
   <p class="eyebrow">Como começar</p>
@@ -828,6 +827,20 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   <p class="small">O que o sworn não faz, e os limites de qualquer ferramenta deste tipo, estão no <a href="https://github.com/wendellmcs/sworn/blob/main/GUIA.md#o-que-o-sworn-não-promete" style="color:#B45309">guia, na seção “O que o sworn não promete”</a>.</p>
   <aside>Instalar é simples. Os dois primeiros comandos são digitados uma vez no computador. O terceiro passo é só trabalhar: na primeira edição num projeto com git, o sworn examina os arquivos, grava a configuração, escolhendo o lado rigoroso em cada dúvida, e mostra como desfazer. Quem quiser ajustar o que nenhuma varredura descobre roda o /sworn:init. A atualização automática se liga uma vez por computador; quem a desliga fica com ela desligada, e a versão nova só vale num chat novo.</aside>
 </section>
+<section id="na-caixa" class="dark" style="gap:26px">
+  <p class="eyebrow">No seu projeto · o inventário</p>
+  <p class="title" style="font-size:56px">O que vem na caixa</p>
+  <div class="grid3" style="gap:20px">
+    <div class="card rise" style="--i:0"><p class="num mid">17</p><p class="cap">skills: 13 comandos que você chama e 4 que a IA carrega sozinha, na hora certa</p></div>
+    <div class="card rise" style="--i:1"><p class="num mid">3</p><p class="cap">ajudantes: o inspetor cego, o refutador e o leitor leve, 89% mais barato de abrir que um ajudante comum</p></div>
+    <div class="card rise" style="--i:2"><p class="num mid">18</p><p class="cap">ganchos nos 11 momentos da sessão: conferem cada passo sem você pedir</p></div>
+    <div class="card rise" style="--i:3"><p class="num mid">80</p><p class="cap">scripts comuns: é neles que mora cada trava, cada portão e cada conferência</p></div>
+    <div class="card rise" style="--i:4"><p class="num mid">30</p><p class="cap">chaves de liga e desliga: você escolhe quais avisos e portões opcionais quer</p></div>
+    <div class="card rise" style="--i:5"><p class="num mid">3</p><p class="cap">programas de IA: feito para o Claude Code, testado também no Codex e no OpenCode</p></div>
+  </div>
+  <p class="small">Grátis, com licença MIT. <b>E 1 fluxo paralelo:</b> o pedido com três ou mais tarefas independentes se divide sozinho.</p>
+  <aside>O inventário do que o sworn instala, com os números contados na pasta do plugin. São 17 skills: 13 você chama pelo nome e 4 a IA carrega sozinha, como o manual de execução e o roteiro de tela. Três ajudantes: dois trabalham na revisão cega e o terceiro lê em paralelo e custa 89% menos para abrir que um ajudante comum. Os 18 ganchos são os programas pendurados nos 11 momentos da sessão, e por trás deles há 80 scripts comuns, que respondem em segundos. As 30 chaves deixam cada projeto ligar só o que quer; as proteções de segurança não desligam. Tudo isso roda em três programas de IA: foi feito para o Claude Code e é testado também no Codex e no OpenCode. E há um fluxo paralelo, que divide sozinho o pedido que lista três ou mais tarefas independentes.</aside>
+</section>
 <section id="uso-dia" style="gap:20px">
   <p class="eyebrow">No seu projeto · o dia a dia</p>
   <p class="title" style="font-size:56px">Você pede como sempre. O sworn cuida do resto</p>
@@ -844,20 +857,26 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <section id="uso-ganhos" class="alt" style="gap:26px">
   <p class="eyebrow">No seu projeto · que ganhos esperar</p>
   <p class="title" style="font-size:56px">O que o sworn agrega, seja qual for o projeto</p>
-  <div class="grid3" style="gap:20px; flex:1">
-    <div class="card rise" style="--i:0; gap:14px">
+  <div class="grid4" style="gap:20px; flex:1">
+    <div class="card tight rise" style="--i:0; gap:14px">
+      <p class="k">Segurança</p>
+      <h3>Perigo barrado antes de rodar</h3>
+      <p>No uso real, o comando perigoso foi negado 93 vezes. A escrita fica dentro do escopo que você declarou.</p>
+      <p>Chave e token são procurados antes do commit e do push. Gancho do git e CI só se editam nomeados no escopo.</p>
+    </div>
+    <div class="card tight rise" style="--i:1; gap:14px">
       <p class="k">Confiança</p>
       <h3>Mais entregas com a prova</h3>
       <p>No teste com armadilhas, a IA mostrou o resultado do teste em 17 de 60 entregas, contra nenhuma sem o sworn.</p>
       <p>E, no uso real, a trava negou 28 vezes a edição que baixaria a régua de qualidade.</p>
     </div>
-    <div class="card rise" style="--i:1; gap:14px">
+    <div class="card tight rise" style="--i:2; gap:14px">
       <p class="k">Custo</p>
       <h3>A conta de tokens encolhe</h3>
       <p>Lê só a parte do plano da tarefa de agora: 65 vezes menos texto.</p>
       <p>Ajudantes de leitura 89% mais leves, e o aviso de conversa longa antes de cada chamada ficar cerca de 4 vezes mais cara.</p>
     </div>
-    <div class="card rise" style="--i:2; gap:14px">
+    <div class="card tight rise" style="--i:3; gap:14px">
       <p class="k">Qualidade</p>
       <h3>Revisão por quem não fez</h3>
       <p>Código, tela ou texto: um revisor às cegas, que lê por todas as lentes, e um script que conta os votos.</p>
@@ -865,7 +884,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     </div>
   </div>
   <div class="card tight" style="background:#FFFDF7"><p>Os números vêm de medições feitas no próprio sworn. No seu projeto, o tamanho de cada ganho depende do trabalho: a economia de leitura, por exemplo, cresce com o tamanho do plano.</p></div>
-  <aside>O que esperar ao usar o sworn em qualquer projeto, com os números medidos. Na confiança: a IA passa a mostrar a prova em parte das entregas, o que não fazia sem o sworn, e a régua de qualidade não baixa sem o dono. No custo: ela lê só o que a tarefa precisa, abre ajudantes mais leves e grava a continuação antes de a conversa ficar cara. Na qualidade: código, tela e texto podem passar por um revisor às cegas, e as telas são conferidas por foto no computador, no tablet e no celular. O tamanho de cada ganho depende do trabalho: a economia de leitura, por exemplo, cresce com o tamanho do plano.</aside>
+  <aside>O que esperar ao usar o sworn em qualquer projeto, com os números medidos. Na segurança: o comando destrutivo para antes de rodar, a escrita não sai do escopo declarado, chave e token são procurados antes do commit e do push, e o arquivo que executa depois, como o gancho do git e o fluxo de CI, só se edita com a pasta nomeada no escopo. Na confiança: a IA passa a mostrar a prova em parte das entregas, o que não fazia sem o sworn, e a régua de qualidade não baixa sem o dono. No custo: ela lê só o que a tarefa precisa, abre ajudantes mais leves e grava a continuação antes de a conversa ficar cara. Na qualidade: código, tela e texto podem passar por um revisor às cegas, e as telas são conferidas por foto no computador, no tablet e no celular. O tamanho de cada ganho depende do trabalho: a economia de leitura, por exemplo, cresce com o tamanho do plano.</aside>
 </section>
 <section id="onde-roda" style="gap:24px">
   <p class="eyebrow">Onde roda</p>
@@ -904,7 +923,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
 <button id="b-notas" type="button" aria-pressed="false">Notas</button>
 <button id="b-tela" type="button">Tela cheia</button>
 </nav>
-<script type="application/json" id="secoes">["O que é","O que é","O que é","O problema","O problema","Como funciona","Como funciona","Como funciona","Travas e portões","Travas e portões","Travas e portões","O automático","O automático","O automático","A revisão cega","A revisão cega","Comandos e painéis","Comandos e painéis","Comandos e painéis","Na prática","Na prática","Custo e desempenho","Custo e desempenho","As evidências","As evidências","As evidências","As evidências","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","Ganhos e novidades","Ganhos e novidades","No seu projeto","No seu projeto","No seu projeto","No seu projeto","No seu projeto"]</script>
+<script type="application/json" id="secoes">["O que é","O que é","O que é","O problema","O problema","Como funciona","Como funciona","Como funciona","Travas e portões","Travas e portões","Travas e portões","O automático","O automático","O automático","A revisão cega","A revisão cega","Comandos e painéis","Comandos e painéis","Comandos e painéis","Na prática","Na prática","Custo e desempenho","Custo e desempenho","As evidências","As evidências","As evidências","As evidências","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","De onde vêm as ideias","Ganhos e novidades","Ganhos e novidades","No seu projeto","No seu projeto","No seu projeto","No seu projeto","No seu projeto","No seu projeto"]</script>
 <script>(function () {
   var slides = Array.prototype.slice.call(document.querySelectorAll('#palco > section'));
   var total = slides.length, atual = 0;

@@ -51,6 +51,7 @@
     "ganhos",
     "novidades",
     "instalar",
+    "na-caixa",
     "uso-dia",
     "uso-ganhos",
     "onde-roda",
@@ -126,7 +127,7 @@
     }
   },
   "designSystems": [],
-  "versao": "0.107.0",
+  "versao": "0.108.0",
   "pedidos": 321,
-  "decisoes": 1026
+  "decisoes": 1029
 }

@@ -585,10 +585,12 @@ function cdSolto(comando, ferramenta, plataforma, cwd, windows = process.platfor
 
 /**
  * D945: a linha a mais do motivo do cd solto no modo auto do Claude Code, onde o sworn nao muda o comando: uma chamada
- * mudada pelo gancho faz o modo auto recusar esta e as outras da mesma resposta.
+ * mudada pelo gancho faz o modo auto recusar esta e as outras da mesma resposta. D1033 (#72): so no Claude Code de
+ * antes do 2.1.353, ou de versao que nao se leu (lib/modo-auto.js); do 2.1.353 em diante o sworn conserta sozinho.
  */
-const LINHA_MODO_AUTO = 'No modo auto o sworn nao muda o comando por conta propria (um comando mudado pelo gancho faz ' +
-  'o modo auto recusar este e os outros da mesma resposta): envie de novo numa das formas abaixo.';
+const LINHA_MODO_AUTO = 'No modo auto deste Claude Code (anterior ao 2.1.353, ou de versao que o sworn nao leu) o ' +
+  'sworn nao muda o comando por conta propria (um comando mudado pelo gancho faz o modo auto recusar este e os ' +
+  'outros da mesma resposta): envie de novo numa das formas abaixo.';
 
 /** A mensagem da negacao: o que aconteceu, o porque, e a forma certa para a ferramenta. */
 function motivoCdSolto(comando, achado, { modoAuto } = {}) {

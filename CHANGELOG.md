@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.108.0 — o arquivo que executa depois só se edita nomeado no escopo, e o modo auto volta a consertar o comando sozinho
+
+**Novo**
+
+- **O gancho do git, o fluxo do CI e o gancho do husky só se editam com a pasta deles nomeada no escopo.** O que se grava
+  em `.git/hooks/`, `.github/workflows/` ou `.husky/` roda sozinho mais tarde, fora da conversa: é onde uma ordem escondida
+  num arquivo lido faria mais estrago. Agora o `Write` e o `Edit` nessas pastas só passam quando um item do "Dentro" casa o
+  arquivo e traz a pasta escrita (`.husky/**`, `.github/workflows/ci.yml`). O curinga largo (`**`, `.github/**`) não
+  libera, em nenhuma marcha, nem na Rápida sem escopo. A negação mostra o item pronto para copiar. Medido antes: de 11.849
+  edições gravadas, nenhuma caiu nessas pastas, então quem não mexe nelas não ganha parada nova. Não cobre a escrita pelo
+  shell, o gancho em outra pasta (`core.hooksPath`), a pasta alcançada por link ou pelo nome curto do Windows (`HUSKY~1`),
+  nem o CI de outro serviço.
+
+**Mudado**
+
+- **No modo auto do Claude Code 2.1.353 em diante, o sworn volta a consertar a chamada sozinho.** Até a 2.1.352 o modo
+  auto recusava uma vez a chamada que um gancho tinha mudado, e por isso o sworn negava e pedia de novo o `cd` solto no
+  `Bash` e o despacho de agente com o modelo a trocar. O Claude Code consertou isso na 2.1.353 (medido ao vivo na 2.1.358: a
+  chamada mudada passa de primeira, e a vizinha da mesma resposta também). O sworn lê a versão na transcrição da sessão; em
+  versão anterior, ou que ele não consegue ler, segue negando e mostrando a forma certa, como antes.
+- **O README ganhou a seção "O que você ganha".** Seis ganhos, cada um com o que o produz: segurança, prova em vez de
+  promessa, menos custo, o projeto que melhora, trabalho longo sem perder o fio e menos vigilância sua. Logo abaixo, o que
+  vem na caixa: 17 skills, 3 agentes, 18 ganchos em 11 momentos da sessão, o fluxo paralelo e 80 scripts.
+- **A apresentação ganhou a segurança e o inventário.** O slide dos ganhos passa a ter quatro cartões, com a segurança em
+  primeiro (o comando perigoso negado antes de rodar, a escrita dentro do escopo, a procura de chave e token antes do
+  commit e do push, o gancho do git e o CI só nomeados no escopo). E um slide novo, "O que vem na caixa", mostra o
+  inventário em seis números: skills, ajudantes, ganchos, scripts, as chaves de liga e desliga e os programas de IA onde roda.
+
+**Corrigido**
+
+- **A vitrine dizia números velhos.** O README falava em 6 harnesses (são 3 desde a 0.106.0) e trazia o tamanho da suíte de
+  versões atrás (`npm test` diz o de hoje); os slides do custo e da jornada falavam em 29 programas nos ganchos e 29 chaves de liga e desliga
+  (são 18 e 30); o slide dos comandos contava 5 skills que a IA usa sozinha (são 4, e o trabalho em paralelo é um fluxo).
+  Corrigidos, e os números do inventário, dos ganchos e das chaves passam a ter teste que os lê do disco.
+
+Para quem mantém o plugin: são **51 baldes** de contador: 33 que negam, 18 que só contam; o novo, `executa_depois`, é dos
+que negam.
+
 ## 0.107.0 — o pedido em lista roda em paralelo sozinho, e o escopo mora em `.sworn/`
 
 **Novo**

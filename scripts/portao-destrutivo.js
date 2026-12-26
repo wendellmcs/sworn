@@ -354,9 +354,11 @@ io.blindar(function () {
     // negado segue negado pelo mesmo motivo e no mesmo balde. O `cd` solto deixa a pasta errada
     // para o comando seguinte; a mensagem mostra a forma certa.
     const solto = shell.cdSolto(comando, e.tool_name, projeto && projeto.plataforma, e.cwd, undefined, raizes);
-    // D945 (estudo A): no modo auto do Claude Code o comando reescrito perde o veredito do modo auto, e as outras
+    // D945 (estudo A): no modo auto do Claude Code o comando reescrito perdia o veredito do modo auto, e as outras
     // chamadas da mesma resposta tambem; ali o cd solto nega, com a forma certa, e so esta chamada volta.
-    const modoAuto = e.permission_mode === 'auto';
+    // D1033 (#72): o Claude Code 2.1.353 consertou isso; dele em diante a reescrita da D486 vale tambem no modo auto
+    // (lib/modo-auto.js le a versao na transcricao; sem ela, a negacao de antes). So se le com um cd solto na mao.
+    const modoAuto = !!solto && require('./lib/modo-auto.js').recusaMudanca(e);
     // D486 (s108): na ferramenta Bash, declarada, o comando vai em subshell pelo updatedInput (provado com
     // `claude -p` no 2.1.296) em vez de negado. Sem permissionDecision: a pergunta de permissao normal segue. Nao
     // enche o cd_solto, que e balde de bloqueio. O que nao da para envolver segue negado, abaixo.

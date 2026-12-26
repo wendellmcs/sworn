@@ -56,6 +56,23 @@ atalho. Todo agente de código pega os mesmos vícios, e nenhum deles aparece no
 Regra no prompt se perde numa conversa longa. Um **gancho** não: é um script que o Claude Code roda num
 momento fixo (antes de escrever, antes de um comando, quando o agente fecha o turno), toda vez.
 
+## O que você ganha
+
+| O ganho | O que o produz |
+|---|---|
+| **Segurança** | O comando destrutivo é barrado antes de rodar (**93** vezes no uso real), a escrita fica dentro do escopo que você declarou, uma varredura de segredo roda antes do commit e do push, e o arquivo que executa depois (gancho do git, fluxo de CI, `.husky/`) só se edita com a pasta nomeada no escopo. |
+| **Prova em vez de promessa** | O "pronto" só fecha com a saída do teste colada, e o commit só passa com a revisão cega aprovada: um inspetor que não sabe quem escreveu o código, e um script que conta o veredito. |
+| **Menos custo, mais ritmo** | As travas são scripts: zero token, resposta em segundos. O ajudante de leitura abre **9×** mais barato, o plano longo é lido **65×** menos, e o pedido que lista três ou mais tarefas independentes roda em paralelo sozinho, no modelo mais barato que resolve. |
+| **Um projeto que melhora** | O `/sworn:elevate` mede cada promessa do seu projeto em número e sobe a régua; o `/sworn:radar` traz o que os projetos parecidos fazem melhor; o `/sworn:reference` estuda os líderes do tipo; o `/sworn:learn` transforma a sua correção em regra. |
+| **Trabalho longo sem perder o fio** | O handoff é gravado num gatilho contado e relido depois da compactação, o plano é lido uma tarefa por vez, e o `/sworn:drift` mostra onde o código saiu do plano. |
+| **Menos vigilância sua** | A primeira edição configura o projeto sozinha, a decisão técnica é tomada e registrada, e o que precisa de você chega com exatamente 3 opções, a recomendada primeiro. |
+
+<!-- pagina:inventario -->
+**O que vem na caixa:** **17** skills (**13** comandos que você chama e **4** que entram sozinhas), **3** agentes, **18** ganchos em
+**11** momentos da sessão, um fluxo paralelo e **80** scripts. Grátis, licença MIT,
+[dois comandos para instalar](#como-instalar).
+<!-- /pagina:inventario -->
+
 ## Resultados
 
 <!-- pagina:ganhos -->
@@ -92,8 +109,8 @@ E mais **2.269** revisões cegas fechadas e **11.104** subagentes despachados e 
 | Três leituras no VS Code | **−77%**: 38.514 tokens em vez de 169.098 |
 | Respostas | **−25%** de texto com a mesma qualidade; 12 a 0 contra um modo de resposta ultracurta |
 
-E ele cumpre o próprio padrão: **mais de 4.600 testes automáticos**, nenhum falhando, **17 de 17** testes de
-ponta a ponta dirigindo o Claude Code de verdade, e os testes centrais passando em **6 harnesses de IA**.
+E ele cumpre o próprio padrão: **mais de 5.000 testes automáticos**, nenhum falhando, **17 de 17** testes de
+ponta a ponta dirigindo o Claude Code de verdade, e os testes centrais passando em **3 harnesses de IA**: Claude Code, Codex e OpenCode.
 
 ## Como funciona
 
@@ -129,7 +146,7 @@ mais barato ao mais caro, cada um com o modelo e o esforço dele.
 | 1 | **Entrevista → configuração sob medida**<br>A primeira edição num repositório git varre o projeto e grava a configuração sozinha, rigorosa em cada dúvida e com desfazer; o `/sworn:init` faz as seis perguntas que varredura nenhuma responde. Regra genérica não serve a projeto nenhum. |
 | 2 | **Revisão cega A/B**<br>`/sworn:review`: o inspetor vê dois lados sem autoria e parte de reprovar; um script apura. Quem fez é o pior juiz do próprio trabalho. |
 | 3 | **Fecho sem evidência**<br>Devolve o turno que alega sucesso sem saída colada, depois de um teste que falhou, sem a prova de pronto do projeto ou com caixa do plano ainda aberta. |
-| 4 | **Arquivo fora do escopo declarado**<br>Nega a escrita. Correção que passeia por arquivo que ninguém pediu é como a regressão chega à produção. |
+| 4 | **Arquivo fora do escopo declarado**<br>Nega a escrita. Correção que passeia por arquivo que ninguém pediu é como a regressão chega à produção. O arquivo que executa depois (`.git/hooks/`, `.github/workflows/`, `.husky/`) pede a pasta nomeada no escopo: curinga largo não abre. |
 | 5 | **Comando destrutivo e sessão concorrente**<br>Barra o apagar, o `git reset --hard`, o `cd` solto, a sintaxe de shell errada e as armadilhas do shell que fariam outra coisa; protege o arquivo que outra sessão mexeu. Trabalho perdido não volta para revisão. |
 | 6 | **Agente caro, modelo ou esforço trocado**<br>Tira a metade mais cara da escada do trabalho leve, prende cada agente ao modelo e ao esforço que a escada grava e despacha o degrau seguinte quando um subagente pede para subir. |
 | 7 | **Criar sem ter procurado**<br>Nega o `utils2.js` enquanto o `utils.js` existe, e lista o que achou. |

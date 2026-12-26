@@ -56,6 +56,23 @@ shortcuts. Every coding agent picks up the same habits, and none of them show on
 A rule in the prompt gets lost in a long conversation. A **hook** does not: it is a script Claude Code
 runs at a fixed moment (before a write, before a command, when the agent ends its turn), every time.
 
+## What you get
+
+| The gain | What produces it |
+|---|---|
+| **Safety** | The destructive command is blocked before it runs (**93** times in daily use), writes stay inside the scope you declared, a secret scan runs before commit and push, and files that run later (git hooks, CI workflows, `.husky/`) can only be edited when the scope names their folder. |
+| **Proof instead of claims** | "Done" only closes with the test output pasted, and the commit only passes with an approved blind review: an inspector that does not know who wrote the code, and a script that counts the verdict. |
+| **Lower cost, faster work** | The gates are scripts: zero tokens, an answer in seconds. Reading helpers open **9×** cheaper, a long plan is read **65×** less, and a request that lists three or more independent tasks runs in parallel on its own, on the cheapest model that solves it. |
+| **A project that gets better** | `/sworn:elevate` measures each promise of your project as a number and raises the bar; `/sworn:radar` brings what similar projects do better; `/sworn:reference` studies the leaders of its type; `/sworn:learn` turns your correction into a rule. |
+| **Long work without losing the thread** | The handoff is written at a counted trigger and reread after compaction, the plan is read one task at a time, and `/sworn:drift` shows where the code left the plan. |
+| **Less babysitting** | The first edit configures the project on its own, technical decisions are made and recorded, and what does need you arrives as exactly 3 options, the recommended one first. |
+
+<!-- pagina:inventario -->
+**In the box:** **17** skills (**13** commands you call and **4** that load on their own), **3** agents, **18** hooks across
+**11** moments of the session, one parallel workflow and **80** scripts. Free, MIT license,
+[two commands to install](#install).
+<!-- /pagina:inventario -->
+
 ## Results
 
 <!-- pagina:ganhos -->
@@ -92,8 +109,8 @@ Plus **2,269** blind reviews closed and **11,104** subagents dispatched and coun
 | Three reads in VS Code | **−77%**: 38,514 tokens instead of 169,098 |
 | Replies | **−25%** text with the same quality; 12 to 0 against an ultra-terse reply mode |
 
-And it is held to its own standard: **4,600+ automated tests** with none failing, **17 of 17** end-to-end
-tests driving the real Claude Code, and the core tests passing in **6 AI harnesses**.
+And it is held to its own standard: **5,000+ automated tests** with none failing, **17 of 17** end-to-end
+tests driving the real Claude Code, and the core tests passing in **3 AI harnesses**: Claude Code, Codex and OpenCode.
 
 ## How it works
 
@@ -129,7 +146,7 @@ agents from cheapest to most expensive, each with its model and effort.
 | 1 | **Interview → tailored config**<br>The first edit in a git repository scans it and writes the config on its own, strict on every doubt and undoable; `/sworn:init` asks the six questions no scan can answer. A generic rule set fits no project. |
 | 2 | **Blind A/B review**<br>`/sworn:review`: the inspector sees two sides with no authorship and starts from reject; a script tallies. The author is the worst judge of the work. |
 | 3 | **Done without evidence**<br>Hands back the turn that claims success without pasted output, after a failing test run, without the project's proof command, or with a plan box still open. |
-| 4 | **File outside the declared scope**<br>Denies the write. A fix that wanders into files nobody asked about is how a regression ships. |
+| 4 | **File outside the declared scope**<br>Denies the write. A fix that wanders into files nobody asked about is how a regression ships. Files that run later (`.git/hooks/`, `.github/workflows/`, `.husky/`) need their folder named in the scope: a broad wildcard does not open them. |
 | 5 | **Destructive command and concurrent session**<br>Blocks deletes, `git reset --hard`, the stray `cd`, the wrong shell syntax and the shell traps that would do something else; protects files another session touched. Lost work cannot be reviewed back. |
 | 6 | **Expensive agent, wrong model or effort**<br>Keeps the expensive half of the ladder off light work, holds each agent to the model and effort the ladder records, and dispatches the next rung when a subagent asks to move up. |
 | 7 | **Creating without searching**<br>Denies `utils2.js` while `utils.js` exists, and lists what it found. |

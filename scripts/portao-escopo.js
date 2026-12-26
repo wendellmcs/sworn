@@ -542,6 +542,14 @@ io.blindar(function () {
       return negar(escopoLib.motivoDeclaradoFora(alvo, foraDeclarado, arquivoEmVigor));
     }
 
+    // 3c. D1034 (#69): o arquivo que executa depois (gancho do git, fluxo do CI, gancho do husky) so se edita com a
+    // pasta dele nomeada no "Dentro". Antes da marcha: a rapida nao pede escopo, e o curinga largo nao nomeia.
+    const piso = escopoLib.pisoDoAlvo(alvo);
+    if (piso && !escopoLib.nomeadoNoPiso(alvo, esc, piso)) {
+      incrementar(e.session_id, 'executa_depois');
+      return negar(escopoLib.motivoExecutaDepois(alvo, piso, arquivoEmVigor, esc));
+    }
+
     // 4. Marcha rapida nao exige escopo. Sem burocracia onde nao ha risco. A catraca e o design valem nela (A2-13).
     const marcha = marchaLib.resolverMarcha(alvo, projeto);
     if (!marchaLib.exigeEscopo(marcha)) {

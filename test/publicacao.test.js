@@ -397,6 +397,8 @@ const TRAVA_DO_BALDE = {
   // H6f (D902): o mesmo portao-fecho da trava 3, quando o teste editado nunca falhou
   teste_sem_vermelho: 3,
   fora_do_escopo: 4, sem_escopo: 4, intocavel: 4, frente_invalida: 4, fora_declarado: 4,
+  // D1034 (#69): o piso do que executa depois, no mesmo portao-escopo
+  executa_depois: 4,
   comando_destrutivo: 5, shell_idioma_errado: 5, outra_frente: 5, cd_solto: 5, restaurou_fora_do_escopo: 5,
   armadilha_shell: 5,
   // R1: o comando que rodaria codigo do clone de estudo, negado pelo portao-destrutivo

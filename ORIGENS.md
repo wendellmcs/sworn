@@ -51,6 +51,7 @@ a ideia primeiro.
 | Curso AI-native SDLC | Os requisitos numerados do plano, cada um com a sua prova | `scripts/lib/plano-conferir.js` | `/sworn:review-plan` | `AI-native SDLC` |
 | sandeco/reversa | A passagem de sessão confere no disco o que cita: o caminho, o símbolo e o comando que não existem reprovam o `--conferir` | `scripts/lib/handoff-curto.js` | `/sworn:handoff` (o `--conferir`) e o gancho do Write ou Edit do handoff, que só avisa | `reversa` |
 | Radar da semana (graphify, claude-seo e claude-mem) | O texto de fora é dado: o retorno do WebFetch e do WebSearch que fala com o modelo ganha um aviso no contexto, e todo subagente abre com a mesma regra | `scripts/lib/texto-de-fora.js`, `scripts/texto-de-fora.js` e `scripts/abrir-subagente.js` | gancho PostToolUse do WebFetch e do WebSearch, e o SubagentStart de todo subagente | `o texto de fora e dado` |
+| andrewyng/openworker | O piso do arquivo que executa depois: o gancho do git, o fluxo do CI e o gancho do husky só se editam com a pasta deles nomeada no escopo | `scripts/lib/escopo.js` e `scripts/portao-escopo.js` | Antes de `Write` e `Edit`, em qualquer marcha | `andrewyng/openworker` |
 
 ## Estudado e recusado
 

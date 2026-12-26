@@ -13,6 +13,8 @@
 // gerenciada, o do --agents da linha de comando e o de outro plugin nao se leem daqui.
 // D945: no modo auto do Claude Code ("permission_mode": "auto") nada se reescreve: o modelo do juiz sai numa negacao
 // curta que pede o despacho de novo com ele, e o guia vai ao subagente pelo abrir-subagente.js (SubagentStart).
+// D1033 (#72): essa negacao so vale no Claude Code de antes do 2.1.353 (que consertou o modo auto) ou de versao que
+// nao se leu na transcricao (lib/modo-auto.js); do 2.1.353 em diante o modo auto segue o caminho dos outros modos.
 // D946: o guia vai pela abertura em todo modo no Claude Code; so pela ponte ou sem a sessao ele segue no pedido.
 // A abertura so sabe o tipo: dois despachos do mesmo tipo em modelos diferentes em 30 s deixam o tipo sem guia na
 // abertura (MISTO) e o novo leva o seu no pedido; o primeiro pode abrir sem guia, nunca com o de outro modelo.
@@ -109,8 +111,9 @@ function guardarGuia(sessaoId, nome, familia) {
 /** A negacao do modo auto: o modelo certo e, so quando o guia ficou guardado para a abertura, o aviso dele. */
 function motivoDoJuiz(model, comGuia) {
   return 'sworn - o inspetor da revisao roda no modelo da definicao dele: despache este agente de novo sem o campo ' +
-    'model (ou com model: "' + model + '"), o resto igual. No modo auto o sworn nao muda a chamada por conta propria ' +
-    '(uma chamada mudada pelo gancho faz o modo auto recusar esta e as outras da mesma resposta)' +
+    'model (ou com model: "' + model + '"), o resto igual. No modo auto deste Claude Code (anterior ao 2.1.353, ou de ' +
+    'versao que o sworn nao leu) o sworn nao muda a chamada por conta propria (uma chamada mudada pelo gancho faz o ' +
+    'modo auto recusar esta e as outras da mesma resposta)' +
     (comGuia ? '; o guia do modelo chega ao agente quando ele abrir.' : '.');
 }
 
@@ -143,8 +146,11 @@ io.blindar(function () {
     // D946 (D944, alavanca a1): fora do modo auto tambem, no Claude Code: o guia no fim do pedido ficava no contexto
     // da conversa principal, arrastado por todas as chamadas seguintes. Pela ponte (o OpenCode nao dispara
     // SubagentStart) ou com o estado que nao grava, o guia segue no fim do pedido, e o guardado do tipo sai.
+    // D1033 (#72): o Claude Code 2.1.353 consertou o modo auto; dele em diante o despacho segue o caminho de fora do
+    // modo auto (o modelo pelo updatedInput, o guia pela abertura). `auto` aqui e so o modo auto que ainda recusa a
+    // chamada mudada: o de antes do conserto, ou o de versao que nao se leu (lib/modo-auto.js).
     const temSessao = typeof e.session_id === 'string' && !!e.session_id;
-    const auto = e.permission_mode === 'auto';
+    const auto = require('./lib/modo-auto.js').recusaMudanca(e);
     const naAbertura = temSessao && (auto || process.env.SWORN_PONTE !== '1');
     const comGuia = novo.prompt !== pedido.prompt;
     const guardou = naAbertura && guardarGuia(e.session_id, nome, comGuia ? familia : null);

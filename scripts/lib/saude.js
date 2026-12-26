@@ -479,6 +479,8 @@ const BALDES_DE_BLOQUEIO = [
   'codigo_do_estudo',
   // F6-04: nome de frente invalido e "Fora" declarado tinham o balde fora_do_escopo; agora cada um tem o seu.
   'frente_invalida', 'fora_declarado',
+  // D1034 (#69): edicao em arquivo que executa depois (gancho do git, fluxo do CI, husky) sem a pasta no "Dentro".
+  'executa_depois',
   // D412: handoff gravado no turno sem o prompt no chat.
   'handoff_sem_prompt',
   // s369 (P1 do dono): parada logo depois do handoff que o gatilho pediu.

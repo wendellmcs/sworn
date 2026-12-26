@@ -357,6 +357,54 @@ test('D945 juiz: no modo auto nao reescreve; nega o modelo errado do inspetor e 
   });
 });
 
+// D1033 (#72): o Claude Code 2.1.353 consertou o modo auto que recusava a chamada mudada por gancho. Dele em diante o
+// modelo do inspetor volta a ser trocado pelo gancho, como fora do modo auto (o guia segue pela abertura, D946); antes
+// dele, ou sem a versao na transcricao, a negacao da D945.
+test('D1033 juiz: no modo auto do Claude Code 2.1.353 ou mais novo o modelo do inspetor volta pelo gancho; antes, nega', () => {
+  pasta(function (dir) {
+    const tmp = path.join(dir, 'tmp');
+    const env = { SWORN_TMP: tmp };
+    const comVersao = (versao) => {
+      const arquivo = path.join(dir, 'sessao-' + versao + '.jsonl');
+      fs.writeFileSync(arquivo, JSON.stringify({ type: 'user', version: versao, message: { content: 'oi' } }) + '\n' +
+        JSON.stringify({ type: 'assistant', version: versao, message: { model: 'claude-haiku-5-5', content: [] } }) + '\n');
+      return arquivo;
+    };
+    const despacho = (versao, sessao, input, mais) => gancho(dir, { tool_name: 'Agent', session_id: sessao,
+      permission_mode: 'auto', transcript_path: comVersao(versao), tool_input: input }, Object.assign({}, env, mais));
+    const guardado = (sessao) => {
+      const f = path.join(tmp, 'sworn', sessao + '.json');
+      return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).guiaDoSubagente || {}) : {};
+    };
+    const errado = { subagent_type: 'sworn:inspector', model: 'haiku', prompt: 'lente', description: 'd' };
+    for (const versao of ['2.1.353', '2.1.358', '2.2.0']) {
+      const sessao = 'novo' + versao.replace(/\W/g, '');
+      const r = despacho(versao, sessao, errado);
+      assert.strictEqual(r.hookSpecificOutput.permissionDecision, undefined, versao + ': nada se nega: ' + JSON.stringify(r));
+      assert.deepStrictEqual(r.hookSpecificOutput.updatedInput, Object.assign({}, errado, { model: 'opus' }),
+        versao + ': so o modelo muda; o guia vai pela abertura');
+      assert.strictEqual(guardado(sessao)['sworn:inspector'], 'opus');
+      // o que ja vem certo passa calado, e o agente de fora so guarda o guia
+      assert.strictEqual(despacho(versao, sessao, Object.assign({}, errado, { model: 'opus' })), null);
+      assert.strictEqual(despacho(versao, sessao, { subagent_type: 'general-purpose', prompt: 'x' }), null);
+      assert.strictEqual(guardado(sessao)['general-purpose'], 'haiku');
+    }
+    for (const versao of ['2.1.352', '2.1.296', 'ilegivel']) {
+      const sessao = 'velho' + versao.replace(/\W/g, '');
+      const r = despacho(versao, sessao, errado);
+      assert.strictEqual(r.hookSpecificOutput.permissionDecision, 'deny', versao + ': ' + JSON.stringify(r));
+      assert.match(r.hookSpecificOutput.permissionDecisionReason, /model: "opus"/);
+      assert.match(r.hookSpecificOutput.permissionDecisionReason, /2\.1\.353/, 'diz de que versao em diante o sworn troca sozinho');
+      assert.strictEqual(r.hookSpecificOutput.updatedInput, undefined, versao + ': nada se reescreve');
+      assert.strictEqual(guardado(sessao)['sworn:inspector'], 'opus', 'o guia fica para a abertura');
+    }
+    // sem a sessao, no Claude Code consertado, o modelo e o guia vao no pedido (nao ha onde guardar)
+    const semSessao = despacho('2.1.358', undefined, errado);
+    assert.strictEqual(semSessao.hookSpecificOutput.updatedInput.model, 'opus');
+    assert.match(semSessao.hookSpecificOutput.updatedInput.prompt, /^lente\n\nGuidance for claude-opus-5-6 /);
+  });
+});
+
 // D946 (D944 estudo a, alavanca a1): o guia no fim do pedido ficava no contexto da conversa principal (~830 caracteres
 // por despacho, arrastados por dezenas de chamadas). No Claude Code, com a sessao, ele vai pela abertura do subagente
 // em todo modo, como no auto da D945; o pedido so muda pelo `model` do juiz. Pela ponte (Codex e OpenCode nao

@@ -313,6 +313,59 @@ test('D945: no modo auto o cd solto nega sem reescrever; o cd para a pasta atual
   assert.strictEqual(solto('cd C:/a && y', 'C:\\a', false), true, 'barra invertida e nome no Linux');
 });
 
+// D1033 (#72): o Claude Code 2.1.353 consertou o modo auto que recusava a chamada mudada por gancho. Dele em diante o
+// cd solto volta a se consertar sozinho no modo auto (a reescrita da D486); antes dele, ou sem a versao lida na
+// transcricao, a negacao da D945.
+test('D1033: no modo auto do Claude Code 2.1.353 ou mais novo o cd solto volta a ser consertado; antes, nega', () => {
+  const dir = pasta('portao-shell-d1033');
+  const tmp = pasta('portao-shell-d1033-tmp');
+  fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'projeto.json'), JSON.stringify({ plataforma: { so: 'linux', shell: 'bash' } }));
+  const transcricao = (versao) => {
+    const arquivo = path.join(tmp, 'sessao-' + versao + '.jsonl');
+    fs.mkdirSync(tmp, { recursive: true });
+    fs.writeFileSync(arquivo, JSON.stringify({ type: 'user', version: versao, message: { content: 'oi' } }) + '\n' +
+      JSON.stringify({ type: 'assistant', version: versao, message: { model: 'claude-haiku-5-5', content: [] } }) + '\n');
+    return arquivo;
+  };
+  let n = 0;
+  const shell = (comando, versao, extra) => {
+    const r = rodar('scripts/portao-shell.js', [], { cwd: dir, env: { SWORN_TMP: tmp, CLAUDE_PROJECT_DIR: '' },
+      entrada: Object.assign({ session_id: 'd1033-' + (++n), cwd: dir, permission_mode: 'auto', hook_event_name: 'PreToolUse',
+        tool_name: 'Bash', tool_input: { command: comando, timeout: 5000 },
+        transcript_path: versao ? transcricao(versao) : undefined }, extra) });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout.trim() ? JSON.parse(r.stdout) : null;
+  };
+  const contadores = () => {
+    const f = path.join(tmp, 'sworn', 'd1033-' + n + '.json');
+    return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')).contadores || {}) : {};
+  };
+  for (const versao of ['2.1.353', '2.1.358', '2.2.0']) {
+    const novo = shell('cd outra && git status', versao);
+    assert.ok(novo && !motivoDe(novo), versao + ': nada se nega: ' + JSON.stringify(novo));
+    assert.match(novo.hookSpecificOutput.updatedInput.command, /^\( cd outra && git status/, versao);
+    assert.strictEqual(novo.hookSpecificOutput.updatedInput.timeout, 5000, 'o resto da chamada segue igual');
+    assert.strictEqual(novo.hookSpecificOutput.permissionDecision, undefined, 'a permissao de sempre segue');
+    assert.strictEqual(contadores().cd_solto, undefined, 'o conserto nao enche o balde de bloqueio');
+  }
+  for (const versao of ['2.1.352', '2.1.296', null]) {
+    const velho = shell('cd outra && git status', versao);
+    assert.match(motivoDe(velho) || '', /cd solto/, versao + ': ' + JSON.stringify(velho));
+    assert.match(motivoDe(velho), /modo auto/);
+    assert.match(motivoDe(velho), /2\.1\.353/, 'o motivo diz de que versao em diante o sworn conserta sozinho');
+    assert.strictEqual(velho.hookSpecificOutput.updatedInput, undefined, versao + ': nada se reescreve');
+    assert.strictEqual(contadores().cd_solto, 1);
+  }
+  // o que nao da para envolver segue negado no Claude Code consertado, sem a linha do modo auto (nada a reenviar "igual")
+  const ps = shell('Set-Location outra; git status', '2.1.358', { tool_name: 'PowerShell' });
+  assert.match(motivoDe(ps) || '', /cd solto/, JSON.stringify(ps));
+  assert.doesNotMatch(motivoDe(ps), /modo auto/);
+  // sem cd solto nada muda nem se le
+  assert.strictEqual(shell('git status', '2.1.358'), null);
+  assert.strictEqual(shell('git status', '2.1.100'), null);
+});
+
 // D996 (decisao do dono, 2026-12-19): o `cd` para fora do projeto passa; dentro dele a trava continua.
 test('D996: o cd para fora do projeto passa; o de dentro, o que nao se le e o atalho seguem soltos', (t) => {
   const base = fs.realpathSync.native(pasta('portao-shell-fora'));
@@ -404,7 +457,7 @@ test('P4.1: o comando simples de shell nao carrega os modulos que so servem a ou
   assert.ok(antes.includes('portao-destrutivo.js') && antes.includes('portao-commit.js'), 'os portoes rodaram');
   semNenhum(antes, ['reinjecao.js', 'plano.js', 'continuo.js', 'harness.js', 'transcricoes.js', 'saude.js', 'guias-modelo.js',
     'efetivo.js', 'calibracao.js', 'veredito.js', 'briefing.js', 'dividir-veredito.js', 'diff-linhas.js', 'design.js',
-    'medicao.js', 'qualidade.js'], 'antes do shell');
+    'medicao.js', 'qualidade.js', 'modo-auto.js'], 'antes do shell');
   // no depois, o saude.js serve mesmo: o contador do turno (marcar-trabalho.js) le o tamanho da conversa
   const depois = carrega('scripts/depois-do-shell.js', Object.assign({ hook_event_name: 'PostToolUse',
     tool_response: { stdout: 'a', stderr: '', interrupted: false } }, ls));

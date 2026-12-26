@@ -369,6 +369,31 @@ test('pagina: os dois idiomas tem as mesmas secoes e os mesmos trechos conferido
   assert.deepStrictEqual(forma(ler(LEIAME.pt)), forma(ler(LEIAME.en)), 'o espelho em portugues saiu da forma do README');
 });
 
+// Pedido do dono de 2026-12-25: a vitrine diz o que vem na caixa. Cada numero dela sai do disco, para nao
+// envelhecer calado como o "6 harnesses" envelheceu quando tres deles sairam.
+test('pagina: o inventario diz os numeros do disco e os harnesses ditos sao os do selo, nos dois idiomas', () => {
+  const conta = (rel, serve) => fs.readdirSync(path.join(RAIZ, rel), { withFileTypes: true }).filter(serve).length;
+  const ganchos = JSON.parse(ler('hooks/hooks.json')).hooks;
+  const skills = conta('skills', (e) => e.isDirectory());
+  const comandos = comandosDoDisco().length;
+  const esperado = [
+    skills, comandos, skills - comandos,
+    conta('agents', (e) => /\.md$/.test(e.name)),
+    Object.keys(ganchos).reduce((n, ev) => n + ganchos[ev].reduce((m, g) => m + g.hooks.length, 0), 0),
+    Object.keys(ganchos).length,
+    conta('scripts', (e) => /\.js$/.test(e.name))
+  ];
+  cada((rel, t) => {
+    const ditos = (trecho(t, 'inventario', rel).match(/\*\*\d+\*\*/g) || []).map((n) => Number(n.replace(/\*/g, '')));
+    assert.deepStrictEqual(ditos, esperado, rel + ': o inventario (skills, comandos, as que entram sozinhas, agentes, ' +
+      'ganchos, momentos, scripts, nesta ordem e em negrito) difere do disco');
+    const selo = Number((t.match(/badge\/harnesses-(\d+)-/) || [])[1]);
+    const dito = Number((t.match(/\*\*(\d+) (?:AI harnesses|harnesses de IA)\*\*/) || [])[1]);
+    assert.ok(selo > 0, rel + ': sumiu o selo dos harnesses');
+    assert.strictEqual(dito, selo, rel + ': a frase dos testes diz ' + dito + ' harnesses e o selo diz ' + selo);
+  });
+});
+
 test('pagina: a vitrine nao leva codigo de decisao nem caminho da maquina', () => {
   cada((rel, t) => {
     assert.ok(!/\bD\d{3,4}\b/.test(t), rel + ' cita codigo de decisao, que o publico nao tem como ler');
