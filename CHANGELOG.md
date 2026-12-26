@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.108.2 — a foto da tela sai com as animações já no fim, e duas fotos da mesma página saem iguais
+
+**Corrigido**
+
+- **A foto da tela espera o fim das animações.** O `capturar-tela.js` fotografava no meio da animação de entrada: duas
+  fotos da mesma página saíam diferentes (medido num slide da apresentação: 4 fotos diferentes em 5), e o elemento que
+  ainda não tinha aparecido ficava fora das medidas. Agora, antes da foto, cada animação e cada transição que tem fim é
+  levada ao fim, também dentro de componente web aberto. Medido depois: 4 slides, 4 fotos de cada, todas iguais.
+- **A animação que não tem fim é avisada.** Um indicador girando não tem ponto final, e a foto pode pegá-lo em qualquer
+  posição. A saída agora diz quantas seguem rodando, e a evidência guarda a contagem em `animacoes`. Ficam de fora a
+  animação de dentro de um `<iframe>`, a de um componente fechado e a que só começa quando outra termina; o aviso que
+  some sozinho sai na foto já escondido. O desenho da letra ainda pode variar em poucos pontos entre duas fotos (medido
+  na capa da apresentação: 1 foto em 16, sem diferença a olho).
+- **O erro que a página lança como texto aparece com o texto.** Um `throw 'saldo inválido'` saía na evidência só como
+  "Uncaught"; agora sai o valor lançado.
+- **A apresentação e o README dizem o que os testes de ponta a ponta abrem.** Eles dirigem um navegador de verdade (o
+  Chrome ou o Edge), não o Claude Code, como estava escrito. São 19 de 19.
+- **O instalador retira o agente que o sworn não traz mais.** Quem ligou o sworn num projeto do Codex ou do OpenCode
+  antes da 0.102.0 ficava com o arquivo do agente `sworn-dedupe-judge`, e o programa seguia oferecendo um agente que
+  saiu do plugin (medido num projeto de verdade). Agora o `instalar.js` apaga esse arquivo e diz qual retirou. Quando a
+  abertura do Claude Code regrava os ganchos sozinha, a linha do que foi feito cita o arquivo retirado, e o comando de
+  desfazer da própria linha o devolve. Ficam o agente da pessoa, o da pasta do outro programa e o nome que voltar ao
+  plugin.
+
 ## 0.108.1 — o leitor de tela anda pelos títulos da apresentação, e a lista de atalhos mostra o gatilho de todos
 
 **Corrigido**

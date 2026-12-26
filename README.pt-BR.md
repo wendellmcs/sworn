@@ -109,8 +109,8 @@ E mais **2.269** revisões cegas fechadas e **11.104** subagentes despachados e 
 | Três leituras no VS Code | **−77%**: 38.514 tokens em vez de 169.098 |
 | Respostas | **−25%** de texto com a mesma qualidade; 12 a 0 contra um modo de resposta ultracurta |
 
-E ele cumpre o próprio padrão: **mais de 5.000 testes automáticos**, nenhum falhando, **17 de 17** testes de
-ponta a ponta dirigindo o Claude Code de verdade, e os testes centrais passando em **3 harnesses de IA**: Claude Code, Codex e OpenCode.
+E ele cumpre o próprio padrão: **mais de 5.000 testes automáticos**, nenhum falhando, **19 de 19** testes de
+ponta a ponta dirigindo um navegador de verdade, e os testes centrais passando em **3 harnesses de IA**: Claude Code, Codex e OpenCode.
 
 ## Como funciona
 

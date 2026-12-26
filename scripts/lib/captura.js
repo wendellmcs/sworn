@@ -353,6 +353,52 @@ function layoutDaPagina(maxBlocos, maxVarridos, seletorDosMarcos) {
 const EXPRESSAO_DO_LAYOUT = '(' + layoutDaPagina.toString() + ')(' + BLOCOS_DO_LAYOUT + ', ' + VARREDURA_DO_LAYOUT + ', ' +
   JSON.stringify(MARCOS_DO_LAYOUT.join(',')) + ')';
 
+// #77: roda na pagina antes da foto, por Runtime.evaluate, e nao usa nada deste modulo. Leva ao fim (finish) cada
+// animacao que esta rodando e tem fim: a animacao e a transicao do CSS e as que um script criou, tambem as que ainda
+// esperam o atraso. Assim a foto e as medidas saem da pagina assentada, e nao do meio da entrada (o modo "animations:
+// disabled" da foto do Playwright faz o mesmo com as que tem fim). A que nao tem fim (um indicador girando) fica como
+// esta e e contada em `seguemRodando`: a foto pode pega-la em qualquer ponto. Nao se mexe, e nao conta, na pausada, na
+// de velocidade zero (parada do mesmo jeito), na que ja acabou e na que anda pela rolagem e nao pelo relogio do
+// documento (essa sai igual em toda foto tirada na mesma rolagem). A lista do documento nao traz as de dentro de um
+// componente (shadow root, medido no Chrome): cada raiz aberta entra na fila e e lida tambem. A lista, o relogio e a
+// raiz do componente se leem pelo prototipo, como no layout. A animacao que acaba escondendo o elemento (um aviso que
+// some sozinho) sai na foto ja escondida.
+// atalho: uma passada so, no documento da pagina e nos componentes abertos dele.
+// limite: fora a animacao que comeca depois da passada (no fim de outra), a de <iframe> e a de componente fechado.
+// trocar quando: uma pagina real sair com a foto no meio de uma animacao encadeada, ou precisar da foto no meio de uma.
+function assentarAnimacoesDaPagina() {
+  const relogio = Object.getOwnPropertyDescriptor(Document.prototype, 'timeline').get.call(document);
+  const sombraDe = Object.getOwnPropertyDescriptor(Element.prototype, 'shadowRoot').get;
+  const raizes = [document];
+  let adiantadas = 0;
+  let seguemRodando = 0;
+  for (let r = 0; r < raizes.length; r++) {
+    const tipo = r ? ShadowRoot : Document;
+    const filhos = (r ? DocumentFragment : Document).prototype.querySelectorAll.call(raizes[r], '*');
+    for (let i = 0; i < filhos.length; i++) {
+      const sombra = sombraDe.call(filhos[i]);
+      if (sombra) raizes.push(sombra);
+    }
+    const todas = tipo.prototype.getAnimations.call(raizes[r]);
+    for (let i = 0; i < todas.length; i++) {
+      const a = todas[i];
+      if (a.playState !== 'running' || a.timeline !== relogio || a.playbackRate === 0) continue;
+      // finish() recusa (InvalidStateError) a animacao que nao tem fim: e essa a que segue rodando
+      try { a.finish(); adiantadas++; } catch (e) { seguemRodando++; }
+    }
+  }
+  return { adiantadas: adiantadas, seguemRodando: seguemRodando };
+}
+const EXPRESSAO_DAS_ANIMACOES = '(' + assentarAnimacoesDaPagina.toString() + ')()';
+
+// Do que a pagina devolveu sobre as animacoes, as duas contagens (inteiras, de zero para cima), ou null quando a
+// resposta veio torta: a pagina e de fora, e o que ela devolve se confere antes de ir para o disco.
+function resumirAnimacoes(bruto) {
+  const medida = function (n) { return Number.isSafeInteger(n) && n >= 0; };
+  if (!bruto || !medida(bruto.adiantadas) || !medida(bruto.seguemRodando)) return null;
+  return { adiantadas: bruto.adiantadas, seguemRodando: bruto.seguemRodando };
+}
+
 function inteiroNoIntervalo(flag, v, teto, unidade) {
   if (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > teto) {
     return { erro: flag + ' precisa ser um inteiro de 1 a ' + teto + ' ' + unidade + ', veio "' + v + '"' };
@@ -480,7 +526,8 @@ function entradaDeConsole(params) {
 // Runtime.exceptionThrown -> { texto, url, linha, coluna } (linha e coluna contadas a partir de 1).
 function erroDaPagina(params) {
   const d = (params && params.exceptionDetails) || {};
-  const texto = (d.exception && d.exception.description) || d.text || 'erro sem texto';
+  // o Error vem em exception.description; o que a pagina lanca sem ser um Error (um texto) vem em exception.value
+  const texto = textoDoArgumento(d.exception) || d.text || 'erro sem texto';
   return { texto: cortar(texto, TEXTO_BRUTO), url: d.url || '', linha: Number.isInteger(d.lineNumber) ? d.lineNumber + 1 : null,
     coluna: Number.isInteger(d.columnNumber) ? d.columnNumber + 1 : null };
 }
@@ -704,4 +751,5 @@ module.exports = {
   resumirAcessibilidade, alturaDaFoto, semSegredo, textoParaODisco, consoleEErrosSemSegredo, TEXTO_BRUTO, cortar,
   EXPRESSAO_DO_ESTILO, resumirEstilo, ELEMENTOS_DO_ESTILO, VALORES_DO_ESTILO,
   EXPRESSAO_DO_LAYOUT, resumirLayout, BLOCOS_DO_LAYOUT,
+  EXPRESSAO_DAS_ANIMACOES, resumirAnimacoes,
 };

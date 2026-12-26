@@ -280,6 +280,125 @@ test('instalar: Codex e OpenCode ganham os agentes do sworn como sworn-<papel>, 
   assert.ok(!fs.existsSync(path.join(p.projeto, '.agents', 'agents')));
 });
 
+// D1038 (#44): o dedupe-judge saiu do sworn na 0.102.0 e o arquivo dele ficava no projeto de quem ja tinha instalado.
+const PASTA_DE_AGENTES = { codex: ['.codex', 'agents'], opencode: ['.opencode', 'agent'] };
+const EXT_DE_AGENTE = { codex: '.toml', opencode: '.md' };
+const arquivoDeAgente = (projeto, h, nome) => path.join(projeto, ...PASTA_DE_AGENTES[h], nome + EXT_DE_AGENTE[h]);
+function plantar(arq, texto) {
+  fs.mkdirSync(path.dirname(arq), { recursive: true });
+  fs.writeFileSync(arq, texto);
+}
+
+test('instalar (D1038): o arquivo do agente que o sworn nao traz mais sai; o da pessoa, os atuais e o outro harness ficam', () => {
+  for (const h of harnessLib.HARNESSES) {
+    const outro = harnessLib.HARNESSES.find((x) => x !== h);
+    const p = pastas();
+    const velho = arquivoDeAgente(p.projeto, h, 'sworn-dedupe-judge');
+    const doOutro = arquivoDeAgente(p.projeto, outro, 'sworn-dedupe-judge');
+    const dela = arquivoDeAgente(p.projeto, h, 'meu-agente');
+    const semPrefixo = arquivoDeAgente(p.projeto, h, 'dedupe-judge');
+    for (const arq of [velho, doOutro, dela, semPrefixo]) plantar(arq, 'de antes\n');
+    const r = instalar.instalar(h, p);
+    assert.ok(!fs.existsSync(velho), h + ': o arquivo do agente antigo ficou');
+    assert.deepStrictEqual(r.retirados, [velho], h);
+    assert.ok(!r.gravados.includes(velho), h + ': retirado nao e gravado');
+    for (const arq of [doOutro, dela, semPrefixo]) assert.strictEqual(lerTexto(arq), 'de antes\n', h + ': ' + arq);
+    for (const nome of ['inspector', 'refuter', 'reader']) {
+      assert.ok(fs.existsSync(arquivoDeAgente(p.projeto, h, 'sworn-' + nome)), h + ': falta o ' + nome);
+    }
+    assert.strictEqual(r.parou, undefined, h);
+    assert.ok(!r.passos.some((x) => /retirar/.test(x)), h + ': ' + r.passos.join('\n'));
+    // de novo, ja sem o arquivo: nada a retirar e nenhum passo por isso
+    const r2 = instalar.instalar(h, p);
+    assert.deepStrictEqual(r2.retirados, [], h);
+    assert.ok(!r2.passos.some((x) => /retirar/.test(x)), h + ': ' + r2.passos.join('\n'));
+  }
+});
+
+test('instalar (D1038): no modo calcular nada sai do disco e o arquivo antigo vai na lista para apagar; o agente que voltou ao sworn nao e retirado', () => {
+  for (const h of harnessLib.HARNESSES) {
+    const p = pastas();
+    const velho = arquivoDeAgente(p.projeto, h, 'sworn-dedupe-judge');
+    const outro = arquivoDeAgente(p.projeto, harnessLib.HARNESSES.find((x) => x !== h), 'sworn-dedupe-judge');
+    plantar(velho, 'de antes\n');
+    plantar(outro, 'de antes\n');
+    const r = instalar.instalar(h, Object.assign({ calcular: true }, p));
+    assert.strictEqual(lerTexto(velho), 'de antes\n', h + ': o modo calcular apagou');
+    assert.deepStrictEqual(r.retirados, [], h);
+    // quem apaga e o automatico.agir, que guarda a copia e desfaz: o `novo: null` e o pedido de apagar
+    assert.deepStrictEqual(r.calculados.filter((c) => c.novo === null), [{ arq: velho, novo: null }], h);
+    assert.ok(!r.passos.some((x) => /retirar/.test(x)), h + ': ' + r.passos.join('\n'));
+    // sem o arquivo no projeto, nada a apagar; a pasta com o nome dele vira o passo, como no disco
+    fs.rmSync(velho);
+    const semNada = instalar.instalar(h, Object.assign({ calcular: true }, p));
+    assert.deepStrictEqual(semNada.calculados.filter((c) => c.novo === null), [], h);
+    assert.ok(!semNada.passos.some((x) => /retirar/.test(x)), h + ': ' + semNada.passos.join('\n'));
+    fs.mkdirSync(velho);
+    const comPasta = instalar.instalar(h, Object.assign({ calcular: true }, p));
+    assert.deepStrictEqual(comPasta.calculados.filter((c) => c.novo === null), [], h);
+    assert.strictEqual(comPasta.passos.filter((x) => x.includes(velho) && /não deu para retirar .*apague/.test(x)).length, 1,
+      h + ': ' + comPasta.passos.join('\n'));
+    // o plugin que traz o agente de novo: no modo calcular o arquivo entra para gravar, nunca para apagar
+    const deVolta = Object.assign(pastas(), { raiz: raizFalsa() });
+    fs.mkdirSync(path.join(deVolta.raiz, 'agents'));
+    fs.writeFileSync(path.join(deVolta.raiz, 'agents', 'dedupe-judge.md'),
+      '---\nname: dedupe-judge\ndescription: voltou\n---\ncorpo novo\n');
+    const oDeVolta = arquivoDeAgente(deVolta.projeto, h, 'sworn-dedupe-judge');
+    plantar(oDeVolta, 'de antes\n');
+    const rc = instalar.instalar(h, Object.assign({ calcular: true }, deVolta));
+    const doArquivo = rc.calculados.filter((c) => c.arq === oDeVolta);
+    assert.strictEqual(doArquivo.length, 1, h);
+    assert.match(String(doArquivo[0].novo), /corpo novo/, h);
+    // o plugin que traz de novo um agente com esse nome grava o arquivo, e nao o retira
+    const volta = Object.assign(pastas(), { raiz: raizFalsa() });
+    fs.mkdirSync(path.join(volta.raiz, '.git'));
+    fs.mkdirSync(path.join(volta.raiz, 'agents'));
+    fs.writeFileSync(path.join(volta.raiz, 'agents', 'dedupe-judge.md'),
+      '---\nname: dedupe-judge\ndescription: voltou\n---\ncorpo novo\n');
+    const doQueVoltou = arquivoDeAgente(volta.projeto, h, 'sworn-dedupe-judge');
+    plantar(doQueVoltou, 'de antes\n');
+    const rv = instalar.instalar(h, volta);
+    assert.deepStrictEqual(rv.retirados, [], h);
+    assert.ok(rv.gravados.includes(doQueVoltou), h + ': ' + rv.gravados.join('\n'));
+    assert.match(lerTexto(doQueVoltou), /corpo novo/, h);
+  }
+});
+
+test('instalar (D1038): o arquivo antigo que nao da para retirar vira um passo, e o resto e gravado', () => {
+  for (const h of harnessLib.HARNESSES) {
+    const p = pastas();
+    const velho = arquivoDeAgente(p.projeto, h, 'sworn-dedupe-judge');
+    // uma pasta com o nome do arquivo: o unlink falha com outro codigo que nao o de "nao existe"
+    fs.mkdirSync(velho, { recursive: true });
+    const r = instalar.instalar(h, p);
+    assert.ok(fs.statSync(velho).isDirectory(), h);
+    assert.deepStrictEqual(r.retirados, [], h);
+    const passo = r.passos.filter((x) => x.includes(velho));
+    assert.strictEqual(passo.length, 1, h + ': ' + r.passos.join('\n'));
+    assert.match(passo[0], /não deu para retirar .*apague/, h);
+    assert.ok(fs.existsSync(arquivoDeAgente(p.projeto, h, 'sworn-inspector')), h + ': o resto nao foi gravado');
+    assert.ok(fs.existsSync(path.join(p.projeto, '.claude', 'sworn', 'ligado', h, 'instalado.json')), h);
+  }
+});
+
+test('instalar.js (D1038): a saida diz o arquivo que retirou, e so quando retirou', () => {
+  const p = pastas();
+  const velho = arquivoDeAgente(p.projeto, 'opencode', 'sworn-dedupe-judge');
+  plantar(velho, 'de antes\n');
+  const rodar = () => comum.nodeSync(process.execPath, [INSTALAR, 'opencode'], { cwd: p.projeto, encoding: 'utf8' });
+  const um = rodar();
+  assert.strictEqual(um.status, 0, um.stderr);
+  const linhas = um.stdout.split('\n');
+  const titulo = linhas.indexOf('retirados (agentes que o sworn não traz mais):');
+  assert.ok(titulo > 0, um.stdout);
+  assert.strictEqual(linhas[titulo + 1], '- ' + velho, um.stdout);
+  assert.ok(titulo > linhas.findIndex((l) => l.includes('sworn-inspector.md')), 'depois dos gravados');
+  assert.ok(!fs.existsSync(velho));
+  const dois = rodar();
+  assert.strictEqual(dois.status, 0, dois.stderr);
+  assert.doesNotMatch(dois.stdout, /retirados/);
+});
+
 test('instalar: sem agents/ na raiz, nenhum agente; skill de esforco fora da copia do OpenCode', () => {
   for (const h of harnessLib.HARNESSES) {
     const p = Object.assign(pastas(), { raiz: raizFalsa() });

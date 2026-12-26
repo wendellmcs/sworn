@@ -225,6 +225,39 @@ test('D1024: os ganchos que apontam para uma versao anterior, ou para uma copia 
   assert.strictEqual(ler(clone.raiz, '.claude/sworn/ligado/opencode/instalado.json'), texto);
 });
 
+test('D1038: a regravacao sozinha retira o arquivo do agente que o sworn nao traz mais, diz na linha, e o desfazer o devolve', () => {
+  const VELHOS = { codex: '.codex/agents/sworn-dedupe-judge.toml', opencode: '.opencode/agent/sworn-dedupe-judge.md' };
+  for (const h of Object.keys(VELHOS)) {
+    const rel = VELHOS[h];
+    const c = cena({ 'AGENTS.md': 'x' }, []);
+    instalar.instalar(h, { projeto: c.raiz, home: c.casa, raiz: plugin(c.cache, '0.1.9') });
+    // plantado depois de instalar: o instalador rodado a mao ja retira o arquivo
+    gravar(c.raiz, rel, 'de antes\n');
+    const linhas = ligar(c);
+    assert.strictEqual(linhas.length, 1, linhas.join('\n'));
+    assert.ok(!ha(c.raiz, rel), h + ': o arquivo antigo ficou');
+    assert.ok(linhas[0].includes(': apontavam para a versao anterior do sworn; tambem retirei ' + rel +
+      ', de agente que o sworn nao traz mais. Desfazer: node '), linhas[0]);
+    assert.doesNotMatch(linhas[0], /[^\x00-\x7f]/);
+    assert.strictEqual(automatico.desfazer(c.raiz, Number(/desfazer\.js["']? (\d+)/.exec(linhas[0])[1])).ok, true);
+    assert.strictEqual(ler(c.raiz, rel), 'de antes\n', h + ': o desfazer nao devolveu o arquivo');
+    // sem arquivo antigo no projeto, a linha nao fala em retirar
+    const d = cena({ 'AGENTS.md': 'x' }, []);
+    instalar.instalar(h, { projeto: d.raiz, home: d.casa, raiz: plugin(d.cache, '0.1.9') });
+    const semVelho = ligar(d);
+    assert.strictEqual(semVelho.length, 1, h);
+    assert.doesNotMatch(semVelho[0], /retirei/, h);
+  }
+  // na primeira ligacao o arquivo retirado nao entra na conta dos gravados, e a linha o diz depois do motivo
+  const conta = (linha) => /\((\d+) arquivos em /.exec(linha)[1];
+  const limpo = ligar(cena({ '.opencode/x': '' }, ['opencode']));
+  const comVelho = cena({ '.opencode/x': '', [VELHOS.opencode]: 'de antes\n' }, ['opencode']);
+  const [linha] = ligar(comVelho);
+  assert.strictEqual(conta(linha), conta(limpo[0]), linha);
+  assert.ok(linha.includes('; tambem retirei ' + VELHOS.opencode + ', de agente que o sworn nao traz mais. Desfazer: '), linha);
+  assert.ok(!ha(comVelho.raiz, VELHOS.opencode));
+});
+
 test('D1024: a versao nunca volta, e a copia de outra pasta que existe (a de desenvolvimento) nao e tomada', () => {
   const c = cena({}, ['codex']);
   const nova = plugin(c.cache, '0.10.0');

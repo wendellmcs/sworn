@@ -106,6 +106,11 @@ test('entradaDeConsole e erroDaPagina: o texto de cada forma, cortado no teto', 
   assert.deepStrictEqual(captura.erroDaPagina({ exceptionDetails: { text: 'Uncaught' } }),
     { texto: 'Uncaught', url: '', linha: null, coluna: null });
   assert.deepStrictEqual(captura.erroDaPagina(undefined), { texto: 'erro sem texto', url: '', linha: null, coluna: null });
+  // o que a pagina lanca sem ser um Error (um texto) chega em exception.value, sem description (medido no Chrome)
+  assert.strictEqual(captura.erroDaPagina({ exceptionDetails: { text: 'Uncaught', exception: { type: 'string', value: 'saldo invalido' } } }).texto,
+    'saldo invalido');
+  assert.strictEqual(captura.erroDaPagina({ exceptionDetails: { text: 'Uncaught', exception: { type: 'undefined' } } }).texto, 'undefined');
+  assert.strictEqual(captura.erroDaPagina({ exceptionDetails: { text: 'Uncaught', exception: {} } }).texto, 'Uncaught');
   assert.deepStrictEqual(captura.erroDoLog({ entry: { text: 'Failed to load resource', url: 'http://a/x.png', lineNumber: 0 } }),
     { texto: 'Failed to load resource', url: 'http://a/x.png', linha: 1, coluna: null });
   assert.deepStrictEqual(captura.erroDoLog({}), { texto: 'erro sem texto', url: '', linha: null, coluna: null });
@@ -1412,6 +1417,101 @@ test('ponta a ponta (R2b): a captura mede o layout - rolagem lateral, tipos, col
   'o h1 que se ve depois de 60 escondidos da o tipo; os 3 cartoes ficam lado a lado, tambem debaixo do titulo de ' +
   'largura inteira (os links estreitos do topo e o cartao de altura zero nao contam)');
   assert.ok(!JSON.stringify(e.layout).includes('zzsegredo77'), 'texto da pagina foi para o layout');
+  assertSemSobras(tmp, dir, r.stdout);
+});
+
+// #77: o que a pagina devolve sobre as animacoes so vale com as duas contagens inteiras e nao negativas.
+test('#77: resumirAnimacoes aceita so as duas contagens, e o resto e ilegivel', function () {
+  assert.deepStrictEqual(captura.resumirAnimacoes({ adiantadas: 3, seguemRodando: 1, outro: 'x' }),
+    { adiantadas: 3, seguemRodando: 1 });
+  assert.deepStrictEqual(captura.resumirAnimacoes({ adiantadas: 0, seguemRodando: 0 }), { adiantadas: 0, seguemRodando: 0 });
+  for (const torto of [null, undefined, 'x', [], {}, { adiantadas: 1 }, { adiantadas: -1, seguemRodando: 0 },
+    { adiantadas: 1.5, seguemRodando: 0 }, { adiantadas: '1', seguemRodando: 0 }, { adiantadas: 1, seguemRodando: null }]) {
+    assert.strictEqual(captura.resumirAnimacoes(torto), null, JSON.stringify(torto));
+  }
+});
+
+// #77: a foto saia com a animacao de entrada no meio. A pagina so tem caixas de cor (sem texto, a foto nao tem
+// serrilhado): tres cartoes que so aparecem depois de 60 s de atraso (opacidade zero ate la), uma barra numa transicao
+// de 60 s e um elemento escondido com uma animacao sem fim. A gemea e a mesma pagina ja parada no fim. Um componente
+// (shadow root aberto) traz um cartao igual: a lista do documento nao o alcanca (medido), e ele tambem vai ao fim. A
+// animacao de velocidade zero esta parada: finish() a recusa, e ela nao conta como a que segue rodando.
+test('ponta a ponta (#77): a foto e as medidas saem com a animacao ja no fim, e a que nao tem fim e avisada', async function (t) {
+  if (!NAVEGADOR) { t.skip('sem Chrome nem Edge nesta maquina'); return; }
+  const dir = pastaTemporaria(t);
+  const tmp = path.join(dir, 'tmp');
+  fs.mkdirSync(tmp);
+  const cartao = '<div class="c" style="width:30%;height:50px;background:#336699"></div>';
+  const pagina = function (nome, animada) {
+    const caminho = path.join(dir, nome);
+    fs.writeFileSync(caminho, '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>A</title><style>' +
+      (animada ? '.c{animation:entra 1s 60s both}.gira{animation:gira 1s linear infinite}.barra{transition:width 60s linear}' +
+        // a que anda pela rolagem fica como esta e nao conta: a pagina rola (o calco de 2000px) para ela estar ativa
+        '.rola{animation:gira linear both;animation-timeline:scroll()}.pausa{animation:gira 1s linear both paused}' +
+        '@keyframes entra{from{opacity:0;transform:translateY(40px)}}@keyframes gira{to{transform:rotate(360deg)}}' : '') +
+      '</style></head><body style="margin:0;background:#fff"><main><section style="display:flex;gap:10px">' +
+      cartao + cartao + cartao + '</section><div class="gira" style="visibility:hidden;width:10px;height:10px"></div>' +
+      '<div class="rola" style="visibility:hidden;width:10px;height:10px"></div>' +
+      '<div class="pausa" style="visibility:hidden;width:10px;height:10px"></div>' +
+      '<div class="barra" id="barra" style="height:20px;background:#993333;width:' + (animada ? '10px' : '200px') + '"></div>' +
+      '<div style="height:2000px"></div>' +
+      '<div id="zero" style="visibility:hidden;width:10px;height:10px"></div>' +
+      // a largura lida obriga o navegador a calcular o estilo antes da troca: a transicao comeca na carga
+      (animada ? '<script>var b = document.getElementById("barra"); b.offsetWidth; b.style.width = "200px";' +
+        'document.getElementById("zero").animate([{ opacity: 0 }, { opacity: 1 }], 1000).playbackRate = 0;</script>' : '') +
+      '</main><x-cartao style="display:block;position:absolute;top:100px;left:0"></x-cartao><script>' +
+      'customElements.define("x-cartao", class extends HTMLElement { constructor() { super(); ' +
+      'this.attachShadow({ mode: "open" }).innerHTML = "<style>.d{width:60px;height:30px;background:#339966' +
+      (animada ? ';animation:some 1s 60s both}@keyframes some{from{opacity:0}}' : '}') + '</style><div class=d></div>"; } });' +
+      '</script></body></html>');
+    return pathToFileURL(caminho).href;
+  };
+  const capturar = function (nome, animada) {
+    return function () {
+      return rodarSolto([SCRIPT, '--url', pagina(nome + '.html', animada), '--saida', path.join(dir, nome), '--largura', '800',
+        '--altura', '600', '--tempo-max', '120000'], { env: ambiente({ SWORN_TMP: tmp }) });
+    };
+  };
+  const [a, g] = await juntas([capturar('animada', true), capturar('gemea', false)]);
+  assert.strictEqual(a.status, 0, a.stdout + a.stderr);
+  assert.strictEqual(g.status, 0, g.stdout + g.stderr);
+  const fimA = JSON.parse(a.stdout);
+  const fimG = JSON.parse(g.stdout);
+  const eA = JSON.parse(fs.readFileSync(fimA.evidencia, 'utf8'));
+  const eG = JSON.parse(fs.readFileSync(fimG.evidencia, 'utf8'));
+  assert.deepStrictEqual(eA.animacoes, { adiantadas: 5, seguemRodando: 1 },
+    'os tres cartoes, a barra e o cartao do componente foram ao fim; a animacao sem fim seguiu rodando; a da rolagem, a ' +
+    'pausada e a de velocidade zero nao contam');
+  assert.strictEqual(eG.animacoes, undefined, 'a pagina parada nao leva a chave');
+  assert.strictEqual(fimA.sha256, fimG.sha256, 'a foto da pagina animada e a da gemea parada, byte a byte');
+  assert.deepStrictEqual(eA.layout, eG.layout);
+  assert.deepStrictEqual(eA.layout.blocos, [{ tag: 'main', porLinha: 3 }, { tag: 'section', porLinha: 3 }],
+    'os tres cartoes contam lado a lado: ja estao visiveis e na mesma linha');
+  assert.match(fimA.aviso, /1 animacao\(oes\) que nao tem fim/);
+  assert.strictEqual(fimG.aviso, undefined);
+  assertSemSobras(tmp, dir, a.stdout + g.stdout);
+});
+
+// #77: a pagina e de fora e pode trocar a propria lista de animacoes por uma funcao que lanca. A foto sai assim mesmo,
+// e o motivo vai para a evidencia e para o aviso.
+test('ponta a ponta (#77): a pagina que quebra a leitura das animacoes ainda e fotografada, com o motivo no aviso', async function (t) {
+  if (!NAVEGADOR) { t.skip('sem Chrome nem Edge nesta maquina'); return; }
+  const dir = pastaTemporaria(t);
+  const tmp = path.join(dir, 'tmp');
+  fs.mkdirSync(tmp);
+  const caminho = path.join(dir, 'quebrada.html');
+  fs.writeFileSync(caminho, '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Q</title></head>' +
+    '<body><main><p>ola</p></main><script>Document.prototype.getAnimations = function () { throw new Error("lista quebrada"); };' +
+    '</script></body></html>');
+  const r = await rodarSolto([SCRIPT, '--url', pathToFileURL(caminho).href, '--saida', path.join(dir, 'saida'), '--largura', '800',
+    '--altura', '600', '--tempo-max', '120000'], { env: ambiente({ SWORN_TMP: tmp }) });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const fim = JSON.parse(r.stdout);
+  const evidencia = JSON.parse(fs.readFileSync(fim.evidencia, 'utf8'));
+  assert.deepStrictEqual(Object.keys(evidencia.animacoes), ['erro']);
+  assert.match(evidencia.animacoes.erro, /a pagina lancou um erro durante a leitura \(Error: lista quebrada\)/);
+  assert.match(fim.aviso, /nao deu para levar as animacoes da pagina ao fim \(a pagina lancou um erro.*a foto pode ter saido no meio de uma/);
+  assert.ok(fs.statSync(fim.imagem).size > 0, 'a foto existe');
   assertSemSobras(tmp, dir, r.stdout);
 });
 

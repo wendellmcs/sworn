@@ -334,6 +334,44 @@ function gravarAgentes(harness, projeto, raiz, gravados, passos, modeloDoAdvisor
         '\nmode: subagent\n' + (modelo ? 'model: ' + modelo + '\n' : '') + tools + '---\n' + a.corpo, gravados);
     }
   }
+  return lista.map((a) => a.nome);
+}
+
+/**
+ * D1038 (#44): os agentes que o sworn ja gravou em projeto e nao traz mais. Sem isto o arquivo ficava para sempre na
+ * pasta de agentes do harness, que seguia oferecendo um agente que ninguem mantem (medido: o sworn-dedupe-judge, que
+ * saiu na 0.102.0, num projeto instalado antes dela). So sai o arquivo de nome sworn-<nome da lista>, da pasta do
+ * harness que esta sendo instalado: o agente da pessoa e o da pasta do outro harness ficam. O nome que voltou a existir
+ * entre os agentes do plugin (`atuais`) nao e retirado. O que nao da para apagar vira um passo, e a instalacao segue.
+ * No modo calcular nada sai do disco: o arquivo entra em `calculados` com `novo: null`, e quem apaga e o
+ * automatico.agir, que guarda a copia e desfaz; ali so entra arquivo comum (pasta ou atalho com esse nome vira passo).
+ * atalho: lista fixa de nomes, e nao o registro do que cada instalacao gravou.
+ * limite: so o agente desta lista sai; o de quem desligou a chave `advisor` (o sworn-advisor) fica no projeto.
+ * trocar quando: o sworn deixar de trazer outro agente (o nome entra na lista) ou uma skill (a lista vira o registro).
+ */
+const AGENTES_RETIRADOS = ['dedupe-judge'];
+function retirarAgentes(harness, projeto, atuais, gravados, passos) {
+  let onde = null;
+  if (harness === 'codex') onde = [path.join('.codex', 'agents'), '.toml'];
+  if (harness === 'opencode') onde = [path.join('.opencode', 'agent'), '.md'];
+  if (!onde) return;
+  for (const nome of AGENTES_RETIRADOS) {
+    if (atuais.includes(nome)) continue;
+    const arq = path.join(projeto, onde[0], 'sworn-' + nome + onde[1]);
+    try {
+      if (gravados.calculados) {
+        if (!fs.lstatSync(arq).isFile()) throw Object.assign(new Error('não é um arquivo'), { code: 'EISDIR' });
+        gravados.calculados.push({ arq, novo: null });
+      } else {
+        fs.unlinkSync(arq);
+        gravados.retirados.push(arq);
+      }
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;
+      passos.push('não deu para retirar o ' + arq + ' (' + (e.code || e.message) +
+        '): apague o arquivo, que é de um agente que o sworn não traz mais');
+    }
+  }
 }
 
 function pastaDoLigado(projeto, harness) {
@@ -376,9 +414,10 @@ function ligarPainel(projeto, raiz, gravados, passos) {
 }
 
 /**
- * Grava os ganchos do harness, o bloco de instrucoes e a pasta de ligado. Devolve { gravados, passos }; `parou` quando o
- * arquivo do harness nao se leu ou nao se gravou, e nada mais foi feito.
- * D1024: com `calcular`, nada se grava e `calculados` traz [{ arq, novo }], so de dentro do projeto: a copia do plugin
+ * Grava os ganchos do harness, o bloco de instrucoes e a pasta de ligado. Devolve { gravados, passos, retirados };
+ * `parou` quando o arquivo do harness nao se leu ou nao se gravou, e nada mais foi feito. `retirados` (D1038): os
+ * arquivos de agente que o sworn nao traz mais e que sairam do projeto.
+ * D1024: com `calcular`, nada se grava e `calculados` traz [{ arq, novo }] (`novo: null` = apagar, D1038), so de dentro do projeto: a copia do plugin
  * fica como esta, o ponto da compactacao do Codex so entra onde a pessoa nao tem valor, e o passo do
  * /hooks fica para o conferir(), depois da gravacao (aqui o hooks.json do disco ainda e o de antes).
  */
@@ -390,6 +429,8 @@ function instalar(harness, opcoes) {
   if (o.calcular) gravados.calculados = [];
   const passos = [];
   gravados.passos = passos;
+  const retirados = [];
+  gravados.retirados = retirados;
   const nossos = ganchosDoHarness(harness, raiz, ganchos);
   const emJson = (arq, mudar) => {
     const atual = lerConfig(arq);
@@ -408,7 +449,7 @@ function instalar(harness, opcoes) {
       '// Gravado pelo instalar.js do sworn: o plugin do sworn no OpenCode. Para atualizar, rode o instalador.\n' +
       reexporta(raiz, 'sworn.mjs'), gravados);
   }
-  if (!ok) return { gravados, passos, parou: true };
+  if (!ok) return { gravados, passos, retirados, parou: true };
   skillsComRaiz(harness, projeto, raiz, gravados, passos);
   const doProjeto = config.carregarProjeto(projeto);
   const modeloDoAdvisor = advisorLib.modeloDe(doProjeto, harness);
@@ -416,7 +457,7 @@ function instalar(harness, opcoes) {
   for (const erro of advisorLib.erros(doProjeto ? doProjeto.advisor : undefined)) {
     passos.push('.claude/sworn/projeto.json: ' + erro + (modeloDoAdvisor ? '' : ' (o agente do advisor não foi gravado)'));
   }
-  gravarAgentes(harness, projeto, raiz, gravados, passos, modeloDoAdvisor);
+  retirarAgentes(harness, projeto, gravarAgentes(harness, projeto, raiz, gravados, passos, modeloDoAdvisor), gravados, passos);
   if (harness === 'opencode') ligarPainel(projeto, raiz, gravados, passos);
 
   const instrucoes = path.join(projeto, INSTRUCOES);
@@ -441,7 +482,7 @@ function instalar(harness, opcoes) {
     else if (c.gravou) gravados.push(toml);
     else if (o.calcular && c.antes === undefined) gravar(toml, c.novo, gravados);
   }
-  return o.calcular ? { gravados, passos, calculados: gravados.calculados } : { gravados, passos };
+  return o.calcular ? { gravados, passos, retirados, calculados: gravados.calculados } : { gravados, passos, retirados };
 }
 
 const snake = (evento) => evento.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase();
@@ -588,6 +629,8 @@ if (require.main === module) {
   const r = instalar(harness);
   linhas.push('sworn no ' + NOMES[harness] + (r.parou ? ': nada foi gravado' : ': gravados'));
   for (const g of r.gravados) linhas.push('- ' + g);
+  if (r.retirados.length) linhas.push('retirados (agentes que o sworn não traz mais):');
+  for (const g of r.retirados) linhas.push('- ' + g);
   if (r.passos.length) linhas.push('falta:');
   for (const p of r.passos) linhas.push('- ' + p);
   if (!r.parou) linhas.push('confira com: ' + comandoDoInstalar(RAIZ, '--conferir ' + harness));

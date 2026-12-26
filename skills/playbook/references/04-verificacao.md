@@ -34,6 +34,8 @@ covers what counts as proof, and how not to be fooled by your own instrument.
   `evidencia.json` (URL, time, the image's SHA-256, console messages, page errors, the accessibility
   tree) and prints a JSON line; a line starting with `ERRO:` says what failed and what to do. Open the
   PNG before citing it, and quote the console and errors from `evidencia.json`, not from memory.
+  Before the screenshot it brings every animation and transition that has an end to that end, so the screenshot
+  shows the settled page; an endless one keeps running, and the output warns that two screenshots may differ.
   To prove a flow, not only a still page, add `--passos <roteiro.json>`: `{ "passos": [ { "acao": "clicar",
   "papel": "button", "nome": "Entrar" }, { "acao": "conferir", "texto": "Bem-vindo" } ] }`, with `clicar`, `digitar`,
   `esperar` and `conferir` by the role and name the accessibility tree in `evidencia.json` lists. To prove the keyboard

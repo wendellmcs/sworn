@@ -109,8 +109,8 @@ Plus **2,269** blind reviews closed and **11,104** subagents dispatched and coun
 | Three reads in VS Code | **−77%**: 38,514 tokens instead of 169,098 |
 | Replies | **−25%** text with the same quality; 12 to 0 against an ultra-terse reply mode |
 
-And it is held to its own standard: **5,000+ automated tests** with none failing, **17 of 17** end-to-end
-tests driving the real Claude Code, and the core tests passing in **3 AI harnesses**: Claude Code, Codex and OpenCode.
+And it is held to its own standard: **5,000+ automated tests** with none failing, **19 of 19** end-to-end
+tests driving a real browser, and the core tests passing in **3 AI harnesses**: Claude Code, Codex and OpenCode.
 
 ## How it works
 

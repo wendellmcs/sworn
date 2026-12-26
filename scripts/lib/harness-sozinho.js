@@ -117,11 +117,15 @@ function semAcento(texto, raizes) {
 // Para onde apontavam os ganchos que se regravam.
 const PARA = { anterior: 'a versao anterior do sworn', sumiu: 'uma copia do sworn que nao existe mais' };
 
-/** O que a linha diz que foi feito. `rastro` e a frase fixa do rastroDe. */
-function fez(motivo, nome, n, onde, rastro) {
-  if (motivo !== 'novo') return 'regravei os ganchos do sworn no ' + nome + ' deste projeto: apontavam para ' + PARA[motivo];
+/**
+ * O que a linha diz que foi feito. `rastro` e a frase fixa do rastroDe. `retirados` (D1038): os caminhos, a partir do
+ * projeto, dos arquivos de agente que a acao apaga; apagar nunca vai calado, e `n` conta so o que foi gravado.
+ */
+function fez(motivo, nome, n, onde, rastro, retirados) {
+  const tambem = retirados.length ? '; tambem retirei ' + retirados.join(', ') + ', de agente que o sworn nao traz mais' : '';
+  if (motivo !== 'novo') return 'regravei os ganchos do sworn no ' + nome + ' deste projeto: apontavam para ' + PARA[motivo] + tambem;
   return 'liguei os portoes do sworn no ' + nome + ' deste projeto (' + n + ' arquivos em ' + onde + '), porque o ' +
-    nome + ' esta nesta maquina e ' + rastro;
+    nome + ' esta nesta maquina e ' + rastro + tambem;
 }
 
 /** Um harness: a linha do que foi feito (ou do que impediu), ou null. */
@@ -159,9 +163,10 @@ function ligarUm(h, o) {
   const arquivos = calc.calculados.map(function (a) {
     return { rel: path.relative(o.raiz, a.arq).replace(/\\/g, '/'), novo: a.novo };
   });
+  const retirados = arquivos.filter(function (a) { return a.novo === null; }).map(function (a) { return a.rel; });
   const onde = Array.from(new Set(arquivos.map(function (a) { return a.rel.split('/')[0]; }))).join(', ');
   const r = automatico.agir({ raiz: o.raiz, projeto: o.projeto, sessao: o.sessao, peca: 'harness', assunto: assunto,
-    teto: HARNESSES.length, arquivos: arquivos, fez: fez(motivo, nome, arquivos.length, onde, rastro) });
+    teto: HARNESSES.length, arquivos: arquivos, fez: fez(motivo, nome, arquivos.length - retirados.length, onde, rastro, retirados) });
   if (!r.linha) return null;
   let passos = calc.passos;
   try {

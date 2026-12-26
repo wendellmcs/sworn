@@ -19,6 +19,11 @@
 // tambem as medidas do layout (`layout`), que o conferir-tela.js compara com a referencia; a leitura que falha sai
 // com o motivo em `layout.erro`, repetido na saida em `layoutNaoLido`.
 //
+// #77 (D1037): antes da foto, as animacoes e as transicoes da pagina que tem fim vao ao fim: a foto e as medidas saem
+// da tela assentada. A evidencia leva a contagem em `animacoes` (so quando ha alguma), e a saida avisa da que nao tem
+// fim, que segue rodando. Fora disso, o desenho do texto numa fonte da web ainda pode variar de poucos pixels entre
+// duas fotos (medido: cerca de 1 em 16 na capa da apresentacao, com ou sem a espera das fontes).
+//
 // Saida 0 com o JSON; saida 1 com uma linha "ERRO: <o que houve e o que fazer>", ou com o JSON quando o roteiro de
 // --passos parou ou uma conferencia dele falhou.
 const fs = require('node:fs');
@@ -48,8 +53,8 @@ const TETO_DE_DIALOGOS = 100;
 const TIPOS_QUE_ASSENTAM = new Set(['Document', 'Script', 'XHR', 'Fetch', 'Stylesheet', 'Font']);
 const TENTE_DE_NOVO = 'Rode de novo; se repetir, feche outras janelas do navegador ou aponte SWORN_NAVEGADOR para ' +
   'outro Chrome ou Edge.';
-// O fim de todo erro do enviar: as leituras do estilo e do layout o tiram (ali a foto ja esta tirada, e rodar de novo
-// nao e o passo).
+// O fim de todo erro do enviar: as leituras na pagina (as animacoes, o estilo e o layout) o tiram (a que falha nao
+// derruba a captura, e rodar de novo nao e o passo).
 const DE_NOVO = '. ' + TENTE_DE_NOVO;
 
 function comPrazo(promessa, ms, mensagem) {
@@ -241,6 +246,10 @@ async function fotografar(cdp, o) {
   // H10c: o roteiro de passos roda na pagina pronta, antes da foto: a foto e a evidencia sao do ponto onde ele parou.
   const rastro = o.roteiro ? await rodarRoteiro(cdp, s, o, { esperarRede,
     dialogos: function () { return dialogos.length + dialogosForaDoTeto; } }) : null;
+  // #77: as animacoes que tem fim vao ao fim antes da foto (a entrada de um cartao saia no meio, e duas fotos da mesma
+  // pagina diferiam). A leitura que falha nao derruba a foto: o motivo vai para a evidencia e para o aviso.
+  const lidas = await lerNaPagina(cdp, s, captura.EXPRESSAO_DAS_ANIMACOES, 'levar as animacoes ao fim');
+  const animacoes = lidas.motivo ? { erro: lidas.motivo } : captura.resumirAnimacoes(lidas.valor) || { erro: ILEGIVEL };
   // Dois quadros de desenho depois da carga: o que a pagina pinta no primeiro quadro entra na foto.
   await cdp.enviar('Runtime.evaluate', { expression: 'new Promise(function (r) { requestAnimationFrame(function () { ' +
     'requestAnimationFrame(function () { r(true); }); }); })', awaitPromise: true }, s, 'esperar a pagina desenhar');
@@ -264,7 +273,7 @@ async function fotografar(cdp, o) {
   return { bytes: Buffer.from(imagem.data, 'base64'), foto, alturaDaPagina: Math.ceil(Number(tamanho.height) || 0),
     console: consoleLista, erros, acessibilidade: captura.resumirAcessibilidade(arvore.nodes), estilo, layout,
     urlFinal: local.result && local.result.value, navegador: versao.product, duracaoMs: Date.now() - inicio, status,
-    dialogos, dialogosForaDoTeto, requisicoesPendentes, esperaDaRede, redeEncurtada, rastro };
+    dialogos, dialogosForaDoTeto, requisicoesPendentes, esperaDaRede, redeEncurtada, rastro, animacoes };
 }
 
 // ---------------------------------------------------------------- H10c: o roteiro de passos (--passos)
@@ -499,8 +508,8 @@ async function lerNaPagina(cdp, s, expressao, passo) {
     if (!lido.result) return { motivo: 'o navegador respondeu sem o resultado da leitura' };
     return { valor: lido.result.value };
   } catch (e) {
-    // Sem o "rode de novo" (DE_NOVO) que o enviar poe no fim de todo erro dele: ele vale para a captura inteira, e aqui
-    // a foto ja esta tirada.
+    // Sem o "rode de novo" (DE_NOVO) que o enviar poe no fim de todo erro dele: ele vale para a captura inteira, e a
+    // leitura que falha aqui nao a derruba.
     return { motivo: captura.textoParaODisco(String(e.message).replace(DE_NOVO, '')) };
   }
 }
@@ -640,6 +649,9 @@ function gravarEvidencia(dados, o, saida, conferencia) {
   };
   if (dados.dialogosForaDoTeto > 0) evidencia.dialogosForaDoTeto = dados.dialogosForaDoTeto;
   if (dados.requisicoesPendentes > 0) evidencia.requisicoesPendentes = dados.requisicoesPendentes;
+  // #77: so quando ha o que dizer (alguma animacao levada ao fim, alguma que seguiu rodando, ou a leitura que falhou)
+  const animacoes = dados.animacoes || {};
+  if (animacoes.erro || animacoes.adiantadas || animacoes.seguemRodando) evidencia.animacoes = animacoes;
   // H10c: o rastro do roteiro e a soma dele; o hash diz qual roteiro rodou
   const resumo = dados.rastro ? roteiro.somarPassos(dados.rastro, o.roteiro.passos.length) : null;
   if (resumo) evidencia.roteiro = { sha256: o.roteiro.sha256, resumo, passos: roteiro.rastroParaODisco(dados.rastro) };
@@ -672,6 +684,14 @@ function gravarEvidencia(dados, o, saida, conferencia) {
       'saido antes do conteudo; ' + (dados.redeEncurtada
         ? 'o --tempo-max acabou antes da espera da rede: aumente --tempo-max'
         : 'a espera da rede vai ate ' + (TETO_DA_REDE / 1000) + ' s; espere o que falta com --esperar <seletor>'));
+  }
+  if (animacoes.erro) {
+    fim.aviso = captura.juntarAvisos(fim.aviso, 'nao deu para levar as animacoes da pagina ao fim (' + animacoes.erro +
+      '): a foto pode ter saido no meio de uma; confira-a a olho');
+  } else if (animacoes.seguemRodando > 0) {
+    fim.aviso = captura.juntarAvisos(fim.aviso, 'a pagina tem ' + animacoes.seguemRodando + ' animacao(oes) que nao tem ' +
+      'fim (um indicador girando, por exemplo), e elas seguiram rodando: a foto pega cada uma no ponto em que estava, ' +
+      'e duas fotos da mesma pagina podem sair diferentes');
   }
   if (resumo) {
     // o roteiro que parou ou a conferencia que falhou: ok false, e a saida sai 1 (saidaDoScript)
