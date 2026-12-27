@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.109.1 — as proteções deixam de falhar abertas: na dúvida, barram ou avisam
+
+Fecha as pendências de segurança da 0.109.0. O sworn passa a barrar mais, e pode barrar sem necessidade: a saída está no
+motivo de cada bloqueio.
+
+**Corrigido**
+
+- **O portão que recebe uma entrada que não consegue ler agora barra.** Entrada vazia, JSON cortado ou comando que não é
+  texto liberava a ação. Agora o portão do shell, o do comando destrutivo e o do escopo negam, também no Codex e no
+  OpenCode, com um motivo que não repete o conteúdo recebido. Com `travas.destrutivo` em `false`, os dois de shell seguem
+  liberando.
+- **O desvio do gancho do git gravado na configuração barra.** Escrever ou retirar `core.hooksPath`, `include.path`,
+  `includeIf` ou a assinatura por `git config` é negado; ler passa. Também barram `HUSKY=0`, `LEFTHOOK=0` e `SKIP=` na
+  mesma linha de um `git` que roda gancho, e o apelido do git que esconde um comando barrado: ao ser gravado e, se já
+  estava gravado, ao ser usado.
+- **O texto que vira comando na mesma linha é lido como comando.** O cano dentro de aspas (`bash -c "... | sh"`), o
+  texto sem aspas gravado num arquivo e rodado em seguida, a saída do `git log` ou do `git show` mandada a um shell e o
+  script de shell que ainda não está num commit passam pela trava. O script que ela não consegue ler (acima de 256 KB,
+  binário ou sem permissão) e a leitura que estoura o prazo barram.
+- **O segredo que entra por `git add -f` ou por um merge é visto.** O portão do commit não lia o arquivo ignorado
+  acrescentado à força, nem as linhas que nascem na resolução de um conflito. O caminho que só o shell resolve sai no
+  aviso como não lido, em vez de contar como limpo.
+- **O vocabulário local quebrado não passa mais calado.** O `.sanitacao-local.json` inválido, ou com um termo
+  descartado, sai como atenção no cartão do push e reprova o `exportar.js`, que não monta nada. Sem o arquivo, nada muda.
+- **O aviso de texto de fora reconhece mais disfarces.** Entram o apóstrofo curvo, o acento montado em duas partes, o
+  caractere de etiqueta invisível sozinho e o `.env` depois de espaço, barra ou aspa. O emoji de bandeira da Inglaterra,
+  da Escócia e do País de Gales, que usa essas etiquetas de verdade, não gera aviso.
+
+Ficam de fora, declarados: na trava do comando, a saída do git guardada numa variável e rodada com `eval`, ou mandada a
+`xargs`, `tee`, Python ou Node; o `git config --edit` e a escrita direta em `.git/config`; a variável posta em outra
+chamada ou no perfil do shell; o `HUSKY=0` antes de um programa que chama o git por dentro (`npm version`); o script já
+num commit e mudado depois; e a substituição de processo (`cat <(...) | sh`). No segredo, o `git add` feito por `xargs`,
+por apelido ou por `git stage`. No aviso de texto de fora, a letra trocada por outra igual de outro alfabeto.
+
 ## 0.109.0 — seis proteções novas, do desvio do gancho ao caractere invisível
 
 Seis ideias do estudo de `affaan-m/ECC`, reescritas aqui sem código de lá (as linhas estão no `ORIGENS.md`). Todas

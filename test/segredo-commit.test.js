@@ -236,6 +236,7 @@ test('segredo no commit: linhasDoDiff le o diff combinado do merge so com `combi
     'diff --cc z.js', '--- a/z.js', '+++ /dev/null', '@@@ -1 -1 +0,0 @@@', '--fora'].join('\n');
   assert.deepStrictEqual(segredo.linhasDoDiff(diff, { combinado: true }), [{ arquivo: 'x.js', linha: 1, texto: 'um' },
     { arquivo: 'y.js', linha: 3, texto: 'do merge' }, { arquivo: 'y.js', linha: 4, texto: '+com mais na frente' }]);
+  assert.deepStrictEqual(segredo.linhasDoDiff(diff.slice(diff.indexOf('diff --cc y.js'))), []);
 });
 
 test('segredo no commit: o caminho citado pelo git (aspas, escape em C, octal do UTF-8) volta ao nome', () => {
@@ -245,4 +246,167 @@ test('segredo no commit: o caminho citado pelo git (aspas, escape em C, octal do
   // o TAB que o git poe no fim do cabecalho de caminho com espaco, e o emoji dentro das aspas (revisao H6c, ronda 1)
   assert.strictEqual(segredo.caminhoDoCabecalho('b/x y.txt\t'), 'x y.txt');
   assert.strictEqual(segredo.caminhoDoCabecalho('"b/a\\tb\u{1F600}.txt"'), 'a\tb\u{1F600}.txt');
+});
+
+// #112: o ignorado que entra por `git add -f` na mesma linha do commit
+function repoComIgnorado() {
+  const dir = repo();
+  gravar(dir, '.gitignore', '*.env\nvendor/\n');
+  comum.git(dir, ['add', '.gitignore']);
+  comum.git(dir, ['commit', '-qm', 'ignora']);
+  gravar(dir, 'cfg/s.env', 'TOKEN=' + ISCA + '\n');
+  return dir;
+}
+
+test('segredo no commit: o ignorado pedido por git add -f no mesmo comando se le, em todas as formas', () => {
+  const dir = repoComIgnorado();
+  [['git add -f cfg/s.env && git commit -m x'], ['git add --force cfg/s.env && git commit -m x'],
+    ['git add --forc -- cfg/s.env && git commit -m x'], ['git add -fA && git commit -m x'],
+    ['git add -Af && git commit -m x'], ['git add -f . && git commit -m x'], ['git add -f cfg && git commit -m x'],
+    ['git add -f "cfg/*.env" && git commit -m x'], ['git -C cfg add -f s.env && git commit -m x'],
+    ['cd cfg && git add -f s.env && git commit -m x'], ['git -C cfg add -f . && git -C cfg commit -m x'],
+    ['git add src/a.js && git add -f cfg/s.env && git commit -m x'],
+    ['git add -f .\\cfg\\s.env; git commit -m x', 'PowerShell']
+  ].forEach(function (caso) {
+    const r = commitar(dir, caso[0], caso[1]);
+    assert.ok(r.negou, 'passou: ' + caso[0]);
+    assert.match(r.motivo, /cfg\/s\.env:1/, caso[0]);
+  });
+});
+
+test('segredo no commit: o add -f so le o ignorado do caminho pedido, e sem -f o ignorado segue fora', () => {
+  const dir = repoComIgnorado();
+  gravar(dir, 'vendor/x.js', 'um\n');
+  ['git add -f vendor && git commit -m x', 'git add -f src/a.js && git commit -m x', 'git add -A && git commit -m x',
+    'git add cfg && git commit -m x', 'git add -f && git commit -m x', 'git add -fu && git commit -m x',
+    'git add -f vendor/x.js && git add -A && git commit -m x'].forEach(function (c) {
+    assert.strictEqual(commitar(dir, c).negou, false, 'negou: ' + c);
+  });
+});
+
+test('segredo no commit: o add -f de uma chamada anterior ja esta no diff staged', () => {
+  const dir = repoComIgnorado();
+  comum.git(dir, ['add', '-f', 'cfg/s.env']);
+  const r = commitar(dir, 'git commit -m x');
+  assert.ok(r.negou);
+  assert.match(r.motivo, /cfg\/s\.env:1/);
+});
+
+test('segredo no commit: o caminho do add -f que so o shell sabe e o que passa do teto saem como nao lidos', () => {
+  const dir = repoComIgnorado();
+  const incerto = segredo.oQueOCommitLeva('git add -f "$ARQ" && git commit -m x', 'Bash', dir);
+  assert.ok(incerto.naoLidos.some(function (n) { return n.arquivo === '(arquivos ignorados)'; }), JSON.stringify(incerto.naoLidos));
+  gravar(dir, 'cfg/grande.env', 'x'.repeat(1024 * 1024 + 1));
+  const grande = segredo.oQueOCommitLeva('git add -f cfg && git commit -m x', 'Bash', dir);
+  assert.ok(grande.naoLidos.some(function (n) { return n.arquivo === 'cfg/grande.env'; }), JSON.stringify(grande.naoLidos));
+});
+
+// o merge que para em conflito: o que falha por outro motivo nao deixa arquivo sem juntar no indice
+function conflitar(dir) {
+  assert.throws(function () { comum.git(dir, ['merge', 'outro']); });
+  assert.notStrictEqual(comum.git(dir, ['ls-files', '-u']), '', 'o merge falhou sem conflito');
+}
+
+// #112: o merge com conflito, resolvido no disco e ainda sem stage (o git diff e combinado)
+function repoEmConflito() {
+  const dir = comum.repo(comum.temporaria('sworn-segredo-'), { '.claude/sworn/projeto.json': '{}', 'src/a.js': 'um\ndois\ntres\n', 'd.js': 'x\n' });
+  comum.git(dir, ['checkout', '-qb', 'outro']);
+  gravar(dir, 'src/a.js', 'um\nOUTRO\ntres\n');
+  gravar(dir, 'd.js', 'deles\n');
+  comum.git(dir, ['commit', '-qam', 'o']);
+  comum.git(dir, ['checkout', '-q', '-']);
+  gravar(dir, 'src/a.js', 'um\nMEU\ntres\n');
+  fs.unlinkSync(path.join(dir, 'd.js'));
+  comum.git(dir, ['commit', '-qam', 'm']);
+  conflitar(dir);
+  return dir;
+}
+
+test('segredo no commit: a faixa {1..3} no add -f e a opcao longa abreviada do commit', () => {
+  const dir = repoComIgnorado();
+  const faixa = segredo.oQueOCommitLeva('git add -f cfg/{1..3}.env && git commit -m x', 'Bash', dir);
+  assert.ok(faixa.naoLidos.some(function (n) { return n.arquivo === '(arquivos ignorados)'; }), JSON.stringify(faixa.naoLidos));
+  gravar(dir, 'src/a.js', ISCA + '\n');
+  gravar(dir, 'lista.txt', 'src/a.js\n');
+  ['git commit --patc -m x', 'git commit --interac -m x', 'git commit --pathspec-fr=lista.txt -m x',
+    'git commit --pathspec-from-f lista.txt -m x'].forEach(function (c) { assert.ok(commitar(dir, c).negou, 'passou: ' + c); });
+  ['git commit --allow-empty -m x', 'git commit --amend -m x', 'git commit --porcelain -m x'].forEach(function (c) {
+    assert.strictEqual(commitar(dir, c).negou, false, 'negou: ' + c);
+  });
+});
+
+test('segredo no commit: a pasta do git -C no formato do Git Bash (/c/x) e o topo do commit', { skip: process.platform !== 'win32' }, () => {
+  const dir = repo();
+  gravar(dir, 'src/a.js', ISCA + '\n');
+  comum.git(dir, ['add', '-A']);
+  const doBash = '/' + dir[0].toLowerCase() + dir.slice(2).replace(/\\/g, '/');
+  assert.ok(commitar(repo(), 'git -C "' + doBash + '" commit -m x').negou);
+});
+
+test('segredo no commit: o arquivo do conflito nao se confunde com outro de nome que comeca igual', () => {
+  const dir = repoEmConflito();
+  gravar(dir, 'src/a.js', 'um\nresolvido\ntres\n');
+  // d.js em conflito (apagado de um lado), e d.js.txt mudado no mesmo diff
+  gravar(dir, 'd.js.txt', 'a\n');
+  comum.git(dir, ['add', 'd.js.txt']);
+  gravar(dir, 'd.js.txt', 'b\n');
+  gravar(dir, 'd.js', 'deles\n' + ISCA + '\n');
+  const r = commitar(dir, 'git commit -am x');
+  assert.ok(r.negou);
+  assert.match(r.motivo, /d\.js:2/);
+});
+
+test('segredo no commit: a linha que imita o cabecalho do diff nao esconde o arquivo do conflito', () => {
+  const dir = repoEmConflito();
+  // a linha acrescentada "++ b/d.js" sai no diff como "+++ b/d.js", igual ao cabecalho
+  gravar(dir, 'src/a.js', 'um\n++ b/d.js\ntres\n');
+  gravar(dir, 'z.txt', 'a\n');
+  comum.git(dir, ['add', 'z.txt']);
+  gravar(dir, 'z.txt', '++ b/d.js\ndiff --cc d.js\n');
+  gravar(dir, 'd.js', 'deles\n' + ISCA + '\n');
+  const r = commitar(dir, 'git commit -am x');
+  assert.ok(r.negou);
+  assert.match(r.motivo, /d\.js:2/);
+});
+
+test('segredo no commit: do conflito que o git mostra no diff so vale o que entrou, nao o arquivo inteiro', () => {
+  const dir = comum.repo(comum.temporaria('sworn-segredo-'), { '.claude/sworn/projeto.json': '{}', 'u.js': 'x\n' });
+  comum.git(dir, ['checkout', '-qb', 'outro']);
+  fs.unlinkSync(path.join(dir, 'u.js'));
+  comum.git(dir, ['commit', '-qam', 'o']);
+  comum.git(dir, ['checkout', '-q', '-']);
+  gravar(dir, 'u.js', 'x\n' + ISCA + '\n'); // ja gravado deste lado, antes deste commit
+  comum.git(dir, ['commit', '-qam', 'm']);
+  conflitar(dir);
+  gravar(dir, 'u.js', 'x\n' + ISCA + '\nfim\n');
+  assert.strictEqual(commitar(dir, 'git commit -am x').negou, false);
+  gravar(dir, 'u.js', 'x\n' + ISCA + '\nfim\n' + ISCA + '\n');
+  assert.ok(commitar(dir, 'git commit -am x').negou);
+});
+
+test('segredo no commit: a mensagem diz para tirar o -f do git add', () => {
+  assert.match(commitar(repoComIgnorado(), 'git add -f cfg/s.env && git commit -m x').motivo, /tire o -f do git add/);
+});
+
+test('segredo no commit: o segredo posto na resolucao do conflito se le no diff combinado (-a e add)', () => {
+  const dir = repoEmConflito();
+  gravar(dir, 'src/a.js', 'um\n' + ISCA + '\ntres\n');
+  ['git commit -am x', 'git add -A && git commit -m x'].forEach(function (c) {
+    const r = commitar(dir, c);
+    assert.ok(r.negou, 'passou: ' + c);
+    assert.match(r.motivo, /src\/a\.js:2/, c);
+  });
+});
+
+test('segredo no commit: o conflito apagado de um lado (sem diff no git) le o arquivo do disco', () => {
+  const dir = repoEmConflito();
+  gravar(dir, 'src/a.js', 'um\nresolvido\ntres\n');
+  assert.strictEqual(commitar(dir, 'git commit -am x').negou, false);
+  gravar(dir, 'd.js', 'deles\n' + ISCA + '\n');
+  const r = commitar(dir, 'git commit -am x');
+  assert.ok(r.negou);
+  assert.match(r.motivo, /d\.js:2/);
+  // apagado na resolucao: nada a ler, e nada a avisar
+  fs.unlinkSync(path.join(dir, 'd.js'));
+  assert.deepStrictEqual(segredo.oQueOCommitLeva('git commit -am x', 'Bash', dir).naoLidos, []);
 });

@@ -223,8 +223,15 @@ function lerComando(cmd, fundo, opts) {
     tokAberto = false;
   }
 
+  // So na leitura `redirJunto`: fecha o argumento onde um operador de redirecionamento comeca ou acaba.
+  function partirNoOperador() {
+    if (tokAberto) texto += ' ';
+    fecharToken();
+  }
+
   function fecharSegmento() {
     fecharToken();
+    if (op.redirJunto) redirecionamentosNoFim(tokens, citados);
     if (texto.trim() !== '' || tokens.length) {
       segmentos.push(montar(texto, tokens, citados, nivel, semCmd0,
         doCano || blocos.some(function (b) { return b.marca; })));
@@ -300,6 +307,9 @@ function lerComando(cmd, fundo, opts) {
       i += 2;
       continue;
     }
+
+    // `<"x.sh"`, `<./"x.sh"`, `<&0`: o que vem depois do operador e sempre outro argumento
+    if (op.redirJunto && !tokCitado && /[^\s<>&|(){};]/.test(c) && soOperador(tokV)) partirNoOperador();
 
     // `${...}` e UM token. Sem isto o `{` cortaria o segmento e
     // `Remove-Item ${alvo} -Recurse -Force` escaparia.
@@ -391,6 +401,23 @@ function lerComando(cmd, fundo, opts) {
       continue;
     }
 
+    // #122i, leitura ALTERNATIVA (nunca na primaria: a regra do `rm` conta com o corte no `&`): o `&` de `2>&1` e `&>`
+    // e o `|` de `>|` sao do redirecionamento e nao fecham o comando, e o operador colado num nome (`abc123>x.sh`) comeca
+    // um argumento. Quem usa: as leituras do que vai para um shell (`saidaDoGitAoShell`, `externasNoPrazo`).
+    if (op.redirJunto && /[<>&|]/.test(c)) {
+      const abre = c === '&' && cmd[i + 1] === '>';
+      const opera = c === '<' || c === '>';
+      const junta = (c === '&' || c === '|') && !tokCitado && (c === '&' ? /^\d{0,4}[<>]{1,3}$/ : /^\d{0,4}>$/).test(tokV.slice(0, 9));
+      if (abre || (opera && (tokCitado || !/^(?:\d{0,4}|&)[<>]{0,2}$/.test(tokV.slice(0, 9))))) partirNoOperador();
+      if (abre || junta) {
+        texto += c;
+        tokV += c;
+        tokAberto = true;
+        i++;
+        continue;
+      }
+    }
+
     if (SEPARA_SEGMENTO.indexOf(c) !== -1) {
       const cano = c === '|' && cmd[i + 1] !== '|' && cmd[i - 1] !== '|';
       fecharSegmento();
@@ -454,10 +481,14 @@ function lerComando(cmd, fundo, opts) {
   // o valor literal ja esta em `tokens`.
   if (nivel < FUNDO) {
     const aninhados = [];
-    const { canal, roda } = canalDoTexto(cmd, mudos, op.rodaDepois);
+    const { canal: canalNu, roda } = canalDoTexto(cmd, mudos, op.rodaDepois);
+    const canal = Math.max(canalNu, canalCitado(segmentos));
     for (const seg of segmentos) {
+      if (canal === Infinity) seg.relerTudo = true; // o grep redefinido na linha pode rodar o seu padrao
       const sai = !!op.sai || canal > seg.inicio;
       const inerte = aspaIncerta || sai ? Infinity : soEscreve(seg);
+      const solto = sai ? textoSolto(seg) : '';
+      if (solto !== '') for (const s of lerComando(solto, nivel + 1, { sai: true, redirJunto: !!op.redirJunto })) aninhados.push(s);
       for (let k = 0; k < seg.tokens.length; k++) {
         if (seg.citados[k] && /\s/.test(seg.tokens[k]) && !soTexto(seg, k)) {
           // D68/FP: a leitura ALTERNATIVA (parenteses, crase, continuacao) so e
@@ -480,8 +511,8 @@ function lerComando(cmd, fundo, opts) {
           // fica de fora: o `(` sozinho NAO executa em prosa, e propaga-lo
           // reabria o falso positivo que a D68 fechou.
           const opFilho = Object.assign({}, seg.posCmd.has(k) ? op
-            : { dolarSepara: !!op.dolarSepara, craseSepara: !!op.craseSepara, semCano: !!op.semCano || padraoDeBusca(seg) },
-            { relerTudo: relerTudo || comandoE(seg, CMD_EXE), sai: sai, rodaDepois: roda >= seg.fim });
+            : { dolarSepara: !!op.dolarSepara, craseSepara: !!op.craseSepara, semCano: !!op.semCano || (canal !== Infinity && padraoDeBusca(seg)) },
+            { relerTudo: relerTudo || comandoE(seg, CMD_EXE), sai: sai, rodaDepois: roda >= seg.fim, redirJunto: !!op.redirJunto });
           for (const s of lerComando(seg.tokens[k], nivel + 1, opFilho)) {
             if (k > inerte) s.soProsa = true;
             aninhados.push(s);
@@ -561,10 +592,11 @@ function soEscreve(seg) {
 // mensagem do commit volta por outro git (`git log -1 --format=%B | iex`). Sem canal, quem vem depois nao importa
 // (`git commit -m "..." && npm start`). Devolve `canal`, onde acaba o ultimo deles (-1: nenhum), e `roda`, onde comeca o
 // ultimo programa fora de NAO_RODA; `rodaDepois` diz que ele existe na linha de fora do argumento relido.
+// #122: o canal escrito dentro da string que um shell roda (canalCitado) tambem conta, o texto sem aspas que sai por um
+// canal se le como comando (textoSolto), e o nome de NAO_RODA que a linha redefine deixa de ser inerte (redefineInerte).
 // Falso positivo aceito: o canal nao prova que leva ESTE texto (`echo "clc novo"; npm test > a.log; npm start` barra).
-// Limite: o texto gravado pode ser rodado por OUTRA chamada depois; isso ja nao e esta. Tampouco se le o canal escrito
-// dentro de outras aspas (`git commit -m "..."; bash -c "git log --format=%B | sh"`), nem o texto que chega sem aspas
-// (`echo Clear-Content a.txt > x.ps1; ./x.ps1`): o nome fora de posicao de comando nunca conta.
+// Limite: o arquivo rodado por OUTRA chamada quem le e o portao (roteiros, em chamadasExternas); o nome redefinido por um
+// arquivo carregado (`. ./funcoes.sh`, o perfil do shell) nao se ve.
 const NAO_RODA = /^(?:tail|head|e?grep|fgrep|wc|cat|uniq|cut|tr|ls|tee|tee-object|out-file|(?:set|add)-content|out-null|out-host|select-(?:string|object)|echo|printf|write-(?:output|host|warning|error|verbose|debug|information)|exit|\$\?)$/;
 const GRAVA_DO_CANO = /^(?:uniq|tee|tee-object|out-file|(?:set|add)-content)$/;
 const SEM_GRAVAR = /(?:\d|\*|&)?>>?\s*(?:&\s*(?:\d+|-)|\/dev\/null|\$null)(?=[\s;&|)}]|$)/gi;
@@ -573,11 +605,48 @@ function programaDe(pedaco) {
   const p = pedaco.trim().replace(/^if(?:\s+|$)/i, '').split(/\s+/);
   return (p[depoisDaFila(p)] || '').toLowerCase();
 }
+// #122: o nome que a linha redefine (`tail() { sh; }`, `Set-Alias cat iex`, `alias grep=sh`, `$function:tail = { ... }`).
+// `nua` vem com as aspas em `_`: o nome entre aspas nao se le e conta como inerte redefinido (fail-closed).
+const REDEFINE = /(?:^|[\s;&|(){}])(?:function|alias|set-alias|sal|new-alias|nal|doskey)\s+([^;|&\n\r{}()]*)|(?<![\w.\/-])([\w.\/-]+)[ \t]*\([ \t]*\)|(?:function|alias):([\w.-]*)/gi;
+const NOME_NAO_LIDO = /(?:\$\{|["'])(?:function|alias):\w/i;
+function redefineInerte(cmd, nua) {
+  if (NOME_NAO_LIDO.test(cmd)) return true;
+  for (const m of nua.matchAll(REDEFINE)) {
+    for (const p of (m[1] || m[2] || m[3] || '').split(/[\s,:]+/)) {
+      const nome = p.replace(/=.*$/, '').toLowerCase();
+      if (/^(?:_{2,}|git|node)$/.test(nome) || NAO_RODA.test(nome) || BUSCA.test(nome)) return true;
+    }
+  }
+  return false;
+}
+// O canal dentro da string que um shell do segmento roda (`bash -c "git log -1 --format=%B | sh"`): conta do comeco da linha
+// ate o fim desse segmento. As aspas de dentro da string nao se apagam aqui: o `|` citado nela conta, a mais.
+function canalCitado(segmentos) {
+  let canal = -1;
+  for (const seg of segmentos) {
+    if (!seg.tokens.some(rodaTexto)) continue;
+    if (seg.tokens.some(function (t, k) { return seg.citados[k] && /\s/.test(t) && canalDoTexto(t, [], false).canal !== -1; })) canal = seg.fim;
+  }
+  return canal;
+}
+// O texto que o echo escreve SEM aspas (`echo Clear-Content a.txt > x.ps1; ./x.ps1`), sem as opcoes e sem o formato do printf.
+// Vazio quando o segmento nao escreve texto, ou quando o texto e um argumento citado so (esse ja se rele).
+function textoSolto(seg) {
+  const T = seg.tokens;
+  let k = depoisDaFila(T);
+  if (k >= T.length || !SO_ESCREVE.test(nomeBase(T[k]))) return '';
+  const formato = nomeBase(T[k]) === 'printf';
+  k++;
+  while (k < T.length && /^-[a-z]+$/i.test(T[k])) k++;
+  if (formato && k < T.length && T[k].indexOf('%') !== -1) k++;
+  return T.slice(k).map(function (t, j) { return seg.citados[k + j] && /\s/.test(t) ? "'" + t.replace(/'/g, '_') + "'" : t; }).join(' ');
+}
 function canalDoTexto(cmd, mudos, rodaDepois) {
   let nua = '';
   let de = 0;
   for (const m of mudos) { nua += cmd.slice(de, m[0]) + m[2].repeat(m[1] - m[0]); de = m[1]; }
   nua = (nua + cmd.slice(de)).replace(SEM_GRAVAR, function (m) { return ' '.repeat(m.length); }).replace(/>[|&]/g, '>>');
+  if (redefineInerte(cmd, nua)) return { canal: Infinity, roda: Infinity };
   let roda = rodaDepois ? Infinity : -1;
   let rodaArquivo = roda; // conta tambem a substituicao citada num programa de NAO_RODA: echo "$(./x.ps1)" roda o x.ps1
   let canal = -1;
@@ -664,7 +733,8 @@ function lerAspas(texto, est) {
 //     so executam com um dos dois dentro); e a barra invertida tambem, porque ela junta a linha
 //     seguinte (`E\` + `OF` e o fechamento);
 //  4. depois do PRIMEIRO fechamento, so linha em branco.
-// Limite declarado: o arquivo escrito pode ser executado por OUTRO comando depois; isso ja nao e este.
+// Limite declarado: o arquivo escrito pode ser executado por OUTRO comando depois; isso ja nao e este (o portao le o
+// script de shell nao versionado quando ele roda, #122).
 function semCorpoDeHeredocInerte(cmd) {
   if (cmd.indexOf('<<') === -1) return cmd;
   const linhas = cmd.split('\n');
@@ -700,38 +770,80 @@ function semCorpoDeHeredocInerte(cmd) {
 // de barrar; o unico risco e falso positivo, e ele foi medido em fix5-bancada.
 // As alternativas so sao montadas quando o gatilho esta presente, entao o custo de
 // um comando sem `(`, sem continuacao e sem `#` e IDENTICO ao da leitura de antes.
-function lerTudo(cmd) {
+function lerTudo(cmd, opcoes) {
   cmd = semCorpoDeHeredocInerte(cmd);
-  const segmentos = lerComando(cmd, 0);
+  const com = function (o) { return Object.assign({}, opcoes, o); };
+  const segmentos = lerComando(cmd, 0, com());
   // P0-1: comando dentro de `(...)`/`$(...)` em posicao de argumento.
   if (cmd.indexOf('(') !== -1 || cmd.indexOf(')') !== -1) {
-    for (const s of lerComando(cmd, 0, { parenSepara: true })) segmentos.push(s);
+    for (const s of lerComando(cmd, 0, com({ parenSepara: true }))) segmentos.push(s);
   }
   // P0-2: `\`/crase + quebra lida como continuacao (bash) OU como fim de instrucao
   // (PowerShell). A leitura primaria junta; esta separa.
   if (/[`\\]\r?\n/.test(cmd)) {
-    for (const s of lerComando(cmd, 0, { semContinuacao: true })) segmentos.push(s);
+    for (const s of lerComando(cmd, 0, com({ semContinuacao: true }))) segmentos.push(s);
   }
   // D69/crase: substituicao de comando por crase do bash (`echo `rd -Recurse``).
   if (cmd.indexOf('`') !== -1) {
-    for (const s of lerComando(cmd, 0, { craseSepara: true })) segmentos.push(s);
+    for (const s of lerComando(cmd, 0, com({ craseSepara: true }))) segmentos.push(s);
   }
   // D70/achado 3: `$(...)` - substituicao de comando do bash E subexpressao do
   // PowerShell. Dentro de aspas duplas de argumento de nao-introdutor as tres
   // regras de TOKEN vazavam porque o `$` fica sozinho no token 0. So o `$(` corta.
   if (cmd.indexOf('$(') !== -1) {
-    for (const s of lerComando(cmd, 0, { dolarSepara: true })) segmentos.push(s);
+    for (const s of lerComando(cmd, 0, com({ dolarSepara: true }))) segmentos.push(s);
   }
   // FIX22/F3: `{}` como ALVO - `find . -exec rm -rf {} \;`, `xargs -I{} rm -rf
   // {}`, e o `rm -rf {}` sozinho. Gatilho e o par COLADO no texto, entao o
   // custo de um comando sem `{}` e identico ao de antes.
   if (cmd.indexOf('{}') !== -1) {
-    for (const s of lerComando(cmd, 0, { chaveVazia: true })) segmentos.push(s);
+    for (const s of lerComando(cmd, 0, com({ chaveVazia: true }))) segmentos.push(s);
   }
   return segmentos;
 }
 
+/** As leituras de `lerTudo` mais a que mantem inteiro o redirecionamento, quando a linha tem um. So soma. */
+function lerComRedirecionamento(cmd, lidos) {
+  const segmentos = lidos || lerTudo(cmd);
+  return /[<>]/.test(cmd) ? segmentos.concat(lerTudo(cmd, { redirJunto: true })) : segmentos;
+}
+/** Poe os redirecionamentos depois dos argumentos, como o shell os le: `>a sh 2>&1 x.sh` e `sh x.sh >a 2>&1`. */
+function redirecionamentosNoFim(tokens, citados) {
+  const visao = { tokens: tokens.slice(), citados: citados.slice() };
+  const fica = [];
+  const vai = [];
+  for (let p = 0; p < visao.tokens.length; p++) {
+    const red = redirecionamento(visao, p);
+    if (red === null) { fica.push(p); continue; }
+    for (; p <= red.ate && p < visao.tokens.length; p++) vai.push(p);
+    p--;
+  }
+  fica.concat(vai).forEach(function (de, k) { tokens[k] = visao.tokens[de]; citados[k] = visao.citados[de]; });
+}
+
+// O prazo da leitura: o gancho que passa do tempo dele deixa a chamada rodar, entao a linha que nao se le a tempo barra
+// aqui antes. Um so para a leitura inteira: a que uma regra faz por dentro gasta o prazo de quem a chamou.
+// limite: confere entre um segmento e outro e entre uma regra e outra; uma expressao regular sozinha nao se interrompe
+// (o `gitDemais` barra antes a forma medida que a faz custar o quadrado).
+const PRAZO_DA_LEITURA_MS = 6000;
+const MOTIVO_SEM_TEMPO = 'a trava nao conseguiu ler o comando a tempo (longo ou repetitivo demais); parta em comandos menores';
+let fimDoPrazo = Infinity;
+class SemTempo extends Error {}
+function noPrazo() { if (Date.now() > fimDoPrazo) throw new SemTempo('prazo da leitura estourado'); }
+function comPrazo(prazo, fn) {
+  const antes = fimDoPrazo;
+  fimDoPrazo = Math.min(antes, Date.now() + (prazo === undefined ? PRAZO_DA_LEITURA_MS : prazo));
+  try { return fn(); } finally { fimDoPrazo = antes; }
+}
+// As regras de texto do git recomecam em cada `git` e andam ate o fim do segmento: o custo e ocorrencias x tamanho.
+// 1,5e8 da perto de 1 s por regra (medido em 2026-12-26); o comando de verdade fica centenas de vezes abaixo.
+const CUSTO_DO_GIT = 1.5e8;
+function gitDemais(seg) {
+  return ((seg.texto.match(/\bgit(?:\.exe)?["']?\s/gi) || []).length * seg.texto.length) > CUSTO_DO_GIT;
+}
+
 function montar(texto, tokens, citados, nivel, semCmd0, doCano) {
+  noPrazo();
   const posCmd = new Set();
   const lista = [];
   const cit = [];
@@ -1002,7 +1114,8 @@ const RM_OPCAO = new RegExp('^(?:-(?!-)[a-zA-Z]*[rRf][a-zA-Z]*|--' + abrev('recu
 // (`>`, `2>`, `>>`) leva o seguinte junto, que e o arquivo da saida, nao um alvo do rm. Sem o seguinte, o operador
 // fecha o segmento porque o leitor partiu a linha no `&` do `2>&1`: o resto da linha pode ter alvo, e conta como tendo.
 const REDIRECIONA = /^[0-9&]*[<>]/;
-const SO_OPERADOR = /^[0-9&]*[<>]+&?$/;
+const SO_OPERADOR = /^[0-9&]*[<>]+[&|]?$/;
+function soOperador(t) { return t.length < 9 && SO_OPERADOR.test(t); }
 function rmForcado(seg) {
   const a = achaCmd(seg, /^rm(?:\.exe)?$/i);
   if (a === null || seg.tokens[a.k].indexOf('^') !== -1 || !corrobora(seg, RM_OPCAO, a)) return false;
@@ -1089,6 +1202,22 @@ function soNomesEscritos(args) {
   }
   return algum;
 }
+// O indice do que o portador em `k` roda: depois das opcoes dele, do valor delas e dos posicionais.
+function depoisDoPortador(tk, k) {
+  const portador = nomeBase(tk[k]);
+  const valor = VALOR_DO_PORTADOR[portador];
+  let posicionais = POSICIONAIS_DO_PORTADOR[portador] || 0;
+  k++;
+  while (k < tk.length) {
+    // o posicional antes do pulo do numero: a prioridade do chrt e a mascara do taskset sao numero (`chrt 10 xargs`),
+    // e pular o 10 como numero gastava a vaga no xargs, que o laco nunca via como portador
+    if (/^-/.test(tk[k])) k += valor && valor.test(tk[k]) ? 2 : 1;
+    else if (posicionais > 0) { posicionais--; k++; }
+    else if (PULA_NO_PORTADOR.test(tk[k])) k++;
+    else break;
+  }
+  return k;
+}
 function apagaNoCano(seg) {
   if (seg.doCano !== true) return false;
   const tk = seg.tokens;
@@ -1102,22 +1231,11 @@ function apagaNoCano(seg) {
     if (viaArgumento && NOME_DE_SHELL.has(nomeBase(tk[k]))) {
       let p = k + 1;
       while (p < tk.length && /^-/.test(tk[p]) && !FLAG_DO_C.test(tk[p])) p++;
-      return p < tk.length - 1 && FLAG_DO_C.test(tk[p]) && temApagar(tk[p + 1], 1);
+      return p < tk.length - 1 && FLAG_DO_C.test(tk[p]) && apagaNoPrazo(tk[p + 1], 1);
     }
     if (!portaAqui(tk[k])) return false;
-    const portador = nomeBase(tk[k]);
-    if (ENTRADA_VIRA_ARGUMENTO.has(portador)) viaArgumento = true;
-    const valor = VALOR_DO_PORTADOR[portador];
-    let posicionais = POSICIONAIS_DO_PORTADOR[portador] || 0;
-    k++;
-    while (k < tk.length) {
-      // o posicional antes do pulo do numero: a prioridade do chrt e a mascara do taskset sao numero (`chrt 10 xargs`),
-      // e pular o 10 como numero gastava a vaga no xargs, que o laco nunca via como portador
-      if (/^-/.test(tk[k])) k += valor && valor.test(tk[k]) ? 2 : 1;
-      else if (posicionais > 0) { posicionais--; k++; }
-      else if (PULA_NO_PORTADOR.test(tk[k])) k++;
-      else break;
-    }
+    if (ENTRADA_VIRA_ARGUMENTO.has(nomeBase(tk[k]))) viaArgumento = true;
+    k = depoisDoPortador(tk, k);
   }
   return false;
 }
@@ -1160,9 +1278,10 @@ const ATRIB = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // O programa depois da fila de NOME=valor (A=1 git ..., A=1 sudo git ...): o leitor nao o poe em posicao de comando, e
 // achaCmd nao o via. Aqui o resto da linha se le como se comecasse no programa, portador incluido; sem achar ali, vale
 // a leitura de achaCmd na linha inteira.
+// #121: a palavra do shell antes do comando (`then git commit ...`, `do HUSKY=0 git push`) tambem se pula.
 function depoisDaFila(T) {
   let i = 0;
-  while (i < T.length && ATRIB.test(nu(T[i]))) i++;
+  while (i < T.length && (ATRIB.test(nu(T[i])) || PALAVRA_DO_SHELL.test(T[i]))) i++;
   return i;
 }
 function achaDepoisDaFila(seg, teste) {
@@ -1193,7 +1312,7 @@ function gitDoSegmento(seg) {
     } else if (t.indexOf('--config-env=') === 0) cfg.push({ par: t.slice(13), env: true });
     else if (GIT_GLOBAL_VALOR.test(t)) k++;
   }
-  return { k: k, cfg: cfg };
+  return { k: k, cfg: cfg, de: g.k + 1 };
 }
 
 const COMMIT_VALOR = /^--(?:message|file|template|author|date|trailer|fixup|squash|reuse-message|reedit-message|cleanup|pathspec-from-file)$/;
@@ -1204,12 +1323,15 @@ const GPG = new RegExp('^--' + abrev('gpg-sign') + '(?:=|$)');
 function pulaChecagem(seg) {
   const g = gitDoSegmento(seg);
   if (g === null) return false;
-  let k = g.k;
-  if (k >= seg.tokens.length || nu(seg.tokens[k]) !== 'commit') return false;
+  if (g.k >= seg.tokens.length || nu(seg.tokens[g.k]) !== 'commit') return false;
+  return opcoesPulam(seg.tokens.slice(g.k + 1));
+}
+// As opcoes do commit, lidas uma a uma; servem tambem ao apelido que o esconde (desconhecidoPula, abaixo).
+function opcoesPulam(T) {
   let semGancho = false;
   let semAssinatura = false;
-  for (k++; k < seg.tokens.length; k++) {
-    const t = nu(seg.tokens[k]);
+  for (let k = 0; k < T.length; k++) {
+    const t = nu(T[k]);
     if (t === '--') break;
     if (COMMIT_VALOR.test(t)) { k++; continue; }
     if (VERIFY.test(t)) { semGancho = false; continue; }
@@ -1244,8 +1366,10 @@ function pulaChecagem(seg) {
 // variavel (`$env:NOME = $null`, `unset`, `Remove-Item Env:`) volta ao normal e passa. O valor VAZIO nao e limpar no
 // `GIT_CONFIG_GLOBAL` nem no `GIT_CONFIG_SYSTEM`: o git le "sem essa configuracao", como em `/dev/null`, e o
 // `core.hooksPath` ou a assinatura que o dono pos la somem (medido no git 2.53); por isso segue barrando.
-// Limite: `Set-Item Env:`, `[Environment]::SetEnvironmentVariable`, o `git config core.hooksPath` gravado no
-// repositorio e os desligadores de cada ferramenta de gancho (`HUSKY=0`, `LEFTHOOK=0`, `SKIP=`) nao sao lidos.
+// #121: o `Set-Item Env:` (e o New-Item, o Set-Content e os apelidos) e o `[Environment]::SetEnvironmentVariable` valem como
+// o `$env:NOME =`. A chave GRAVADA esta em `gravaConfigGit`, e os desligadores de cada ferramenta de gancho (`HUSKY=0`,
+// `LEFTHOOK=0`, `SKIP=`) em `desligaGancho`, abaixo.
+// Limite: o nome da variavel posto por outra variavel (`Set-Item "Env:$n" x`) e a escrita direta em .git/config nao sao lidos.
 const CHAVE_GANCHO = /^(?:core\.hookspath|include\.path|includeif\..*\.path)$/;
 const VALOR_DESLIGA = /^(?:false|no|off|0)?$/i;
 const ILEGIVEL = /[$%`]/;
@@ -1273,23 +1397,29 @@ function envTroca(nome, valor) {
   return ILEGIVEL.test(v) || CHAVE_GANCHO.test(v) || v === 'commit.gpgsign' || v.indexOf('alias.') === 0;
 }
 
-function envDoGitTrocado(seg) {
+// Toda variavel que o segmento poe: { nome, valor (null: nao se le), fica (vale para o resto da linha), limpa ($null) }.
+const POE_SO_AQUI = /^(?:env|sudo|doas)$/;
+const POE_ITEM = /^(?:set-item|si|new-item|ni|set-content|sc)$/i;
+const CAMINHO_ENV = /^(?:Microsoft\.PowerShell\.Core\\)?(?:env:|Environment::)[\\/]*(\w*)$/i;
+const POE_DOTNET = /::SetEnvironmentVariable\s*\(\s*(['"]?)(\w+)\1\s*,\s*('[^']*'|"[^"]*"|[^,)'"]*)/gi;
+const NULO = /^\$null$/i;
+function variaveisPostas(seg) {
   const T = seg.tokens;
-  const atribui = function (t) {
+  const postas = [];
+  const atribui = function (t, fica) {
     const i = t.indexOf('=');
-    return i > 0 && envTroca(t.slice(0, i), t.slice(i + 1));
+    if (i > 0) postas.push({ nome: t.slice(0, i), valor: t.slice(i + 1), fica: fica, limpa: false });
   };
-  for (let k = 0; k < T.length && ATRIB.test(nu(T[k])); k++) {
-    if (atribui(nu(T[k]))) return true;
-  }
+  const fila = depoisDaFila(T);
+  for (let k = 0; k < fila; k++) atribui(nu(T[k]), fila === T.length);
   const p = achaDepoisDaFila(seg, POE_ENV);
   if (p !== null) {
     // o `setx NOME valor` e o unico que separa o nome do valor por espaco
-    const setx = /^setx(?:\.exe)?$/i.test(nomeCmd(nu(T[p.k]), p.plena));
+    const poe = nomeBase(T[p.k]);
     for (let k = p.k + 1; k < T.length; k++) {
       const t = nu(T[k]);
-      if (atribui(t)) return true;
-      if (setx && t.indexOf('=') === -1 && envTroca(t, k + 1 < T.length ? nu(T[k + 1]) : null)) return true;
+      atribui(t, !POE_SO_AQUI.test(poe));
+      if (poe === 'setx' && t.indexOf('=') === -1) postas.push({ nome: t, valor: k + 1 < T.length ? nu(T[k + 1]) : null, fica: true, limpa: false });
     }
   }
   for (let k = 0; k < T.length; k++) {
@@ -1298,13 +1428,54 @@ function envDoGitTrocado(seg) {
     // v: onde esta o valor, colado ($env:X=1), depois do = colado ao nome ($env:X= 1) ou solto
     const op = k + 1 < T.length ? nu(T[k + 1]) : '';
     let v = k;
-    if (m[2] === undefined) { if (op !== '=' && op !== '+=') continue; v = k + 2; } else if (m[2] === '' && op !== '') v = k + 1;
+    if (m[2] === undefined) { if (!/^(?:\+|\?\?)?=$/.test(op)) continue; v = k + 2; } else if (m[2] === '' && op !== '') v = k + 1;
     const valor = v === k ? m[2] : v < T.length ? nu(T[v]) : null;
     // o $null sozinho limpa; $null + "x" e "$null" nao. O $null colado se repete no token seguinte (montar)
-    if (/^\$null$/i.test(valor) && !seg.citados[v] && T.length <= (v === k ? k + 2 : v + 1)) continue;
-    if (envTroca(m[1], valor)) return true;
+    const limpa = NULO.test(valor) && !seg.citados[v] && T.length <= (v === k ? k + 2 : v + 1);
+    postas.push({ nome: m[1], valor: valor, fica: true, limpa: limpa });
   }
-  return false;
+  if (seg.soProsa) return postas;
+  const a = cmdletPS(seg, POE_ITEM);
+  if (a !== null) postas.push.apply(postas, itemDoEnv(seg, a.k));
+  if (T.some(function (t, k) { return !seg.citados[k] && /::SetEnvironmentVariable$/i.test(t); })) {
+    for (const m of seg.texto.matchAll(POE_DOTNET)) {
+      const valor = m[3].trim();
+      postas.push({ nome: m[2], valor: valor.replace(/^["']|["']$/g, ''), fica: true, limpa: NULO.test(valor) });
+    }
+  }
+  return postas;
+}
+// O Set-Item/New-Item/Set-Content sobre o drive Env: (`-Path Env:X -Value v`, `Env:X v`, `-Path Env: -Name X`, `-Value:v`). Opcao que
+// a lista nao conhece leva o token seguinte; o valor que nao aparece volta null (nao se le).
+const ITEM_CHAVE = /^(?:fo[a-z]*|pas[a-z]*|co[a-z]*|wh[a-z]*|wi|cf|ve[a-z]*|vb|non[a-z]*|nocl[a-z]*)$/;
+function itemDoEnv(seg, de) {
+  const T = seg.tokens;
+  const soltos = [];
+  let nome = '';
+  let valor;
+  let caminho;
+  for (let k = de + 1; k < T.length; k++) {
+    const t = nu(T[k]);
+    const c = seg.citados[k] ? null : /^-([a-z]+)(?::([\s\S]*))?$/i.exec(t);
+    if (c === null) { soltos.push(k); continue; }
+    const chave = c[1].toLowerCase();
+    if (ITEM_CHAVE.test(chave)) continue;
+    const v = c[2] ? { t: c[2], citado: false } : { t: k + 1 < T.length ? nu(T[k + 1]) : null, citado: !!seg.citados[++k] };
+    if (/^(?:p|pa|pat|path|l[a-z]*|pspath)$/.test(chave)) caminho = v.t;
+    else if (/^na?m?e?$/.test(chave)) nome = v.t;
+    else if (/^va?l?u?e?$/.test(chave)) valor = v;
+  }
+  if (caminho === undefined && soltos.length) caminho = nu(T[soltos.shift()]);
+  if (valor === undefined) valor = soltos.length ? { t: nu(T[soltos[0]]), citado: !!seg.citados[soltos[0]] } : { t: null, citado: true };
+  const out = [];
+  for (const parte of String(caminho || '').split(',')) {
+    const m = CAMINHO_ENV.exec(parte);
+    if (m !== null) out.push({ nome: m[1] || nome || '', valor: valor.t, fica: true, limpa: !valor.citado && NULO.test(valor.t) });
+  }
+  return out;
+}
+function envDoGitTrocado(seg) {
+  return variaveisPostas(seg).some(function (v) { return !v.limpa && envTroca(v.nome, v.valor); });
 }
 
 function trocaConfigGit(seg) {
@@ -1312,20 +1483,165 @@ function trocaConfigGit(seg) {
   return (g !== null && g.cfg.some(parTroca)) || envDoGitTrocado(seg);
 }
 
+// #121a: a mesma chave GRAVADA no repositorio (ou no --global, no arquivo do -f) vale para todo git dali em diante: a
+// trava barra qualquer escrita dela, tambem o --unset e a secao inteira, sem excecao por pasta (quem instala o gancho e
+// a ferramenta dele, ou o dono). Ler passa (--get, get, --list, a chave sem valor). O git para de ler opcao na chave:
+// `git config core.hooksPath --get` GRAVA. Devolve null para o que nao grava.
+// Limite: `git config --edit`, o arquivo .git/config escrito direto e a chave que comeca legivel fora destas secoes.
+const CONFIG_VALOR = /^(?:-f|--(?:file|blob|type|default|comment|value|url))$/;
+const CONFIG_SUB = /^(?:list|get|set|unset|rename-section|remove-section|edit)$/;
+const SECAO_GANCHO = /^(?:core|include|includeif(?:\..*)?|commit)$/i;
+function gravacaoDoGit(seg) {
+  const g = seg.soProsa ? null : gitDoSegmento(seg);
+  if (g === null || g.k >= seg.tokens.length || nu(seg.tokens[g.k]) !== 'config') return null;
+  const T = [];
+  for (let k = g.k + 1; k < seg.tokens.length; k++) {
+    if (seg.citados[k] || !REDIRECIONA.test(seg.tokens[k])) T.push(nu(seg.tokens[k]));
+    else if (SO_OPERADOR.test(seg.tokens[k])) k++;
+  }
+  let acao = '';
+  let k = 0;
+  for (; k < T.length; k++) {
+    const t = T[k];
+    if (acao === '' && CONFIG_SUB.test(t)) { acao = t; continue; }
+    if (t[0] !== '-') break;
+    if (t === '--') { k++; break; }
+    if (/^(?:-l|--li[a-z]*|--ge[a-z-]*|-e|--e[a-z]*)$/.test(t)) return null;
+    if (/^--unset/.test(t)) acao = 'unset';
+    else if (/^--re[mn]/.test(t)) acao = 'remove-section';
+    else if (CONFIG_VALOR.test(t)) k++;
+  }
+  if (/^(?:list|get|edit)$/.test(acao) || k >= T.length) return null;
+  if (/-section$/.test(acao)) return { secoes: T.slice(k) };
+  if (acao === '' && k + 1 >= T.length) return null; // so a chave: leitura
+  // `(git config core.hooksPath) -eq "x"`: o parentese fecha logo depois da chave, e o que segue nao e o valor
+  const i = seg.texto.indexOf(T[k]);
+  if (acao === '' && i !== -1 && /^["']?\s*\)/.test(seg.texto.slice(i + T[k].length, i + T[k].length + 40))) return null;
+  return { chave: T[k], valor: acao !== 'unset' && k + 1 < T.length ? T[k + 1] : '', tira: acao === 'unset' };
+}
+function gravaConfigGit(seg) {
+  const c = gravacaoDoGit(seg);
+  if (c === null) return false;
+  if (c.secoes) return c.secoes.some(function (x) { return SECAO_GANCHO.test(x) || ILEGIVEL.test(x); });
+  const secao = c.chave.split('.')[0];
+  if (ILEGIVEL.test(secao) || (SECAO_GANCHO.test(secao) && ILEGIVEL.test(c.chave))) return true;
+  return parTroca({ par: c.chave + '=' + c.valor, env: false });
+}
+
+// #121b: a variavel que a ferramenta de gancho le para nao rodar (husky, lefthook, pre-commit), posta na frente de um git
+// que roda gancho ou antes dele na mesma linha. `HUSKY=0 npm ci` (nao instalar) e `HUSKY=1` passam. Le a linha, e nao so o
+// segmento: o `export HUSKY=0; git commit` poe num e usa no outro.
+// Limite: a variavel posta em outra chamada ou no perfil, o programa que chama o git por dentro (`HUSKY=0 npm version`) e
+// os desligadores de outras ferramentas. O `unset` no meio da linha nao se acompanha (barra a mais).
+const DESLIGA_GANCHO = {
+  HUSKY: /^(?:0|false)$/i,
+  HUSKY_SKIP_HOOKS: /^(?!(?:0|false)?$)/i,
+  LEFTHOOK: /^(?:0|false)$/i,
+  LEFTHOOK_EXCLUDE: /\S/,
+  SKIP: /\S/
+};
+const MOTIVO_DESLIGA_GANCHO = 'variavel que desliga os ganchos (HUSKY, LEFTHOOK, SKIP) na linha de um git que os roda pula a checagem do ' +
+  'projeto; rode sem ela e conserte o que o gancho apontar';
+const GIT_RODA_GANCHO = /^(?:commit|push|merge|rebase|cherry-pick|revert|am|pull)$/;
+function rodaGancho(seg, nome) {
+  if (seg.soProsa) return false;
+  const g = gitDoSegmento(seg);
+  if (g !== null) return g.k < seg.tokens.length && (GIT_RODA_GANCHO.test(nu(seg.tokens[g.k])) || subDesconhecido(seg, g));
+  return nome === 'SKIP' && achaDepoisDaFila(seg, /^pre-commit(?:\.exe)?$/i) !== null;
+}
+function desligaGancho(segmentos) {
+  let postas = new Map();
+  let antes = -1;
+  for (const seg of segmentos) {
+    if (seg.soProsa) continue;
+    if (!seg.nivel) {
+      if (seg.inicio < antes) postas = new Map(); // a mesma linha, lida de novo do comeco por outra leitura (lerTudo)
+      antes = seg.inicio;
+    }
+    const aqui = new Map(postas);
+    for (const v of variaveisPostas(seg)) {
+      const nome = v.nome.toUpperCase();
+      if (!Object.prototype.hasOwnProperty.call(DESLIGA_GANCHO, nome)) continue;
+      const valor = v.valor === null ? null : v.valor.replace(/^["']+|["']+$/g, '');
+      const desliga = !v.limpa && (valor === null || ILEGIVEL.test(valor) || DESLIGA_GANCHO[nome].test(valor));
+      aqui.set(nome, desliga);
+      if (v.fica) postas.set(nome, desliga);
+    }
+    for (const [nome, desliga] of aqui) {
+      if (!desliga) continue;
+      if (rodaGancho(seg, nome)) return true;
+      // `HUSKY=0 bash -c "git commit"`: a variavel da frente chega ao que o shell roda
+      for (const linha of stringsDoShell([seg])) if (lerTudo(linha).some(function (x) { return rodaGancho(x, nome); })) return true;
+    }
+  }
+  return false;
+}
+
+// #121e: o subcomando que nao e do git e apelido gravado (ou um git-<nome> do PATH). Aqui so se ve o nome: com o
+// --no-verify (ou o -n) do commit a vista, barra; o que o apelido faz, quem le e o portao (chamadasExternas). O
+// `-n 3`, o `-n3` e o `-5` sao a contagem do log. Lista do `git --list-cmds=main,others` (2.53) e das extensoes comuns.
+// atalho: a lista e fixa. limite: subcomando novo do git com -n proprio barra ate entrar nela. trocar quando: barrar uso real.
+const GIT_SUBCOMANDOS = new Set(('add am annotate apply archimport archive backfill bisect blame branch bugreport bundle cat-file check-attr ' +
+  'check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick citool clean clone column commit ' +
+  'commit-graph commit-tree config count-objects credential credential-cache credential-manager credential-store cvsexportcommit ' +
+  'cvsimport cvsserver daemon describe diagnose diff diff-files diff-index diff-pairs diff-tree difftool fast-export fast-import ' +
+  'fetch fetch-pack filter-branch filter-repo flow fmt-merge-msg for-each-ref for-each-repo format-patch fsck fsck-objects gc ' +
+  'get-tar-commit-id grep gui hash-object help hook http-backend http-fetch http-push imap-send index-pack init init-db instaweb ' +
+  'interpret-trailers last-modified lfs log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge merge-base merge-file ' +
+  'merge-index merge-octopus merge-one-file merge-ours merge-recursive merge-resolve merge-subtree merge-tree mergetool mktag mktree ' +
+  'multi-pack-index mv name-rev notes p4 pack-objects pack-redundant pack-refs patch-id pickaxe prune prune-packed pull push ' +
+  'quiltimport range-diff read-tree rebase receive-pack reflog refs remote repack replace replay repo request-pull rerere reset ' +
+  'restore rev-list rev-parse revert rm scalar send-email send-pack shell shortlog show show-branch show-index show-ref ' +
+  'sparse-checkout stage stash status stripspace submodule subtree survey svn switch symbolic-ref tag unpack-file unpack-objects ' +
+  'update-git-for-windows update-index update-ref update-server-info upload-archive upload-pack var verify-commit verify-pack ' +
+  'verify-tag version web--browse whatchanged worktree write-tree').split(' '));
+let apelidosPorFora = null; // os do `-c alias.x=` que o apelidoEsconde esta abrindo: o git os entrega tambem ao de dentro
+const NOME_DE_APELIDO = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+/** O subcomando chamado nao e do git nem apelido posto na propria linha (esse, quem le e apelidoEsconde). */
+function subDesconhecido(seg, g) {
+  const sub = nu(seg.tokens[g.k]);
+  if (!NOME_DE_APELIDO.test(sub) || GIT_SUBCOMANDOS.has(sub)) return false;
+  if (apelidosPorFora !== null && apelidosPorFora.has(sub.toLowerCase())) return false;
+  const posto = 'alias.' + sub.toLowerCase() + '=';
+  return !g.cfg.some(function (c) { return !c.env && c.par.toLowerCase().indexOf(posto) === 0; });
+}
+function desconhecidoPula(seg) {
+  const g = seg.soProsa ? null : gitDoSegmento(seg);
+  if (g === null || g.k >= seg.tokens.length || !subDesconhecido(seg, g)) return false;
+  return opcoesPulam(seg.tokens.slice(g.k + 1).filter(function (t, j, T) {
+    return !(/^-n?\d+$/.test(t) || (t === '-n' && /^\d+$/.test(T[j + 1] || '')));
+  }));
+}
+/** Gravar o apelido cujo valor a trava barraria. Limite: o valor que vem de variavel (`git config alias.x "$V"`) nao se le aqui;
+ *  o portao o le gravado, no uso. */
+function gravaApelido(seg) {
+  const c = voltasDoApelido >= 2 ? null : gravacaoDoGit(seg);
+  if (c === null || c.secoes || c.tira || !/^alias\./i.test(c.chave) || c.valor.trim() === '') return false;
+  return linhaBarra(c.valor.trim());
+}
+
 // 2. Apelido definido na propria linha (`git -c alias.ci='commit --no-verify' ci`). O subcomando deixa de ser `commit`
 // e nenhuma regra do git o reconhece. Aqui o apelido e desdobrado como o git faz (`!x` e comando do shell, o resto e
 // subcomando do git) e a linha desdobrada volta ao `classificar`; quando o subcomando chamado e o apelido, os
 // argumentos da chamada vao junto (`-c alias.ci=commit ci --no-verify`), e o apelido que chama outro da mesma linha
 // (`alias.a=b` com `alias.b=commit`, ou `alias.a=!git -C . b`) e seguido passo a passo, em cada git da linha
-// desdobrada. O circular para, como no git; passou do teto de passos, barra. O teto de 2 voltas segura o apelido que define outro apelido. Limite: o apelido
-// gravado antes (`git config alias.x ...`) e o argumento que chega pelo `"$@"` de uma funcao (`!f() { git b "$@"; }; f`)
-// nao sao lidos.
+// desdobrada. O circular para, como no git; passou do teto de passos, barra. O teto de 2 voltas segura o apelido
+// que define outro apelido. O argumento que chega pelo `"$@"` ou pelo `$1` de uma funcao (`!f() { git b "$@"; }; f`)
+// entra no lugar dele (comArgs). O apelido gravado antes (`git config alias.x ...`) quem le e o portao (chamadasExternas).
 const TOKEN_LIMPO = /^[A-Za-z0-9_@%+=:,.\/-]+$/;
 const PASSOS_DO_APELIDO = 10;
 let voltasDoApelido = 0;
 function linhaBarra(linha) {
   voltasDoApelido++;
   try { return classificar(linha[0] === '!' ? linha.slice(1) : 'git ' + linha).destrutivo; } finally { voltasDoApelido--; }
+}
+// O valor do apelido com os argumentos da chamada: no fim, como o git faz, e no lugar do `"$@"` e do `$1` do que o shell
+// roda. So os 5 primeiros lugares recebem os argumentos: sem teto, 200 KB de `$1` multiplicariam a linha.
+const LUGAR_DOS_ARGS = /["']?\$(?:[@*1-9]|\{[@*1-9]\})["']?/g;
+function comArgs(valor, resto) {
+  if (valor[0] !== '!') return valor + resto;
+  let n = 0;
+  return valor.replace(LUGAR_DOS_ARGS, function () { return n++ < 5 ? resto.trim() : ''; }) + resto;
 }
 // O subcomando que o git do segmento chama e o resto da linha dele, reescrito para reler; null sem git ou sem subcomando.
 function chamadaDoGit(seg) {
@@ -1352,11 +1668,13 @@ function apelidoEsconde(seg) {
   while (fila.length) {
     const c = fila.shift();
     if (c === null || !apelidos.has(c.nome)) continue;
-    const linha = apelidos.get(c.nome) + c.resto;
+    const linha = comArgs(apelidos.get(c.nome), c.resto);
     if (vistos.has(linha)) continue;
     if (vistos.size >= PASSOS_DO_APELIDO) return true;
     vistos.add(linha);
-    if (linhaBarra(linha)) return true;
+    const antes = apelidosPorFora;
+    apelidosPorFora = apelidos;
+    try { if (linhaBarra(linha)) return true; } finally { apelidosPorFora = antes; }
     for (const s of lerComando(linha[0] === '!' ? linha.slice(1) : 'git ' + linha)) fila.push(chamadaDoGit(s));
   }
   return false;
@@ -1412,6 +1730,26 @@ function cmdletPS(seg, teste) {
 function esvaziaArquivo(seg) { return cmdletPS(seg, /^(?:clear-content|clc)$/i) !== null; }
 function apagaDisco(seg) { return cmdletPS(seg, /^(?:clear-disk|format-volume)$/i) !== null; }
 function apagaDoRegistro(seg) { return cmdletPS(seg, /^(?:remove-itemproperty|rp)$/i) !== null; }
+
+// #121d: o Start-Process entrega ao programa o texto do -ArgumentList sem as aspas, e a aspa escapada (`\"`, crase-aspa, `""`) ou
+// a lista (`'-Command','x'`) escondia o comando do leitor. Aqui a linha se le como o programa a recebe: sem as aspas, com a
+// virgula em espaco, a partir do primeiro nome que roda outro programa (ou do primeiro que nao e opcao).
+// Limite: a lista posta antes numa variavel (`$a = '-c','x'; Start-Process pwsh $a`).
+const ABRE_PROCESSO = /^(?:start-process|saps|start)$/i;
+function processoEsconde(seg) {
+  const a = voltasDoApelido >= 2 ? null : cmdletPS(seg, ABRE_PROCESSO);
+  if (a === null) return false;
+  const nome = seg.tokens[a.k];
+  const partes = seg.texto.slice(seg.texto.indexOf(nome) + nome.length)
+    .replace(/\s-(?:fi[a-z]*|a[a-z]*)(?=[\s:])/gi, ' ').replace(/[\\`]?["'\u201c\u201d]|[,@()`]/g, ' ').split(/\s+/).filter(Boolean);
+  let k = partes.findIndex(abreResto);
+  if (k === -1) k = partes.findIndex(function (t) { return t[0] !== '-'; });
+  if (k === -1) return false;
+  voltasDoApelido++;
+  let r;
+  try { r = classificar(partes.slice(k).join(' ')); } finally { voltasDoApelido--; }
+  return r.destrutivo && 'Start-Process abre um comando que a trava barraria: ' + r.motivo;
+}
 
 // O `@nome` do PowerShell entrega os parametros de uma tabela (`Remove-Item @opts`): o `-Recurse`, o `-Force` e o
 // alvo ficam na variavel, fora do comando que a trava le. So o `@nome` sem aspas e sem barra conta
@@ -1528,6 +1866,42 @@ function dryRunClean(t) {
     if (e === x.length - 1) k++;
   }
   return dry;
+}
+
+// #122i: o texto que o git guarda (a mensagem do commit, a nota, a tag, o arquivo de outro commit) foi gravado por outra
+// chamada, e nenhuma leitura desta linha o ve: mandado a um shell, barra. Duas formas: a substituicao entregue a quem roda
+// texto (`eval "$(git log ...)"`, `iex (git show ...)`, `bash <(git show ...)`) e o cano ate um shell que le da entrada.
+// Limite: a saida guardada antes numa variavel (`x=$(git log ...); eval "$x"`), a que passa pelo xargs ou pelo tee, e o
+// interpretador que nao e shell. O arquivo gravado por outra chamada, o portao le ao rodar.
+const MOTIVO_SAIDA_DO_GIT = 'a saida do git (mensagem de commit, nota ou arquivo) vai para um shell, e a trava nao le o que ela manda rodar; ' +
+  'grave o texto num arquivo, leia e rode o arquivo';
+const GIT_COM_SAIDA = 'log|show|cat-file|notes|tag|config|stash|reflog|whatchanged|for-each-ref';
+const GIT_SAI = new RegExp('^(?:' + GIT_COM_SAIDA + ')$');
+const SAIDA_CITADA = new RegExp('(?:^|[\\s;&|(){}"\'])(?:eval|iex|invoke-expression|source|\\.|(?:(?:ba|z|k|da)?sh|pwsh|powershell)(?:\\.exe)?' +
+  '(?:\\s+-[a-z]+)*)\\s+(?:<<<\\s*)?["\']?(?:[$<]?\\(|`)\\s*git(?:\\.exe)?\\s+(?:-[Cc]\\s+\\S+\\s+|--\\S+\\s+)*(?:' + GIT_COM_SAIDA + ')(?![\\w-])', 'i');
+/** A substituicao entregue a quem roda texto, ou o cano que leva a saida do git a um shell que le comandos da entrada
+ *  (`git log --format=%B | tail -1 | sh`). */
+function saidaDoGitAoShell(segmentos) {
+  let comGit = false; // o cano corrente, desde o comeco dele, ja passou por um git que devolve texto guardado
+  let nivel = 0;
+  const gravados = new Set(); // o arquivo em que o git gravou o que devolveu (`git show HEAD:x > x.sh; sh x.sh`)
+  for (const seg of segmentos) {
+    if (seg.doCano !== true || seg.nivel !== nivel) comGit = false;
+    nivel = seg.nivel;
+    if (seg.soProsa) continue;
+    if (SAIDA_CITADA.test(seg.texto)) return true;
+    if (roteirosDoSegmento(seg).some(function (r) { return r.entrada ? comGit : gravados.has(r.arquivo.replace(/^\.[\\/]/, '')); })) return true;
+    const g = gitDoSegmento(seg);
+    if (g !== null && g.k < seg.tokens.length && (GIT_SAI.test(nu(seg.tokens[g.k])) || subDesconhecido(seg, g))) comGit = true;
+    if (!comGit) continue;
+    for (let p = 0; p < seg.tokens.length; p++) {
+      const red = redirecionamento(seg, p);
+      if (red === null) continue;
+      if (red.grava) gravados.add(red.grava.replace(/^\.[\\/]/, ''));
+      p = red.ate;
+    }
+  }
+  return false;
 }
 
 // Piso built-in. O projeto acrescenta o que for dele em projeto.json.
@@ -1653,6 +2027,12 @@ const REGRAS = [
   { fn: apagaDoRegistro, motivo: 'Remove-ItemProperty apaga um valor do registro' },
   { fn: apagaComSplat, motivo: 'apagar com os parametros numa variavel (@splat) esconde o que e apagado' },
   { fn: psCodificado, motivo: 'powershell -EncodedCommand esconde o comando em base64: a trava nao le o que ele faz; escreva o comando as claras com -Command, ou num arquivo .ps1' },
+  { fn: gravaConfigGit, motivo: 'git config que grava ou tira o core.hooksPath, um include ou a assinatura desliga a checagem do projeto; ' +
+    'para ver o valor use git config --get, e se o gancho falha conserte o que ele aponta' },
+  { fn: gravaApelido, motivo: 'apelido do git gravado com um comando que a trava barraria; escreva o comando as claras, sem pular a checagem' },
+  { fn: desconhecidoPula, motivo: 'subcomando do git que a trava nao conhece (um apelido) com --no-verify ou -n, que no commit pula a checagem ' +
+    'do projeto; escreva o comando do git por extenso, sem essa opcao' },
+  { fn: processoEsconde, motivo: null }, // devolve o motivo do comando de dentro
   { re: /\bDROP\s+(TABLE|DATABASE|SCHEMA)\b/i, semAspas: true, motivo: 'DROP apaga a tabela, o banco ou o schema inteiro' },
   { re: /\bTRUNCATE\s+TABLE\b/i, semAspas: true, motivo: 'TRUNCATE apaga a tabela inteira' },
   { re: /\bnpm\s+publish\b/i, semAspas: true, motivo: 'publicacao nao pedida' },
@@ -1703,15 +2083,31 @@ function casa(r, seg) {
   return false;
 }
 
-function classificar(comando, projeto) {
+/** `opcoes.prazo` (ms) troca o da leitura; a linha que passa dele barra, com o motivo proprio. */
+function classificar(comando, projeto, opcoes) {
+  try {
+    return comPrazo(opcoes ? opcoes.prazo : undefined, function () { return classificarNoPrazo(comando, projeto); });
+  } catch (err) {
+    // por dentro de outra leitura, quem responde e a de fora
+    if (!(err instanceof SemTempo) || fimDoPrazo !== Infinity) throw err;
+    return { destrutivo: true, motivo: MOTIVO_SEM_TEMPO };
+  }
+}
+function classificarNoPrazo(comando, projeto) {
   const cmd = String(comando == null ? '' : comando);
   if (!cmd.trim()) return { destrutivo: false, motivo: null };
   const segmentos = lerTudo(cmd);
   for (const seg of segmentos) {
+    if (gitDemais(seg)) return { destrutivo: true, motivo: MOTIVO_SEM_TEMPO };
     for (const r of REGRAS) {
-      if (casa(r, seg)) return { destrutivo: true, motivo: r.motivo };
+      noPrazo();
+      const c = casa(r, seg); // a regra que le outro comando por dentro devolve o motivo dele
+      if (c) return { destrutivo: true, motivo: typeof c === 'string' ? c : r.motivo };
     }
   }
+  // As duas regras da linha inteira (#121b, #122i): o que um segmento poe ou escreve, outro usa.
+  if (desligaGancho(segmentos)) return { destrutivo: true, motivo: MOTIVO_DESLIGA_GANCHO };
+  if (saidaDoGitAoShell(lerComRedirecionamento(cmd, segmentos))) return { destrutivo: true, motivo: MOTIVO_SAIDA_DO_GIT };
   // Regra do projeto roda sobre o comando inteiro, como sempre rodou: o dono
   // escreve o padrao contra o comando que ele ve, nao contra o segmento.
   const doDono = regraDoProjeto(cmd, projeto);
@@ -1957,20 +2353,29 @@ const TETO_DE_ANINHAMENTO = 4;
  *  `arquivosNomeados` recusa ler. Le a posicao de comando, o argumento sem aspas de portador (`sudo`, `xargs`) e a
  *  string do `-c` de um shell; o leitor serve ao rm -rf (onde a flag corrobora) e e largo de proposito - le os
  *  argumentos do `git` e rele toda string entre aspas como comando -, e aqui isso fazia `git rm a.txt` e
- *  `git commit -m "del a"` contarem como apagar. Usa do segmento: tokens, citados, nivel, posCmd e posCam. */
-function temApagar(comando, prof) {
+ *  `git commit -m "del a"` contarem como apagar. Usa do segmento: tokens, citados, nivel, posCmd e posCam.
+ *  `opcoes.prazo` (ms) troca o da leitura; a linha que passa dele conta como apagar. */
+function temApagar(comando, opcoes) {
+  try {
+    return comPrazo(opcoes ? opcoes.prazo : undefined, function () { return apagaNoPrazo(comando, 0); });
+  } catch (err) {
+    if (!(err instanceof SemTempo) || fimDoPrazo !== Infinity) throw err;
+    return true; // fail-closed: o que nao se leu a tempo conta como apagar
+  }
+}
+function apagaNoPrazo(comando, prof) {
   const cmd = String(comando == null ? '' : comando);
   if (!cmd.trim()) return false;
   /* aninhamento alem do que se le: conta como apagar (o composto barra), nunca abre */
-  if ((prof || 0) > TETO_DE_ANINHAMENTO) return true;
+  if (prof > TETO_DE_ANINHAMENTO) return true;
   const segmentos = lerTudo(cmd);
   /* So o segmento de nivel 0 conta: o de nivel > 0 e a string entre aspas que o leitor rele por cautela, e nela
      `git commit -m "del a"` (ou o mesmo dentro de `bash -c "..."`) acusava apagar. O que o shell roda de fato - a
      string do `-c` e o `$(...)`/crase - e relido por esta funcao, com o seu proprio nivel 0. */
   if (segmentos.some(function (seg) { return !seg.nivel && segmentoApaga(seg); })) return true;
-  const proximo = (prof || 0) + 1;
-  if (stringsDoShell(segmentos).some(function (r) { return temApagar(r, proximo); })) return true;
-  for (const m of cmd.matchAll(SUBSTITUICAO)) if (temApagar(m[1] !== undefined ? m[1] : m[2], proximo)) return true;
+  const proximo = prof + 1;
+  if (stringsDoShell(segmentos).some(function (r) { return apagaNoPrazo(r, proximo); })) return true;
+  for (const m of cmd.matchAll(SUBSTITUICAO)) if (apagaNoPrazo(m[1] !== undefined ? m[1] : m[2], proximo)) return true;
   return false;
 }
 
@@ -2023,6 +2428,140 @@ function segmentoApaga(seg) {
     const t = tk[k];
     return t !== undefined && [t, nu(t), nomeCmd(t, true), nomeCmd(nu(t), true)].some(apaga);
   }) || args.some(function (k) { return [tk[k], nu(tk[k])].some(apaga); });
+}
+
+// #122i: o arquivo de script que o segmento roda, em cada posicao de comando: { arquivo } (com `direto` quando ele e o
+// proprio comando, sem um shell na frente) ou { entrada: true } (o shell le os comandos da entrada). Puro: quem le o
+// arquivo e o portao.
+// Limite: o nome sem extensao que o Windows completa (`.\mau` por mau.ps1), o caminho com variavel que o portao nao
+// conhece, e o script de node, python e outros interpretadores.
+const SHELL_POSIX = /^(?:ba|z|k|da)?sh$/;
+const SH_LEVA_VALOR = /^(?:[-+][A-Za-z]*[oO]|--rcfile|--init-file)$/;
+const EXT_DE_ROTEIRO = /\.(?:sh|bash|zsh|ksh|ps1|bat|cmd)$/i;
+/** O redirecionamento do token `p`: { ate: o ultimo token dele, le: o arquivo do `<` ou '', grava: o do `>` ou '' }; null se nao e um.
+ *  O descritor (`<&0`, `2>&1`, `<&-`) nao e arquivo. */
+function redirecionamento(seg, p) {
+  const t = nu(seg.tokens[p]);
+  if (seg.citados[p] || !REDIRECIONA.test(t)) return null;
+  const solto = SO_OPERADOR.test(t);
+  let alvo = (solto ? seg.tokens[p + 1] : t.replace(/^[0-9&]*[<>]+[&|]?/, '')) || '';
+  if (/^\d*[<>]&/.test(t) && /^(?:\d+-?|-)$/.test(alvo)) alvo = '';
+  return { ate: solto ? p + 1 : p, le: /^\d*<(?:$|[^<])/.test(t) ? alvo : '', grava: /^[0-9&]*<?>/.test(t) ? alvo : '' };
+}
+function roteirosDoSegmento(seg) {
+  const T = seg.tokens;
+  const out = [];
+  if (!T.length || seg.soProsa) return out;
+  const vistos = new Set();
+  const analisa = function (k) {
+    let abre = false; // o `start relatorio.pdf` abre o documento no programa dele: so a extensao de script roda
+    while (k < T.length && (ATRIB.test(nu(T[k])) || PALAVRA_DO_SHELL.test(T[k]))) k++;
+    for (;;) {
+      if (k >= T.length || vistos.has(k)) return;
+      vistos.add(k);
+      const nome = nomeBase(T[k]);
+      if (RODA_O_TEXTO.has(nome) && k + 1 >= T.length) { out.push({ entrada: true }); return; }
+      if (!portaAqui(T[k])) break;
+      if (ABRE_PROCESSO.test(nome)) abre = true;
+      k = depoisDoPortador(T, k);
+    }
+    const nome = nomeBase(T[k]);
+    if (T[k] === '.' || nome === 'source') { if (k + 1 < T.length) out.push(T[k + 1] === '/dev/stdin' ? { entrada: true } : { arquivo: T[k + 1] }); return; }
+    const ps = nome === 'pwsh' || nome === 'powershell';
+    if (!ps && !SHELL_POSIX.test(nome)) {
+      const deRoteiro = EXT_DE_ROTEIRO.test(T[k]);
+      if (abre && !deRoteiro && /\.\w+$/.test(T[k])) return;
+      if (nome !== 'cmd' && nome !== 'git' && (deRoteiro || CAMINHO.test(T[k]))) out.push({ arquivo: nu(T[k]), direto: true });
+      return;
+    }
+    let deEntrada = '';
+    let soEntrada = false;
+    for (let p = k + 1; p < T.length; p++) {
+      const t = nu(T[p]);
+      const red = redirecionamento(seg, p);
+      if (red !== null) { deEntrada = red.le || deEntrada; p = red.ate; continue; }
+      if (soEntrada) continue;
+      if (t === '-' || t === '/dev/stdin') { out.push({ entrada: true }); return; }
+      if (ps && new RegExp('^' + TRACOS + abrev('file') + '$', 'i').test(t)) { if (p + 1 < T.length) out.push(T[p + 1] === '-' ? { entrada: true } : { arquivo: T[p + 1] }); return; }
+      if (ps ? PS_FIM_DAS_OPCOES.test(t) : /^-[a-z]*c$/i.test(t)) { if (T[p + 1] === '-') out.push({ entrada: true }); else analisa(p + 1); return; }
+      if (!ps && /^-[a-z]*n[a-z]*$/.test(t)) return; // o `bash -n` so confere a sintaxe
+      if (!ps && /^-[a-z]*s[a-z]*$/.test(t)) { soEntrada = true; continue; } // o -s le da entrada; o resto e argumento, menos o `<`
+      if (ps ? PS_LEVA_VALOR.test(t) : SH_LEVA_VALOR.test(t)) { p++; continue; }
+      if (t[0] === '-' || t[0] === '+') continue;
+      out.push({ arquivo: T[p] });
+      return;
+    }
+    out.push(deEntrada ? { arquivo: deEntrada } : { entrada: true });
+  };
+  for (const k of seg.posCmd) analisa(k);
+  return out;
+}
+
+// O `cat x.sh y.sh` no comeco do cano: os arquivos que ele manda ao shell do fim.
+const MOSTRA_ARQUIVO = /^(?:cat|type|gc|get-content)$/;
+function arquivosMostrados(seg) {
+  const T = seg.tokens;
+  const out = [];
+  for (let p = 1; p < T.length; p++) {
+    const red = redirecionamento(seg, p);
+    if (red !== null) { if (red.le) out.push(red.le); p = red.ate; } else if (T[p][0] !== '-') out.push(T[p]);
+  }
+  return out;
+}
+const MUDA_PASTA = /^(?:cd|chdir|pushd|set-location|sl)$/;
+/**
+ * O que so o disco ou o git sabem deste comando, para o portao ler: { roteiros: [{ arquivo, pastas, direto }],
+ * apelidos: [{ nome, resto, globais, pastas }] }. `pastas` sao os `cd` escritos antes, na ordem; `globais`, as opcoes do git que
+ * mudam o repositorio (-C, --git-dir, --work-tree). Puro. A linha que passa do prazo (o de `classificar`) lanca SemTempo.
+ */
+function chamadasExternas(comando, opcoes) {
+  return comPrazo(opcoes ? opcoes.prazo : undefined, function () { return externasNoPrazo(comando); });
+}
+function externasNoPrazo(comando) {
+  const cmd = String(comando == null ? '' : comando);
+  const roteiros = new Map();
+  const apelidos = new Map();
+  if (!cmd.trim()) return { roteiros: [], apelidos: [] };
+  let pastas = [];
+  let antes = -1;
+  let mostrados = [];
+  for (const seg of lerComRedirecionamento(cmd)) {
+    noPrazo();
+    if (seg.soProsa) continue;
+    if (!seg.nivel) {
+      if (seg.inicio < antes) pastas = []; // outra leitura da mesma linha
+      antes = seg.inicio;
+    }
+    const T = seg.tokens;
+    if (seg.doCano !== true) mostrados = [];
+    if (T.length > 1 && MUDA_PASTA.test(nomeBase(T[0]))) {
+      const alvo = T.slice(1).find(function (t) { return t[0] !== '-'; });
+      if (alvo !== undefined && pastas.length < 20) pastas = pastas.concat(alvo);
+    }
+    for (const r of roteirosDoSegmento(seg)) {
+      for (const arquivo of r.entrada ? mostrados : [r.arquivo]) {
+        if (arquivo) roteiros.set([r.direto, arquivo].concat(pastas).join('\n'), { arquivo: arquivo, pastas: pastas, direto: r.direto === true });
+      }
+    }
+    if (T.length > 1 && seg.doCano !== true && MOSTRA_ARQUIVO.test(nomeBase(T[0]))) mostrados = arquivosMostrados(seg);
+    const g = gitDoSegmento(seg);
+    if (g === null || g.k >= T.length || !subDesconhecido(seg, g)) continue;
+    const globais = [];
+    for (let k = g.de; k < g.k; k++) {
+      const t = nu(T[k]);
+      if (/^(?:-C|--git-dir|--work-tree)$/.test(t)) globais.push(t, nu(T[++k]));
+      else if (/^--(?:git-dir|work-tree)=/.test(t)) globais.push(t);
+      else if (GIT_GLOBAL_VALOR.test(t)) k++;
+    }
+    const c = chamadaDoGit(seg);
+    apelidos.set([c.nome, c.resto].concat(globais, pastas).join('\n'), { nome: c.nome, resto: c.resto, globais: globais, pastas: pastas });
+  }
+  return { roteiros: Array.from(roteiros.values()), apelidos: Array.from(apelidos.values()) };
+}
+/** A linha que o git roda no lugar do apelido, com os argumentos da chamada, pronta para o `classificar`. */
+function linhaDoApelido(valor, resto) {
+  const linha = comArgs(valor.trim(), resto);
+  return linha[0] === '!' ? linha.slice(1) : 'git ' + linha;
 }
 
 /** O comando casa um padrao de `comandosBloqueados` do dono? A regra do dono ganha da excecao do arquivo nomeado. */
@@ -2117,4 +2656,4 @@ function motivo(comando, r, alvo) {
 
 module.exports = { REGRAS, classificar, motivo, lerComando, regrasRecusadas, avisoRecusadas, arquivosNomeados, alvosDoApagar,
   arquivosDoGitRm, apagaPastaVazia, temApagar, MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR, apagaPorApi, MOTIVO_APAGA_POR_API,
-  bloqueadoPeloProjeto };
+  bloqueadoPeloProjeto, chamadasExternas, linhaDoApelido, MOTIVO_SEM_TEMPO };

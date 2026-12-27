@@ -106,7 +106,7 @@ const PONTOS = [
     arquivos: ['scripts/antes-do-compact.js', 'scripts/autorizar-paralelo.js', 'scripts/aviso-leitura.js', 'scripts/capturar-tela.js', 'scripts/lib/acerto.js', 'scripts/lib/admissao.js', 'scripts/lib/alvo-apagar.js', 'scripts/lib/ambiente.js', 'scripts/lib/apagar-no-temp.js', 'scripts/lib/area-quente.js', 'scripts/lib/busca-do-programa.js', 'scripts/lib/commit.js', 'scripts/lib/entrega-pedida.js', 'scripts/lib/glob.js', 'scripts/lib/handoff-curto.js', 'scripts/lib/harness.js', 'scripts/lib/harness-sozinho.js', 'scripts/lib/marcha.js',
                'scripts/lib/pastas.js', 'scripts/lib/plataforma.js', 'scripts/lib/projeto.js', 'scripts/lib/prova-no-fecho.js', 'scripts/lib/replay.js', 'scripts/lib/saude.js', 'scripts/lib/shell.js',
                'scripts/lib/toques.js', 'scripts/lib/varredura.js', 'scripts/lib/vermelho-antes.js', 'scripts/marcar-trabalho.js', 'scripts/medir-qualidade.js',
-               'scripts/lib/estado.js', 'scripts/ponte.js', 'scripts/preparar-revisao.js'],
+               'scripts/lib/estado.js', 'scripts/ponte.js', 'scripts/portao-destrutivo.js', 'scripts/preparar-revisao.js'],
     comoSeProva: 'rodando a suite naquele sistema: quem responde e o proprio Node',
     ressalva: 'a CONSEQUENCIA da deducao e injetavel e esta exercitada - ver tabela_de_plataforma ' +
               'e barra_invertida. O que nao se prova aqui e a deducao em si.'

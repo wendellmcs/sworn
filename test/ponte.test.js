@@ -536,7 +536,8 @@ test('ponte (processo): o portao destrutivo de hoje (dentro do portao-shell) neg
 });
 
 test('ponte (processo): falha da ponte libera - entrada torta ou argumento faltando sai 0 sem saida', () => {
-  for (const [args, entrada] of [[['codex', 'portao-escopo'], '{torto'], [[], '{}'], [['codex'], '{}']]) {
+  // #84: nos portoes que protegem a entrada torta passou a negar (test/entrada-ilegivel.test.js); aqui, um que avisa
+  for (const [args, entrada] of [[['codex', 'portao-decisao'], '{torto'], [[], '{}'], [['codex'], '{}']]) {
     const r = chamarPonte(args, entrada);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stdout, '');

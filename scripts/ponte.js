@@ -32,6 +32,8 @@ const { linkLevaParaFora } = require('./lib/caminho.js');
  * do projeto, se o instalar.js criou a pasta; o `instalar.js --conferir` le.
  */
 const GANCHOS = path.join(__dirname, '..', 'hooks', 'hooks.json');
+/** #84: os portoes de PreToolUse que protegem contra perda de dado. */
+const PROTEGEM = ['portao-shell', 'portao-destrutivo', 'portao-escopo'];
 /**
  * #63 (D1030): o node do PATH, por inteiro (o mesmo do opencode/painel.mjs). Chamado so pelo nome, o Windows
  * procura o programa primeiro na pasta atual, a do projeto: um node.exe posto ali rodava no lugar dos portoes.
@@ -382,11 +384,20 @@ function rodar(harness, script, bruta, opcoes) {
 if (require.main === module) {
   const io = require('./lib/io.js');
   io.blindar(function () {
-    io.lerEntrada(function (entrada) {
-      const saida = rodar(process.argv[2], process.argv[3], entrada);
+    const [harness, script] = process.argv.slice(2);
+    const responder = function (saida) {
       if (saida) process.stdout.write(saida);
       process.exit(0);
-    });
+    };
+    // #84: sem ler a entrada nao se sabe o evento; o portao que protege so roda no PreToolUse, e a negacao sai nele
+    // (fail-closed). Os outros ganchos seguem em {} (fail-open).
+    const negar = function (oQue, cwd) {
+      if (script !== 'portao-escopo' && io.destrutivoDesligado(cwd)) return responder('');
+      responder(harnessLib.escreverSaida(harness, 'PreToolUse', { negar: io.motivoIlegivel(oQue) }));
+    };
+    io.lerEntrada(function (entrada) {
+      responder(rodar(harness, script, entrada));
+    }, PROTEGEM.includes(script) ? { ilegivel: negar } : undefined);
   });
 }
 

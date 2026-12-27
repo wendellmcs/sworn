@@ -23,5 +23,5 @@ io.blindar(function () {
   io.lerEntrada(function (entrada) {
     const saidas = io.rodarJuntos(comoShell(entrada), PORTOES.map(function (p) { return path.join(__dirname, p); }), io.nega);
     io.permitir(io.juntarSaidas(saidas, 'PreToolUse'));
-  });
+  }, { campos: ['command'], ilegivel: io.negarIlegivel(true) }); // #84: entrada que nao le nega
 });

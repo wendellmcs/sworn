@@ -443,3 +443,30 @@ test('push: o cd do Git Bash (/c/...) antes do push e do commit e a pasta do Win
   assert.ok(negou(commit), 'o commit no repositorio do cd devia cobrar a revisao do x.js');
   assert.ok(motivoDe(commit).includes('/x.js"') && !motivoDe(commit).includes('y.js'), motivoDe(commit));
 });
+
+test('#111: vocabulario local ilegivel ou com termo descartado sai no cartao em 1 linha, sem o conteudo; ausente e inteiro nao', () => {
+  const env = comum.ambiente({ SWORN_TMP: comum.temporaria('sworn-push-tmp-') });
+  const { dir } = montar('ensaio@users.noreply.github.com', [['b.txt', 'b\n', 'segundo']]);
+  comProjeto(dir);
+  const vocab = path.join(dir, '.sanitacao-local.json');
+  const marca = 'Zq' + 'xwv';
+  const cartaoCom = function (conteudo) {
+    if (conteudo !== null) fs.writeFileSync(vocab, conteudo);
+    const m = motivoDe(portao(dir, 'git push origin main', env));
+    assert.ok(m.includes('cartao antes do push'), m);
+    return m;
+  };
+  const quantas = function (m) { return m.split('.sanitacao-local.json').length - 1; };
+  assert.strictEqual(quantas(cartaoCom(null)), 0, 'ausente: silencio');
+  assert.strictEqual(quantas(cartaoCom(JSON.stringify({ termos: [{ chave: 'p', padrao: marca }] }))), 0, 'inteiro: silencio');
+  const quebrado = cartaoCom('{\n"termos": [\n{"padrao": ' + marca + '}]}');
+  assert.strictEqual(quantas(quebrado), 1, quebrado);
+  assert.ok(quebrado.includes('  - .sanitacao-local.json nao foi lido (o arquivo nao e JSON valido (SyntaxError: o JSON quebra ' +
+    'perto da linha 3; corrija essa linha)): a busca rodou so com os padroes gerais'), quebrado);
+  assert.ok(!quebrado.includes(marca), quebrado);
+  const descartado = cartaoCom(JSON.stringify({ termos: [{ chave: marca, padrao: marca + '(' }, { chave: marca, padrao: '' }] }));
+  assert.strictEqual(quantas(descartado), 1, descartado);
+  assert.ok(descartado.includes('  - .sanitacao-local.json: 2 termo(s) nao lido(s) ('), descartado);
+  assert.ok(descartado.includes('): a busca rodou sem esse(s) termo(s)'), descartado);
+  assert.ok(!descartado.includes(marca), descartado);
+});

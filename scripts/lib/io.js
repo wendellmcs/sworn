@@ -31,25 +31,80 @@ function sair(saida) {
   process.exit(0);
 }
 
+/** #84: o que ha de errado no pedido que se leu (tool_input ou um dos `campos` dele com o tipo errado), ou ''. */
+function defeitoDoPedido(e, campos) {
+  if (e.tool_input === undefined) return '';
+  // tardio: o texto.js quebrado nao pode impedir o io.js de carregar (A5-63)
+  const { ehObjeto } = require('./texto.js');
+  if (!ehObjeto(e.tool_input)) return 'o tool_input da chamada nao e um objeto';
+  const torto = (campos || []).find(function (c) {
+    return e.tool_input[c] !== undefined && typeof e.tool_input[c] !== 'string';
+  });
+  return torto ? 'o campo ' + torto + ' da chamada nao e texto' : '';
+}
+
+/** #84: o motivo da negacao. Nunca leva o conteudo da entrada. */
+function motivoIlegivel(oQue) {
+  return 'sworn: chamada barrada: ' + oQue + ', e sem ler o pedido o portao nao confere nada. ' +
+    'Repita a chamada com o pedido inteiro e o campo em texto; se barrar de novo, avise o dono: ' +
+    'o programa que chama o sworn mandou o pedido torto.';
+}
+
+/**
+ * #84: travas.destrutivo === false no projeto.json de `cwd` (sem cwd em texto, a pasta do processo).
+ * fail-closed: o que nao se le conta como ligada.
+ * limite: sem entrada, so a pasta do processo diz o projeto; e no portao-shell.js a trava desligada libera a chamada
+ * ilegivel tambem para os portoes que vao junto (estilo, commit).
+ */
+function destrutivoDesligado(cwd) {
+  try {
+    const config = require('./config.js');
+    const projeto = config.carregarProjeto(config.raizDoProjeto(typeof cwd === 'string' && cwd ? cwd : process.cwd()));
+    return require('./projeto.js').travasDe(projeto).destrutivo === false;
+  } catch (e) { return false; } // fail-closed: a trava segue ligada
+}
+
+/** #84: o `ilegivel` dos portoes de PreToolUse que protegem. `peloDestrutivo`: a trava 5 desligada libera. */
+function negarIlegivel(peloDestrutivo) {
+  return function (oQue, cwd) {
+    if (peloDestrutivo && destrutivoDesligado(cwd)) return permitir();
+    return negarFerramenta(motivoIlegivel(oQue));
+  };
+}
+
 /**
  * Le o JSON que o Claude Code entrega no stdin do hook.
- * Entrada vazia ou invalida vira objeto vazio: o portao decide sozinho o que fazer,
+ * Entrada vazia ou invalida vira objeto vazio (fail-open): o gancho decide sozinho o que fazer,
  * e nunca estoura por causa da entrada.
+ * #84: o portao que protege passa `opcoes.ilegivel(oQue, cwd)`, chamado no lugar do callback (fail-closed) quando a
+ * entrada vem vazia, nao e JSON, nao e objeto, ou o tool_input ou um dos `opcoes.campos` dele vem com o tipo errado.
+ * limite: o stdin que nunca fecha segue ate o prazo do gancho, e o Claude Code deixa a chamada passar.
  */
-function lerEntrada(callback) {
-  if (embutido) { callback(embutido.entrada); return; }
+function lerEntrada(callback, opcoes) {
+  const ilegivel = opcoes && opcoes.ilegivel;
+  const entregar = function (entrada) {
+    const defeito = ilegivel ? defeitoDoPedido(entrada, opcoes.campos) : '';
+    if (defeito) return ilegivel(defeito, entrada.cwd);
+    return callback(entrada);
+  };
+  if (embutido) { entregar(embutido.entrada); return; }
   let bruto = '';
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', function (pedaco) { bruto += pedaco; });
   process.stdin.on('end', function () {
-    let entrada;
+    let entrada = {};
+    let defeito = bruto.trim() === '' ? 'a entrada do gancho veio vazia' : '';
     try {
-      entrada = bruto.trim() === '' ? {} : JSON.parse(bruto);
+      if (!defeito) entrada = JSON.parse(bruto);
     } catch (e) {
-      entrada = {};
+      defeito = 'a entrada do gancho nao e um JSON inteiro';
+    }
+    if (ilegivel) {
+      if (!defeito && !require('./texto.js').ehObjeto(entrada)) defeito = 'a entrada do gancho nao e um objeto JSON';
+      if (defeito) return ilegivel(defeito);
     }
     if (entrada === null || typeof entrada !== 'object') entrada = {};
-    callback(entrada);
+    entregar(entrada);
   });
 }
 
@@ -201,4 +256,4 @@ function embutidoAtivo() {
 }
 
 module.exports = { lerEntrada, permitir, negarFerramenta, bloquearFecho, segurarMensagem, blindar, rodarJuntos,
-  nega, juntarSaidas, embutidoAtivo, antesDeSair };
+  nega, juntarSaidas, embutidoAtivo, antesDeSair, motivoIlegivel, destrutivoDesligado, negarIlegivel };

@@ -208,6 +208,175 @@ function nomeadosNaAbertura(e, comando, raiz, ab) {
   });
 }
 
+const TETO_DO_ROTEIRO = 256 * 1024;
+const TETO_DE_LEITURAS = 30;
+const TETO_DO_DISCO_MS = 10000;
+const INSTALADO = /^(?:\/(?:usr|bin|sbin|opt|etc|lib)\/|[a-z]:[\\/](?:windows|program files(?: \(x86\))?)[\\/])/i;
+// ELF, MZ e Mach-O: o programa compilado, que o shell nao le como texto
+const PROGRAMA = /^(?:7f454c46|4d5a|cffaedfe|cefaedfe|cafebabe)/;
+/**
+ * #121e e #122i: o que o texto do comando nao mostra e so o disco sabe. O apelido gravado do git (lido com `git config
+ * --get`, com os argumentos da chamada no fim) e o script de shell se classificam como se estivessem escritos na linha; o
+ * que eles chamam tambem. O que o script tem escrito so vale para o NAO versionado (fora do ultimo commit): o do projeto ja
+ * foi revisado. Devolve { destrutivo: true, motivo } ou null.
+ * Postura: o que nao existe ou nao e arquivo passa (fail-open: o shell tambem nao o roda). O script nao versionado que nao
+ * se le (mais de 256 KB, byte nulo sem ser programa compilado, ou arquivo que nao abre), o git que nao responde a tempo, a
+ * leitura que quebra e a linha com roteiros demais barram (fail-closed).
+ * Limite: passam o script versionado mudado nesta sessao, o instalado (pastas do sistema e pasta com ponto na casa: ~/.nvm,
+ * ~/.bashrc), o grande chamado direto com a 1a linha de outro interpretador (node, python), o que muda entre esta leitura e
+ * a execucao, e o caminho com variavel que nao seja a casa ou a pasta atual.
+ */
+function barraPeloDisco(cwd, comando, projeto, contaDada) {
+  const conta = contaDada || { fim: Date.now() + TETO_DO_DISCO_MS, leituras: 0, vistos: new Set(), cwd: cwd, raiz: undefined };
+  const nega = function (motivo) { return { destrutivo: true, motivo: motivo }; };
+  const cheia = function () { return ++conta.leituras > TETO_DE_LEITURAS || Date.now() > conta.fim; };
+  const classificar = function (texto) { return destrutivo.classificar(texto, projeto, { prazo: Math.max(0, conta.fim - Date.now()) }); };
+  const demais = 'a linha chama scripts ou apelidos do git demais para a trava ler; rode um de cada vez';
+  let achado = '';
+  try {
+    const externas = destrutivo.chamadasExternas(comando);
+    for (const a of externas.apelidos) {
+      achado = 'git ' + a.nome;
+      for (const pasta of pastasDe(cwd, a.pastas)) {
+        const chave = ['git', pasta, a.nome, a.resto].concat(a.globais).join('\n');
+        if (conta.vistos.has(chave)) continue;
+        conta.vistos.add(chave);
+        if (cheia()) return nega(demais);
+        const falha = {};
+        const valor = require('./lib/git.js').correr(pasta, a.globais.concat('config', '--get', 'alias.' + a.nome), { falha: falha });
+        if (falha.timeout) return nega('o git nao respondeu a tempo se "' + a.nome + '" e um apelido; escreva o comando do git por extenso');
+        if (valor === null || !valor.trim()) continue; // sem apelido com esse nome: o git recusa, ou e um git-<nome> do PATH
+        const linha = destrutivo.linhaDoApelido(valor, a.resto);
+        const direto = classificar(linha);
+        const r = direto.destrutivo ? direto : barraPeloDisco(pasta, linha, projeto, conta);
+        if (r) {
+          return nega('o apelido do git "' + a.nome + '" roda "' + linha.slice(0, 80) + '", que a trava barraria (' + r.motivo +
+            '); veja com git config --get alias.' + a.nome + ' e escreva o comando por extenso, sem essa parte');
+        }
+      }
+    }
+    for (const x of externas.roteiros) {
+      achado = x.arquivo;
+      for (const pasta of pastasDe(cwd, x.pastas)) {
+        const abs = caminhoDoShell(x.arquivo, pasta);
+        const chave = [x.direto, pasta, abs].join('\n'); // com a pasta: o que o script chama se resolve nela
+        if (conta.vistos.has(chave)) continue;
+        conta.vistos.add(chave);
+        if (cheia()) return nega(demais);
+        if (conta.raiz === undefined) conta.raiz = raizDosScripts(conta.cwd);
+        const lido = textoDoRoteiro(abs, conta.raiz, x.direto);
+        if (lido === null) continue;
+        const quem = 'o script ' + x.arquivo.slice(-80);
+        if (lido.ilegivel) {
+          if (versionado(abs)) continue;
+          return nega(quem + ' nao esta versionado no git e ' + lido.ilegivel + ', e a trava nao o le; ' +
+            'escreva o comando por extenso, ou divida o script');
+        }
+        const direto = classificar(lido.texto);
+        if (direto.destrutivo && !versionado(abs)) {
+          const n = linhaQueBarra(lido.texto, classificar);
+          return nega(quem + ' nao esta versionado no git e tem o que a trava barra' + (n === null ? '' : ', na linha ' + n.linha) +
+            ': ' + (n === null ? direto.motivo : n.motivo) + '; tire essa parte do script e rode de novo');
+        }
+        const r = barraPeloDisco(pasta, lido.texto, projeto, conta);
+        if (r) return nega(quem + ' roda o que a trava barra: ' + r.motivo);
+      }
+    }
+    return null;
+  } catch (err) { // fail-closed: o que nao se conseguiu ler barra
+    return nega(achado ? 'a trava nao conseguiu ler o que "' + achado.slice(0, 80) + '" roda; escreva o comando por extenso'
+      : 'a trava nao conseguiu separar os comandos da linha; rode cada comando numa chamada propria');
+  }
+}
+/** A 1a linha do script que sozinha a trava barra: { linha, motivo }; null se nenhuma (o que barra e o conjunto). */
+function linhaQueBarra(texto, classificar) {
+  const linhas = texto.split('\n');
+  for (let k = 0; k < linhas.length; k++) {
+    const r = classificar(linhas[k]);
+    if (r.motivo === destrutivo.MOTIVO_SEM_TEMPO) return null;
+    if (r.destrutivo) return { linha: k + 1, motivo: r.motivo };
+  }
+  return null;
+}
+/** As pastas em que o comando pode estar: a do evento e a que os `cd` escritos antes dele dao. */
+function pastasDe(cwd, trocas) {
+  const fim = trocas.reduce(function (pasta, p) { return caminhoDoShell(p, pasta); }, cwd);
+  return fim === cwd ? [cwd] : [fim, cwd];
+}
+/** O caminho como o shell o abre: a casa, a pasta atual e, no Windows, o `/c/x` e o `/tmp` do Git Bash. */
+function caminhoDoShell(palavra, pasta) {
+  const casa = require('node:os').homedir();
+  let p = String(palavra).replace(/^(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=[\\/]|$)/i, function () { return casa; })
+    .replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\))(?=[\\/]|$)/i, function () { return pasta; });
+  if (process.platform === 'win32') {
+    p = p.replace(/^\/([a-z])(?=\/|$)/i, '$1:/').replace(/^\/tmp(?=\/|$)/, function () { return require('node:os').tmpdir(); });
+  }
+  return require('node:path').resolve(pasta, p);
+}
+/** A raiz do projeto da `cwd` para dizer se um script e dele: a do projeto.json; sem ele, a do repositorio (`.git`); sem os dois, a `cwd`. */
+function raizDosScripts(cwd) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const doSworn = config.raizDoProjeto(cwd);
+  if (fs.existsSync(path.join(doSworn, '.claude', 'sworn', 'projeto.json'))) return doSworn;
+  const casa = path.resolve(require('node:os').homedir());
+  // a casa versionada (dotfiles) nao e projeto: o que esta em ~/.x segue instalado
+  for (let d = path.resolve(cwd); d !== casa && d !== path.dirname(d); d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+  }
+  return cwd;
+}
+/**
+ * O script lido: { texto } (o comentario do .bat em branco; o de `#` o classificar ja ignora), { ilegivel: a razao } ou
+ * null (o que nao se le aqui: o que nao existe, o instalado fora do projeto e o programa compilado).
+ */
+function textoDoRoteiro(abs, raiz, direto) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const foraDe = function (pasta, p) { return /^(?:\.\.(?:[\\/]|$)|[a-z]:)/i.test(path.relative(pasta, p)); };
+  const fora = foraDe(raiz, abs);
+  const casa = require('node:os').homedir();
+  if ((fora || !foraDe(raiz, casa)) && /^\.[^.\\/]/.test(path.relative(casa, abs))) return null; // ~/.x, mesmo com a casa (ou uma pasta acima dela) por projeto
+  if (INSTALADO.test(abs) && (fora || !INSTALADO.test(raiz + '/'))) return null;
+  let b;
+  let grande;
+  try {
+    const st = fs.statSync(abs);
+    if (!st.isFile()) return null;
+    grande = st.size > TETO_DO_ROTEIRO;
+    const fd = fs.openSync(abs, 'r');
+    try {
+      b = Buffer.alloc(Math.min(st.size, TETO_DO_ROTEIRO));
+      b = b.subarray(0, fs.readSync(fd, b, 0, b.length, 0));
+    } finally { fs.closeSync(fd); }
+  } catch (err) {
+    // fail-open: o que nao existe o shell tambem nao roda; o atalho de programa do Windows (WindowsApps) nao se abre
+    if (/^(?:ENOENT|ENOTDIR|ELOOP|ENAMETOOLONG)$/.test(err.code) || /\.exe$/i.test(abs)) return null;
+    return { ilegivel: 'nao abriu para leitura (' + (err.code || 'erro sem codigo') + ')' };
+  }
+  const fim = b.indexOf(10);
+  const cabeca = fim === -1 ? b : b.subarray(0, fim);
+  if (cabeca.includes(0) && PROGRAMA.test(b.toString('hex', 0, 4))) return null;
+  const utf16 = b.length > 1 && b[0] === 0xff && b[1] === 0xfe;
+  const nulo = !utf16 && b.includes(0);
+  if (nulo || grande) {
+    const chamada = cabeca.toString('latin1');
+    if (direto && /^#!/.test(chamada) && !/sh(?:\.exe)?(?:\s|$)/i.test(chamada)) return null; // quem le e o node, o python...
+    return { ilegivel: nulo ? 'tem byte nulo' : 'tem mais de 256 KB' };
+  }
+  const lote = /\.(?:bat|cmd)$/i.test(abs);
+  const linhas = b.toString(utf16 ? 'utf16le' : 'utf8').replace(/^\ufeff/, '').split(/\r\n|\n|\r/);
+  return { texto: (!lote ? linhas : linhas.map(function (l) {
+    return /^\s*(?:@?rem(?:\s|$)|::)/i.test(l) ? '' : l.replace(/^\s*@/, '');
+  })).join('\n') };
+}
+/** O arquivo esta no ultimo commit do repositorio dele? Sem repositorio, sem commit ou com o git fora do ar: nao (fail-closed). */
+function versionado(abs) {
+  const path = require('node:path');
+  const real = require('node:fs').realpathSync.native(abs);
+  return require('./lib/git.js').correr(path.dirname(real), ['cat-file', '-e', 'HEAD:./' + path.basename(real)]) !== null;
+}
+
 io.blindar(function () {
   io.lerEntrada(function (e) {
     const comando = (e.tool_input || {}).command;
@@ -301,7 +470,8 @@ io.blindar(function () {
       return io.negarFerramenta(pastas.motivoDoEstudo(comando, estudo));
     }
 
-    const r = destrutivo.classificar(comando, projeto);
+    const escrito = destrutivo.classificar(comando, projeto);
+    const r = escrito.destrutivo ? escrito : barraPeloDisco(e.cwd || process.cwd(), comando, projeto) || escrito;
     // D997 (decisao do dono): apagar so dentro da temporaria do sistema passa, mesmo pasta inteira
     if ((r.destrutivo || destrutivo.alvosDoApagar(comando, e.tool_name)) &&
       require('./lib/apagar-no-temp.js').apagaSoNoTemp(comando, e.tool_name, e.cwd, raizes, projeto)) return io.permitir();
@@ -398,5 +568,5 @@ io.blindar(function () {
     }
 
     permitirComQuemCita(e, comando, raiz);
-  });
+  }, { campos: ['command'], ilegivel: io.negarIlegivel(true) }); // #84: entrada que nao le nega
 });

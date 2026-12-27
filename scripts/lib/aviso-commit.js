@@ -9,7 +9,7 @@ const segredo = require('./segredo-commit.js');
 const veredito = require('./veredito.js');
 const commit = require('./commit.js');
 const escopo = require('./escopo.js');
-const ESCONDIDOS = require('./texto-de-fora.js').ESCONDIDOS;
+const { ESCONDIDOS, BANDEIRA } = require('./texto-de-fora.js');
 
 const MAX_CITADOS = 6;
 // os codigos citados de cada classe numa linha; o resto sai so contado
@@ -28,12 +28,6 @@ const INVISIVEIS = [
 ];
 // quase nenhuma linha tem um destes: um teste so antes das quatro leituras (o diff pode ter centenas de milhares)
 const ALGUM = new RegExp('[' + ESCONDIDOS.larguraZero + ESCONDIDOS.juntores + ESCONDIDOS.direcao + ESCONDIDOS.tags + ']', 'u');
-// A bandeira de subdivisao (Escocia, Gales...): a bandeira preta, de 3 a 7 letras minusculas ou digitos em Tag e o
-// fecho U+E007F. O espaco em Tag fica fora, entao a frase escondida atras da bandeira avisa.
-// atalho: vale qualquer codigo dessa forma, sem a lista dos que existem.
-// limite: ate 7 caracteres por bandeira preta, que se ve na tela.
-// trocar quando: um caso real partir um texto em varias bandeiras.
-const BANDEIRA = /\u{1F3F4}[\u{E0030}-\u{E0039}\u{E0061}-\u{E007A}]{3,7}\u{E007F}/gu;
 // A imagem, o pacote e a fonte nao tem texto a conferir: o binario com um destes nomes nao sai no aviso.
 const BINARIO_ESPERADO = /\.(png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|psd|pdf|zip|gz|tgz|7z|rar|jar|woff2?|ttf|otf|eot|mp3|mp4|m4a|mov|avi|webm|wav|ogg|exe|dll|so|dylib|class|wasm|xlsx?|docx?|pptx?)$/i;
 
@@ -163,7 +157,7 @@ function achar(leva) {
       suprimiu: !commit.ehTexto(arquivo) && bate(SUPRESSAO, t) });
   }
   (leva && Array.isArray(leva.diffs) ? leva.diffs : []).forEach(function (d) {
-    segredo.linhasDoDiff(d, { removidas: true }).forEach(function (l) { linha(l.arquivo, l.linha, l.texto, l.removida === true); });
+    segredo.linhasDoDiff(d, { removidas: true, combinado: true }).forEach(function (l) { linha(l.arquivo, l.linha, l.texto, l.removida === true); });
   });
   (leva && Array.isArray(leva.novos) ? leva.novos : []).forEach(function (novo) {
     if (!novo || typeof novo.texto !== 'string') return;

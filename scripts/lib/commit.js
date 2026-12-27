@@ -154,7 +154,7 @@ function alvoDoCd(args, ps) {
  * com ele. limite: o shell guarda a pasta de antes entre comandos; aqui ela comeca na do shell a cada comando. O cd antes
  * de `&` ou de `|`, que o bash tambem roda a parte, vale como o de fora.
  */
-function chamadaNoIdioma(comando, ps, sub) {
+function chamadaNoIdioma(comando, ps, sub, todas) {
   // historia: as pastas de antes, a mais recente no fim (o bash so olha a ultima); pilha: a do pushd
   let s = { cd: null, historia: [], pilha: [] };
   const fora = []; // o estado de cada nivel de fora do comando de agora
@@ -212,7 +212,8 @@ function chamadaNoIdioma(comando, ps, sub) {
     let pasta = s.cd;
     for (const p of g.pastas) if (p !== '') pasta = juntar(pasta, noAmbiente(p));
     g.pasta = pasta;
-    return g;
+    if (!todas) return g;
+    todas.push(g);
   }
   return null;
 }
@@ -225,6 +226,17 @@ function chamadaGit(comando, ferramenta, sub) {
     if (g) return g;
   }
   return null;
+}
+
+/** Todas as chamadas `git <sub>` do comando, cada uma com a pasta dela, na primeira leitura que acha alguma (#112). */
+function chamadasGit(comando, ferramenta, sub) {
+  const todas = [];
+  if (typeof comando !== 'string' || !comando) return todas;
+  for (const ps of idiomas(ferramenta)) {
+    chamadaNoIdioma(comando, ps, sub, todas);
+    if (todas.length) break;
+  }
+  return todas;
 }
 
 /*
@@ -956,6 +968,6 @@ function comAprovado(aprovados, arquivo) {
   return semAprovado(aprovados, arquivo).concat([path.resolve(String(arquivo))]);
 }
 
-module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, ensaioNaTemporaria, chamadaGit, temMarca, inspetores, topo, pendentes, motivo,
+module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, ensaioNaTemporaria, chamadaGit, chamadasGit, temMarca, inspetores, topo, pendentes, motivo,
   motivoSemResposta, semAprovado, comAprovado, ehTexto, aprovado, comTeto, semTeto, noTeto, chave, dispensadosNoLote,
   hashDoArquivo, comHash, mudouDepois };

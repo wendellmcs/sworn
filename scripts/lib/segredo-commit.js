@@ -5,7 +5,7 @@
  * gravado no historico local. Aqui o portao de commit passa pela classe `segredo` da sanitacao.js (sk-, gh?_, AKIA,
  * JWT, Bearer, chave privada...) o que o commit vai levar: as linhas acrescentadas do diff staged; com `git add` no
  * mesmo comando, ou com `git commit -a`/`--all`/caminho, tambem as do diff nao staged dos rastreados; com `git add`,
- * tambem os nao rastreados fora do .gitignore. O gancho roda antes do comando, entao o `git add x && git commit` ainda
+ * tambem os nao rastreados fora do .gitignore e, com `git add -f`, os ignorados do caminho pedido (#112). O gancho roda antes do comando, entao o `git add x && git commit` ainda
  * nao pos x no indice: por isso o comando conta. O motivo cita arquivo:linha e a classe, nunca o trecho (o motivo vai
  * para a conversa). A saida e a marca "# sworn: segredo-visto" no comando (falso positivo, isca de teste).
  * R2 (D942): o mesmo levantamento (oQueOCommitLeva) serve ao aviso do commit (lib/aviso-commit.js).
@@ -20,6 +20,7 @@ const git = require('./git.js');
 const commit = require('./commit.js');
 const sanitacao = require('./sanitacao.js');
 const escopo = require('./escopo.js');
+const shell = require('./estilo-shell.js');
 
 const MARCA = '# sworn: segredo-visto';
 const MAX_CITADOS = 5;
@@ -51,7 +52,8 @@ function levaONaoStaged(args) {
   for (let i = 0; i < a.length; i++) {
     const t = a[i];
     if (t === '--') return i + 1 < a.length;
-    if (t === '--all' || t === '--patch' || t === '--interactive' || /^--pathspec-from-file(=|$)/.test(t)) return true;
+    // o git aceita o comeco da opcao (`--patc`, `--inter`)
+    if (/^--(?:all|patch?|int[a-z]*|pathspec-f[a-z-]*)(?:=|$)/.test(t)) return true;
     if (/^--/.test(t)) { if (t.indexOf('=') === -1 && COMMIT_COM_VALOR.has(t)) i++; continue; }
     if (/^-./.test(t)) {
       for (let k = 1; k < t.length; k++) {
@@ -65,6 +67,36 @@ function levaONaoStaged(args) {
     return true;
   }
   return false;
+}
+
+/**
+ * #112: o que um `git add` com -f/--force pede: { specs, incerto }, ou null sem o -f. `specs` sao os caminhos dele
+ * (com -A/--all e sem caminho, o repositorio todo, ':/'); `incerto`, um caminho que so o shell sabe (`$X`, crase,
+ * chaves, `~`) ou que vem de um arquivo (--pathspec-from-file): esse nao se le, e sai em naoLidos.
+ * limite: o add por xargs, por apelido ou pelo `git stage` nao se le.
+ */
+function forcadoDoAdd(args) {
+  let forca = false;
+  let todos = false;
+  let incerto = false;
+  let fim = false;
+  const specs = [];
+  for (let i = 0; i < args.length; i++) {
+    const t = args[i].t;
+    if (!fim && t === '--') fim = true;
+    else if (!fim && /^--/.test(t)) {
+      if (/^--f(o(r(ce?)?)?)?$/.test(t)) forca = true;
+      else if (/^--(all?|no-ignore-removal)$/.test(t)) todos = true;
+      else if (/^--pathspec-fr/.test(t)) { incerto = true; if (t.indexOf('=') === -1) i++; }
+    } else if (!fim && /^-./.test(t)) {
+      if (t.indexOf('f') !== -1) forca = true;
+      if (t.indexOf('A') !== -1) todos = true;
+    } else if (/[$`]|\{[^{}]*(?:,|\.\.)[^{}]*\}|^~/.test(t)) incerto = true;
+    else if (t !== '') specs.push(t);
+  }
+  if (!forca) return null;
+  if (!specs.length && todos && !incerto) specs.push(':/');
+  return { specs: specs, incerto: incerto };
 }
 
 /** O caminho do cabecalho `+++ b/x` (com aspas e escapes em C quando o git o citou), ou null em /dev/null. O git
@@ -135,7 +167,8 @@ function linhasDoDiff(diff, opcoes) {
 
 /** O diff (staged com `cached`) com os prefixos e o formato fixos, contra a config da maquina; null se o git falhou.
  *  limite: o git que falha, passa do `prazo` ou de SAIDA_MAX da null, e o `prazo` ja gasto (orcamento acabou) nem
- *  roda: esse diff nao se le, sem aviso (fail-open, D895: o cartao do push varre de novo antes de publicar). */
+ *  roda: o segredo desse diff nao se le e o commit nao para por isso (fail-open, D895: o cartao do push varre de novo
+ *  antes de publicar); o aviso do commit (lib/aviso-commit.js) diz que o git nao o entregou. */
 function diff(topo, cached, prazo) {
   if (!(prazo > 0)) return null;
   const args = ['-c', 'core.quotepath=false', 'diff'];
@@ -158,7 +191,7 @@ function oQueOCommitLeva(comando, ferramenta, cwd) {
   function prazo() { return Math.min(PRAZO_MS, fim - Date.now()); }
   const g = commit.chamadaGit(comando, ferramenta, 'commit');
   if (!g) return null;
-  const topo = commit.topo(g.pasta ? path.resolve(cwd, g.pasta) : cwd);
+  const topo = commit.topo(g.pasta ? commit.pastaNoDisco(g.pasta, cwd) : cwd);
   if (!topo) return null;
   const comAdd = commit.chamadaGit(comando, ferramenta, 'add') !== null;
   const diffs = [diff(topo, true, prazo())];
@@ -166,32 +199,63 @@ function oQueOCommitLeva(comando, ferramenta, cwd) {
   const novos = [];
   const naoLidos = [];
   function pular(arquivo, motivo) { naoLidos.push({ arquivo: arquivo, motivo: motivo }); }
+  // o que se le do disco, a partir da raiz
+  let rels = [];
+  // #112: o conflito apagado de um lado sai so como "* Unmerged path x", sem linha nenhuma: o arquivo se le inteiro
+  const disco = diffs[1];
+  if (disco) {
+    // o cabecalho do diff comeca na coluna 0, onde o conteudo tem sempre +, - ou espaco: nenhuma linha do arquivo o imita
+    const linhas = new Set(disco.split('\n'));
+    for (const m of disco.matchAll(/^\* Unmerged path (.*?)\r?$/gm)) {
+      if (!linhas.has('diff --git a/' + m[1] + ' b/' + m[1]) && fs.existsSync(path.join(topo, m[1]))) rels.push(m[1]);
+    }
+  }
   if (comAdd) {
     const p = prazo();
     const r = p > 0 ? git.rodar(topo, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: p, maxBuffer: SAIDA_MAX }) : null;
     // fail-open: o ls-files que falha ou que o orcamento nao deixou rodar deixa a lista vazia (o limite do topo do arquivo)
     const todos = r && git.ok(r) ? r.stdout.split('\0').filter(Boolean) : null;
     if (!todos) pular('(arquivos novos)', 'o git nao os listou');
-    else if (todos.length > NAO_RASTREADOS_MAX) pular('(arquivos novos)', (todos.length - NAO_RASTREADOS_MAX) + ' alem do limite de ' + NAO_RASTREADOS_MAX);
-    const rels = (todos || []).slice(0, NAO_RASTREADOS_MAX);
-    let lidos = 0;
-    rels.forEach(function (rel) {
-      let buf;
-      try {
-        const abs = path.join(topo, rel);
-        // lstat: o link nao se segue (o git guarda o destino dele, nao o conteudo), e o dispositivo nao se le
-        const st = fs.lstatSync(abs);
-        if (st.isDirectory()) return; // o repositorio aninhado entra so como ponteiro, sem conteudo
-        if (!st.isFile()) return pular(rel, 'nao e arquivo comum');
-        if (st.size > ARQUIVO_MAX) return pular(rel, 'acima de 1 MiB');
-        if (lidos + st.size > LIDOS_MAX) return pular(rel, 'passou do teto de leitura');
-        lidos += st.size;
-        buf = fs.readFileSync(abs);
-      } catch (e) { return pular(rel, 'nao se leu'); } // fail-open: o que nao se le aqui, o cartao do push le antes de publicar
-      if (buf.indexOf(0) !== -1) return pular(rel, 'binario');
-      novos.push({ arquivo: rel, texto: buf.toString('utf8') });
+    rels = rels.concat(todos || []);
+    // #112: os ignorados que o `git add -f` pede, so os do caminho dele, depois dos outros (o teto corta o fim)
+    commit.chamadasGit(comando, ferramenta, 'add').forEach(function (add) {
+      const f = forcadoDoAdd(add.args);
+      if (!f) return;
+      function naoLi(motivo) { pular('(arquivos ignorados)', motivo); }
+      if (f.incerto) naoLi('o git add -f tem caminho que so o shell sabe');
+      if (!f.specs.length) return;
+      const pasta = commit.pastaNoDisco(add.pasta, cwd);
+      const raiz = commit.topo(pasta);
+      if (!raiz) return naoLi('nao se achou a pasta do git add -f');
+      if (raiz !== topo) return; // o add de outro repositorio nao entra neste commit
+      const q = prazo();
+      const specs = f.specs.map(function (s) { return shell.caminhoDoShell(s, cwd); });
+      const ig = q > 0 ? git.rodar(pasta, ['ls-files', '--others', '--ignored', '--exclude-standard', '--full-name', '-z', '--']
+        .concat(specs), { timeout: q, maxBuffer: SAIDA_MAX }) : null;
+      // fail-open: o ignorado que o git nao listou nao para o commit; sai no aviso
+      if (!ig || !git.ok(ig)) return naoLi('o git nao os listou');
+      rels = rels.concat(ig.stdout.split('\0').filter(Boolean));
     });
   }
+  rels = Array.from(new Set(rels));
+  if (rels.length > NAO_RASTREADOS_MAX) pular('(arquivos novos)', (rels.length - NAO_RASTREADOS_MAX) + ' alem do limite de ' + NAO_RASTREADOS_MAX);
+  let lidos = 0;
+  rels.slice(0, NAO_RASTREADOS_MAX).forEach(function (rel) {
+    let buf;
+    try {
+      const abs = path.join(topo, rel);
+      // lstat: o link nao se segue (o git guarda o destino dele, nao o conteudo), e o dispositivo nao se le
+      const st = fs.lstatSync(abs);
+      if (st.isDirectory()) return; // o repositorio aninhado entra so como ponteiro, sem conteudo
+      if (!st.isFile()) return pular(rel, 'nao e arquivo comum');
+      if (st.size > ARQUIVO_MAX) return pular(rel, 'acima de 1 MiB');
+      if (lidos + st.size > LIDOS_MAX) return pular(rel, 'passou do teto de leitura');
+      lidos += st.size;
+      buf = fs.readFileSync(abs);
+    } catch (e) { return pular(rel, 'nao se leu'); } // fail-open: o que nao se le aqui, o cartao do push le antes de publicar
+    if (buf.indexOf(0) !== -1) return pular(rel, 'binario');
+    novos.push({ arquivo: rel, texto: buf.toString('utf8') });
+  });
   return { diffs: diffs, novos: novos, naoLidos: naoLidos };
 }
 
@@ -225,7 +289,8 @@ function levantar(comando, ferramenta, cwd, levar) {
     });
   }
   leva.diffs.forEach(function (d) {
-    linhasDoDiff(d).forEach(function (l) { varrer(l.texto, l.arquivo, l.linha); });
+    // #112: com combinado, o diff do merge em conflito tambem se le (so a linha que a resolucao escreveu)
+    linhasDoDiff(d, { combinado: true }).forEach(function (l) { varrer(l.texto, l.arquivo, l.linha); });
   });
   leva.novos.forEach(function (n) { varrer(n.texto, n.arquivo); });
   const vistos = new Set();
@@ -250,6 +315,7 @@ function texto(achados) {
   ].concat(citados, [
     '',
     'Tire o segredo do arquivo (variavel de ambiente, cofre, arquivo no .gitignore) e repita o commit.',
+    'Se o arquivo ja esta no .gitignore, tire o -f do git add.',
     'Falso positivo (exemplo, isca de teste): repita com a marca no comando: ' + MARCA,
     'So o dono desliga esta parada neste projeto: "segredoNoCommit": false em .claude/sworn/projeto.json.'
   ]).join('\n');

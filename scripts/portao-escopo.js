@@ -594,5 +594,5 @@ io.blindar(function () {
     const noFim = motivoDaCatraca() || motivoDoDesign();
     if (noFim) return negar(noFim);
     permitirComAviso(e, s, avisos, rota);
-  });
+  }, { campos: ['file_path', 'notebook_path'], ilegivel: io.negarIlegivel(false) }); // #84: entrada que nao le nega
 });

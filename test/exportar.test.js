@@ -342,3 +342,21 @@ test('R1: o export e o worktree de origem entram na limpeza do sworn, ligados', 
   assert.match(r2.stdout, /sai sozinho depois do push publicado\./);
   assert.ok(!pastas.listar(env).some((x) => x.caminho === fs.realpathSync.native(repo)));
 });
+
+test('#111: exportar reprova (saida 2, nada montado) com o vocabulario local ilegivel ou com termo descartado', () => {
+  const marca = 'Zq' + 'xwv';
+  const ruins = ['{ "termos": [ ' + marca, JSON.stringify({ termos: 'x' }), JSON.stringify({ termos: [{ chave: 'p', padrao: '' }] })];
+  for (const conteudo of ruins) {
+    const de = origem();
+    escrever(de, '.gitignore', 'local.json\n.sanitacao-local.json\n');
+    escrever(de, '.sanitacao-local.json', conteudo);
+    for (const extra of [[], ['--gravar']]) {
+      const para = path.join(pasta('destino'), 'novo');
+      const r = exportar(de, para, extra);
+      assert.strictEqual(r.status, 2, conteudo + ': ' + r.stdout + r.stderr);
+      assert.ok(r.stderr.includes('NAO DEU PARA MONTAR: .sanitacao-local.json'), r.stderr);
+      assert.ok(!(r.stdout + r.stderr).includes(marca), r.stderr);
+      assert.strictEqual(fs.existsSync(para), false, conteudo);
+    }
+  }
+});

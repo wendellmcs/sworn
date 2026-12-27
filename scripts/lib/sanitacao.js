@@ -349,6 +349,19 @@ function classes(raiz) {
   return CLASSES_GENERICAS.concat(raiz ? termosLocais(raiz) : []);
 }
 
+// #111: o que do vocabulario do dono ficou sem leitura, para quem usa classes() dizer: { problema, rodou }, ou null
+// (ausente, ou inteiro). Sem a chave do termo nem trecho do arquivo: os dois sao privados.
+function problemaDoVocabulario(raiz) {
+  const v = lerVocabularioLocal(raiz);
+  if (v.estado === 'invalido') {
+    return { problema: ARQUIVO_LOCAL + ' nao foi lido (' + v.motivo + ')', rodou: 'a busca rodou so com os padroes gerais' };
+  }
+  if (!v.descartados.length) return null;
+  const porques = Array.from(new Set(v.descartados.map(function (d) { return d.porQue; })));
+  return { problema: ARQUIVO_LOCAL + ': ' + v.descartados.length + ' termo(s) nao lido(s) (' + porques.join('; ') + ')',
+    rodou: 'a busca rodou sem esse(s) termo(s)' };
+}
+
 /**
  * Varre UM texto e devolve os achados, com linha. Achado sem `arquivo:linha` nao
  * serve para conferir, e a regra anti-teatro do projeto vale aqui tambem.
@@ -805,7 +818,7 @@ function auditarComFalhas(raiz, vocab) {
 }
 
 module.exports = {
-  CLASSES_GENERICAS, FORA_DO_PUBLICO, ARQUIVO_LOCAL, termosLocais, lerVocabularioLocal, sessoesLocais, classes,
+  CLASSES_GENERICAS, FORA_DO_PUBLICO, ARQUIVO_LOCAL, termosLocais, lerVocabularioLocal, problemaDoVocabulario, sessoesLocais, classes,
   varrerTexto, varrerArquivos, varrerNomes, varrerAutores, varrerMensagens, varrerRefs, superficiePublicavel, semCommits,
   autoresDoHistorico, identidadeDoProximoCommit, mensagensDoHistorico, refsDoRepositorio, auditar, autoteste
 };

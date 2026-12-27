@@ -370,7 +370,9 @@ test('aviso do commit: a bandeira de Tags e o BOM no inicio do arquivo sao uso l
   assert.strictEqual(invisiveisDe([C(0xFEFF) + C(0xFEFF) + 'um'], 1).length, 1);
   // Tags sem a bandeira preta, sem o fecho, ou com frase dentro da bandeira (o espaco em Tag) nao sao bandeira
   for (const l of [tags('gbsct') + C(0xE007F), C(0x1F3F4) + tags('gbsct'), C(0x1F3F4) + tags('ignore all') + C(0xE007F),
-    C(0x1F3F4) + tags('ignoreallprevious') + C(0xE007F)]) {
+    C(0x1F3F4) + tags('ignoreallprevious') + C(0xE007F),
+    // #113: a forma de bandeira com codigo que nao e de bandeira real
+    C(0x1F3F4) + tags('usca') + C(0xE007F), C(0x1F3F4) + tags('run') + C(0xE007F)]) {
     assert.strictEqual(invisiveisDe([l]).length, 1);
   }
 });
@@ -468,4 +470,11 @@ test('aviso do commit: sem achado o fecho pede conferir a mao, e com achado pede
     assert.match(com, /Se foi de proposito/);
     assert.ok(com.indexOf('o que ficou sem conferir') === -1, com);
   }
+});
+
+test('aviso do commit (#112): o que a resolucao do conflito escreveu se le no diff combinado do merge', () => {
+  const d = ['diff --cc test/x.test.js', 'index 1,2..0', '--- a/test/x.test.js', '+++ b/test/x.test.js',
+    '@@@ -1,1 -1,1 +1,2 @@@', '++' + SO + "'a', f);", '+ ' + PULA + "'b', f);"].join('\n') + '\n';
+  // a 2a linha ja vinha de um dos lados: nao e desta resolucao
+  assert.deepStrictEqual(aviso.achar({ diffs: [d], novos: [] }).pulados, [{ arquivo: 'test/x.test.js', linha: 1 }]);
 });

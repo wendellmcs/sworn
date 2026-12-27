@@ -66,9 +66,14 @@ function cartaoDoPush(comando, cwd, raiz, projeto, ferramenta) {
   if (push.visto(comando, ferramenta)) return null;
   const pasta = push.pastaDoPush(comando, ferramenta);
   let r;
+  let vocab = null;
   try {
     let classes = null;
-    try { classes = require('./lib/sanitacao.js').classes(raiz); } catch (err) { /* segue sem */ } // fail-open: sem as classes, o cartao diz que a sanitacao nao foi conferida
+    try {
+      const san = require('./lib/sanitacao.js');
+      classes = san.classes(raiz);
+      vocab = san.problemaDoVocabulario(raiz); // #111
+    } catch (err) { /* segue sem */ } // fail-open: sem as classes, o cartao diz que a sanitacao nao foi conferida
     r = push.levantar(commit.pastaNoDisco(pasta, cwd), comando, classes, ferramenta);
   } catch (err) { // fail-closed: o levantamento que lanca ainda nega, com o cartao que diz o erro
     let avisos = [];
@@ -76,6 +81,7 @@ function cartaoDoPush(comando, cwd, raiz, projeto, ferramenta) {
     r = { remoto: null, url: null, ramo: null, avisos: avisos, commits: null,
       porQue: 'o levantamento falhou: ' + String(err && err.message || err).slice(0, 200) };
   }
+  if (vocab) r.avisos = r.avisos.concat([vocab.problema + ': ' + vocab.rodou]);
   return push.cartao(r);
 }
 

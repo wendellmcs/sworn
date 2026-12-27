@@ -154,6 +154,15 @@ function main() {
     process.exit(2);
   }
 
+  // #111: vocabulario do dono ilegivel ou com termo descartado reprova o export (fail-closed): o que ele protege
+  // nao seria procurado
+  const vocab = sanit.problemaDoVocabulario(raiz);
+  if (vocab) {
+    console.error('NAO DEU PARA MONTAR: ' + vocab.problema + '.');
+    console.error('Corrija o ' + sanit.ARQUIVO_LOCAL + ' da origem e rode de novo.');
+    process.exit(2);
+  }
+
   console.log('Origem: ' + raizPedida + '   Destino: ' + destinoPedido);
   console.log('Fora da superficie: ' + sanit.FORA_DO_PUBLICO.join(', ') +
               ', mais tudo que o .gitignore cobre.');
