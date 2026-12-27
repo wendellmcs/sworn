@@ -30,8 +30,8 @@ const flags = require('./lib/flags.js');
  */
 
 const NOMES = { 1: 'conteudo ', 2: 'autoria  ', 3: 'mensagens' };
-const USO = 'uso: sanitar.js [--raiz <pasta>] [--so-conteudo]';
-const FLAGS_DO_USO = ['--raiz', '--so-conteudo'];
+const USO = 'uso: sanitar.js [--raiz <pasta>] [--vocabulario <arquivo>] [--so-conteudo]';
+const FLAGS_DO_USO = ['--raiz', '--vocabulario', '--so-conteudo'];
 
 // A4-san-1 (pedido 12), borda: `--raiz` sem valor (ultima da linha, vazia ou seguida de outra flag do USO) caia
 // calada em '.' - media a pasta de onde se chamou. O molde e o argumento() do plataforma.js.
@@ -48,10 +48,28 @@ function main() {
   const pedida = argumento(argv, '--raiz') || '.';
   const raiz = path.resolve(pedida);
   const soConteudo = argv.indexOf('--so-conteudo') !== -1;
+  const pedido = argumento(argv, '--vocabulario');
+  // `--raiz=x` ou o caminho solto mediriam a pasta atual no lugar da pedida
+  const sobra = argv.some(function (a, i) {
+    return FLAGS_DO_USO.indexOf(a) === -1 && argv[i - 1] !== '--raiz' && argv[i - 1] !== '--vocabulario';
+  });
+  if (sobra) {
+    console.error('ERRO: argumento nao reconhecido; o valor vai separado da flag por espaco.');
+    console.error(USO);
+    process.exit(2);
+  }
+
+  // #126: o vocabulario pedido, ou o que se acha a partir da raiz (subpasta, worktree ligado)
+  const vocabulario = pedido ? { arquivo: path.resolve(pedido), onde: 'o arquivo de --vocabulario', outro: null, semGit: false }
+    : sanit.acharVocabulario(raiz);
+  if (pedido && sanit.lerVocabularioLocal(raiz, vocabulario.arquivo).estado === 'ausente') {
+    console.error('ERRO: o arquivo de --vocabulario nao existe; confira o caminho.');
+    process.exit(2);
+  }
 
   // O instrumento, antes do que ele mede. "Passar nao e prova; o controle
   // negativo e" - detector que nunca acusa devolve limpo para qualquer coisa.
-  const prova = sanit.autoteste(raiz);
+  const prova = sanit.autoteste(raiz, vocabulario.arquivo);
   if (!prova.ok) {
     console.error('O DETECTOR NAO SE PROVOU - nenhum veredito vale. Falhas:');
     prova.falhas.forEach(function (f) {
@@ -60,7 +78,7 @@ function main() {
     process.exit(2);
   }
 
-  const r = sanit.auditar(raiz);
+  const r = vocabulario.semGit ? null : sanit.auditar(raiz, vocabulario.arquivo);
   if (r === null) {
     console.error('NAO DEU PARA MEDIR: o git nao respondeu em ' + pedida + ' (a lista de arquivos, o historico ou a');
     console.error('identidade que vai assinar o proximo commit: `git var GIT_AUTHOR_IDENT`).');
@@ -80,6 +98,13 @@ function main() {
   if (!r.comVocabularioLocal) {
     console.log('SEM ' + sanit.ARQUIVO_LOCAL + ': rodando so com as classes genericas.');
     console.log('Nome de pessoa, de empresa e de projeto interno NAO estao sendo procurados.');
+  }
+  sanit.linhasDoVocabulario(vocabulario).forEach(function (l) { console.log(l); });
+  // a pasta exportada tem repositorio proprio: o vocabulario costuma estar no repositorio de onde o comando foi chamado
+  const perto = vocabulario.arquivo ? null : sanit.acharVocabulario(process.cwd());
+  if (perto && perto.arquivo) {
+    console.log('AVISO - ha um ' + sanit.ARQUIVO_LOCAL + ' perto da pasta atual (' + perto.onde + ') e ele NAO foi usado. ' +
+      'Rode de novo com --vocabulario <arquivo>.');
   }
   // A4-03: o `docs/` fora e so do export do sworn (exportar.js); aqui a pasta inteira entra.
   console.log('Nao verificados: os arquivos que o .gitignore manda o git ignorar.');

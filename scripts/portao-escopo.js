@@ -13,6 +13,7 @@ const projetoLib = require('./lib/projeto.js');
 const design = require('./lib/design.js');
 const buscaLib = require('./lib/busca.js');
 const catraca = require('./lib/catraca.js');
+const conteudoBloqueado = require('./lib/conteudo-bloqueado.js');
 
 /** C9: o alvo ja existe? Se nao existe, isto e criacao, e criacao exige busca. F3c (D828): no erro (entrada torta), conta
  *  como criacao, o lado que exige a busca; antes contava como "existe" e liberava a trava 7. */
@@ -107,6 +108,12 @@ function antesDaCelula(atual, entrada) {
   return atual;
 }
 
+/** O antes para a regra do texto novo (design e conteudoBloqueado): a celula inserida nao substitui nada, e nada
+ *  desconta. A catraca segue no notebook inteiro: a celula nova pode redefinir o que outra dizia. */
+function antesDoTexto(atual, entrada) {
+  return entrada.edit_mode === 'insert' ? '' : antesDaCelula(atual, entrada);
+}
+
 /**
  * X2a: o aviso pega CARONA num `permitir` que ja ia acontecer. Um
  * `io.permitir({systemMessage})` novo na "posicao natural" - antes do passo 1 -
@@ -130,7 +137,24 @@ function permitirComAviso(e, s, avisos, rota) {
  * a decisao.
  */
 function comRota(e, rota, saida) {
-  return juntarContexto(juntarContexto(comEspera(comRotaSo(e, rota, saida)), rota && rota.a11y), quente(e, rota));
+  const r = juntarContexto(juntarContexto(comEspera(comRotaSo(e, rota, saida)), rota && rota.a11y), quente(e, rota));
+  return comRegraDoDono(e, rota && rota.regras, r);
+}
+
+/** #96: a regra de conteudoBloqueado que nao barrou por defeito dela: a que nao compila (uma vez por sessao) e a que
+ *  estourou o prazo (toda vez: cada edicao e uma que ninguem conferiu). Ao agente e ao dono, que e quem a conserta. */
+function comRegraDoDono(e, regras, saida) {
+  if (!regras) return saida;
+  const avisos = [];
+  if (regras.invalidos.length && !estado.ler(e.session_id).avisouConteudoInvalido) {
+    marcar(e.session_id, function (x) { x.avisouConteudoInvalido = true; return x; });
+    avisos.push(conteudoBloqueado.avisoInvalidos(regras.invalidos));
+  }
+  if (regras.semConferir.length) avisos.push(conteudoBloqueado.avisoSemConferir(regras.alvo, regras.semConferir));
+  if (!avisos.length) return saida;
+  const texto = avisos.join('\n\n');
+  const doUsuario = saida && saida.systemMessage;
+  return Object.assign(juntarContexto(saida, texto), { systemMessage: doUsuario ? doUsuario + '\n\n' + texto : texto });
 }
 
 /**
@@ -295,6 +319,7 @@ io.blindar(function () {
       const achado = sanitacao.varrerTexto(textoNovo, alvo,
         sanitacao.CLASSES_GENERICAS.filter(function (c) { return c.chave === 'segredo'; }))[0];
       if (achado) {
+        incrementar(e.session_id, 'segredo_no_handoff');
         return negar('sworn: o texto novo de ' + alvo + ' traz um ' + achado.nome + ' na linha ' + achado.linha +
           ' do que entra (no Edit, contada no trecho novo, nao no arquivo). O handoff vai para o proximo chat: tire ' +
           'o valor (ou troque por "<omitido>") e grave de novo.');
@@ -411,7 +436,7 @@ io.blindar(function () {
       let antes;
       if (typeof entrada.content === 'string' || typeof entrada.new_source === 'string') {
         const atual = discoDoAlvo();
-        if (typeof atual === 'string') antes = typeof entrada.new_source === 'string' ? antesDaCelula(atual, entrada) : atual;
+        if (typeof atual === 'string') antes = typeof entrada.new_source === 'string' ? antesDoTexto(atual, entrada) : atual;
       } else if (typeof entrada.old_string === 'string') {
         antes = entrada.old_string;
       }
@@ -548,6 +573,24 @@ io.blindar(function () {
     if (piso && !escopoLib.nomeadoNoPiso(alvo, esc, piso)) {
       incrementar(e.session_id, 'executa_depois');
       return negar(escopoLib.motivoExecutaDepois(alvo, piso, arquivoEmVigor, esc));
+    }
+
+    // 3d. #96: a regra do dono sobre o texto novo (conteudoBloqueado), em qualquer marcha. Compara o arquivo inteiro
+    // antes e depois da edicao; sem o depois (o trecho nao esta no disco, notebook, arquivo acima da medida), o trecho.
+    // O projeto.json fica de fora: a propria regra, escrita nele, a casaria.
+    if (Array.isArray(projeto.conteudoBloqueado) && typeof textoNovo === 'string' &&
+        alvo.toLowerCase() !== '.claude/sworn/projeto.json') {
+      const lido = discoDoAlvo();
+      const atual = typeof lido === 'string' ? lido : '';
+      const inteiro = lido === GRANDE ? null : escopoLib.conteudoDepois(atual, entrada);
+      const velho = inteiro !== null ? atual
+        : typeof entrada.new_source === 'string' ? antesDoTexto(atual, entrada) : String(entrada.old_string || '');
+      rota.regras = conteudoBloqueado.conferir(projeto, velho, inteiro !== null ? inteiro : textoNovo);
+      rota.regras.alvo = alvo;
+      if (rota.regras.achado) {
+        incrementar(e.session_id, 'conteudo_bloqueado');
+        return negar(conteudoBloqueado.motivo(alvo, rota.regras.achado));
+      }
     }
 
     // 4. Marcha rapida nao exige escopo. Sem burocracia onde nao ha risco. A catraca e o design valem nela (A2-13).

@@ -21,7 +21,12 @@ const POSITIVOS = [
   'how can I improve this project?', 'how could we improve the app', 'how can I improve the codebase',
   'suggest improvements', 'Suggest some features for this tool', 'can you recommend improvements',
   'new feature: favorites', 'I need a new feature for search', 'ideas for new features', 'improve the project',
-  "i'd like to build a new integration with slack"
+  "i'd like to build a new integration with slack",
+  // dois nomes do projeto unidos por barra
+  'improve the ui/ux', 'melhore o site/app', 'quero melhorar o frontend/backend',
+  // o masculino e o adjetivo depois do nome
+  'preciso de uma funcionalidade nova', 'adicione um novo recurso de exportação', 'quero criar um novo relatório',
+  'quero um novo recurso', 'quero adicionar alguns novos botões', 'ideias de novos recursos', 'sugira novos recursos'
 ];
 
 const NEGATIVOS = [
@@ -32,8 +37,9 @@ const NEGATIVOS = [
   'onde está a função calcularTotal?', 'onde esta a funcao X', 'explique a função de login', 'what does this function do?',
   'where is the add function defined?',
   // "melhorar" sobre o proprio agente ou a resposta
-  'melhore sua resposta', 'melhore a resposta', 'como posso melhorar sua resposta?', 'como posso melhorar o meu prompt',
-  'improve your answer', 'how can I improve your answer?', 'how can i improve my prompt', 'faça uma resposta melhor',
+  'melhore o plugin.json', 'improve the app.js', 'melhore sua resposta', 'melhore a resposta', 'como posso melhorar sua resposta?', 'como posso melhorar o meu prompt',
+  'o que posso melhorar no meu prompt?', 'o que posso melhorar na sua resposta?', 'melhore o app/main.js', 'improve the site/index.html',
+  'improve your answer', 'how can I improve your answer?','how can i improve my prompt', 'faça uma resposta melhor',
   // pedido de commit e rotina
   'faça o commit', 'commit as mudanças', 'faça o commit das melhorias', 'sugira uma mensagem de commit com as melhorias',
   'commit the changes', 'rode os testes', 'adicione um teste', 'adicione o next.js ao projeto', 'crie uma função que soma dois números',
@@ -92,4 +98,18 @@ test('radar-oferta: a instrucao e ASCII puro (sai por hook) e traz o combinado',
   assert.match(t, /uma linha, que o radar rodou.*\n?.*como desligar/, 'o dono fica sabendo do gasto');
   assert.ok(t.indexOf('scripts/') === -1, 'caminho relativo nao existe no projeto do usuario; a skill traz o comando');
   assert.match(t, /ignore/, 'quando nao e pedido de melhoria, ignora');
+});
+
+test('radar-oferta: tres nomes com barra, "na sua opiniao" e o prompt do dono', () => {
+  for (const p of ['melhore o site/app/api', 'improve the frontend/backend/api', 'o que podemos melhorar na sua opinião?',
+    'como posso melhorar na sua opinião', 'o que podemos melhorar na sua avaliação?',
+    'o que podemos melhorar a seu ver?', 'o que posso melhorar no seu ponto de vista?', 'o que posso adicionar ao meu projeto?']) {
+    assert.ok(oferta.parecePedidoDeMelhoria(p), p);
+  }
+  for (const p of ['melhore o site/app/main.js', 'o que posso adicionar ao meu prompt?', 'o que posso melhorar nesta resposta?',
+    'o que posso acrescentar à minha pergunta?', 'como posso melhorar meus prompts?', 'o que posso incluir nas suas respostas?',
+    'como posso melhorar na sua resposta?', 'o que posso melhorar neste prompt?', 'o que posso melhorar nesta pergunta?',
+    'o que posso adicionar no seu prompt?', 'como posso melhorar sua avaliação?', 'how can I improve this prompt?']) {
+    assert.ok(!oferta.parecePedidoDeMelhoria(p), p);
+  }
 });

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ambiente = require('./ambiente.js');
 const efetivoLib = require('./efetivo.js');
+const frases = require('./frases-sem-ganho.js');
 const injetado = require('./injetado.js');
 const instrucoes = require('./instrucoes.js');
 const regraLib = require('./regra.js');
@@ -19,7 +20,7 @@ const VAZIAS = new Set([
 function normalizar(t) {
   return String(t == null ? '' : t).toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
     .split(/\s+/).filter(Boolean);
 }
 
@@ -48,10 +49,20 @@ function sobreposicoes(skills) {
   return achados;
 }
 
+// A chave do gatilho guarda a letra de qualquer alfabeto e o `+` e o `#` colados no fim da palavra: so o acento latino sai (C++ nao e C#).
+// Colado a um numero, o sinal do nome de uma letra (C#8) e o dobrado (C++20) ficam no nome, e o numero vai a parte; o resto e pontuacao (issue#12).
+function chaveDoGatilho(t) {
+  return String(t == null ? '' : t).toLowerCase()
+    .normalize('NFD').replace(/(\p{Script=Latin})[\u0300-\u036f]+/gu, '$1')
+    .replace(/((?<![\p{L}\p{M}\p{N}+#])\p{L}[+#]|[+#]{2,})(?=\p{N})/gu, '$1 ')
+    .replace(/(?<![\p{L}\p{M}\p{N}+#])[+#]+|[+#]+(?=\p{L})|(?<![+#])[+#](?=\p{N})|[^\p{L}\p{M}\p{N}\s+#]/gu, ' ')
+    .split(/\s+/).filter(Boolean).join(' ');
+}
+
 function contradicoes(regras) {
   const porGatilho = new Map();
   for (const r of (regras || [])) {
-    const chave = normalizar(r.gatilho).join(' ');
+    const chave = chaveDoGatilho(r.gatilho);
     if (!chave) continue;
     if (!porGatilho.has(chave)) porGatilho.set(chave, new Set());
     porGatilho.get(chave).add(String(r.acao).trim());
@@ -321,8 +332,7 @@ function idadeDasMemorias(caminho, agora) {
     }
     lista.push({ arquivo: ent.name, dias: d, fria: d > DIAS_FRIA });
     try {
-      const m = fs.readFileSync(f, 'utf8').match(/^description:\s*(.+)$/im);
-      descricoes.push({ nome: ent.name, descricao: m ? m[1] : '' });
+      descricoes.push({ nome: ent.name, descricao: descricaoDe(fs.readFileSync(f, 'utf8')) });
     } catch (e) { ilegiveis.push({ arquivo: ent.name, causa: (e && e.code) || 'ERRO' }); }
   }
   lista.sort(function (a, b) { return a.arquivo < b.arquivo ? -1 : 1; });
@@ -341,7 +351,7 @@ function idadeDasRegras(cwd, regras, agora) {
   if (saida !== null) {
     let atual = 0;
     for (const l of saida.split('\n')) {
-      const h = /^[0-9a-f]{40} \d+ (\d+)/.exec(l);
+      const h = /^[0-9a-f]{40}(?:[0-9a-f]{24})? \d+ (\d+)/.exec(l);
       if (h) { atual = Number(h[1]); continue; }
       const t = /^author-time (\d+)$/.exec(l);
       if (t && atual) quando[atual] = Number(t[1]) * 1000;
@@ -352,6 +362,32 @@ function idadeDasRegras(cwd, regras, agora) {
     const d = ms === undefined ? null : dias(agora, ms);
     return { linha: r.linha, gatilho: r.gatilho, dias: d, fria: d !== null && d > DIAS_FRIA };
   });
+}
+
+/**
+ * D1043: a persona e o ritual nas instrucoes do projeto. Le o CLAUDE.md e o AGENTS.md, as fontes que pesam (as de
+ * consulta nao), as regras, as skills e os agentes; o mesmo arquivo citado duas vezes conta uma. `naoLidos` traz o que
+ * existe, nao se le e nao esta em `peso.naoLidos` (o contar nao le os agentes).
+ */
+function frasesDoProjeto(cwd, peso, agentes) {
+  const vistos = new Set();
+  const textos = [];
+  const naoLidos = [];
+  const alvos = ['CLAUDE.md', 'AGENTS.md', '.claude/CLAUDE.md'].concat(peso.tokensPorArquivo.map(function (t) { return t.arquivo; }),
+    agentes.map(function (a) { return '.claude/agents/' + a.replace(/\.md$/i, '') + '.md'; }));
+  for (const rel of alvos) {
+    try {
+      const real = fs.realpathSync.native(path.resolve(cwd, rel));
+      if (vistos.has(real)) continue;
+      vistos.add(real);
+      textos.push({ arquivo: rel, texto: fs.readFileSync(real, 'utf8') });
+    } catch (e) {
+      if (e.code !== 'ENOENT' && !peso.naoLidos.some(function (n) { return n.indexOf(rel + ' (') === 0; })) {
+        naoLidos.push(rel + ' (' + (e.code || 'ERRO') + ')');
+      }
+    }
+  }
+  return { achadas: frases.achar(textos), naoLidos: naoLidos };
 }
 
 // `opcoes.memoria`: caminho do MEMORY.md, passado pela skill. A medida sai a parte, na chave
@@ -389,6 +425,8 @@ function auditar(cwd, projeto, opcoes) {
   const amb = ambiente.detectar(cwd, opcoes && typeof opcoes.claudeJson === 'string'
     ? { claudeJson: opcoes.claudeJson, rotuloClaudeJson: opcoes.rotuloClaudeJson } : undefined);
   const rotuloClaudeJson = ambiente.rotuloDe(opcoes);
+  const semGanho = frasesDoProjeto(cwd, peso, amb.agentes);
+  peso.naoLidos = peso.naoLidos.concat(semGanho.naoLidos);
   return {
     peso: peso,
     pesoEmTokens: pesoEmTokens(peso, plugin, inj),
@@ -399,6 +437,7 @@ function auditar(cwd, projeto, opcoes) {
     regras: lidas.estado,
     idadeDasRegras: idadeDasRegras(cwd, regras, agora),
     foraDaRubrica: foraDaRubrica,
+    frasesSemGanho: semGanho.achadas,
     delegaveis: amb.delegaveis,
     // H9-3: os servidores MCP de fora do .mcp.json (usuario e local), so com `opcoes.claudeJson` (o auditar.js)
     // e o que nao se leu dele, para a lista vazia nao passar por "nenhum configurado"

@@ -18,6 +18,9 @@ io.blindar(function () {
       // stderr (o Claude Code so o mostra no modo detalhado), para a lib quebrada nao sumir calada
       process.stderr.write('sworn: texto-de-fora nao conferiu o retorno: ' + (erro && erro.message || erro) + '\n');
     }
+    // #118: a mesma pagina ou busca 5 vezes seguidas (lib/laco.js); so aviso, a lib nunca lanca
+    const laco = require('./lib/laco.js').avisar(e);
+    if (laco) aviso = aviso ? aviso + '\n\n' + laco : laco;
     if (aviso) return io.permitir({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: aviso } });
     return io.permitir();
   });

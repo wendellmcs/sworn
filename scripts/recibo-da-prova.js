@@ -148,6 +148,8 @@ function tratar(e) {
   if (!comando) return io.permitir();
   // #87: so a falha, porque a chamada que passou o marcar-trabalho.js ja conta
   const laco = e.hook_event_name === 'PostToolUseFailure' ? require('./lib/laco.js').avisar(e) : null;
+  // #98: o comando da IA que falhou tambem pode ter desfeito um arquivo; o que passou, o marcar-trabalho.js ja anota
+  if (e.hook_event_name === 'PostToolUseFailure') require('./lib/desfeito.js').anotar(e);
   const seguir = function () {
     return io.permitir(laco ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: laco } } : undefined);
   };

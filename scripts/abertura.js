@@ -54,6 +54,12 @@ function reinjecaoJaAvisou(cwd) {
 
 const MARCA_REFERENCIA = 'referencia-avisada.json';
 
+// #117: o aviso so promete sair uma vez quando a marca dele gravou
+const VOLTA = 'Este aviso volta na proxima sessao: nao consegui gravar a marca dele.';
+function gravarMarca(cwd, nome, valor) {
+  try { fs.writeFileSync(config.paraGravarEmSworn(cwd, nome), JSON.stringify(valor) + '\n', 'utf8'); return true; } catch (e) { return false; }
+}
+
 /**
  * D503 (plano d503, Tarefa 6): o aviso de que falta a referencia de topo, uma vez por projeto. So com o projeto.json
  * lido, sem a chave e com a peca `referencia` do automatico desligada (ligada, a ordem sai na edicao, D1024); a marca gravada diz que ja avisou. Marca que nao se grava nao derruba nada: a proxima abertura
@@ -63,12 +69,12 @@ function avisoDaReferencia(cwd, projeto) {
   if (!projeto || 'referencias' in projeto || require('./lib/automatico.js').ligada(projeto, 'referencia')) return null;
   const marca = config.caminhoEmSworn(cwd, MARCA_REFERENCIA);
   if (fs.existsSync(marca)) return null;
-  try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_REFERENCIA), JSON.stringify({ avisadoEm: new Date().toISOString() }) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ }
+  const gravou = gravarMarca(cwd, MARCA_REFERENCIA, { avisadoEm: new Date().toISOString() });
   return 'sworn: este projeto nao declara a referencia de topo (chave referencias do .claude/sworn/projeto.json): ' +
     'a melhor peca que existe para cada tipo de entrega (tela, codigo, texto), que o /sworn:review poe ao lado do ' +
     'trabalho e contra a qual o fecho da entrega AAA cobra a revisao. Para declarar, rode /sworn:reference (estuda 2-3 ' +
     'produtos lideres do mesmo tipo e grava a ficha), rode /sworn:init de novo (Passo 4b) ou ponha a chave a mao; para ' +
-    'nunca usar, grave "referencias": {}. Este aviso sai uma vez so.';
+    'nunca usar, grave "referencias": {}. ' + (gravou ? 'Este aviso sai uma vez so.' : VOLTA);
 }
 
 const MARCA_FICHAS = 'referencia-fichas-avisadas.json';
@@ -140,12 +146,12 @@ function avisoDasFichas(cwd, projeto, agora) {
   // marca; se ele voltar, a ficha e avisada de novo.
   let mudou = partes.length > 0;
   for (const k of Object.keys(vistos)) if (!atuais.has(k)) { delete vistos[k]; mudou = true; }
-  if (mudou) { try { fs.writeFileSync(config.paraGravarEmSworn(cwd, MARCA_FICHAS), JSON.stringify(vistos) + '\n', 'utf8'); } catch (e) { /* avisa de novo */ } }
+  const gravou = mudou && gravarMarca(cwd, MARCA_FICHAS, vistos);
   if (!partes.length) return null;
   return 'sworn: fichas de referencia sem uso, velhas ou com data errada: ' + partes.join('; ') + '. Para usar a ' +
     'guardada, ponha o caminho em "referencias" (ou rode /sworn:reference); para a velha, ' +
     'rode /sworn:reference de novo para estudar os lideres de hoje; para a data errada, corrija o "Estudo de ' +
-    'AAAA-MM-DD" na ficha. Cada ficha e avisada uma vez.';
+    'AAAA-MM-DD" na ficha. ' + (gravou ? 'Cada ficha e avisada uma vez.' : VOLTA);
 }
 
 io.blindar(function () {
@@ -381,7 +387,8 @@ io.blindar(function () {
     // #88: o que o projeto.json afrouxa (o repositorio clonado que ja vem com trava desligada), uma vez por maquina.
     avisoSeguro('aviso do que o projeto.json afrouxa', 'Confira a mao o .claude/sworn/projeto.json.', function () {
       return require('./lib/afrouxamento.js').aviso(cwd, projeto,
-        require('./lib/guias-modelo.js').diaLocal(new Date()), process.env);
+        require('./lib/guias-modelo.js').diaLocal(new Date()), process.env,
+        e.source === 'compact' || e.source === 'resume');
     });
     // D442/5 (S-35, S-68): o aviso de tipo so saia na primeira escrita (portao-escopo), e o dono que pos
     // `"sugerirAprender": "false"` achava que tinha desligado. So o booleano decide (D388, D415).
@@ -518,6 +525,14 @@ io.blindar(function () {
     if (e.source !== 'compact' && !passouDoPrazo()) {
       avisoSeguro('a conferencia do README.md e do CLAUDE.md contra o disco', 'Confira a mao os caminhos que eles citam.',
         function () { return require('./lib/docs-atuais.js').aviso(cwd); });
+    }
+    if (e.source !== 'compact') {
+      // #93 e #94: so le tres arquivos, e por isso nao espera o prazo.
+      avisoSeguro('a conferencia do .mcp.json e dos ganchos do projeto', 'Confira a mao o .mcp.json e o .claude/settings.json.',
+        function () { return require('./lib/ambiente.js').avisoDaAbertura(cwd); });
+      // #104 e #109: tres git no maximo, e nenhum sem nome de codigo citado.
+      avisoSeguro('a conferencia dos nomes citados no README.md e no CLAUDE.md', 'Confira a mao se o codigo ainda os tem.',
+        function () { return require('./lib/docs-atuais.js').avisoDosNomes(cwd, passouDoPrazo()); });
     }
     // H12a (D913): a sessao que roda o sworn velho com o novo ja instalado (o /clear nao recarrega o plugin).
     avisoSeguro('a conferencia da versao carregada', 'Compare a mao a versao do plugin.json com a do /plugin.', function () {

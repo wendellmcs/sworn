@@ -16,10 +16,10 @@ const RAIZ = path.join(__dirname, '..');
 const ASCII = /^[\x0a\x20-\x7e]*$/;
 
 test('roteador: os tipos e a skill de cada um', () => {
-  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'paralelo', 'rapida']);
+  assert.deepStrictEqual(roteador.TIPOS, ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'fundo', 'paralelo', 'rapida']);
   for (const tipo of roteador.TIPOS) assert.ok(ordens.TIPOS_DE_ORDEM.indexOf(tipo) !== -1, tipo + ' nao e ordem');
   assert.deepStrictEqual(roteador.TIPOS.map(function (t) { return ordens.SKILL_DA_ORDEM[t]; }),
-    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined, 'elevate', undefined, 'effort-low']);
+    ['design', 'review-plan', 'drift', 'diagnose', 'effort-high', undefined, undefined, 'elevate', undefined, undefined, 'effort-low']);
   // cada skill nomeada existe no plugin; a rota sem skill (a de defeito e a de teste) e cumprida pelo teste visto vermelho,
   // e a do paralelo (D1029), pelo workflow do plugin
   for (const tipo of roteador.TIPOS) {
@@ -29,7 +29,8 @@ test('roteador: os tipos e a skill de cada um', () => {
       continue;
     }
     if (!ordens.SKILL_DA_ORDEM[tipo]) {
-      assert.ok(ordens.CUMPRE_O_VERMELHO.indexOf(tipo) !== -1, tipo + ' sem skill e sem o vermelho que a cumpre');
+      // a linha do 10x (D1043) ninguem cumpre: so conta quantas vezes saiu
+      assert.ok(ordens.CUMPRE_O_VERMELHO.concat(ordens.SO_CONTA).indexOf(tipo) !== -1, tipo + ' sem skill e sem o vermelho que a cumpre');
       continue;
     }
     assert.ok(fs.existsSync(path.join(RAIZ, 'skills', ordens.SKILL_DA_ORDEM[tipo], 'SKILL.md')), tipo);
@@ -810,8 +811,10 @@ test('roteador D1013: doPedido acha o pedido amplo, nao o estreito nem o negado'
 test('roteador D1013: em plan mode a barra e mais baixa, so ali', () => {
   for (const frase of ['revise o projeto', 'melhore o app', 'review the project', 'analise nosso sistema e melhore']) {
     assert.deepStrictEqual(roteador.doPedido(frase, { modo: 'plan' }), ['elevar'], frase);
-    assert.deepStrictEqual(roteador.doPedido(frase, { modo: 'default' }), [], frase);
-    assert.deepStrictEqual(roteador.doPedido(frase), [], frase);
+    // "melhore o app" traz a linha do 10x (D1043), nunca a revisao completa
+    const fora = /^melhore/.test(frase) ? ['fundo'] : [];
+    assert.deepStrictEqual(roteador.doPedido(frase, { modo: 'default' }), fora, frase);
+    assert.deepStrictEqual(roteador.doPedido(frase), fora, frase);
   }
   for (const frase of ['melhore sua resposta', 'revise este arquivo', 'nao revise o projeto', 'o projeto usa React',
     'revise o app.js', 'melhore o plugin.json', 'review the api/rotas.ts file']) {
@@ -1221,4 +1224,78 @@ test('rota D1029 no abrir-turno: o projeto que desligou o paralelo, ou que nao s
   assert.strictEqual(com('peca', JSON.stringify({ automatico: { paralelo: false } })).indexOf('/sworn:parallel'), -1);
   assert.strictEqual(com('antiga', JSON.stringify({ paralelismo: false })).indexOf('/sworn:parallel'), -1);
   assert.strictEqual(com('torto', '{ quebrado').indexOf('/sworn:parallel'), -1, 'o que nao se leu pode ter desligado');
+});
+
+// D1043: o pedido de melhorar o projeto traz uma linha, "leia como melhore 10x", uma vez por sessao. Medido com juiz cego:
+// ela ganha no pedido de melhorar e perde no de criar, que por isso nao a recebe. Nenhuma skill a cumpre: ela so conta
+// quantas vezes saiu e nao fica cobrada.
+const fundo = function (frase, opcoes) { return roteador.doPedido(frase, opcoes).indexOf('fundo') !== -1; };
+
+test('roteador D1043: o pedido de melhorar o projeto traz a linha do 10x', () => {
+  for (const frase of ['como posso melhorar o meu projeto?', 'sugira melhorias para o app', 'melhore o projeto', 'melhore o meu site', 'melhore meu app', 'quero melhorar o meu app',
+    'quero adicionar uma nova funcionalidade no app', 'improve the app', 'how can i improve my project?', 'suggest improvements']) {
+    assert.ok(fundo(frase), frase);
+  }
+  assert.ok(fundo('sugira melhorias para o app', { modo: 'plan' }), 'no modo plano tambem: e quando se pensa o pedido');
+});
+
+test('roteador D1043: o 100x com o projeto na frase vale como o 10x', () => {
+  for (const frase of ['melhore o projeto 100x', 'melhore 100x o app', 'quero melhorar o app cem vezes', 'improve the app 100x',
+    'improve the app a hundred times']) {
+    assert.ok(roteador.doPedido(frase).indexOf('elevar') !== -1, frase);
+  }
+  for (const frase of ['o app ficou 100x mais lento', 'melhore sua resposta 100x', 'nao melhore o app 100x', 'o app tem 1100x itens']) {
+    assert.strictEqual(roteador.doPedido(frase).indexOf('elevar'), -1, frase);
+  }
+});
+
+test('roteador D1043: criar do zero, a correcao pequena, a pergunta e o pedido negado nao trazem a linha', () => {
+  for (const frase of ['crie um app de receitas', 'quero um site para a minha padaria', 'faça uma landing page para o curso',
+    'build a landing page for my bakery', 'make me a game', 'corrija o botao da tela de login', 'crie um teste para o app',
+    'faça a página carregar mais rápido', 'mude a cor do titulo do site', 'nao melhore o projeto', 'melhore o app.js',
+    'o que e um app nativo?', 'crie um commit', 'siga', 'explique o sistema de login', '']) {
+    assert.ok(!fundo(frase), frase);
+  }
+  // o projeto inteiro tem o /sworn:elevate, e o plano pronto tem a conferencia dele: a linha repetiria o que eles pedem
+  assert.deepStrictEqual(roteador.doPedido('revise o projeto inteiro e melhore o app').filter(function (t) { return t !== 'bug'; }), ['elevar']);
+  assert.ok(!fundo('siga o plano em docs/plano.md e melhore o app'));
+});
+
+test('roteador D1043: a linha sai uma vez, conta e nao fica cobrada; a chave do projeto a cala', () => {
+  const s = {};
+  const r = roteador.dar(s, ['fundo'], { projeto: {} });
+  assert.strictEqual(r.textos.length, 1);
+  const texto = r.textos[0];
+  assert.ok(ASCII.test(texto), texto);
+  for (const parte of ['"melhore 10x"', 'ajuste pequeno', '"automatico": { "fundo": false }']) {
+    assert.ok(texto.indexOf(parte) !== -1, 'falta "' + parte + '": ' + texto);
+  }
+  assert.ok(texto.length <= 200, 'e uma linha, nao um roteiro: ' + texto.length);
+  assert.deepStrictEqual(r.dadas, ['fundo']);
+  assert.deepStrictEqual(r.pendentes, [], 'nada a cumpre: cobrada, ficaria aberta para sempre');
+  assert.deepStrictEqual(s.contadores, { ordem_fundo_dada: 1 });
+  s.rotasDadas = r.dadas;
+  assert.deepStrictEqual(roteador.dar(s, ['fundo'], { projeto: {} }).textos, []);
+  for (const p of [null, undefined, { automatico: false }, { automatico: { fundo: false } }]) {
+    assert.deepStrictEqual(roteador.dar({}, ['fundo'], { projeto: p }).textos, [], JSON.stringify(p));
+  }
+  assert.ok(roteador.dar({}, ['fundo'], { projeto: { automatico: { radar: false } } }).textos.length === 1);
+});
+
+test('roteador D1043: a linha do 10x vale para ajuste pequeno tambem, entao nao revoga o esforco baixo', () => {
+  const s = { rotasDadas: ['rapida'] };
+  const r = roteador.dar(s, ['fundo'], { projeto: {} });
+  assert.strictEqual(r.textos.length, 1);
+  assert.ok(r.textos[0].indexOf('cresceu') === -1, r.textos[0]);
+  assert.deepStrictEqual(r.dadas, ['rapida', 'fundo']);
+});
+
+test('roteador D1043: o texto depois do teto do pedido nao decide a linha', () => {
+  assert.ok(!fundo('x '.repeat(11000) + '. melhore o projeto'));
+});
+
+test('roteador: o defeito contado no passado ("nao funcionou") e bug', () => {
+  for (const frase of ['o login nao funcionou', 'os botoes nao funcionaram', 'o filtro nao funcionava', 'a busca nao funciona']) {
+    assert.ok(roteador.doPedido(frase).indexOf('bug') !== -1, frase);
+  }
 });

@@ -153,6 +153,12 @@ Every key below that comes with `medida: false` or `medido: false` is shown as "
    `dias: null` is "I don't know", never "new". `memorias` (needs `--memoria`): each `.md` next to `MEMORY.md`, with
    `dias`, the `frias`, the `duplicadas` (pairs with the same description) and the `ilegiveis`, each listed with its
    `causa`. They are candidates to retire, not verdicts: an old rule that still holds is kept with a reason.
+
+   3d. **Phrases that only weigh.** `frasesSemGanho`: each line of the project's instructions with a `persona` ("you are
+   a world-class expert") or a `ritual` with no trigger ("review at every step", "be very careful"). They cost context in
+   every session, and a ritual also costs calls. The verdict is **cut**; when the line hides a useful check, write next to it the rule with a
+   moment that would take its place ("before the commit -> run the tests"). A candidate: a line with a reason behind it
+   is **keep with a reason**. An empty list speaks only for what was read: a file in `peso.naoLidos` was not searched.
 4. **Outside the rubric.** Items that violate `modelos/boa-skill.md` in the mechanical part.
 5. **Delegable.** What another installed plugin already solves and this project reimplemented.
 

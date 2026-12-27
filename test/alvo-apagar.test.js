@@ -525,10 +525,16 @@ test('quemCita: o nome de rede, que o shell expande ou fora da raiz nem e buscad
     }
     // D989: o mesmo arquivo escrito de dois jeitos e uma busca so; o texto do git vem em ingles
     const buscas = [];
-    git.rodar = function (cwd, args, opcoes) { buscas.push(opcoes.env); return rodarReal.apply(git, arguments); };
+    git.rodar = function (cwd, args, opcoes) {
+      buscas.push([opcoes.env, opcoes.timeout]);
+      return rodarReal(cwd, args, Object.assign({}, opcoes, { timeout: 60000 })); // como no semPrazo: 3 s mede a maquina
+    };
+    const parado = agoraReal();
+    Date.now = function () { return parado; };
     const repetido = alvoApagar.quemCita(['lib/util.js', './lib/util.js', 'lib/../lib/util.js'], dir, dir);
+    Date.now = agoraReal;
     git.rodar = rodarReal;
-    assert.deepStrictEqual(buscas, [{ LC_ALL: 'C' }]);
+    assert.deepStrictEqual(buscas, [[{ LC_ALL: 'C' }, 3000]]);
     assert.ok(repetido.startsWith('sworn: o apagar segue. Estes arquivos citam'), repetido);
     assert.strictEqual(repetido.split('\n').filter(function (l) { return / e citado em: /.test(l); }).length, 1, repetido);
     assert.strictEqual(comGit({ status: 1 }), null, 'o git grep sai 1 quando ninguem cita');

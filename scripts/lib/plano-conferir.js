@@ -74,7 +74,7 @@ function conferirComando(t, raiz, criar) {
   if (partes[0] === 'node') {
     const script = partes.slice(1).filter(function (p) { return !p.startsWith('-'); })[0];
     if (!script || !/\.[cm]?js$/.test(script)) return null;
-    return fs.existsSync(path.join(raiz, script)) || criar ? null
+    return fs.existsSync(path.resolve(raiz, script)) || criar ? null
       : 'o script ' + script + ' nao existe e a linha nao diz que sera criado: corrija o comando ou escreva "criar" na linha';
   }
   if (partes[0] === 'npm') {
@@ -430,4 +430,105 @@ function conferir(texto, raiz, opcoes) {
   return { citados: citados, conferidos: conferidos, achados: achados };
 }
 
-module.exports = { conferir, requisitos, EXTENSAO, virarCerca };
+// #99 (ideia de affaan-m/ECC): o plano maior que isto nao se compara, e o aviso cita ate MAX_TROCAS caixas.
+const TETO_DO_PLANO = 1024 * 1024;
+const MAX_TROCAS = 3;
+
+/** Cada caixa do plano fora de cerca: { linha, aberta, passo (o texto sem o que vai entre crases), provas }. */
+function caixasComProva(texto) {
+  const caixas = [];
+  let cerca = null;
+  let atual = null;
+  texto.split(/\r?\n/).forEach(function (l, i) {
+    const vira = virarCerca(cerca, l);
+    if (vira !== undefined) { cerca = vira; return; }
+    if (cerca !== null) return;
+    const m = CAIXA.exec(l);
+    if (m) {
+      atual = { linha: i + 1, aberta: m[2] === ' ', recuo: m[1].length, provas: [],
+        passo: l.slice(m[0].length).replace(CRASE, '').replace(/\s+/g, ' ').trim() };
+      caixas.push(atual);
+    } else if (!l.trim() || ITEM.test(l) || (atual && l.search(/\S/) <= atual.recuo)) atual = null;
+    if (!atual) return;
+    for (const c of l.matchAll(CRASE)) if (COMANDO.test(c[1].trim())) atual.provas.push(c[1].trim().replace(/\s+/g, ' '));
+  });
+  return caixas;
+}
+
+/** Quantos caracteres do comeco os dois textos tem iguais. */
+function comecoIgual(a, b) {
+  let d = 0;
+  while (d < a.length && a[d] === b[d]) d++;
+  return d;
+}
+
+/** #99: as caixas abertas em `antes` que perderam um comando de prova em `depois`: [{ linha, antes, agora }]. A caixa casa
+ *  pelo texto do passo; o passo reescrito e o repetido no plano nao casam. Prova so acrescentada nao conta. O `agora` comeca pela prova nova
+ *  mais parecida com a que sumiu, para os dois lados do aviso ficarem alinhados; as mantidas vao no fim. */
+function provasTrocadas(antes, depois) {
+  const novas = caixasComProva(depois);
+  const velhas = caixasComProva(antes);
+  const unica = function (lista, passo) {
+    const iguais = lista.filter(function (c) { return c.passo === passo; });
+    return iguais.length === 1 ? iguais[0] : null;
+  };
+  return velhas.filter(function (v) { return v.aberta && v.provas.length && unica(velhas, v.passo); }).map(function (v) {
+    const n = unica(novas, v.passo);
+    const sumiram = n ? v.provas.filter(function (p) { return n.provas.indexOf(p) === -1; }) : [];
+    if (!sumiram.length) return null;
+    const mantida = function (p) { return v.provas.indexOf(p) !== -1; };
+    const novasProvas = n.provas.filter(function (p) { return !mantida(p); })
+      .sort(function (a, b) { return comecoIgual(b, sumiram[0]) - comecoIgual(a, sumiram[0]); });
+    return { linha: n.linha, antes: sumiram, agora: novasProvas.concat(n.provas.filter(mantida)) };
+  }).filter(Boolean);
+}
+
+/** O plano de antes da edicao: o que o harness devolveu, o desfazer do Edit de trecho unico ou o ultimo commit. */
+function textoDeAntes(e, arquivo, depois) {
+  const r = e.tool_response || {};
+  if (typeof r.originalFile === 'string') return r.originalFile;
+  const de = e.tool_input.old_string;
+  const para = e.tool_input.new_string;
+  if (typeof de === 'string' && para && depois.split(para).length === 2) return depois.split(para).join(de);
+  return require('./git.js').correr(path.dirname(arquivo), ['show', 'HEAD:./' + path.basename(arquivo)]);
+}
+
+/** #99: o aviso da prova trocada numa caixa aberta, ou null. Quem chama: marcar-trabalho.js. Nunca lanca. */
+function avisoDaProvaTrocada(e) {
+  const { asciiEmUmaLinha } = require('./escopo.js');
+  try {
+    const entrada = e.tool_input || {};
+    const cwd = typeof e.cwd === 'string' && e.cwd ? e.cwd : process.cwd();
+    if (typeof entrada.file_path !== 'string' || (e.tool_response || {}).type === 'create') return null;
+    const arquivo = path.resolve(cwd, entrada.file_path);
+    const rel = path.relative(cwd, arquivo).replace(/\\/g, '/');
+    if (!require('./roteador.js').ehPlano(rel)) return null;
+    if (fs.statSync(arquivo).size > TETO_DO_PLANO) throw new Error('o plano passa de 1 MiB');
+    const depois = fs.readFileSync(arquivo, 'utf8').replace(/\r\n/g, '\n');
+    const antes = textoDeAntes(e, arquivo, depois);
+    if (antes === null) throw new Error('nao achei o plano de antes da edicao');
+    const trocas = provasTrocadas(antes, depois);
+    if (!trocas.length) return null;
+    const junto = function (provas) {
+      return provas.length ? provas.map(function (p) { return '`' + p + '`'; }).join(', ') : 'nenhum comando';
+    };
+    // o corte e marcado e guarda o comeco, o fim e o ponto em que o texto difere do outro lado
+    const citar = function (provas, outras) {
+      const t = junto(provas);
+      if (t.length <= 200) return t;
+      const d = comecoIgual(t, junto(outras));
+      return d < 100 || d >= t.length - 93 ? t.slice(0, 100) + ' [...] ' + t.slice(-93)
+        : t.slice(0, 40) + ' [...] ' + t.slice(d - 40, d + 60) + ' [...] ' + t.slice(-46);
+    };
+    return ['sworn - a prova de uma caixa aberta do plano mudou:'].concat(trocas.slice(0, MAX_TROCAS).map(function (t) {
+      return asciiEmUmaLinha('  - ' + rel.slice(-200) + ':' + t.linha + ' antes ' + citar(t.antes, t.agora) + '; agora ' + citar(t.agora, t.antes));
+    }), trocas.length > MAX_TROCAS ? ['  e mais ' + (trocas.length - MAX_TROCAS) + ' caixa(s) com a prova mudada'] : [], ['A prova nova tem de cobrar pelo ' +
+      'menos o mesmo que a antiga. Se a antiga estava errada, diga em uma linha por que; se a nova e mais facil, volte a antiga.']).join('\n');
+  } catch (err) {
+    process.stderr.write('sworn: a prova das caixas do plano nao foi comparada (' +
+      asciiEmUmaLinha(require('./texto.js').causaDoErro(err)) + ').\n');
+    return null;
+  }
+}
+
+module.exports = { conferir, requisitos, EXTENSAO, virarCerca, provasTrocadas, avisoDaProvaTrocada };

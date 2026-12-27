@@ -466,7 +466,7 @@ test('D286: o texto que o exportar.js imprime usa forma que a trava aceita', () 
   const linha = fonte.split(/\r?\n/).find((l) => /console\.log\(.*npm/.test(l));
   assert.ok(linha, 'nao achou a linha que imprime o passo do npm');
   const expr = linha.match(/console\.log\((.*)\);\s*$/)[1];
-  const impresso = new Function('destinoPedido', 'return ' + expr)('C:\\pasta com espaco\\export');
+  const impresso = new Function('destino', 'return ' + expr)('C:\\pasta com espaco\\export');
   assert.ok(impresso.includes('npm'), impresso);
   assert.strictEqual(shell.cdSolto(impresso, 'Bash'), null, 'a trava nega o que o exportar imprime (Bash): ' + impresso);
   assert.strictEqual(shell.cdSolto(impresso, 'PowerShell'), null, 'a trava nega o que o exportar imprime (PowerShell): ' + impresso);

@@ -349,6 +349,89 @@ test('R1: rodar codigo de dentro do clone de estudo e reconhecido; ler o clone, 
   }
 });
 
+test('#82: o operador entre aspas nao separa comando; o grep so de leitura passa', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-aspas');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const fora = comum.pasta('pastas-aspas-fora');
+  const c = clone.replace(/\\/g, '/');
+  const le = [
+    'grep -rnE "install|npm: |make" .',
+    "rg 'sh|node|npm' src",
+    'grep -E "foo;make build" x.txt',
+    'grep -n "a && npm install" README.md',
+    'grep -E "(^|;) *(sh|bash) " x | head -20',
+    "git log --grep='x & make' -1",
+    'echo ok # depois; npm install',
+    'cat > nota.txt <<EOF\nnpm install\nEOF'
+  ];
+  for (const comando of le) {
+    assert.strictEqual(pastas.executaNoEstudo(comando, clone, env), null, 'nao devia reconhecer: ' + comando);
+    assert.strictEqual(pastas.executaNoEstudo('cd "' + c + '" && ' + comando, fora, env), null, 'depois do cd: ' + comando);
+  }
+});
+
+test('#82: o comando de verdade segue barrado depois do cano, do bash -c e da substituicao', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-cano');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const fora = comum.pasta('pastas-cano-fora');
+  const c = clone.replace(/\\/g, '/');
+  const roda = [
+    'cat x | node ' + c + '/x.js',
+    'grep -E "a|b" x | sh ' + c + '/install.sh',
+    'echo "a;b" && cd "' + c + '" && npm install',
+    'bash -c "true; node ' + c + '/x.js"',
+    "bash -lc 'cd " + c + " && npm install'",
+    'sudo -u root bash -c "cd ' + c + '; npm install"',
+    'cmd /c "cd ' + c + ' && npm install"',
+    'powershell -Command "cd ' + c + '; npm install"',
+    'bash <<EOF\ncd ' + c + '\nnpm install\nEOF',
+    'echo "$(true; node ' + c + '/x.js)"',
+    'echo "`node ' + c + '/x.js`"',
+    '(cd ' + c + ' && npm install)',
+    '{ cd ' + c + '; make; }'
+  ];
+  for (const comando of roda) {
+    assert.ok(pastas.executaNoEstudo(comando, fora, env), 'devia reconhecer: ' + comando);
+  }
+});
+
+test('#82: o caminho do Windows sem aspas e a pasta com a barra no fim seguem lidos', { skip: process.platform !== 'win32' }, function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-barra');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const fora = comum.pasta('pastas-barra-fora');
+  const longo = fs.realpathSync.native(clone);
+  assert.ok(pastas.executaNoEstudo('node ' + longo + '\\x.js', fora, env), 'caminho sem aspas');
+  assert.ok(pastas.executaNoEstudo('cd ' + longo + ' && npm install', fora, env), 'cd sem aspas');
+  // no PowerShell a barra antes da aspa nao escapa: o que vem depois do ; e outro comando
+  assert.ok(pastas.executaNoEstudo('cd "' + longo + '\\"; npm install', fora, env), 'barra antes da aspa que fecha');
+});
+
+test('#82: milhares de parenteses nao estouram o tempo do gancho, e o comando depois deles segue lido', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-parenteses');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const comando = '('.repeat(60000) + 'node ' + clone.replace(/\\/g, '/') + '/x.js';
+  const antes = Date.now();
+  assert.ok(pastas.executaNoEstudo(comando, comum.pasta('pastas-parenteses-fora'), env), 'o comando do fim');
+  // folga grande de proposito: em tempo linear da menos de 1 s, e quadratico passava de 30 s
+  assert.ok(Date.now() - antes < 10000, 'demorou ' + (Date.now() - antes) + ' ms');
+});
+
+test('#82: Join-Path aninhado que nao resolve nao dobra o tempo a cada nivel', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-junta');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const fora = comum.pasta('pastas-junta-fora');
+  // nada roda no clone: assim as duas leituras (bash e PowerShell) vao ate o fim
+  const comando = 'x (join-path a; '.repeat(20) + ')'.repeat(20) + '; echo fim';
+  const antes = Date.now();
+  assert.strictEqual(pastas.executaNoEstudo(comando, fora, env), null);
+  assert.ok(Date.now() - antes < 10000, 'demorou ' + (Date.now() - antes) + ' ms');
+});
+
 test('R1: o caminho curto do Windows e a forma do Git Bash tambem apontam para o clone', { skip: process.platform !== 'win32' }, function () {
   const env = ambiente();
   const clone = comum.pasta('pastas-curto');
@@ -485,4 +568,127 @@ test('R1: depois de um push, o export publicado sai sozinho', function () {
   assert.ok(esperar(function () { return !fs.existsSync(exp); }, 20000), 'o export publicado devia sair');
   assert.ok(esperar(function () { return pastas.listar(env).length === 1; }, 20000), 'o registro do export devia sair');
   assert.ok(fs.existsSync(estudo), 'o estudo da sessao em curso fica');
+});
+
+test('revisao g8: prefixo com opcoes, valor de opcao antes do script, ~ e pasta que comeca por dois pontos', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-g8-clone');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const c = fs.realpathSync.native(clone).replace(/\\/g, '/');
+  const fora = comum.pasta('pastas-g8-fora');
+  for (const cmd of ['nice -n 10 npm test', 'timeout 60 npm test', 'timeout -s KILL 60 npm test', 'sudo -n npm install',
+    'sudo -u root npm install', 'env -i node x.js']) {
+    assert.ok(pastas.executaNoEstudo(cmd, clone, env), 'devia reconhecer: ' + cmd);
+  }
+  assert.strictEqual(pastas.executaNoEstudo('command -v npm', clone, env), null);
+  for (const cmd of ['node -r dotenv/config ' + c + '/index.js', 'node --require ' + c + '/gancho.js app.js',
+    'node --import=' + c + '/gancho.mjs app.js', 'perl -W ' + c + '/x.pl', 'bash ' + c + '/..x/run.sh']) {
+    assert.ok(pastas.executaNoEstudo(cmd, fora, env), 'devia reconhecer: ' + cmd);
+  }
+  assert.strictEqual(pastas.executaNoEstudo('node -r dotenv/config app.js ' + c + '/dados.json', fora, env), null);
+  const casa = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  try {
+    process.env.HOME = process.env.USERPROFILE = path.dirname(c);
+    assert.ok(pastas.executaNoEstudo('cd ~/' + path.basename(c) + ' && npm install', fora, env), 'o ~ e a pasta do usuario');
+  } finally {
+    for (const k of Object.keys(casa)) { if (casa[k] === undefined) delete process.env[k]; else process.env[k] = casa[k]; }
+  }
+});
+
+test('revisao g8: a falha do registro e a do commit saem as duas no aviso do clone', function () {
+  const env = ambiente();
+  const origem = comum.repo(comum.pasta('pastas-g8-origem'), { 'a.txt': 'a\n' });
+  const gitLib = require('../scripts/lib/git.js');
+  const antes = gitLib.rodar;
+  let r;
+  try {
+    gitLib.rodar = function (pasta, args, opcoes) {
+      if (args[0] === 'rev-parse') return { status: 1, stdout: '', stderr: '' };
+      const saida = antes.call(this, pasta, args, opcoes);
+      if (args.indexOf('clone') !== -1) fs.writeFileSync(pastas.arquivoDoRegistro(env), 'x');
+      return saida;
+    };
+    r = pastas.clonar(origem, { sessao: 's1', aceitarLocal: true }, env);
+  } finally { gitLib.rodar = antes; }
+  assert.strictEqual(r.ok, true, r.erro);
+  assert.match(r.aviso, /marca da pasta/);
+  assert.match(r.aviso, /rev-parse/);
+  fs.rmSync(r.pasta, { recursive: true, force: true });
+});
+
+test('a opcao com valor e a de cada programa: o script depois dela roda, e o dado depois do script so se le', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-opcoes-clone');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const c = fs.realpathSync.native(clone).replace(/\\/g, '/');
+  const fora = comum.pasta('pastas-opcoes-fora');
+  const f = fs.realpathSync.native(fora).replace(/\\/g, '/');
+  const roda = [
+    // a opcao sem valor nao leva o programa junto
+    'sudo -n ' + c + '/install.sh', 'sudo -k ' + c + '/install.sh', 'sudo -s ' + c + '/install.sh',
+    // a pasta que o prefixo troca
+    'env -C ' + c + ' npm test', 'env --chdir=' + c + ' npm test', 'env -iC ' + c + ' ./install.sh', 'sudo -D ' + c + ' make',
+    // o script depois do valor da opcao, colado ou solto, e o do subcomando
+    'ruby -I lib ' + c + '/x.rb', 'ruby -Ilib ' + c + '/x.rb', 'perl -I lib ' + c + '/x.pl', 'php -d a=b ' + c + '/x.php',
+    'bash --rcfile f ' + c + '/x.sh', 'bash -xo pipefail ' + c + '/x.sh', 'bash +x ' + c + '/x.sh',
+    'python3.11 -W ignore ' + c + '/x.py', 'deno run -A ' + c + '/x.ts', 'bun run ' + c + '/x.ts',
+    'pwsh -ExecutionPolicy Bypass -File ' + c + '/x.ps1'
+  ];
+  for (const comando of roda) assert.ok(pastas.executaNoEstudo(comando, fora, env), 'devia reconhecer: ' + comando);
+  const noClone = ['timeout --signal KILL 60 npm test', 'timeout -sKILL 60 npm test', 'sudo --user bob npm test',
+    'sudo -nu bob npm test', 'exec -a x node index.js', 'xargs -I {} npm test', 'xargs -I{} npm test', 'nice -n 5 npm test'];
+  for (const comando of noClone) assert.ok(pastas.executaNoEstudo(comando, clone, env), 'devia reconhecer: ' + comando);
+  const le = [
+    'python -c "import sys;print(open(sys.argv[1]).read())" ' + c + '/README.md',
+    'bash -x fora.sh ' + c + '/dados.txt', 'bash +x fora.sh ' + c + '/dados.txt', 'perl -w fora.pl ' + c + '/a.txt',
+    'ruby -I lib fora.rb ' + c + '/a.txt', 'deno run fora.ts ' + c + '/a.txt', 'sudo -u bob cat ' + c + '/a.txt'
+  ];
+  for (const comando of le) assert.strictEqual(pastas.executaNoEstudo(comando, fora, env), null, 'nao devia reconhecer: ' + comando);
+  // a pasta do prefixo vale so para o comando dele
+  assert.strictEqual(pastas.executaNoEstudo('env -C ' + c + ' ls; npm test', fora, env), null);
+  assert.strictEqual(pastas.executaNoEstudo('env -C ' + f + ' npm test', clone, env), null);
+});
+
+test('o valor de opcao que nao e arquivo nao passa por script, nem esconde o script que vem depois', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-valor-clone');
+  fs.writeFileSync(path.join(clone, 'servidor.js'), '');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  const c = fs.realpathSync.native(clone).replace(/\\/g, '/');
+  const fora = comum.pasta('pastas-valor-fora');
+  const f = fs.realpathSync.native(fora).replace(/\\/g, '/');
+  const casos = [
+    // [pasta de trabalho, comando, roda codigo do clone]
+    [fora, 'bun test --timeout 5000 ' + c + '/a.test.ts', true],
+    [fora, 'node --test --test-concurrency 1 ' + c + '/a.test.js', true],
+    [fora, 'bun -r ' + c + '/gancho.ts fora.ts', true],
+    [clone, 'node --inspect servidor', true], [clone, 'node --inspect servidor ' + f + '/dados.json', true],
+    [clone, 'bun test', true], [clone, 'bun test --timeout 5000', true],
+    [clone, 'node --test', true], [clone, 'bun run build', true], [clone, 'python -m pytest', true],
+    [clone, 'bun --silent install', true], [clone, 'python -X utf8 x.py', true],
+    [fora, 'deno run -r fora.ts ' + c + '/dados.json', false],
+    [fora, "perl -ne'print' " + c + '/a.txt', false], [fora, 'python -c"import sys" ' + c + '/a.txt', false],
+    [fora, 'python3 -m json.tool ' + c + '/a.json', false],
+    [clone, 'python -X utf8 ' + f + '/analisa.py', false], [clone, 'deno run ' + f + '/x.ts', false],
+    [clone, 'bash -o pipefail ' + f + '/x.sh', false], [clone, 'node --test --test-timeout 5000 ' + f + '/a.test.js', false],
+    [clone, 'powershell -ExecutionPolicy Bypass -File "' + fs.realpathSync.native(fora) + path.sep + 'x.ps1"', false]
+  ];
+  if (process.platform === 'win32') {
+    casos.push([clone, 'powershell -ExecutionPolicy Bypass -File ' + fs.realpathSync.native(fora) + '\\x.ps1', false]);
+  }
+  for (const [onde, comando, roda] of casos) {
+    assert.strictEqual(pastas.executaNoEstudo(comando, onde, env) !== null, roda, comando);
+  }
+});
+
+test('a substituicao entre aspas simples e texto, e a de aspas duplas acaba no parentese que a fecha', function () {
+  const env = ambiente();
+  const clone = comum.pasta('pastas-subst');
+  assert.ok(pastas.registrar(clone, 'estudo', { sessao: 's1' }, env).ok);
+  for (const [comando, roda] of [
+    ["grep -n '$(npm test)' README.md", false], ["grep -n '`npm test`' README.md", false],
+    ["git log --grep='$(npm test)'", false], ['echo "$(date); npm test"', false],
+    ['echo "$(npm test)"', true], ['echo "$(echo $(date); npm test)"', true], ["echo \"'$(npm test)'\"", true],
+    ['echo "$(date) $(npm test)"', true], ["echo \"$(echo ')'; npm test)\"", true], ["bash -c 'echo \"$(npm test)\"'", true]
+  ]) assert.strictEqual(pastas.executaNoEstudo(comando, clone, env) !== null, roda, comando);
 });

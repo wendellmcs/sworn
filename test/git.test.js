@@ -83,6 +83,14 @@ test('F5a: rodar nunca lanca - pasta que nao existe, prazo e teto de saida volta
   assert.strictEqual(ruim.stdout, '');
 });
 
+test('F5a: com encoding buffer, a entrada em texto chega ao git como em Buffer (o contrato do rodar)', () => {
+  const args = ['hash-object', '--stdin'];
+  const texto = gitLib.rodar(RAIZ, args, { encoding: 'buffer', input: 'abc\n' });
+  const bytes = gitLib.rodar(RAIZ, args, { encoding: 'buffer', input: Buffer.from('abc\n') });
+  assert.strictEqual(texto.status, 0, texto.error && texto.error.message);
+  assert.strictEqual(String(texto.stdout), String(bytes.stdout));
+});
+
 test('F5a: a saida padrao passa de 1 MiB (o padrao do spawnSync) sem virar ENOBUFS', () => {
   const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-git-grande-'));
   try {
@@ -375,4 +383,10 @@ test('P4.1: rastreados devolve o nome com acento como esta no disco', () => {
   const comum = require('./lib/comum.js');
   const dir = comum.repo(comum.temporaria('sworn-git-acento-'), { 'a\u00e7\u00e3o.md': 'um', 'b c.txt': 'dois' });
   assert.deepStrictEqual(gitLib.rastreados(dir).sort(), ['a\u00e7\u00e3o.md', 'b c.txt']);
+});
+
+test('git: o input em Buffer chega a entrada do git', () => {
+  const dir = require('./lib/comum.js').temporaria('sworn-git-input-');
+  const r = gitLib.rodar(dir, ['hash-object', '--stdin'], { encoding: 'buffer', input: Buffer.from('abc') });
+  assert.strictEqual(String(r.stdout).trim(), 'f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f');
 });

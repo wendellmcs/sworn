@@ -18,6 +18,7 @@ const EXCECOES = {
   'script:plataforma.js': MANTEM + 'mostra a matriz de sistemas, que a suíte confere',
   'script:medir-qualidade.js': MANTEM + 'leva paga de medição, com gasto que o dono aprova',
   'script:medir-travas.js': MANTEM + 'leva paga de medição, com gasto que o dono aprova',
+  'script:medir-portoes.js': MANTEM + 'mede os portões contra um corpus de casos; a suíte roda o corpus',
   'script:provar-apelidos.js': MANTEM + 'regrava a prova dos nomes de skill; a abertura avisa quando ela vence',
   'skill:init': 'a primeira edição já configura o projeto; mudar as respostas é da pessoa',
   'script:prova-no-fecho.js': 'a prova que passou já se liga sozinha; ligar e desligar à mão é da pessoa',

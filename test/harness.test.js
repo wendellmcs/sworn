@@ -408,6 +408,8 @@ test('harness: matcher de agente sai do harness (a ponte refiltra pelo nome do C
   for (const h of harness.HARNESSES) {
     assert.strictEqual(harness.matcherDoHarness(h, '^sworn:(inspector|refuter)$'), undefined, h);
   }
+  // #118: o de MCP fica, ou o gancho rodaria em toda ferramenta
+  assert.strictEqual(harness.matcherDoHarness('codex', 'mcp__.*'), 'mcp__.*');
   assert.strictEqual(harness.matcherDoHarness('codex', 'SubagentHandback'),
     'SubagentHandback|multi_agent_v1wait_agent');
   assert.strictEqual(harness.matcherDoHarness('codex', 'Task|Agent'), 'Task|Agent|spawn_agent|collaborationspawn_agent');

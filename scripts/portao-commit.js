@@ -26,7 +26,10 @@ function suiteAntesDoCommit(e, projeto, raiz) {
   if (!t) return null;
   let estadoDaSuite = null;
   if (t.provaRodando) estadoDaSuite = 'A suite inteira ainda roda (foi lancada em segundo plano e nao terminou).';
-  else if (t.provaPendente) estadoDaSuite = 'A suite inteira nao rodou depois da ultima edicao de codigo.';
+  else if (t.provaPendente) {
+    estadoDaSuite = 'A suite inteira nao rodou depois da ultima edicao de codigo.' +
+      (t.provaVazia ? ' Na ultima tentativa, ' + require('./lib/evidencia.js').ZERO_TESTES + '.' : ''); // #115
+  }
   else if (t.provaVermelha) estadoDaSuite = 'A ultima rodada da suite inteira falhou.';
   if (!estadoDaSuite) return null;
   return [
@@ -64,24 +67,29 @@ function gravarLancamentoDaProva(e) {
 function cartaoDoPush(comando, cwd, raiz, projeto, ferramenta) {
   if (!projeto || projeto.portaoCommit === false) return null;
   if (push.visto(comando, ferramenta)) return null;
-  const pasta = push.pastaDoPush(comando, ferramenta);
   let r;
-  let vocab = null;
+  let doVocabulario = [];
   try {
     let classes = null;
     try {
       const san = require('./lib/sanitacao.js');
-      classes = san.classes(raiz);
-      vocab = san.problemaDoVocabulario(raiz); // #111
+      // #126: o vocabulario fica fora do git; da subpasta ou da copia ligada, ele esta na copia principal
+      const v = san.acharVocabulario(raiz);
+      const arquivo = v.arquivo || undefined;
+      classes = san.classes(raiz, arquivo);
+      const problema = san.problemaDoVocabulario(raiz, arquivo); // #111
+      if (problema) doVocabulario.push(problema.problema + ': ' + problema.rodou);
+      if (v.outro) doVocabulario = doVocabulario.concat(san.linhasDoVocabulario(v).slice(1));
+      if (v.semGit && !v.arquivo) doVocabulario.push('o git nao respondeu, e o vocabulario local da copia principal nao foi procurado: a busca rodou so com os padroes gerais');
     } catch (err) { /* segue sem */ } // fail-open: sem as classes, o cartao diz que a sanitacao nao foi conferida
-    r = push.levantar(commit.pastaNoDisco(pasta, cwd), comando, classes, ferramenta);
+    r = push.levantarDoComando(cwd, comando, classes, ferramenta);
   } catch (err) { // fail-closed: o levantamento que lanca ainda nega, com o cartao que diz o erro
     let avisos = [];
     try { avisos = push.ler(comando, ferramenta).avisos; } catch (e2) { /* sem avisos */ } // fail-closed: o cartao sai igual, sem a lista de avisos
     r = { remoto: null, url: null, ramo: null, avisos: avisos, commits: null,
       porQue: 'o levantamento falhou: ' + String(err && err.message || err).slice(0, 200) };
   }
-  if (vocab) r.avisos = r.avisos.concat([vocab.problema + ': ' + vocab.rodou]);
+  r.avisos = r.avisos.concat(doVocabulario);
   return push.cartao(r);
 }
 
@@ -119,7 +127,10 @@ io.blindar(function () {
       aviso = avisoDoCommit(comando, cwd, projeto, ferramenta, levar);
     }
     const cartao = ehPush ? cartaoDoPush(comando, cwd, raiz, projeto, ferramenta) : null;
-    if (cartao) return io.negarFerramenta(cartao);
+    if (cartao) {
+      try { estado.incrementar(e.session_id, 'push_sem_cartao'); } catch (err) { /* nega do mesmo jeito */ }
+      return io.negarFerramenta(cartao);
+    }
     io.permitir(aviso ? { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: aviso } } : undefined);
   });
 });
@@ -162,12 +173,18 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   // H6c (D895): o segredo no que o commit leva, antes de tudo; a marca sem-revisao dispensa a revisao, nao isto.
   if (projeto && projeto.portaoCommit !== false && projeto.segredoNoCommit !== false) {
     const segredo = require('./lib/segredo-commit.js').motivo(comando, e.tool_name, cwd, levar);
-    if (segredo) return segredo;
+    if (segredo) {
+      try { estado.incrementar(e.session_id, 'segredo_no_commit'); } catch (err) { /* nega do mesmo jeito */ }
+      return segredo;
+    }
   }
   // `"portaoCommit": false` desliga o portao inteiro (a cobranca da suite e o cartao do push tambem).
   if (projeto && projeto.portaoCommit !== false && projeto.provaPorArquivoTocado === true) {
     const falta = suiteAntesDoCommit(e, projeto, raiz);
-    if (falta) return falta;
+    if (falta) {
+      try { estado.incrementar(e.session_id, 'commit_sem_suite'); } catch (err) { /* nega do mesmo jeito */ }
+      return falta;
+    }
   }
   if (commit.semRevisao(comando, e.tool_name)) {
     // Plano 091 T6: a marca depois de um commit negado encerra a ordem pendente. D1024: cumprida, se cada arquivo pedido
@@ -185,15 +202,17 @@ function portaoDoCommit(e, comando, cwd, raiz, projeto, levar) {
   const s = estado.ler(e.session_id);
   // s379: a temporaria que o proprio comando cria (`T=$(mktemp -d) && git -C "$T" commit`) nao tem arquivo tocado
   if (commit.commitNaTemporariaNova(comando, e.tool_name)) return null;
-  const pasta = commit.pastaDoComando(comando, e.tool_name);
   const design = require('./lib/design.js');
-  const topoDoCommit = commit.topo(commit.pastaNoDisco(pasta, cwd));
+  // #125: cada commit do comando mede o repositorio dele; o que nao se sabe (topo null) cobra os arquivos de todos.
   // #59 (D1030): o repositorio de ensaio da pasta temporaria, que nao e o do projeto, nao pede revisao
-  if (commit.ensaioNaTemporaria(topoDoCommit, raiz)) return null;
-  const lista = commit.pendentes(tocadosDoCommit(s, raiz), s.revisadosAprovados, raiz,
-    topoDoCommit,
-    function (rel) { return design.ehArquivoDeEstilo(rel, projeto); },
-    require('./lib/atalhos.js').marcas(projeto), s.revisadosNoTeto, s.revisadosHash);
+  const alvos = commit.commitsDoComando(comando, e.tool_name).map(function (g) { return commit.repositorio(g, cwd); })
+    .filter(function (r) { return r.env || !commit.ensaioNaTemporaria(r.topo, raiz); });
+  if (!alvos.length) return null;
+  const lista = commit.pendentesNos(alvos, tocadosDoCommit(s, raiz), raiz, function (arquivos, topoDoCommit) {
+    return commit.pendentes(arquivos, s.revisadosAprovados, raiz, topoDoCommit,
+      function (rel) { return design.ehArquivoDeEstilo(rel, projeto); },
+      require('./lib/atalhos.js').marcas(projeto), s.revisadosNoTeto, s.revisadosHash);
+  });
   if (!lista.length) return null;
   // D844: o git que nao respondeu no prazo nega com o motivo dele; nao e commit sem revisao nem ordem de revisar.
   if (lista.some(function (p) { return p.semResposta === true; })) return commit.motivoSemResposta(lista);

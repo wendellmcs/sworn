@@ -467,3 +467,79 @@ test('R3: o revisar-plano.js compara os requisitos com os do plano no HEAD', () 
     assert.strictEqual(novo.status, 0, novo.stdout + novo.stderr);
   });
 });
+
+test('#99: a prova trocada ou tirada de uma caixa aberta aparece; acrescentar, marcar e reescrever o passo nao', () => {
+  const trocas = (antes, depois) => lib.provasTrocadas(antes, depois).map((t) => [t.linha, t.antes.join(), t.agora.join()]);
+  const plano = '# P\n\n- [ ] Um: `npm test`\n- [ ] Dois\n  prova: `node --test a.test.js`\n- [x] Tres: `npm run x`\n';
+  assert.deepStrictEqual(trocas(plano, plano.replace('a.test.js', 'b.test.js')), [[4, 'node --test a.test.js', 'node --test b.test.js']]);
+  assert.deepStrictEqual(trocas(plano, plano.replace('- [ ] Um: `npm test`', '- [x] Um: feito')), [], 'o passo mudou de texto: nao casa');
+  assert.deepStrictEqual(trocas(plano, plano.replace(': `npm test`', ':')), [[3, 'npm test', '']]);
+  assert.deepStrictEqual(trocas(plano, plano.replace('- [ ] Um: `npm test`', '- [x] Um: `git status`')), [[3, 'npm test', 'git status']],
+    'fechar a caixa na mesma edicao nao esconde a troca');
+  assert.deepStrictEqual(trocas(plano, plano.replace('`npm test`', '`npm test` e `npm run lint`').replace('npm run x', 'npm run y')), []);
+  assert.deepStrictEqual(trocas(plano + '- [ ] Um: `npm test`\n', plano.replace('npm test', 'git status')), [], 'passo repetido: ambiguo');
+  const cerca = '```\n- [ ] Um: `npm test`\n```\n';
+  assert.deepStrictEqual(trocas(cerca, cerca.replace('npm test', 'git status')), [], 'exemplo dentro de cerca');
+});
+
+test('#99: o plano de antes vem do harness, do desfazer do Edit ou do ultimo commit; sem nenhum, diz no stderr', () => {
+  const dir = comum.pasta('prova-trocada-antes');
+  const antes = '- [ ] Um: `npm test`\n';
+  const depois = '- [ ] Um: `git status`\n';
+  comum.repo(dir, { 'docs/plano.md': antes });
+  const alvo = path.join(dir, 'docs', 'plano.md');
+  const aviso = (entrada, resposta, arquivo) => lib.avisoDaProvaTrocada({ cwd: dir, tool_input: Object.assign({ file_path: arquivo || alvo }, entrada),
+    tool_response: resposta });
+  fs.writeFileSync(alvo, depois);
+  assert.match(aviso({}, { originalFile: '- [ ] Um: `npm run x`\n' }), /antes `npm run x`/, 'o do harness vale antes do commit');
+  assert.match(aviso({}, { originalFile: antes }), /docs\/plano\.md:1 antes `npm test`; agora `git status`/);
+  assert.match(aviso({ old_string: 'npm test', new_string: 'git status' }, undefined), /antes `npm test`/);
+  assert.match(aviso({ content: depois }, undefined), /antes `npm test`/, 'o Write inteiro compara com o commit');
+  assert.strictEqual(aviso({ content: depois }, { type: 'create' }), null);
+  const novo = path.join(dir, 'plano-novo.md');
+  fs.writeFileSync(novo, depois);
+  const escrever = process.stderr.write;
+  let erro = '';
+  process.stderr.write = function (t) { erro += String(t); return true; };
+  try { assert.strictEqual(aviso({ content: depois }, undefined, novo), null); } finally { process.stderr.write = escrever; }
+  assert.match(erro, /nao achei o plano de antes/);
+});
+
+test('revisao g8: agora traz o que a caixa tem, o corte mostra o fim, o excedente se le e o script absoluto vale', () => {
+  const dois = '- [ ] Um: `npm test` e `node test/a.js`\n';
+  assert.deepStrictEqual(lib.provasTrocadas(dois, '- [ ] Um: `npm test` e\n').map((t) => t.agora), [['npm test']]);
+  const dir = comum.pasta('prova-g8');
+  const alvo = path.join(dir, 'docs', 'plano.md');
+  const base = 'node test/' + 'x'.repeat(250) + '.js --so=';
+  const caixa = (i, v) => '- [ ] Passo ' + i + ': `' + base + v + '`\n';
+  const plano = (v) => [1, 2, 3, 4].map((i) => caixa(i, v)).join('');
+  fs.mkdirSync(path.dirname(alvo), { recursive: true });
+  fs.writeFileSync(alvo, plano('depois'));
+  const texto = lib.avisoDaProvaTrocada({ cwd: dir, tool_input: { file_path: alvo }, tool_response: { originalFile: plano('antes') } });
+  assert.match(texto, /--so=antes/);
+  assert.match(texto, /--so=depois/);
+  assert.match(texto, /e mais 1 caixa\(s\) com a prova mudada/);
+  // a mudanca no meio de um comando longo aparece nos dois lados
+  const meio = (v) => '- [ ] Meio: `node test/' + 'a'.repeat(100) + ' --so=' + v + ' ' + 'b'.repeat(120) + '`\n';
+  fs.writeFileSync(alvo, meio('dois'));
+  const doMeio = lib.avisoDaProvaTrocada({ cwd: dir, tool_input: { file_path: alvo }, tool_response: { originalFile: meio('tres') } });
+  assert.match(doMeio, /antes .*--so=tres.*; agora .*--so=dois/);
+  const script = path.join(comum.pasta('prova-g8-fora'), 'x.js').replace(/\\/g, '/');
+  fs.writeFileSync(script, '');
+  const r = lib.conferir('- [ ] rodar `node ' + script + '`\n', dir, {});
+  assert.deepStrictEqual(r.achados.filter((a) => /nao existe/.test(a.motivo)), []);
+});
+
+test('#99: a troca no meio do comando longo aparece mesmo com um comando mantido ou novo antes dele', () => {
+  const dir = comum.pasta('prova-mantida-antes');
+  const alvo = path.join(dir, 'docs', 'plano.md');
+  fs.mkdirSync(path.dirname(alvo), { recursive: true });
+  const longo = (v) => '`node test/' + 'a'.repeat(100) + ' --so=' + v + ' ' + 'b'.repeat(120) + '`';
+  const aviso = (antes, depois) => {
+    fs.writeFileSync(alvo, depois);
+    return lib.avisoDaProvaTrocada({ cwd: dir, tool_input: { file_path: alvo }, tool_response: { originalFile: antes } });
+  };
+  const linha = (extra, v) => '- [ ] Um: ' + extra + longo(v) + '\n';
+  assert.match(aviso(linha('`npm test` ', 'tres'), linha('`npm test` ', 'dois')), /antes .*--so=tres.*; agora .*--so=dois/);
+  assert.match(aviso(linha('', 'tres'), linha('`npm test`', 'dois')), /antes .*--so=tres.*; agora .*--so=dois/);
+});

@@ -1363,6 +1363,7 @@ test('H12b: handoff com token do GitHub nega com o padrao e a linha, sem ecoar o
       const rel = '.sworn/handoff/2026-11-24-x.md';
       const sujo = rodar(escritaInteira(dir, rel, '# Handoff\n\nlinha limpa\ntoken: ' + token + '\n', 'h12b-1'), tmp);
       assert.ok(negou(sujo), 'o handoff com token tinha de ser negado');
+      assert.strictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'h12b-1.json'), 'utf8')).contadores.segredo_no_handoff, 1, 'a barrada conta no uso (#92)');
       assert.match(motivoDeNegacao(sujo), /linha 4\b/);
       assert.match(motivoDeNegacao(sujo), /segredo, chave ou token/);
       assert.ok(!/a1B2c3D4e5|gh[p]_/.test(motivoDeNegacao(sujo)), 'o motivo nao pode ecoar o valor, nem um pedaco dele');
@@ -1645,5 +1646,18 @@ test('portao-escopo (#57): o projeto que so tem o escopo antigo segue com o pass
     assert.strictEqual(lerEstado(tmp, 's1').frente, 'velha', 'o vinculo nao mudou');
     liberou(rodar(entrada(dir, 'src/a.js'), tmp));
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+test('design: a celula inserida nao desconta o valor que outra celula ja tem', () => {
+  comTmp((tmp) => {
+    const dir = montarProjeto({ design: { caminhosDeEstilo: ['docs/estilo.ipynb'] } });
+    try {
+      escrever(dir, '.claude/sworn/design.json', DESIGN_BRANCO);
+      escrever(dir, 'docs/estilo.ipynb', JSON.stringify({ cells: [{ id: 'c1', cell_type: 'code', source: ['velha = "#ff0000"\n'] }],
+        nbformat: 4, nbformat_minor: 5 }));
+      const r = rodar(editarCelula(dir, 'docs/estilo.ipynb', 'c1', 'cor = "#ff0000"\n', 'ins-d', 'insert'), tmp);
+      assert.ok(negou(r), 'a cor fora do sistema na celula nova tinha de negar');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });

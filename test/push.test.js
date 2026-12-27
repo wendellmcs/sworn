@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const comum = require('./lib/comum.js');
+const commit = require('../scripts/lib/commit.js');
 const push = require('../scripts/lib/push.js');
 const sanitacao = require('../scripts/lib/sanitacao.js');
 
@@ -38,8 +39,8 @@ test('A2-10: o push dentro de bash -c, com opcao global de valor separado e no P
   assert.deepStrictEqual(push.argumentos('git push origin `\n  main', 'PowerShell'), ['origin', 'main'], 'a continuacao de linha do PowerShell');
   assert.strictEqual(push.visto("git push <<'EOF'\n# sworn: push-visto\nEOF"), false, 'no heredoc nao e a marca');
   assert.strictEqual(push.visto('git push origin main # sworn: push-visto', 'PowerShell'), true);
-  assert.strictEqual(push.pastaDoPush('cd a && git -C b push'), 'a/b');
-  assert.strictEqual(push.pastaDoPush('git -C x commit -m y && git push'), null, 'o -C do commit nao e a pasta do push');
+  assert.strictEqual(commit.pastaDoComando('cd a && git -C b push', undefined, 'push'), 'a/b');
+  assert.strictEqual(commit.pastaDoComando('git -C x commit -m y && git push', undefined, 'push'), null, 'o -C do commit nao e a pasta do push');
 });
 
 test('push: os argumentos, o remoto, as refspecs e os avisos', () => {
@@ -56,6 +57,23 @@ test('push: os argumentos, o remoto, as refspecs e os avisos', () => {
   assert.deepStrictEqual(push.ler('git push --force-with-lease=main origin main').avisos,
     ['--force-with-lease: reescreve o historico do remoto se ele nao mudou']);
   assert.deepStrictEqual(push.ler('git push --force-if-includes origin main').avisos, [], 'sozinho, nao forca');
+  // #114: as opcoes curtas agrupadas; do `o` em diante e o valor dele, colado ou na palavra seguinte
+  const FORCA = '--force: reescreve o historico do remoto';
+  const APAGA = '--delete: apaga o ramo no remoto';
+  for (const [c, avisos] of [['-uf origin main', [FORCA]], ['-fu origin main', [FORCA]], ['-qd origin velho', [APAGA]],
+    ['-vdf origin velho', [FORCA, APAGA]], ['-fo ci.skip origin main', [FORCA]], ['-ofd origin main', []], ['-qofd origin main', []],
+    ['-un origin main', []]]) {
+    const g = push.ler('git push ' + c);
+    assert.deepStrictEqual([g.avisos, g.remoto], [avisos, 'origin'], c);
+  }
+  // a opcao longa vale pelo comeco que so ela tem, como no git; o que serve a duas (`--fo`) o git recusa
+  for (const [c, avisos] of [['--del origin velho', [APAGA]], ['--dele origin velho', [APAGA]], ['--rece x origin main', []], ['--recu check origin main', []],
+    ['--force-w=main origin main', ['--force-with-lease: reescreve o historico do remoto se ele nao mudou']],
+    ['--mir origin', ['--mirror: o remoto fica igual a este repositorio, apagando o que so ele tem']], ['--fo origin main', []]]) {
+    const g = push.ler('git push ' + c);
+    assert.deepStrictEqual([g.avisos, g.remoto], [avisos, 'origin'], c);
+  }
+  assert.strictEqual(push.ler('git push --bra origin').todos, true);
   const mais = push.ler('git push origin +main');
   assert.deepStrictEqual([mais.avisos, mais.refs], [['+ na refspec: reescreve o historico do remoto naquele ramo'], ['main']]);
   assert.deepStrictEqual(push.ler('git push origin :velho').avisos, [':ramo na refspec: apaga o ramo no remoto']);
@@ -127,7 +145,7 @@ test('push: o levantamento traz os commits que o remoto nao tem, os arquivos, os
   assert.ok(c.includes('Commits que saem: 2 (pelo que este repositorio sabe do remoto; um git fetch antes atualiza a conta)'), c);
   assert.ok(c.includes('Arquivos: 2'), c);
   assert.ok(c.includes('Autores: 1) ensaio <ensaio@users.noreply.github.com>'), c);
-  assert.ok(c.includes('Sanitacao (autores, mensagens e as linhas adicionadas de 2 commit(s)): nada achado.'), c);
+  assert.ok(c.includes('Sanitacao (autores, mensagens, nomes de arquivo e as linhas adicionadas de 2 commit(s)): nada achado.'), c);
   assert.ok(c.endsWith('Mostre este cartao ao dono. Com o sim do dono, repita o mesmo push com "# sworn: push-visto" no fim do comando.'), c);
 
   // sem remoto no comando, o remoto padrao do ramo decide; o que ja esta no remoto nao sai
@@ -161,7 +179,7 @@ test('push: o cartao acusa o e-mail do autor, o termo privado e a mensagem com a
   const c = push.cartao(r);
   assert.ok(c.includes('Commits que saem: 8 ('), c);
   assert.ok(c.split('Arquivos:')[0].includes('  ... e mais 3'), 'os commits param em 5: ' + c);
-  assert.ok(/Sanitacao \(autores, mensagens e as linhas adicionadas de 8 commit\(s\)\): \d+ achado\(s\), sem o trecho:/.test(c), c);
+  assert.ok(/Sanitacao \(autores, mensagens, nomes de arquivo e as linhas adicionadas de 8 commit\(s\)\): \d+ achado\(s\), sem o trecho:/.test(c), c);
   assert.ok(c.includes('e-mail no metadado de commit: autor 1 da lista acima'), c);
   assert.ok(c.includes('nota.txt:1'), c);
   assert.ok(c.includes(' (assunto omitido: a mensagem tem achado da sanitacao)'), c);
@@ -193,6 +211,58 @@ test('push: o remoto que nao existe, o push de todos os ramos, o endereco com se
   assert.ok(vazio.includes('nao conferidos (sem destino)'), vazio);
 });
 
+test('push: sem remoto no comando, valem o --repo, o pushRemote e o pushDefault, na ordem do git', () => {
+  for (const [c, remoto] of [['--repo=outro', 'outro'], ['--repo outro', 'outro'], ['--rep=outro', 'outro'], ['--repo=outro origin main', 'origin'],
+    ['--repo=a --repo=b', 'b']]) {
+    assert.strictEqual(push.ler('git push ' + c).remoto, remoto, c);
+  }
+  const { dir, nu } = montar('ensaio@users.noreply.github.com', [['b.txt', 'b\n', 'segundo']]);
+  comum.git(dir, ['checkout', '-q', '-b', 'trabalho', 'main']);
+  comum.git(dir, ['config', 'branch.trabalho.remote', 'origin']);
+  comum.git(dir, ['config', 'branch.trabalho.merge', 'refs/heads/main']);
+  const destino = function (c) { const r = push.levantar(dir, c || 'git push', []); return [r.remoto, r.ramo, r.commits.length]; };
+  assert.deepStrictEqual(destino(), ['origin', 'main', 1]);
+  // o fork ainda nao tem nada: saem os dois commits, no ramo de mesmo nome
+  comum.git(dir, ['remote', 'add', 'fork', nu]);
+  assert.deepStrictEqual(destino('git push --repo=fork'), ['fork', 'trabalho', 2]);
+  comum.git(dir, ['config', 'remote.pushDefault', 'fork']);
+  assert.deepStrictEqual(destino(), ['fork', 'trabalho', 2]);
+  comum.git(dir, ['config', 'branch.trabalho.pushRemote', 'origin']);
+  assert.deepStrictEqual(destino(), ['origin', 'main', 1], 'o do ramo vence o geral');
+});
+
+test('push: a refspec ":" leva os ramos de mesmo nome, e o --delete nao leva commit', () => {
+  for (const c of [':', '+:']) {
+    const p = push.ler('git push origin ' + c);
+    assert.strictEqual(p.todos, true, c);
+    assert.ok(p.avisos.includes(': na refspec: todos os ramos que ja existem no remoto com o mesmo nome'), c);
+    assert.ok(!p.avisos.some(function (a) { return /apaga/.test(a); }), c);
+  }
+  assert.strictEqual(push.ler('git push origin +:velho').avisos.filter(function (a) { return /apaga/.test(a); }).length, 1);
+  const { dir } = montar('ensaio@users.noreply.github.com', [['b.txt', 'b\n', 'segundo']]);
+  assert.match(push.levantar(dir, 'git push origin :', []).porQue, /leva todos os ramos/);
+  for (const c of ['--delete origin main', 'origin --del main','origin -d main', 'origin :main']) {
+    const r = push.levantar(dir, 'git push ' + c, []);
+    assert.deepStrictEqual([r.commits, r.porQue], [null, 'o push so apaga ramo no remoto'], c);
+  }
+});
+
+test('push: o git que nao refaz merges so sai no cartao quando o push tem merge', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', [['b.txt', 'b\n', 'segundo']]);
+  const git = require('../scripts/lib/git.js');
+  const correr = git.correr;
+  git.correr = function (cwd, args) { return args.includes('--remerge-diff') ? null : correr.apply(this, arguments); };
+  try {
+    assert.deepStrictEqual(push.levantar(dir, 'git push origin main', sanitacao.CLASSES_GENERICAS).naoConferidos, []);
+  } finally { git.correr = correr; }
+});
+
+test('push: com mais de um push no comando, o cartao diz que so confere o primeiro', () => {
+  const varios = function (c) { return push.ler(c).avisos.some(function (a) { return /mais de um git push/.test(a); }); };
+  assert.strictEqual(varios('git -C a push origin main && git -C b push origin main'), true);
+  assert.strictEqual(varios('git push origin main; git status'), false);
+});
+
 test('push: a refspec ou o remoto que comeca com "-" nao vira opcao do git', () => {
   const { dir } = montar('ensaio@users.noreply.github.com', [['b.txt', 'b\n', 'b']]);
   const alvo = path.join(dir, 'gravado.txt');
@@ -213,7 +283,7 @@ test('#83: a linha que um commit adiciona e o seguinte tira aparece no cartao, c
   assert.deepStrictEqual(r.sanitacao.map(function (a) { return [a.commit, a.arquivo, a.linha, a.classe]; }), [[sha, 'src/b.js', 2, 'segredo']]);
   assert.deepStrictEqual(r.naoConferidos, []);
   const c = push.cartao(r);
-  assert.ok(c.includes('Sanitacao (autores, mensagens e as linhas adicionadas de 2 commit(s)): 1 achado(s), sem o trecho:'), c);
+  assert.ok(c.includes('Sanitacao (autores, mensagens, nomes de arquivo e as linhas adicionadas de 2 commit(s)): 1 achado(s), sem o trecho:'), c);
   assert.ok(c.includes('  - segredo, chave ou token: src/b.js:2 (commit ' + sha + ')'), c);
   assert.ok(!c.includes(ISCA) && !c.includes('Nao conferido'), c);
 });
@@ -298,7 +368,122 @@ test('#83: a config do git da maquina nao esconde linha nem arquivo: o primeiro 
 test('#83: o commit do mesmo comando ainda nao existe, e o cartao diz que nao o conferiu', () => {
   const { dir } = montar('ensaio@users.noreply.github.com', []);
   const c = push.cartao(push.levantar(dir, 'git commit -q -a -m x && git push origin main', sanitacao.classes(dir)));
-  assert.ok(c.includes('Nao conferido: 1 (') && c.includes('o commit deste mesmo comando ainda nao existe'), c);
+  assert.ok(c.includes('Nao conferido: 1 (') &&
+    c.includes('  - o commit deste mesmo comando ainda nao existe; rode o commit antes e repita o push\n'), c);
+});
+
+test('#114: o merge, o cherry-pick, o revert e o pull do mesmo comando tambem saem como nao conferidos, com o que fazer', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  const naoConferidos = function (comando) {
+    return push.levantar(dir, comando, sanitacao.CLASSES_GENERICAS).naoConferidos.map(function (n) { return n.porQue; });
+  };
+  const frase = function (s) { return 'o ' + s + ' deste mesmo comando ainda nao existe; rode o ' + s + ' antes e repita o push'; };
+  for (const s of ['merge', 'cherry-pick', 'revert', 'pull', 'rebase', 'am']) {
+    assert.deepStrictEqual(naoConferidos('git ' + s + ' x && git push origin main'), [frase(s)], s);
+  }
+  assert.deepStrictEqual(naoConferidos('git pull && git commit -m x && git push origin main'), [frase('commit'), frase('pull')]);
+  assert.deepStrictEqual(naoConferidos('git fetch && git status && echo "git merge x" && git push origin main'), []);
+});
+
+test('#114: o texto UTF-16 com marca de inicio e lido, so nas linhas que o commit poe; sem marca, segue nao conferido', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  const le = function (s) { return Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(s, 'utf16le')]); };
+  const gravar = function (arquivos, msg) {
+    for (const nome of Object.keys(arquivos)) fs.writeFileSync(path.join(dir, nome), arquivos[nome]);
+    comum.git(dir, ['add', '-A']);
+    comum.git(dir, ['commit', '-q', '-m', msg]);
+  };
+  gravar({ 'velho.ps1': le('antes ' + ISCA + '\r\n') }, 'ja publicado');
+  comum.git(dir, ['push', '-q', 'origin', 'main']);
+  gravar({ 'velho.ps1': le('antes ' + ISCA + '\r\nnova\r\n'), 'ação le.ps1': le('oi\r\nx ' + ISCA + '\r\n'),
+    'be.txt': le('x ' + ISCA + '\n').swap16(), 'limpo.txt': le('nada\n') }, 'le e be');
+  gravar({ 'sem-marca.txt': Buffer.from('x ' + ISCA + '\n', 'utf16le'), 'utf32.txt': Buffer.from([0xff, 0xfe, 0, 0, 0x78, 0, 0, 0]),
+    'foto.bin': Buffer.from([0xff, 0xfe, 0, 0xd8, 1, 0]) }, 'sem marca');
+  comum.git(dir, ['rm', '-q', 'limpo.txt']);
+  comum.git(dir, ['commit', '-q', '-m', 'apaga']);
+  const r = push.levantar(dir, 'git push origin main', sanitacao.CLASSES_GENERICAS);
+  const doisAntes = r.commits[2].sha;
+  assert.deepStrictEqual(r.sanitacao.map(function (a) { return [a.commit, a.arquivo, a.linha]; }).sort(),
+    [[doisAntes, 'ação le.ps1', 2], [doisAntes, 'be.txt', 1]]);
+  assert.deepStrictEqual(r.naoConferidos.map(function (n) { return [n.commit, n.arquivo, n.porQue]; }),
+    ['foto.bin', 'sem-marca.txt', 'utf32.txt'].map(function (f) { return [r.commits[1].sha, f, 'binario para o git, que nao mostra as linhas']; }));
+  assert.ok(!push.cartao(r).includes(ISCA), push.cartao(r));
+  // o binario grande que passa do teto de leitura nao leva junto o commit: so ele fica declarado
+  fs.writeFileSync(path.join(dir, 'grande.bin'), Buffer.alloc(300000, 0));
+  gravar({}, 'grande');
+  const teto = push.levantar(dir, 'git push origin main', sanitacao.CLASSES_GENERICAS, undefined, { saida: 100000 });
+  assert.strictEqual(teto.varridos, 4);
+  assert.ok(teto.naoConferidos.some(function (n) { return n.arquivo === 'grande.bin'; }), JSON.stringify(teto.naoConferidos));
+});
+
+test('#114: no merge, a linha do UTF-16 que ja estava num dos lados nao conta de novo', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  const gravar = function (linhas, msg) {
+    fs.writeFileSync(path.join(dir, 'u.txt'), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(linhas.join('\n'), 'utf16le')]));
+    comum.git(dir, ['add', '-A']);
+    comum.git(dir, ['commit', '-q', '-m', msg]);
+  };
+  comum.git(dir, ['checkout', '-q', '-b', 'trabalho']);
+  gravar(['do trabalho'], 'trabalho');
+  comum.git(dir, ['checkout', '-q', 'main']);
+  gravar(['publicada ' + ISCA], 'main');
+  comum.git(dir, ['push', '-q', 'origin', 'main']);
+  comum.git(dir, ['checkout', '-q', 'trabalho']);
+  assert.throws(function () { comum.git(dir, ['merge', '-q', 'main']); }, 'o merge devia parar no conflito');
+  gravar(['do trabalho', 'publicada ' + ISCA, 'do merge ' + ISCA], 'junta');
+  const r = push.levantar(dir, 'git push origin trabalho', sanitacao.CLASSES_GENERICAS);
+  assert.deepStrictEqual(r.sanitacao.map(function (a) { return [a.commit, a.arquivo, a.linha]; }), [[r.commits[0].sha, 'u.txt', 3]]);
+  assert.deepStrictEqual(r.naoConferidos, []);
+});
+
+test('#114: o nome do arquivo tambem e varrido, e o trecho dele nao sai em nenhuma linha do cartao', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  // o nome com achado volta como binario (nao conferido) e como arquivo com achado na linha
+  fs.writeFileSync(path.join(dir, ISCA + '.bin'), Buffer.from([1, 0, 2, 0]));
+  fs.writeFileSync(path.join(dir, 'x-' + ISCA + '.txt'), ISCA + '\n');
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-q', '-m', 'nomes']);
+  const r = push.levantar(dir, 'git push origin main', sanitacao.CLASSES_GENERICAS);
+  assert.deepStrictEqual(r.sanitacao.map(function (a) { return [a.arquivo, a.linha]; }),
+    [[ISCA + '.bin', 0], ['x-' + ISCA + '.txt', 0], ['x-' + ISCA + '.txt', 1]]);
+  const c = push.cartao(r);
+  assert.ok(!c.includes(ISCA), c);
+  assert.ok(c.includes('Sanitacao (autores, mensagens, nomes de arquivo e as linhas adicionadas de 1 commit(s)): 3 achado(s)'), c);
+  assert.ok(c.includes('  - ***.bin\n  - x-***.txt\n'), c);
+  assert.ok(c.includes('(no nome do arquivo): ***.bin\n') && c.includes(': x-***.txt:1 (commit ' + r.commits[0].sha + ')'), c);
+  assert.ok(c.includes('  - commit ' + r.commits[0].sha + ', ***.bin: binario para o git'), c);
+  // o acento em dois caracteres (o nome que o macOS grava) casa o termo e tambem sai coberto
+  fs.writeFileSync(path.join(dir, 'ac\u0327a\u0303o-secreta.txt'), 'x\n');
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-q', '-m', 'acento']);
+  const acento = push.cartao(push.levantar(dir, 'git push origin main', [{ chave: 't', nome: 'termo', padrao: /\u00e7\u00e3o-secreta/g }]));
+  assert.ok(acento.includes('  - a***.txt\n') && !acento.includes('secreta'), acento);
+});
+
+test('#114: o merge -s ours traz para a lista o arquivo que ele descartou', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', [['b.txt', 'b\n', 'segundo']]);
+  comum.git(dir, ['push', '-q', 'origin', 'main']);
+  comum.git(dir, ['checkout', '-q', '-b', 'trabalho', 'HEAD~1']);
+  fs.writeFileSync(path.join(dir, 'c.txt'), 'c\n');
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-q', '-m', 'trabalho']);
+  comum.git(dir, ['merge', '-q', '-s', 'ours', '-m', 'descarta', 'main']);
+  const r = push.levantar(dir, 'git push origin trabalho', sanitacao.CLASSES_GENERICAS);
+  assert.deepStrictEqual(r.arquivos.slice().sort(), ['b.txt', 'c.txt']);
+  assert.deepStrictEqual(r.naoConferidos, []);
+
+  // o git que nao responde uma das duas listas sai no cartao, nunca como lista inteira
+  const git = require('../scripts/lib/git.js');
+  const semResposta = function (opcao) {
+    const correr = git.correr;
+    git.correr = function (cwd, args) { return args.includes(opcao) && args.includes('--name-only') ? null : correr.apply(this, arguments); };
+    try { return push.levantar(dir, 'git push origin trabalho', sanitacao.CLASSES_GENERICAS); } finally { git.correr = correr; }
+  };
+  const antigo = push.cartao(semResposta('--remerge-diff'));
+  assert.ok(antigo.includes('Arquivos: 1\n') && antigo.includes('  - o que os merges descartaram: o git nao refez os merges (git anterior ao 2.35, ou passou do prazo ou do tamanho)\n'), antigo);
+  const semNomes = push.cartao(semResposta('--cc'));
+  assert.ok(semNomes.includes('  - os nomes dos arquivos: o git nao os listou\n') &&
+    semNomes.includes('Sanitacao (autores, mensagens e as linhas'), semNomes);
 });
 
 test('push: o arquivo que so o commit de merge escreveu entra na lista, uma vez; o que o remoto ja tem, nao', () => {
@@ -376,6 +561,8 @@ test('push: de ponta, o portao nega o push com o cartao e passa com a marca', ()
   assert.ok(negou(r), 'o push devia ser negado com o cartao');
   assert.ok(motivoDe(r).includes('Commits que saem: 1 ('), motivoDe(r));
   assert.ok(motivoDe(r).includes('  - b.txt'), motivoDe(r));
+  const contadores = JSON.parse(fs.readFileSync(path.join(env.SWORN_TMP, 'sworn', 'P.json'), 'utf8')).contadores;
+  assert.strictEqual(contadores.push_sem_cartao, 1, 'o push segurado conta no uso (#92)');
 
   for (const c of ['git push origin main # sworn: push-visto', 'git status', 'git log --oneline -1']) passou(portao(dir, c, env), c);
   // o projeto.json se procura a partir da pasta do processo: sem ele ali, o portao nao roda, mesmo com o -C apontando
@@ -466,7 +653,46 @@ test('#111: vocabulario local ilegivel ou com termo descartado sai no cartao em 
   assert.ok(!quebrado.includes(marca), quebrado);
   const descartado = cartaoCom(JSON.stringify({ termos: [{ chave: marca, padrao: marca + '(' }, { chave: marca, padrao: '' }] }));
   assert.strictEqual(quantas(descartado), 1, descartado);
-  assert.ok(descartado.includes('  - .sanitacao-local.json: 2 termo(s) nao lido(s) ('), descartado);
-  assert.ok(descartado.includes('): a busca rodou sem esse(s) termo(s)'), descartado);
+  // #130: a linha inteira, com o motivo de cada termo
+  assert.ok(descartado.includes('  - .sanitacao-local.json: 2 termo(s) nao lido(s) (o "padrao" nao e uma expressao regular valida (SyntaxError: Unterminated group); sem "padrao"): a busca rodou sem esse(s) termo(s)\n'), descartado);
   assert.ok(!descartado.includes(marca), descartado);
+});
+
+// #125: o cartao le o repositorio que o push publica, tambem quando ele vem apontado a mao
+test('#125: o cartao do push segue o --git-dir, o --work-tree e o GIT_DIR, e diz quando nao sabe o repositorio', () => {
+  const env = comum.ambiente({ SWORN_TMP: comum.temporaria('sworn-push-tmp-') });
+  const { dir } = montar('ensaio@users.noreply.github.com', [['b.txt', 'b\n', 'segundo']]);
+  comProjeto(dir);
+  const outro = montar('ensaio@users.noreply.github.com', [['c.txt', 'c\n', 'terceiro']]).dir;
+  const g = path.join(outro, '.git');
+  for (const c of [
+    'git --git-dir="' + g + '" push origin main',
+    'git --git-dir="' + g + '" --work-tree="' + dir + '" push origin main',
+    'GIT_DIR="' + g + '" git push origin main'
+  ]) {
+    const m = motivoDe(portao(dir, c, env));
+    assert.ok(m.includes('  - c.txt') && !m.includes('  - b.txt'), c + '\n' + m);
+  }
+  const some = motivoDe(portao(dir, 'git --git-dir="' + path.join(dir, 'nao-ha') + '" push origin main', env));
+  assert.ok(some.includes('nao conferidos (nao deu para saber qual repositorio este push publica'), some);
+});
+
+// #126: o vocabulario do dono fica fora do git; da subpasta ou da copia ligada, o cartao tem de acha-lo
+test('#126: o cartao do push usa o vocabulario da copia principal quando a pasta do projeto nao o tem', () => {
+  const env = comum.ambiente({ SWORN_TMP: comum.temporaria('sworn-push-tmp-') });
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  const marca = 'Zq' + 'xwv';
+  fs.writeFileSync(path.join(dir, '.sanitacao-local.json'), JSON.stringify({ termos: [{ chave: 'p', nome: 'termo do dono', padrao: marca }] }));
+  const ligada = path.join(comum.temporaria('sworn-push-ligada-'), 'l');
+  comum.git(dir, ['worktree', 'add', '-q', '-b', 'lado', ligada]);
+  comProjeto(ligada);
+  fs.writeFileSync(path.join(ligada, 'd.txt'), marca + '\n');
+  comum.git(ligada, ['add', 'd.txt']);
+  comum.git(ligada, ['commit', '-q', '-m', 'quarto']);
+  const m = motivoDe(portao(ligada, 'git push origin lado', env));
+  assert.ok(m.includes('termo do dono: d.txt:1'), m);
+  // dois vocabularios diferentes: vale o da pasta, e o cartao diz que ha outro
+  fs.writeFileSync(path.join(ligada, '.sanitacao-local.json'), JSON.stringify({ termos: [] }));
+  const dois = motivoDe(portao(ligada, 'git push origin lado', env));
+  assert.ok(dois.includes('NAO foi usado') && !dois.includes(marca), dois);
 });

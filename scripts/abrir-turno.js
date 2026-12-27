@@ -15,6 +15,9 @@ function projetoOuVazio(cwd, lido) {
     (require('node:fs').existsSync(config.caminhoEmSworn(raiz, 'projeto.json')) ? null : {});
 }
 
+/** As rotas cujo texto depende das chaves do projeto.json. */
+function leOProjetoDaRota(tipo) { return ['elevar', 'fundo', 'paralelo'].indexOf(tipo) !== -1; }
+
 // UserPromptSubmit: zera as marcas do turno anterior (trabalhoReal, bloqueouNesteTurno,
 // buscouNesteTurno, gravouHandoff) e preserva todo o resto do estado da sessao (contadores, e as chaves
 // que a T18 usa). Os contadores nao sao zerados aqui porque sao o balde do turno: o Stop os descarrega no ledger e
@@ -145,8 +148,8 @@ io.blindar(function () {
             // D1029: a ordem do paralelo vale um turno. Chegou outro pedido do dono sem ela cumprida: sai revogada, e
             // nao segue cobrando. Limite: quem roda o paralelo so no turno seguinte nao conta como cumprida.
             s.ordensPendentes = require('./lib/ordens.js').revogar(s, 'paralelo');
-            const leOProjeto = tipos.indexOf('elevar') !== -1 || tipos.indexOf('paralelo') !== -1;
-            const rota = roteador.dar(s, tipos, { modo: e.permission_mode, projeto: leOProjeto
+            const precisa = tipos.some(leOProjetoDaRota);
+            const rota = roteador.dar(s, tipos, { modo: e.permission_mode, projeto: precisa
               ? projetoOuVazio(e.cwd, projetoDoTurno) : null });
             s.rotasDadas = rota.dadas;
             s.ordensPendentes = rota.pendentes;
@@ -193,6 +196,9 @@ io.blindar(function () {
     const avisos = [];
     // D704: com agente de fundo rodando na sessao, a resposta manda esperar antes do handoff.
     if (!deSubagente && saude.perguntaSobreSaude(e.prompt)) avisos.push(saude.instrucaoDaPergunta(saude.agentesRodando(e.transcript_path, Date.now())));
+    // #98: o arquivo da IA que o dono desfez sem dizer nada (lib/desfeito.js); a lib nunca lanca
+    const desfeito = deSubagente ? null : require('./lib/desfeito.js').avisar(e);
+    if (desfeito) avisos.push(desfeito);
     if (sugerir) avisos.push(correcao.instrucao(require('./lib/pedidos.js').guarda(raizDoTurno, projetoDoTurno),
       projetoOuVazio(e.cwd, projetoDoTurno) === null));
     if (oferecer) {

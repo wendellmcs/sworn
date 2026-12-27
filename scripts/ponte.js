@@ -20,7 +20,8 @@ const { linkLevaParaFora } = require('./lib/caminho.js');
  * outros harnesses sairam na D1025). Le a entrada do harness, leva ao formato do Claude Code (lib/harness.js), roda
  * o portao de hoje sem mudar, com a mesma entrada que ele receberia do Claude Code, e devolve a saida na forma do
  * harness. O matcher e o evento de cada portao vem do hooks/hooks.json (fonte unica): o Claude Code segue lendo o
- * mesmo arquivo, sem a ponte no caminho. Falha da ponte libera (R6, pelo io.blindar).
+ * mesmo arquivo, sem a ponte no caminho. Falha da ponte libera (R6, pelo io.blindar), menos
+ * a entrada que nao se le nos portoes que protegem (PROTEGEM, #84): essa nega.
  *
  * O que o OpenCode nao faz e a ponte emula, com o estado na pasta dos portoes (lib/estado.js):
  * - stop_hook_active: o Stop seguinte a um block chega com true, como no Claude Code;

@@ -279,14 +279,18 @@ function linhaDoErroDeJson(m, bruto) {
  * veredito sair LIMPO sobre o que nunca foi procurado. O autoteste reprova isso.
  *
  * Devolve { estado: 'ausente'|'ok'|'invalido', motivo, termos, descartados }.
+ *
+ * #126: `arquivo` (opcional, aqui e em quem repassa) e o vocabulario achado fora de `raiz` (acharVocabulario) ou pedido
+ * na linha de comando; sem ele, so o da propria `raiz` e lido. O `arquivo` dado que nao existe sai 'ausente' COM motivo:
+ * a falta legitima e so a sem motivo, e o autoteste e o auditar reprovam a outra.
  */
-function lerVocabularioLocal(raiz) {
+function lerVocabularioLocal(raiz, arquivo) {
   const vazio = { termos: [], descartados: [] };
   let bruto;
   // A4-20: decodificado como os arquivos da superficie. O vocabulario gravado pelo `>` do PowerShell 5.1 sai em
   // UTF-16 com marca de inicio, e lido como utf8 ele virava "JSON invalido" sem dizer por que.
-  try { bruto = decodificar(fs.readFileSync(path.join(raiz, ARQUIVO_LOCAL))); } catch (e) {
-    if (e && e.code === 'ENOENT') return Object.assign({ estado: 'ausente', motivo: '' }, vazio);
+  try { bruto = decodificar(fs.readFileSync(arquivo || path.join(raiz, ARQUIVO_LOCAL))); } catch (e) {
+    if (e && e.code === 'ENOENT') return Object.assign({ estado: 'ausente', motivo: arquivo ? 'o arquivo pedido nao existe' : '' }, vazio);
     return Object.assign({ estado: 'invalido', motivo: 'nao consegui ler: ' + texto.causaDoErro(e) }, vazio);
   }
   let dados;
@@ -307,12 +311,14 @@ function lerVocabularioLocal(raiz) {
     // D420/IN-03: sem o g o laco de varrerTexto nunca termina - exec() devolve
     // sempre o mesmo primeiro achado. O g nao e opcao do termo: e do instrumento.
     let flags = typeof t.flags === 'string' && t.flags !== '' ? t.flags : 'gi';
+    flags = flags.replace(/y/g, ''); // com o y, o termo so casaria no comeco da linha
     if (flags.indexOf('g') === -1) flags += 'g';
     let re;
     // A4-22: o padrao e o texto varrido passam pela mesma forma Unicode (NFC). Sem isso, "José" escrito com o
     // acento separado da letra (como o macOS grava nome de arquivo) nao casava com o termo escrito junto.
     try { re = new RegExp(t.padrao.normalize('NFC'), flags); } catch (e) {
-      descartados.push({ chave: chave, porQue: 'o "padrao" nao e uma expressao regular valida (' + causaSemTermo(e) + ')' });
+      descartados.push({ chave: chave, porQue: /^Invalid flags/.test(e.message) ? 'as "flags" nao sao validas'
+        : 'o "padrao" nao e uma expressao regular valida (' + causaSemTermo(e) + ')' });
       return;
     }
     // L1-16: padrao que casa texto vazio acusaria toda linha do repositorio (e
@@ -340,20 +346,55 @@ function lerVocabularioLocal(raiz) {
   return { estado: 'ok', motivo: '', termos: termos, descartados: descartados };
 }
 
-/** Os termos validos do vocabulario local. Quem precisa saber do resto usa lerVocabularioLocal. */
-function termosLocais(raiz) {
-  return lerVocabularioLocal(raiz).termos;
+/**
+ * #126: o vocabulario fica fora do git, entao a subpasta e o worktree ligado nao o tem na propria pasta, e a busca
+ * rodava sem ele. Procura na pasta pedida, no topo do repositorio e na copia principal do worktree; vale o primeiro.
+ * Devolve { arquivo, onde, outro, semGit }: `arquivo` null quando nao ha nenhum; `outro` e o lugar de um segundo
+ * arquivo com conteudo diferente, que ficou sem uso; `semGit` diz que o git nao respondeu, e o "nao ha" nao vale.
+ */
+function acharVocabulario(raiz) {
+  const git = correrGit(raiz, ['rev-parse', '--show-toplevel', '--git-common-dir']);
+  const lugares = [[raiz, 'na pasta pedida']];
+  if (git !== null) {
+    const [topo, comumDoGit] = git.split(/\r?\n/);
+    const comum = path.resolve(raiz, comumDoGit);
+    lugares.push([topo, 'no topo do repositorio'],
+      [path.basename(comum) === '.git' ? path.dirname(comum) : comum, 'na copia principal do repositorio']);
+  }
+  const achados = [];
+  lugares.forEach(function (l) {
+    const arquivo = path.join(l[0], ARQUIVO_LOCAL);
+    let bytes = '';
+    try { bytes = fs.readFileSync(arquivo, 'latin1'); } catch (e) {
+      if (e && e.code === 'ENOENT') return; // o que existe e nao abre conta como achado: quem o le reprova
+    }
+    achados.push({ arquivo: arquivo, onde: l[1], bytes: bytes });
+  });
+  const usado = achados[0] || { arquivo: null, onde: null };
+  const outro = achados.find(function (a) { return a.bytes !== usado.bytes; });
+  return { arquivo: usado.arquivo, onde: usado.onde, outro: outro ? outro.onde : null, semGit: git === null };
 }
 
-function classes(raiz) {
-  return CLASSES_GENERICAS.concat(raiz ? termosLocais(raiz) : []);
+/** Os avisos do vocabulario achado, para o exportar e o sanitar: de onde ele veio e o que ficou sem uso, sem o caminho. */
+function linhasDoVocabulario(v) {
+  return (v.arquivo ? ['Vocabulario local: ' + v.onde + '.'] : []).concat(v.outro ? ['AVISO - ha outro ' + ARQUIVO_LOCAL +
+    ', diferente, ' + v.outro + ', e ele NAO foi usado. Deixe os dois iguais, ou apague o que nao vale.'] : []);
+}
+
+/** Os termos validos do vocabulario local. Quem precisa saber do resto usa lerVocabularioLocal. */
+function termosLocais(raiz, arquivo) {
+  return lerVocabularioLocal(raiz, arquivo).termos;
+}
+
+function classes(raiz, arquivo) {
+  return CLASSES_GENERICAS.concat(raiz ? termosLocais(raiz, arquivo) : []);
 }
 
 // #111: o que do vocabulario do dono ficou sem leitura, para quem usa classes() dizer: { problema, rodou }, ou null
 // (ausente, ou inteiro). Sem a chave do termo nem trecho do arquivo: os dois sao privados.
-function problemaDoVocabulario(raiz) {
-  const v = lerVocabularioLocal(raiz);
-  if (v.estado === 'invalido') {
+function problemaDoVocabulario(raiz, arquivo) {
+  const v = lerVocabularioLocal(raiz, arquivo);
+  if (v.motivo) {
     return { problema: ARQUIVO_LOCAL + ' nao foi lido (' + v.motivo + ')', rodou: 'a busca rodou so com os padroes gerais' };
   }
   if (!v.descartados.length) return null;
@@ -645,13 +686,13 @@ function mensagensDoHistorico(raiz) {
  * mentira e TEM de pega-lo, e recebe um quase-acerto que NAO pode acusar.
  * Falhou um dos dois: aborta sem veredito.
  */
-function autoteste(raiz) {
-  const lista = classes(raiz);
+function autoteste(raiz, arquivo) {
+  const lista = classes(raiz, arquivo);
   const falhas = [];
   // D420/IN-04: vocabulario presente e quebrado nao pode terminar em veredito.
-  const vocab = raiz ? lerVocabularioLocal(raiz) : { estado: 'ausente', descartados: [] };
-  if (vocab.estado === 'invalido') {
-    falhas.push({ classe: 'vocabulario_local', tipo: 'arquivo local', porQue: ARQUIVO_LOCAL + ' presente mas invalido (' + vocab.motivo + '): o vocabulario privado NAO esta sendo procurado' });
+  const vocab = raiz ? lerVocabularioLocal(raiz, arquivo) : { estado: 'ausente', descartados: [] };
+  if (vocab.motivo) {
+    falhas.push({ classe: 'vocabulario_local', tipo: 'arquivo local', porQue: ARQUIVO_LOCAL + (vocab.estado === 'ausente' ? ' ausente (' : ' presente mas invalido (') +vocab.motivo + '): o vocabulario privado NAO esta sendo procurado' });
   }
   vocab.descartados.forEach(function (d) {
     falhas.push({ classe: d.chave, tipo: 'termo descartado', porQue: d.porQue + ' em ' + ARQUIVO_LOCAL + ': esse termo NAO esta sendo procurado' });
@@ -678,7 +719,8 @@ function autoteste(raiz) {
       const fp = varrerTexto(controle, 'controle.txt', lista)
         .filter(function (a) { return a.classe === classe.chave; });
       if (fp.length > 0) {
-        falhas.push({ classe: classe.chave, tipo: 'controle negativo', porQue: 'acusou o quase-acerto: ' + fp[0].trecho });
+        falhas.push({ classe: classe.chave, tipo: 'controle negativo',
+          porQue: classe.local ? 'acusou o controle (o trecho nao sai: e termo local)' : 'acusou o quase-acerto: ' + fp[0].trecho });
       }
     });
   });
@@ -735,7 +777,8 @@ function autoteste(raiz) {
 // esconderia justamente o arquivo que mais vaza. Vale em qualquer pasta (a copia num subpacote vaza igual). Linha 0
 // como o nome de arquivo, mas o conserto e o .gitignore.
 function vocabularioNaSuperficie(arquivos) {
-  return arquivos.filter(function (a) { return a === ARQUIVO_LOCAL || a.endsWith('/' + ARQUIVO_LOCAL); })
+  // em qualquer caixa: o disco do Windows e o do macOS abrem `.Sanitacao-Local.JSON` pelo nome certo
+  return arquivos.filter(function (a) { return path.posix.basename(a).toLowerCase() === ARQUIVO_LOCAL; })
     .map(function (a) {
       return {
         superficie: 1, classe: 'vocabulario_local_publico', nome: 'vocabulario privado do detector na superficie publica',
@@ -745,11 +788,11 @@ function vocabularioNaSuperficie(arquivos) {
 }
 
 /** Varredura completa das TRES superficies. Devolve null se o git nao respondeu. */
-function auditar(raiz) {
+function auditar(raiz, arquivo) {
   // T-1a/#13: o vocabulario local invalido (ou com termo descartado) NAO foi procurado, entao o
   // veredito nao pode sair limpo mesmo quando quem chama nao rodou o `autoteste` antes (o `sanitar.js`
   // roda; API e teste direto nao).
-  const vocab = lerVocabularioLocal(raiz);
+  const vocab = lerVocabularioLocal(raiz, arquivo);
   // cada auditoria parte de uma leitura fresca da pasta das sessoes: o cache so poupa a releitura dentro dela. Sem
   // isso, a sessao aberta entre duas auditorias do mesmo processo ficava fora por ate um minuto.
   sessoesEmCache = null;
@@ -758,7 +801,7 @@ function auditar(raiz) {
 }
 
 function auditarComFalhas(raiz, vocab) {
-  const vocabularioOk = vocab.estado !== 'invalido' && vocab.descartados.length === 0;
+  const vocabularioOk = !vocab.motivo &&vocab.descartados.length === 0;
   const sessoes = sessoesDaMaquina(); // leitura fresca (o auditar zerou o cache), que anota a propria falha
   const lista = CLASSES_GENERICAS.concat(vocab.termos);
   const arquivos = superficiePublicavel(raiz, []);
@@ -818,7 +861,8 @@ function auditarComFalhas(raiz, vocab) {
 }
 
 module.exports = {
-  CLASSES_GENERICAS, FORA_DO_PUBLICO, ARQUIVO_LOCAL, termosLocais, lerVocabularioLocal, problemaDoVocabulario, sessoesLocais, classes,
+  CLASSES_GENERICAS, FORA_DO_PUBLICO, ARQUIVO_LOCAL, termosLocais, lerVocabularioLocal, acharVocabulario, linhasDoVocabulario,
+  problemaDoVocabulario, vocabularioNaSuperficie, sessoesLocais, classes,
   varrerTexto, varrerArquivos, varrerNomes, varrerAutores, varrerMensagens, varrerRefs, superficiePublicavel, semCommits,
   autoresDoHistorico, identidadeDoProximoCommit, mensagensDoHistorico, refsDoRepositorio, auditar, autoteste
 };

@@ -1,5 +1,115 @@
 # Changelog
 
+## 0.110.0 — a IA confere mais coisas sozinha antes de dizer pronto
+
+Fecha pendências que estavam abertas e traz mais ideias do estudo de `affaan-m/ECC` e de `mvanhorn/last30days-skill`,
+reescritas aqui sem código de lá (as linhas estão no `ORIGENS.md`). As peças novas ligam sozinhas, por gancho; a regra
+de conteúdo espera a chave do dono e a medição dos portões é um comando.
+
+**Novo**
+
+- **O seu "melhore" vale como "melhore 10x".**
+  O pedido de melhorar o projeto, o app ou o site leva junto uma linha que pede mais. Medido com juiz cego: no modelo
+  mais fraco a nota subiu de 7,0 para 8,0; no mais forte ficou igual (7,75 e 7,5). Por isso não entra no pedido de criar
+  do zero, em que piorou. Sai uma vez por sessão, e `"automatico": { "fundo": false }` desliga.
+- **A abertura aponta os documentos que dizem o que o projeto quer ser.**
+  Princípios, produto, design e modelo de ameaça, na raiz ou em `docs/`, quando existem e não estão declarados como
+  fonte: a IA os lê antes de decidir algo que eles cobrem.
+- **A auditoria mostra a instrução que só pesa.**
+  A frase "você é um especialista" e o ritual sem gatilho ("revise a cada passo") aparecem no `/sworn:audit`, com
+  arquivo e linha. Quem decide o corte é você.
+- **A IA percebe quando você desfaz calado uma mudança dela.**
+  O arquivo que a IA editou e que volta a ficar igual ao último commit, sem comando dela, gera um aviso no seu pedido
+  seguinte: não refazer, perguntar o motivo em uma linha e guardar como regra com `/sworn:learn`.
+  `sugerirAprender: false` desliga.
+- **Antes do "pronto", a IA testa também quem usa o que ela mudou.**
+  Em projeto JavaScript ou TypeScript com `projeto.json`, o fecho que diz que deu certo, sem nenhum teste do arquivo
+  mudado nem de quem o importa depois da última edição, é barrado e pede esses testes, uma vez por arquivo na sessão.
+  Com `provaDePronto` declarada, só cobra se `provaPorArquivoTocado` for `true`.
+- **Você diz o que nunca pode entrar num arquivo, e a edição é recusada.**
+  A chave `conteudoBloqueado` do `projeto.json` leva expressões regulares. A edição cujo texto novo casa uma delas é
+  negada, com arquivo e linha. Texto gravado por comando de shell não é conferido.
+- **Aviso antes de o teste mexer num banco de dados fora do seu computador.**
+  O comando de teste com o endereço do banco apontado para fora da máquina avisa antes, só com o nome da variável e o
+  endereço da máquina, nunca a senha. É aviso, não bloqueio, uma vez por sessão.
+- **Arquivo mal formatado ou com erro de tipo aparece antes do "pronto".**
+  No fim do turno, os arquivos editados passam pelo prettier, biome, eslint, tsc ou ruff que o projeto já tem instalado
+  e configurado, sem gravar nada, e o fecho pede o conserto uma vez.
+- **A abertura avisa quando o projeto manda rodar algo que ninguém conferiu.**
+  O servidor MCP do `.mcp.json` que baixa pacote ou imagem sem versão fixa, e o gancho do settings do projeto que
+  aponta para script que não existe.
+- **A abertura avisa quando o README cita um nome que sumiu do código.**
+  Vale para o `README.md` e o `CLAUDE.md`, e só para o nome que estava no código quando a linha foi escrita.
+- **Trocar a prova de uma etapa do plano não passa calado.**
+  A edição que tira ou troca o comando de prova de uma caixa ainda aberta ganha um aviso, com o antes e o depois.
+- **Arquivo novo que foge do jeito dos vizinhos ganha um aviso.**
+  Indentação, `require` ou `import`, aspas e ponto e vírgula, quando pelo menos três vizinhos da pasta concordam.
+- **O aviso do commit olha mais coisas.**
+  Configuração do analisador que mudou, `projeto.json` que passa a afrouxar o sworn, import de arquivo que está fora do
+  git, workflow do GitHub que baixa código de fora com os segredos ou pede `write-all`, código sem linha no CHANGELOG
+  (só onde o histórico os traz juntos) e repositório aninhado. A conferência que não terminou diz que não terminou.
+- **Os portões do sworn passam a ser medidos.**
+  `node scripts/medir-portoes.js` roda casos rotulados pelos ganchos, compara com outra versão (`--contra`), mede a
+  latência de cada gancho e monta o braço sem ganchos (`--placebo`). É ferramenta de quem mantém o plugin.
+
+**Melhorado**
+
+- **O aviso de chamada repetida vê mais ferramentas.** Entram as de servidor MCP, o subagente e a falha de edição, de
+  leitura, de busca e de página da web.
+- **A prova que rodou zero testes é reconhecida em mais formatos.** Entre eles o filtro de nome do `node --test` que não
+  casa nada e a suíte em que tudo foi pulado. O portão do commit diz isso ao recusar.
+- **O leitor em paralelo que para sem responder aparece.** O resultado do `/sworn:parallel` lista a tarefa que ficou sem
+  resposta, e o leitor é instruído a responder antes do teto de turnos, dizendo o que ficou pendente. O
+  `/sworn:radar` passa a dividir o repositório grande entre vários leitores.
+- **O aviso do que a configuração do projeto afrouxa não perde nomes.** A linha mostra até 8 e deixa o resto para a
+  próxima abertura, e a conferência depois do comando olha também a cópia de trabalho (worktree) em que ele rodou.
+- **A correção vira regra com a informação que faltou.** O `/sworn:learn` pergunta o que teria evitado o erro: se está no
+  repositório, a regra diz onde ler; se está numa ferramenta que não está ligada, ele diz qual acesso faltou.
+- **"Melhore 100x", "cem vezes" e "meu app" também pedem a revisão completa**, como o "10x" já pedia.
+- **A apuração da ronda só lembra o próximo passo quando ele muda.**
+- **O que o sworn grava no seu projeto está declarado num lugar só.** Um teste roda uma sessão pelos ganchos e reprova
+  o arquivo fora da lista. Cada `SKILL.md` também ganhou teto de linhas e de bytes.
+
+**Mudado**
+
+- **A liberação que a IA escreve não vale antes de você ver.** A dispensa da trava do comando destrutivo gravada pela IA
+  no `projeto.json` não conta até você salvar o arquivo ou a abertura de uma sessão mostrá-la. A gravação feita por um
+  script (`node`, Python) não é reconhecida: aí vale só o aviso da abertura.
+- **Comando de shell não escreve mais a configuração do git nem o `projeto.json`.** `>`, `tee`, `sed -i`, `cp`, `mv` e os
+  equivalentes do PowerShell são negados nesses arquivos, assim como `git config --edit`. Ler passa.
+
+**Corrigido**
+
+- **A trava do comando destrutivo lê mais desvios.** A saída do git que chega a um shell por uma variável da mesma linha,
+  por `xargs`, `tee` ou pela entrada de Python e Node; o `HUSKY=0` antes de `npm version` e o `--no-commit-hooks`; e o
+  script já commitado e mudado depois.
+- **A trava barra menos à toa.** Passam o texto de PowerShell guardado em variável, o texto de `gh pr` e `gh issue`, o
+  cano para `sort` ou `sed` simples, o texto gravado em `.md` ou `.log` antes do commit e a busca só de leitura na
+  pasta de estudo.
+- **O script que a trava não consegue ler diz por quê.** Sem permissão, com byte nulo ou acima de 256 KB, cada caso
+  com o seu conselho.
+- **O segredo é procurado em todo commit da linha, cada um no seu repositório.** Vale para `--git-dir`, `--work-tree` e
+  a opção longa abreviada; o repositório que o comando não deixa saber sai como não conferido.
+- **O cartão do push confere mais do que sobe.** Arquivo UTF-16, o nome dos arquivos (com a parte achada mascarada) e o
+  que um merge descartou. O commit, merge ou pull encadeado antes do push na mesma linha sai como não conferido.
+- **O vocabulário local é achado na pasta certa.** O `exportar.js` e o `sanitar.js` procuram o `.sanitacao-local.json`
+  na pasta dada, no topo do repositório e na cópia principal, e o `exportar.js` recusa quando o próprio arquivo privado
+  iria junto.
+- **O portão de estilo lê o `powershell /enc`** e o `powershell` chamado depois de `sudo` ou `env`.
+- **A leitura do estado não vê mais o arquivo vazio enquanto outro grava.** E quem espera a vez de gravar não desiste
+  enquanto a fila anda, até 5 segundos: com muitos ganchos juntos, uma marca se perdia.
+- **O caractere invisível que o commit aponta segue uma lista mais completa.**
+
+Para quem mantém o plugin: são **59 baldes** de contador: 40 que negam, 19 que só contam; os sete novos são dos que
+negam.
+
+Ficam de fora, declarados: a trava do comando é proteção contra descuido, não contra má-fé. Seguem passando a variável
+posta em outra chamada ou no perfil do shell, o nome de comando com letra de outro alfabeto, o arquivo gravado pelo git
+e rodado por Python ou Node, a escrita em `.git/config` ou no `projeto.json` por `node` ou Python, o caminho em
+variável ou relativo depois de `cd .git`, `lerna` e `release-it`, `curl | sh`, o script commitado na mesma sessão e a
+mudança que só apaga linha. O `Write` e o `Edit` ainda gravam o `projeto.json` que está no escopo: a liberação escrita
+assim só não vale antes de você ver.
+
 ## 0.109.1 — as proteções deixam de falhar abertas: na dúvida, barram ou avisam
 
 Fecha as pendências de segurança da 0.109.0. O sworn passa a barrar mais, e pode barrar sem necessidade: a saída está no

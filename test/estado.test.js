@@ -641,3 +641,25 @@ test('#65: descargas de varios processos no mesmo projeto somam todas, sem perde
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+// o arquivo que existe e outro programa segura nao e sessao vazia: gravar por cima apagaria o estado inteiro
+test('estado: alterar nao grava por cima da sessao que o disco nao deixa ler', () => {
+  comTmp((estado) => {
+    estado.gravar('presa', { a: 1 });
+    const alvo = estado.caminhoSessao('presa');
+    const real = fs.readFileSync;
+    // o fecho le e grava por conta propria, sem o alterar
+    const lerEGravar = () => estado.gravar('presa', Object.assign(estado.ler('presa'), { b: 2 }));
+    const alterar = () => estado.alterar('presa', (s) => { s.b = 2; return s; });
+    for (const [codigo, mexer] of [['EBUSY', alterar], ['EIO', alterar], ['UNKNOWN', alterar], ['EBUSY', lerEGravar]]) {
+      fs.readFileSync = function (p) {
+        if (p === alvo) throw Object.assign(new Error('preso'), { code: codigo });
+        return real.apply(fs, arguments);
+      };
+      try { mexer(); } finally { fs.readFileSync = real; }
+      assert.deepStrictEqual(estado.ler('presa'), { a: 1 }, codigo);
+    }
+    lerEGravar();
+    assert.deepStrictEqual(estado.ler('presa'), { a: 1, b: 2 }, 'lida de novo, volta a gravar');
+  });
+});

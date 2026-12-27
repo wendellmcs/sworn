@@ -318,3 +318,57 @@ test('H9-5: o leitor tem teto de turnos e a descricao diz o que a tarefa traz', 
   assert.ok(/^maxTurns: 15\r?$/m.test(cab), 'falta maxTurns: 15');
   assert.ok(/^description: .*exact paths and the command whose output proves the result/m.test(cab));
 });
+
+// #81: o leitor sabe o teto e entrega o parcial antes dele; o script nomeia o teto e conta quem ficou sem resultado
+const LEITOR_MD = () => fs.readFileSync(path.join(__dirname, '..', 'agents', 'reader.md'), 'utf8').replace(/\r\n/g, '\n');
+const TETO_DE_TURNOS = () => Number(/^maxTurns: (\d+)$/m.exec(LEITOR_MD())[1]);
+
+test('#81: o leitor diz o proprio teto de turnos e entrega o parcial com folga antes dele', () => {
+  const corpo = LEITOR_MD().split('\n---\n').slice(1).join('\n---\n').replace(/\s+/g, ' ');
+  const n = TETO_DE_TURNOS();
+  assert.ok(corpo.includes('**' + n + ' turns**'), 'o corpo nao diz o teto de ' + n);
+  assert.ok(corpo.includes('After ' + (n - 3) + ' replies with tool calls'), 'o corpo nao diz a hora de entregar');
+  assert.match(corpo, /`feito`: false/);
+  assert.match(corpo, /`pendente`[^.]*not read/);
+});
+
+test('#81: o leitor que morre sem resposta leva o teto no motivo; quem edita nao tem teto', async () => {
+  const morte = 'subagent completed without calling StructuredOutput (after 2 in-conversation nudges)';
+  const { r } = await rodar([{ tarefa: 'a' }, { tarefa: 'b', edita: true }], () => { throw new Error(morte); });
+  const teto = TETO_DE_TURNOS() + ' turns';
+  assert.ok(r.resultados[0].motivo.includes(morte), r.resultados[0].motivo);
+  assert.ok(r.resultados[0].motivo.includes(teto), r.resultados[0].motivo);
+  assert.match(r.resultados[0].motivo, /split/);
+  assert.strictEqual(r.resultados[1].motivo, 'the agent stopped on an error (' + JSON.stringify(morte) + ');' + SEM_AJUDA);
+});
+
+test('#81: o retorno separa quem rodou de quem respondeu, e avisa quantas ficaram sem resultado', async () => {
+  const { r, logs } = await rodar(['a', 'b', 'c'], (p, o, n) => {
+    if (n === 1) throw new Error('x');
+    return n === 2 ? null : { feito: false, resumo: 'parcial', evidencia: 'x' };
+  });
+  assert.strictEqual(r.rodaram, 3);
+  assert.strictEqual(r.responderam, 1, 'o parcial conta como resposta');
+  assert.strictEqual(r.semResultado, 2);
+  assert.ok(logs.some((l) => /2 of 3 task\(s\) came back with NO result: 1, 2\./.test(l)), JSON.stringify(logs));
+  const todas = await rodar(['a']);
+  assert.strictEqual(todas.r.semResultado, 0);
+  assert.deepStrictEqual(todas.logs, []);
+});
+
+test('donoDe: o caminho relativo vale inteiro; o sufixo so no absoluto da copia', async () => {
+  const { r } = await rodar([{ tarefa: 'a', edita: true, donoDe: ['readme.md'] }], () => ({ feito: true, resumo: 'ok', evidencia: 'x',
+    arquivos: ['docs/README.md', '/r/.claude/worktrees/w1/readme.md', 'C:\\r\\.claude\\worktrees\\w1\\docs\\readme.md', 'C:/copia/readme.md'] }));
+  assert.deepStrictEqual(r.resultados[0].foraDoDono, ['docs/README.md', 'C:\\r\\.claude\\worktrees\\w1\\docs\\readme.md']);
+});
+
+test('H9-5: o corte do obstaculo e por caractere, sem partir o par', async () => {
+  const { r } = await rodar([{ tarefa: 'a' }], () => ({ feito: true, resumo: 'ok', evidencia: 'x',
+    obstaculos: 'y'.repeat(299) + '\u{1F600}zz' }));
+  assert.strictEqual(r.obstaculos[0].obstaculos, 'y'.repeat(299) + '\u{1F600}...');
+});
+
+test('#81: o motivo nao afirma que o teto foi a causa, diz que e a provavel', async () => {
+  const { r } = await rodar([{ tarefa: 'a' }], () => { throw new Error('completed without calling StructuredOutput'); });
+  assert.match(r.resultados[0].motivo, /most likely/);
+});

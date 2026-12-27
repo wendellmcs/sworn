@@ -234,6 +234,13 @@ function itens(relatorio, paradas, limiteSkill, semGatilho, conversa) {
     saida.push('regras que se contradizem (' + contra.length + ' gatilho' + (contra.length > 1 ? 's' : '') + '): ' +
       lista(contra.map(function (c) { return c.gatilho; })));
   }
+  // D1043: persona e ritual sem gatilho nas instrucoes (lib/frases-sem-ganho.js); candidato a corte, a skill explica.
+  const vazias = Array.isArray(r.frasesSemGanho) ? r.frasesSemGanho.filter(ehObjeto) : [];
+  if (vazias.length) {
+    saida.push('frases de persona ou ritual, candidatas a corte (' + vazias.length + '): ' +
+      lista(vazias.map(function (f) { return f.arquivo + ':' + f.linha + ' (' + f.tipo + ')'; })) +
+      '. Leia cada linha e corte o que nao muda o resultado.');
+  }
   if (paradas.length) {
     saida.push('skills sem mudanca ha ' + ascii(limiteSkill) + ' dias ou mais (' + paradas.length + '): ' +
       lista(paradas.map(function (s) { return s.nome + ' (' + s.dias + ' dias)'; })));

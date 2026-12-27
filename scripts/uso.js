@@ -54,7 +54,7 @@ const TRAVA_DO_CONTADOR = {
   fecho_sem_evidencia: 'fecho', subitem_pendente: 'fecho', teste_sem_vermelho: 'fecho',
   comando_destrutivo: 'destrutivo', shell_idioma_errado: 'destrutivo', armadilha_shell: 'destrutivo',
   codigo_do_estudo: 'destrutivo', cd_solto: 'destrutivo', restaurou_fora_do_escopo: 'destrutivo',
-  outra_frente: 'outraFrente'
+  outra_frente: 'outraFrente', fecho_formato: 'fecho'
 };
 
 // p4-30: so numero de verdade entra na ordem e na soma; o resto (texto, null) vai ao fim, dito como invalido.

@@ -32,7 +32,8 @@ a question, ignore the warning: nothing is written.
 
 Called without the correction, ask the user for it in one sentence, and start here with their answer. Otherwise, write
 both down for yourself: their sentence, verbatim, and your reading in one sentence. **If you cannot tell which behavior
-they corrected, or whether it holds beyond this task, do not write**: answer the request and stop here.
+they corrected, or whether it holds beyond this task, do not write**: answer the request, say in one line that no rule was
+written, and stop here.
 
 ## Step 2 — turn it into `gatilho → ação`
 
@@ -40,6 +41,16 @@ they corrected, or whether it holds beyond this task, do not write**: answer the
 `--acao`); its answers are in Portuguese too (`RECUSADA` is "refused", `GRAVADA` is "written").
 
 A loose prohibition decays with long context; a trigger is summoned by the action itself.
+
+Before writing it, ask what information, had you had it, would have avoided the mistake (a tip from Boris Cherny).
+If it is in the repository, the `ação` says where to read it. If it lives in a tool that is not connected (a tracker,
+a log, a database), a rule does not solve it: tell the user in one line what access was missing and that no rule was
+written, and stop here.
+
+When the correction is about text that must never enter a file, and a regular expression can say it, also tell the
+user about the `conteudoBloqueado` key of `.claude/sworn/projeto.json`, a list of regular expressions that ignore
+case (`"conteudoBloqueado": ["console\\.log"]`): the gate then denies the edit. You propose the expression; adding it is
+the user's choice.
 
 | Bad | Good |
 |---|---|

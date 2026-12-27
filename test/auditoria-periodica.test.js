@@ -158,6 +158,8 @@ test('A2: cada categoria avisa sozinha, em ASCII, com o prefixo, o detalhe e a o
       /- instrucoes do projeto com 1 item de lista \(.+\), acima do limite de 0\. Junte ou corte itens\./],
     ['sobreposicao', limpo({ sobreposicoes: [{ a: 'revisar', b: 'inspecionar', termos: ['x', 'y'] }] }),
       /skills que se sobrepoem \(1\): revisar x inspecionar/],
+    ['frase sem ganho', limpo({ frasesSemGanho: [null, { arquivo: 'CLAUDE.md', linha: 3, tipo: 'persona', trecho: 'x' }] }),
+      /frases de persona ou ritual, candidatas a corte \(1\): CLAUDE\.md:3 \(persona\)\. Leia cada linha e corte o que nao muda o resultado\./],
     ['contradicao', limpo({ contradicoes: [{ gatilho: 'antes de commitar', acoes: ['a', 'b'] }] }),
       /regras que se contradizem \(1 gatilho\): antes de commitar/]
   ];
@@ -647,7 +649,7 @@ test('091 T6: nada a cortar, com ordens na janela - so a retroalimentacao, sem a
       'sworn: auditoria automatica (a cada 7 dias): nada a cortar.',
       '- ordens dos ultimos 7 dias que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
       '  aprender 2/2/-',
-      '  nunca disparadas: auditar, revisar antes do commit, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, rodar em paralelo, ' +
+      '  nunca disparadas: auditar, revisar antes do commit, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, o pedido lido como 10x, rodar em paralelo, ' +
       'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff',
       '  ("-": o sworn so ve a recusa no commit sem revisao; nas outras, ' +
         'a ordem que o Claude nao cumpriu foi ignorada ou',
@@ -671,7 +673,7 @@ test('091 T6: com o que cortar, a retroalimentacao entra entre a lista e a ordem
         'Junte ou corte itens.',
       '- ordens desde o comeco que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
       '  revisar antes do commit 2/1/1',
-      '  nunca disparadas: aprender, auditar, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, rodar em paralelo, ' +
+      '  nunca disparadas: aprender, auditar, manual, design da tela, revisar o plano, conferir a etapa com o plano, diagnosticar a sessao, esforco alto, reproduzir o defeito, teste vermelho primeiro, revisao completa, o pedido lido como 10x, rodar em paralelo, ' +
       'esforco baixo, projetos parecidos, referencia de topo, revisar os atalhos, handoff',
       ORDEM_DO_MOCK
     ].join('\n'));

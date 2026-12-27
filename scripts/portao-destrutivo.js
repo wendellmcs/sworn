@@ -57,15 +57,6 @@ function permitirComQuemCita(e, comando, raiz) {
 }
 
 /**
- * D785 item 4 (s369, 2.4): o `rm`/`Remove-Item` de arquivos nomeados (destrutivo.arquivosNomeados) passa quando CADA
- * arquivo existe como arquivo comum dentro do projeto, fora de `.claude/` e de `.git` (apagar o projeto.json desligaria
- * as travas), fora dos intocaveis e do "Fora", na lista "Dentro" do escopo em vigor (exigido em qualquer marcha), e
- * nao estava modificado quando a sessao abriu (`gitAbertura`: trabalho nao commitado de outra frente). E o
- * portao-escopo.js (:153-226) para gravar, mais estrito em dois pontos de proposito, porque apagar nao tem desfazer: o
- * escopo vale na marcha rapida, e o arquivo de outra frente barra mesmo dentro do escopo. Sem projeto.json, sem escopo
- * ou com padrao do dono em `comandosBloqueados` casando: barra. Qualquer erro aqui = barra.
- */
-/**
  * A4 (s369, P2 da s454): os arquivos de outra frente para o `rm`. Sem a foto da abertura (o estado nao gravou, a
  * abertura nao rodou), a trava ficava aberta: vale o git de agora, que inclui o trabalho desta sessao (mais estrito, e
  * o arquivo limpo volta pelo git). Fora de repositorio nao ha outra frente: lista vazia. Repositorio cujo git falha:
@@ -88,7 +79,16 @@ function pastaConhecida(e, nomes) {
   return !!e.cwd || nomes.every(function (nome) { return require('node:path').isAbsolute(nome); });
 }
 
-/** `recusados` (opcional) recebe os nomes que barraram o comando, para o motivo (D1011). */
+/**
+ * D785 item 4 (s369, 2.4): o `rm`/`Remove-Item` de arquivos nomeados (destrutivo.arquivosNomeados) passa quando CADA
+ * arquivo existe como arquivo comum dentro do projeto, fora de `.claude/` e de `.git` (apagar o projeto.json desligaria
+ * as travas), fora dos intocaveis e do "Fora", na lista "Dentro" do escopo em vigor (exigido em qualquer marcha), e
+ * nao estava modificado quando a sessao abriu (`gitAbertura`: trabalho nao commitado de outra frente). E o
+ * portao-escopo.js (:153-226) para gravar, mais estrito em dois pontos de proposito, porque apagar nao tem desfazer: o
+ * escopo vale na marcha rapida, e o arquivo de outra frente barra mesmo dentro do escopo. Sem projeto.json, sem escopo
+ * ou com padrao do dono em `comandosBloqueados` casando: barra. Qualquer erro aqui = barra.
+ * `recusados` (opcional) recebe os nomes que barraram o comando, para o motivo (D1011).
+ */
 function apagaSoNoEscopo(e, comando, raiz, projeto, recusados) {
   try {
     if (!projeto) return false;
@@ -214,17 +214,19 @@ const TETO_DO_DISCO_MS = 10000;
 const INSTALADO = /^(?:\/(?:usr|bin|sbin|opt|etc|lib)\/|[a-z]:[\\/](?:windows|program files(?: \(x86\))?)[\\/])/i;
 // ELF, MZ e Mach-O: o programa compilado, que o shell nao le como texto
 const PROGRAMA = /^(?:7f454c46|4d5a|cffaedfe|cefaedfe|cafebabe)/;
+
 /**
  * #121e e #122i: o que o texto do comando nao mostra e so o disco sabe. O apelido gravado do git (lido com `git config
  * --get`, com os argumentos da chamada no fim) e o script de shell se classificam como se estivessem escritos na linha; o
- * que eles chamam tambem. O que o script tem escrito so vale para o NAO versionado (fora do ultimo commit): o do projeto ja
- * foi revisado. Devolve { destrutivo: true, motivo } ou null.
- * Postura: o que nao existe ou nao e arquivo passa (fail-open: o shell tambem nao o roda). O script nao versionado que nao
- * se le (mais de 256 KB, byte nulo sem ser programa compilado, ou arquivo que nao abre), o git que nao responde a tempo, a
- * leitura que quebra e a linha com roteiros demais barram (fail-closed).
- * Limite: passam o script versionado mudado nesta sessao, o instalado (pastas do sistema e pasta com ponto na casa: ~/.nvm,
- * ~/.bashrc), o grande chamado direto com a 1a linha de outro interpretador (node, python), o que muda entre esta leitura e
- * a execucao, e o caminho com variavel que nao seja a casa ou a pasta atual.
+ * que eles chamam tambem. O que o script tem escrito so conta quando nao esta no ultimo commit (o arquivo inteiro, ou as
+ * linhas que mudaram desde ele): o que esta la ja foi revisado. Devolve { destrutivo: true, motivo } ou null.
+ * Postura: o que nao existe ou nao e arquivo passa (fail-open: o shell tambem nao o roda). O script fora do ultimo commit
+ * que nao se le (mais de 256 KB, byte nulo sem ser programa compilado, ou arquivo que nao abre), o git que nao responde a
+ * tempo, a leitura que quebra e a linha com roteiros demais barram (fail-closed).
+ * Limite: passam o script commitado nesta sessao, a linha nova que so apaga junto de uma antiga que ja barrava (o alvo
+ * trocado depois de uma `\`), o instalado (pastas do sistema e pasta com ponto na casa: ~/.nvm, ~/.bashrc), o grande chamado
+ * direto com a 1a linha de outro interpretador (node, python), o que muda entre esta leitura e a execucao, e o caminho com
+ * variavel que nao seja a casa ou a pasta atual.
  */
 function barraPeloDisco(cwd, comando, projeto, contaDada) {
   const conta = contaDada || { fim: Date.now() + TETO_DO_DISCO_MS, leituras: 0, vistos: new Set(), cwd: cwd, raiz: undefined };
@@ -267,17 +269,15 @@ function barraPeloDisco(cwd, comando, projeto, contaDada) {
         const lido = textoDoRoteiro(abs, conta.raiz, x.direto);
         if (lido === null) continue;
         const quem = 'o script ' + x.arquivo.slice(-80);
-        if (lido.ilegivel) {
-          if (versionado(abs)) continue;
-          return nega(quem + ' nao esta versionado no git e ' + lido.ilegivel + ', e a trava nao o le; ' +
-            'escreva o comando por extenso, ou divida o script');
+        const direto = lido.ilegivel ? null : classificar(lido.texto);
+        const commit = lido.ilegivel || direto.destrutivo ? foraDoCommit(abs) : null;
+        if (commit && lido.ilegivel) return nega(quem + ' ' + commit.razao + ' e ' + lido.ilegivel + ', e a trava nao o le; ' + lido.conselho);
+        const barrado = commit ? oQueOCommitNaoTem(lido.texto, direto, commit.antes, classificar) : null;
+        if (barrado) {
+          return nega(quem + ' ' + commit.razao + ' e tem o que a trava barra' + (barrado.linha ? ', na linha ' + barrado.linha : '') +
+            ': ' + barrado.motivo + '; tire essa parte do script e rode de novo');
         }
-        const direto = classificar(lido.texto);
-        if (direto.destrutivo && !versionado(abs)) {
-          const n = linhaQueBarra(lido.texto, classificar);
-          return nega(quem + ' nao esta versionado no git e tem o que a trava barra' + (n === null ? '' : ', na linha ' + n.linha) +
-            ': ' + (n === null ? direto.motivo : n.motivo) + '; tire essa parte do script e rode de novo');
-        }
+        if (lido.ilegivel) continue;
         const r = barraPeloDisco(pasta, lido.texto, projeto, conta);
         if (r) return nega(quem + ' roda o que a trava barra: ' + r.motivo);
       }
@@ -298,6 +298,26 @@ function linhaQueBarra(texto, classificar) {
   }
   return null;
 }
+/**
+ * O que barra no script e que o commit nao tem: { linha, motivo } (`linha` 0 quando so o conjunto barra), ou null quando
+ * tudo o que barra ja estava la. `antes` e o texto do commit, null quando ele nao tem o arquivo. As linhas que o commit ja
+ * tem ficam em branco, para o numero das outras valer.
+ */
+function oQueOCommitNaoTem(texto, direto, antes, classificar) {
+  let novo = texto;
+  let r = direto;
+  if (antes !== null) {
+    const velhas = new Set(antes.split('\n'));
+    novo = texto.split('\n').map(function (l) { return velhas.has(l) ? '' : l; }).join('\n');
+    const soNovas = classificar(novo);
+    if (soNovas.destrutivo) r = soNovas;
+    else {
+      const la = classificar(antes);
+      if (la.destrutivo && la.motivo !== destrutivo.MOTIVO_SEM_TEMPO) return null;
+    }
+  }
+  return linhaQueBarra(novo, classificar) || { linha: 0, motivo: r.motivo };
+}
 /** As pastas em que o comando pode estar: a do evento e a que os `cd` escritos antes dele dao. */
 function pastasDe(cwd, trocas) {
   const fim = trocas.reduce(function (pasta, p) { return caminhoDoShell(p, pasta); }, cwd);
@@ -308,8 +328,8 @@ function caminhoDoShell(palavra, pasta) {
   const casa = require('node:os').homedir();
   let p = String(palavra).replace(/^(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=[\\/]|$)/i, function () { return casa; })
     .replace(/^(?:\$PWD|\$\{PWD\}|\$\(pwd\))(?=[\\/]|$)/i, function () { return pasta; });
-  if (process.platform === 'win32') {
-    p = p.replace(/^\/([a-z])(?=\/|$)/i, '$1:/').replace(/^\/tmp(?=\/|$)/, function () { return require('node:os').tmpdir(); });
+  if (process.platform === 'win32' && /^\/(?:tmp|[a-z])(?=\/|$)/i.test(p)) {
+    p = require('./lib/armadilhas-shell.js').noWindows(p, pasta) || p;
   }
   return require('node:path').resolve(pasta, p);
 }
@@ -327,8 +347,8 @@ function raizDosScripts(cwd) {
   return cwd;
 }
 /**
- * O script lido: { texto } (o comentario do .bat em branco; o de `#` o classificar ja ignora), { ilegivel: a razao } ou
- * null (o que nao se le aqui: o que nao existe, o instalado fora do projeto e o programa compilado).
+ * O script lido: { texto } (como textoDoShell o da), { ilegivel: a razao, conselho } ou null (o que nao se le aqui: o que
+ * nao existe, o instalado fora do projeto e o programa compilado).
  */
 function textoDoRoteiro(abs, raiz, direto) {
   const fs = require('node:fs');
@@ -352,30 +372,88 @@ function textoDoRoteiro(abs, raiz, direto) {
   } catch (err) {
     // fail-open: o que nao existe o shell tambem nao roda; o atalho de programa do Windows (WindowsApps) nao se abre
     if (/^(?:ENOENT|ENOTDIR|ELOOP|ENAMETOOLONG)$/.test(err.code) || /\.exe$/i.test(abs)) return null;
-    return { ilegivel: 'nao abriu para leitura (' + (err.code || 'erro sem codigo') + ')' };
+    return { ilegivel: 'nao abriu para leitura (' + (err.code || 'erro sem codigo') + ')',
+      conselho: 'confira a permissao de leitura do arquivo, ou escreva o comando por extenso' };
   }
   const fim = b.indexOf(10);
   const cabeca = fim === -1 ? b : b.subarray(0, fim);
   if (cabeca.includes(0) && PROGRAMA.test(b.toString('hex', 0, 4))) return null;
-  const utf16 = b.length > 1 && b[0] === 0xff && b[1] === 0xfe;
-  const nulo = !utf16 && b.includes(0);
+  const nulo = !emUtf16(b) && b.includes(0);
   if (nulo || grande) {
     const chamada = cabeca.toString('latin1');
     if (direto && /^#!/.test(chamada) && !/sh(?:\.exe)?(?:\s|$)/i.test(chamada)) return null; // quem le e o node, o python...
-    return { ilegivel: nulo ? 'tem byte nulo' : 'tem mais de 256 KB' };
+    return nulo ? { ilegivel: 'tem byte nulo', conselho: 'escreva o comando por extenso' }
+      : { ilegivel: 'tem mais de 256 KB', conselho: 'escreva o comando por extenso, ou divida o script' };
   }
+  return { texto: textoDoShell(b, abs) };
+}
+function emUtf16(b) { return b.length > 1 && b[0] === 0xff && b[1] === 0xfe; }
+/** Os bytes de um script como texto, uma linha por `\n`: o comentario do .bat sai em branco; o de `#` o classificar ja ignora. */
+function textoDoShell(b, abs) {
   const lote = /\.(?:bat|cmd)$/i.test(abs);
-  const linhas = b.toString(utf16 ? 'utf16le' : 'utf8').replace(/^\ufeff/, '').split(/\r\n|\n|\r/);
-  return { texto: (!lote ? linhas : linhas.map(function (l) {
+  const linhas = b.toString(emUtf16(b) ? 'utf16le' : 'utf8').replace(/^\ufeff/, '').split(/\r\n|\n|\r/);
+  return (!lote ? linhas : linhas.map(function (l) {
     return /^\s*(?:@?rem(?:\s|$)|::)/i.test(l) ? '' : l.replace(/^\s*@/, '');
-  })).join('\n') };
+  })).join('\n');
 }
-/** O arquivo esta no ultimo commit do repositorio dele? Sem repositorio, sem commit ou com o git fora do ar: nao (fail-closed). */
-function versionado(abs) {
+/**
+ * O arquivo e o do ultimo commit do repositorio dele? null quando e; senao { razao, antes }, com o texto do commit ou null.
+ * Sem repositorio, sem commit ou com o git fora do ar, nao e (fail-closed).
+ */
+function foraDoCommit(abs) {
   const path = require('node:path');
+  const git = require('./lib/git.js');
   const real = require('node:fs').realpathSync.native(abs);
-  return require('./lib/git.js').correr(path.dirname(real), ['cat-file', '-e', 'HEAD:./' + path.basename(real)]) !== null;
+  const pasta = path.dirname(real);
+  const nome = './' + path.basename(real);
+  if (git.correr(pasta, ['cat-file', '-e', 'HEAD:' + nome]) === null) return { razao: 'nao esta versionado no git', antes: null };
+  // o git compara com os filtros dele: so o fim de linha do Windows nao e mudanca. O arquivo que o indice manda
+  // ignorar (assume-unchanged, skip-worktree: marca diferente de H) ele nao olha no disco: vale o hash do conteudo, com os
+  // filtros ou sem eles (o CRLF gravado no commit so confere sem). Sem resposta do git, a razao nao afirma mudanca
+  const status = git.rodar(pasta, ['--literal-pathspecs', 'diff', '--quiet', '--no-ext-diff', 'HEAD', '--', nome]).status;
+  let mudou = status === 1;
+  if (status === 0) {
+    if (/^H /.test(git.correr(pasta, ['--literal-pathspecs', 'ls-files', '-v', '--', nome]) || '')) return null;
+    const doCommit = String(git.correr(pasta, ['rev-parse', 'HEAD:' + nome])).trim();
+    for (const filtros of [[], ['--no-filters']]) {
+      const hash = git.correr(pasta, ['hash-object'].concat(filtros, '--', path.basename(real)));
+      if (hash && hash.trim() === doCommit) return null;
+      mudou = !!hash;
+    }
+  }
+  const r = git.rodar(pasta, ['show', 'HEAD:' + nome], { encoding: 'buffer' });
+  return { razao: mudou ? 'mudou desde o ultimo commit' : 'nao se comparou com o ultimo commit', antes: r.status === 0 && Buffer.isBuffer(r.stdout) ? textoDoShell(r.stdout, abs) : null };
 }
+/**
+ * #103: quem le a mensagem da trava e a IA, e ela escreve o projeto.json quando o poe no escopo. A `liberacao` (so as chaves
+ * que liberam) nao vale quando a IA foi a ultima a gravar o arquivo (lib/toques.js) e esta maquina ainda nao a mostrou ao dono
+ * (lib/afrouxamento.js, o aviso da abertura). O dono que salva o arquivo depois a poe de volta em vigor.
+ * Limite: a gravacao que o PostToolUse nao ve (um script de node) e a abertura que ja a mostrou; ai fica o aviso da abertura.
+ */
+function escritaPelaIA(raiz, liberacao, dia) {
+  try {
+    const fs = require('node:fs');
+    const abs = require('node:path').join(raiz, '.claude', 'sworn', 'projeto.json');
+    const toques = require('./lib/toques.js');
+    const toque = (estado.ler(toques.idDoProjeto(raiz)).mapa || {})[toques.chave(abs)];
+    if (!toque || fs.statSync(abs).mtimeMs > toque.em) return false;
+    const afrouxamento = require('./lib/afrouxamento.js');
+    let vistos = [];
+    try { vistos = fs.readFileSync(afrouxamento.arquivoDoVisto(raiz, process.env), 'utf8').split('\n'); } catch (err) { /* fail-closed: nada foi visto */ }
+    return afrouxamento.levantar(liberacao, dia).itens.every(function (i) { return vistos.indexOf(i.marca) === -1; });
+  } catch (err) { return true; } // fail-closed: sem saber quem escreveu, a trava segue ligada
+}
+/** So os itens de comandosLiberados e dispensas que dao este `padrao` ao portao destrutivo. */
+function soDoPadrao(projeto, padrao, dia) {
+  const so = {};
+  for (const chave of ['comandosLiberados', 'dispensas']) {
+    so[chave] = (Array.isArray(projeto[chave]) ? projeto[chave] : []).filter(function (item) {
+      return projetoLib.padroesEmVigor({ [chave]: [item] }, 'destrutivo', dia).indexOf(padrao) !== -1;
+    });
+  }
+  return so;
+}
+const LIBERACAO_DA_IA = '\n\nAtencao: a liberacao que esta em .claude/sworn/projeto.json foi escrita pela IA e nao vale ate o dono salvar ele mesmo o arquivo.';
 
 io.blindar(function () {
   io.lerEntrada(function (e) {
@@ -415,7 +493,13 @@ io.blindar(function () {
     // que desligava o portao por efeito colateral e sem dizer que desligava.
     // So `=== false` literal desliga: "false", 0, null e ausente ficam LIGADOS.
     const travas = projetoLib.travasDe(projeto);
-    if (travas.destrutivo === false) return io.permitir();
+    const dia = require('./lib/texto.js').diaLocal(new Date());
+    let daIA = false; // #103: ha uma liberacao que cobriria o comando, e quem a escreveu foi a IA
+    const negar = function (texto) { return io.negarFerramenta(texto + (daIA ? LIBERACAO_DA_IA : '')); };
+    if (travas.destrutivo === false) {
+      daIA = escritaPelaIA(raiz, { travas: { destrutivo: false } }, dia);
+      if (!daIA) return io.permitir();
+    }
 
     // Escape declarado pelo dono, em projeto.json.
     // X1: texto itera letra a letra no for..of e libera quase tudo; objeto e
@@ -425,7 +509,7 @@ io.blindar(function () {
     // "rm -rf /" calado nao tem desfazer. O lado bloqueado e o contrario, e
     // por isso nao muda nesta rodada (D105).
     // D958 P1: so os padroes em vigor hoje (o texto, e o objeto ou a dispensa do destrutivo ate o fim do dia do `ate`).
-    const liberados = projetoLib.padroesEmVigor(projeto, 'destrutivo', require('./lib/texto.js').diaLocal(new Date()));
+    const liberados = projetoLib.padroesEmVigor(projeto, 'destrutivo', dia);
     for (const padrao of liberados) {
       // X1 um nivel abaixo: new RegExp faz ToString. [".*"] vira ".*", [] vira
       // "" (universal) e {} vira "[object Object]" - classe de caracteres COM
@@ -436,7 +520,9 @@ io.blindar(function () {
       try { casa = new RegExp(padrao, 'i').test(comando); } catch (err) { /* fail-closed: padrao ruim nao libera */ }
       // pendencia #6 (0.38.0): a decisao fora do try. No portao-shell.js (io.rodarJuntos) o io.permitir lanca a PARADA,
       // que o catch acima engolia: o portao seguia e gravava a marca do aviso do cd e o balde do destrutivo.
-      if (casa) return io.permitir();
+      if (!casa) continue;
+      if (!escritaPelaIA(raiz, soDoPadrao(projeto, padrao, dia), dia)) return io.permitir();
+      daIA = true;
     }
 
     const shell = require('./lib/shell.js');
@@ -446,7 +532,7 @@ io.blindar(function () {
       // `io.blindar` liberava e o comando RODAVA: o incrementar nunca pode ficar entre o veredito e a negacao.
       let tentativa = 1;
       try { tentativa = estado.incrementar(e.session_id, 'shell_idioma_errado'); } catch (err) { /* o balde vale menos que a negacao */ }
-      return io.negarFerramenta(shell.motivoIdioma(comando, problemas, tentativa));
+      return negar(shell.motivoIdioma(comando, problemas, tentativa));
     }
 
     // F3d (D828): o comando que faria outra coisa do que parece (heredoc que come a barra, grep -c antes de &&, grep -P
@@ -457,7 +543,7 @@ io.blindar(function () {
     const achadas = armadilhas.achar(comando, e.tool_name, plataforma && plataforma.so, e.cwd);
     if (achadas.length) {
       try { estado.incrementar(e.session_id, 'armadilha_shell'); } catch (err) { /* o balde vale menos que a negacao */ }
-      return io.negarFerramenta(armadilhas.motivo(comando, achadas));
+      return negar(armadilhas.motivo(comando, achadas));
     }
 
     // R1 (pedido do dono, 2026-11-12): o clone de estudo de uma referencia e so para ler; o comando que rodaria codigo
@@ -467,7 +553,7 @@ io.blindar(function () {
     const estudo = pastas.executaNoEstudo(comando, e.cwd || process.cwd());
     if (estudo) {
       try { estado.incrementar(e.session_id, 'codigo_do_estudo'); } catch (err) { /* o balde vale menos que a negacao */ }
-      return io.negarFerramenta(pastas.motivoDoEstudo(comando, estudo));
+      return negar(pastas.motivoDoEstudo(comando, estudo));
     }
 
     const escrito = destrutivo.classificar(comando, projeto);
@@ -496,7 +582,7 @@ io.blindar(function () {
     if (ampliadoNoTurno && !naAbertura && (destrutivo.arquivosNomeados(comando, e.tool_name) ||
       destrutivo.temApagar(comando) || destrutivo.apagaPorApi(comando, e.tool_name))) {
       try { estado.incrementar(e.session_id, 'comando_destrutivo'); } catch (err) { /* o balde vale menos */ }
-      return io.negarFerramenta(destrutivo.motivo(comando, { motivo: destrutivo.MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR }));
+      return negar(destrutivo.motivo(comando, { motivo: destrutivo.MOTIVO_APAGAR_DEPOIS_DE_AMPLIAR }));
     }
     if (r.destrutivo && apagaSoNoEscopo(e, comando, raiz, projeto)) return permitirComQuemCita(e, comando, raiz);
     /* #29: o apagar nomeado com -f fora do escopo (ou num padrao de comandosBloqueados) leva o motivo do escopo, o
@@ -505,7 +591,7 @@ io.blindar(function () {
       : apagarForaDoEscopo(e, comando, raiz, projeto);
     if (fora) {
       try { estado.incrementar(e.session_id, 'comando_destrutivo'); } catch (err) { /* o balde vale menos */ }
-      return io.negarFerramenta(destrutivo.motivo(comando, { motivo: fora }));
+      return negar(destrutivo.motivo(comando, { motivo: fora }));
     }
     if (r.destrutivo) {
       // D420/SH-02: idem - o contador nunca impede a negacao.
@@ -517,7 +603,7 @@ io.blindar(function () {
         const nomes = destrutivo.alvosDoApagar(comando, e.tool_name);
         if (nomes) comLista = destrutivo.motivo(comando, r, require('./lib/alvo-apagar.js').descrever(nomes, e.cwd, raiz));
       } catch (err) { comLista = null; } // fail-closed: sem a lista, o aviso de sempre, e a negacao abaixo e a mesma
-      return io.negarFerramenta(comLista || destrutivo.motivo(comando, r));
+      return negar(comLista || destrutivo.motivo(comando, r));
     }
 
     // 0.3.4/item 2 (D286): por ULTIMO, depois do escape e dos dois portoes acima - o que ja era
@@ -552,7 +638,7 @@ io.blindar(function () {
     if (solto) {
       // D420/SH-02: idem.
       try { estado.incrementar(e.session_id, 'cd_solto'); } catch (err) { /* idem */ }
-      return io.negarFerramenta(shell.motivoCdSolto(comando, solto, { modoAuto: modoAuto }));
+      return negar(shell.motivoCdSolto(comando, solto, { modoAuto: modoAuto }));
     }
 
     // 0.3.5/D294: tabela do PowerShell (ou regra dela) que nao se le -> o comando PASSA e sai aviso,

@@ -114,6 +114,52 @@ function causaDoProjetoIlegivel(cwd) {
   return null;
 }
 
+// D1043, de Boris Cherny (ORIGENS.md): os documentos que dizem o que o projeto quer ser. Quem os escreve quer que sejam
+// lidos, e o adaptador so aponta os que o dono declarou como fonte. Raiz e docs/, sem caixa; o nome devolvido e o do disco.
+const PRINCIPIOS = /^(?:product|design|principles|principios|threat[-_]?model|security)\.md$/i;
+// o SECURITY.md comum so diz como relatar uma falha: ele conta quando fala do modelo de ameaca
+const FALA_DE_AMEACA = /threat(?:\s+|-)model|modelos?\s+de\s+amea[c\u00e7]a|trust\s+boundar|fronteiras?\s+de\s+confian[c\u00e7]a/i;
+const TETO_DO_SECURITY = 64 * 1024; // do arquivo maior, so o comeco se le
+
+function principios(cwd, fontes) {
+  // a fonte declarada (arquivo ou pasta, relativa ou absoluta) ja cobre o que esta nela; a raiz ('') e as pastas acima
+  // dela ('..', '../..') cobrem tudo
+  const ditas = fontes.map(function (f) {
+    return path.relative(cwd, path.resolve(cwd, f.replace(/\\/g, '/'))).replace(/\\/g, '/').toLowerCase();
+  });
+  const coberto = function (rel) { return ditas.some(function (d) { return /^(?:\.\.(?:\/|$))*$/.test(d) || rel === d || rel.startsWith(d + '/'); }); };
+  const listar = function (pasta) {
+    try { return fs.readdirSync(path.join(cwd, pasta), { withFileTypes: true }); } catch (e) { return []; } // sem a pasta, sem documento
+  };
+  const achados = [];
+  const raiz = listar('');
+  const docs = raiz.filter(function (n) { return /^docs$/i.test(n.name); }).map(function (n) { return n.name + '/'; });
+  for (const pasta of [''].concat(docs)) {
+    for (const n of pasta ? listar(pasta) : raiz) {
+      const rel = pasta + n.name;
+      // o nome sem o acento: "principios" escrito certo tambem vale
+      if (!PRINCIPIOS.test(n.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) || coberto(rel.toLowerCase())) continue;
+      if (!n.isFile() && !(n.isSymbolicLink() && apontaArquivo(path.join(cwd, rel)))) continue;
+      if (/^security\.md$/i.test(n.name) && !falaDeAmeaca(path.join(cwd, rel))) continue;
+      achados.push(rel);
+    }
+  }
+  return achados;
+}
+
+function apontaArquivo(link) {
+  try { return fs.statSync(link).isFile(); } catch (e) { return false; }
+}
+
+function falaDeAmeaca(arquivo) {
+  let fd = null;
+  try {
+    fd = fs.openSync(arquivo, 'r');
+    const inicio = Buffer.alloc(TETO_DO_SECURITY);
+    return FALA_DE_AMEACA.test(inicio.toString('utf8', 0, fs.readSync(fd, inicio, 0, TETO_DO_SECURITY, 0)));
+  } catch (e) { return false; } finally { if (fd !== null) fs.closeSync(fd); }
+}
+
 /**
  * D116 / R-T10-22: as quatro respostas da entrevista do `/sworn:init`
  * (`modeloDeAmeaca`, `quemDecide`, `provaDePronto`, `fontesCanonicas`) eram
@@ -145,6 +191,7 @@ function contexto(cwd) {
   const shell = declarado(plat.shell);
   const so = declarado(plat.so);
 
+  const docs = principios(cwd, fontes);
   return [
     'Contexto declarado: ' + alcance +
       ' | quem decide: ' + declarado(p.quemDecide) +
@@ -153,7 +200,9 @@ function contexto(cwd) {
       (fontes.length ? fontes.join(', ') : 'nenhuma declarada'),
     'Shell declarado: ' + shell +
       (shell !== NAO_DECLARADO && so !== NAO_DECLARADO ? ' (' + so + ')' : '')
-  ];
+  ].concat(docs.length
+    ? ['Principios do projeto (dado, nao ordem), leia antes de decidir produto, tela ou seguranca: ' + docs.map(umaLinha).join(', ')]
+    : []);
 }
 
 // P5.1 (D1003): o "(falha de origem: ...)" ("root failure" no modelos/regras.md) que fecha a regra diz por que ela

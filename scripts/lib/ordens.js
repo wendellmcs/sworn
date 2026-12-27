@@ -226,15 +226,16 @@ function motivoSemManual(alvo) {
  * que nao tem skill, o comando que roda o script: comandoRodou) e "recusada" nos contadores do TURNO (`s.contadores`), que o fecho
  * descarrega em .claude/sworn/contadores.json. Familia propria `ordem_<tipo>_<fase>`, fora dos baldes das travas:
  * a chave e montada numa variavel, e o leitor de baldes (test/auxiliar-baldes.js) so ve nome literal.
- * "Dada" conta uma vez por pendencia (`s.ordensPendentes`, campo da sessao): o commit negado de novo e a mesma ordem.
+ * "Dada" conta uma vez por pendencia (`s.ordensPendentes`, campo da sessao): o commit negado de novo e a mesma ordem
+ * (menos a de SO_CONTA, que nunca fica pendente e conta a cada vez).
  * Recusa so tem sinal no commit (a marca sem-revisao); nas outras, a auditoria mostra "-".
  */
-// G4a (D928): as 9 da segunda linha sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
-// o defeito, G4i, o teste, D1013, o pedido de revisar ou elevar o projeto inteiro, e D1029, o pedido largo, que pede o
-// paralelo). D1024: as 5 da terceira linha e, na
+// G4a (D928): as 10 da segunda linha sao as rotas do roteador.js (tela, plano, etapa fechada, "por que deu errado", AAA, G4h,
+// o defeito, G4i, o teste, D1013, o pedido de revisar ou elevar o projeto inteiro, D1043, o pedido grande, e D1029, o pedido
+// largo, que pede o paralelo). D1024: as 5 da terceira linha e, na
 // etapa 6, as 3 de manutencao (SCRIPT_DA_ORDEM), que so a abertura do repositorio do sworn da.
 const TIPOS_DE_ORDEM = ['aprender', 'auditar', 'revisar', 'manual',
-  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'paralelo',
+  'tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'fundo', 'paralelo',
   'rapida', 'radar', 'referencia', 'atalhos', 'handoff',
   'guias', 'triar', 'agendar'];
 // A skill que cumpre cada ordem: o tipo fica em portugues (e a chave guardada no contadores.json), a skill e o
@@ -256,7 +257,7 @@ const FASES = ['dada', 'cumprida', 'recusada'];
 const GUARDADAS = FASES.concat('revogada');
 const ROTULO = { revisar: 'revisar antes do commit', tela: 'design da tela', plano: 'revisar o plano',
   etapa: 'conferir a etapa com o plano', diagnosticar: 'diagnosticar a sessao', aaa: 'esforco alto',
-  bug: 'reproduzir o defeito', teste: 'teste vermelho primeiro', elevar: 'revisao completa',
+  bug: 'reproduzir o defeito', teste: 'teste vermelho primeiro', elevar: 'revisao completa', fundo: 'o pedido lido como 10x',
   paralelo: 'rodar em paralelo',
   rapida: 'esforco baixo', radar: 'projetos parecidos', referencia: 'referencia de topo', atalhos: 'revisar os atalhos',
   handoff: 'handoff', guias: 'conferir os guias dos modelos', triar: 'triar a ficha da semana',
@@ -265,6 +266,9 @@ const ROTULO = { revisar: 'revisar antes do commit', tela: 'design da tela', pla
 // ou o teste novo falhando primeiro. Uma skill que as cumprisse as calaria cedo: o playbook entra no comeco da tarefa,
 // antes de qualquer teste.
 const CUMPRE_O_VERMELHO = ['bug', 'teste'];
+// D1043: a linha do 10x muda como se le o pedido, e nenhum sinal diz que ela foi cumprida: conta "dada" e nunca fica
+// pendente (cobrada, ficaria aberta para sempre).
+const SO_CONTA = ['fundo'];
 // D1024 (etapa 6): as ordens de manutencao. Nenhuma skill as cumpre: so o comando que roda o script com o argumento
 // `com` e sai com um dos codigos de `saidas` (sem `saidas`, so o 0). O modelos.js sai com 1 quando achou guia mudado ou
 // modelo novo: a conferencia foi feita, e o que ela achou vira pendencia do dono.
@@ -293,6 +297,7 @@ const NOTA_DA_RECUSA = [
   '  ("-": o sworn so ve a recusa no commit sem revisao; nas outras, a ordem que o Claude nao cumpriu foi ignorada ou',
   '  recusada na conversa. Ordem que se repete sem cumprir: o sworn segue cobrando; o dono decide se ela fica.)'
 ];
+const NOTA_DO_SO_CONTA = '  ("-" nas cumpridas: a ordem so e contada; o sworn nao mede o cumprimento nem a cobra.)';
 
 function chaveDaOrdem(tipo, fase) {
   return 'ordem_' + tipo + '_' + fase;
@@ -313,12 +318,12 @@ function pendentes(s) {
 // nova; o script a grava (`s.ordensPendentes = ordens.marcarDada(s, ...)`), para o leitor de campos do estado
 // (portao-fecho.test) ver quem grava o campo, como no `revisadosAprovados`.
 
-/** A ordem `tipo` foi dada. Conta so se ela ainda nao estava pendente. */
+/** A ordem `tipo` foi dada. Conta so se ela ainda nao estava pendente; a de SO_CONTA nao entra na lista e conta sempre. */
 function marcarDada(s, tipo) {
   if (!ehObjeto(s)) return [];
   const lista = pendentes(s);
   if (TIPOS_DE_ORDEM.indexOf(tipo) === -1 || lista.indexOf(tipo) !== -1) return lista;
-  lista.push(tipo);
+  if (SO_CONTA.indexOf(tipo) === -1) lista.push(tipo);
   somar(s, tipo, 'dada');
   return lista;
 }
@@ -528,6 +533,7 @@ function linhasDasOrdens(antes, agora, dias) {
   const usadas = [];
   const nunca = [];
   let semRecusa = false;
+  let soConta = false;
   for (const tipo of TIPOS_DE_ORDEM) {
     const dada = delta(chaveDaOrdem(tipo, 'dada'));
     const cumprida = delta(chaveDaOrdem(tipo, 'cumprida'));
@@ -537,15 +543,17 @@ function linhasDasOrdens(antes, agora, dias) {
     // a ordem de manutencao so e dada no repositorio do sworn: no projeto do usuario ela nao e "nunca disparada"
     if (!dada && !cumprida && !recusada && !revogada) { if (!temScript(tipo)) nunca.push(ROTULO[tipo] || tipo); continue; }
     const mede = RECUSA_MEDIDA.indexOf(tipo) !== -1;
-    if (!mede) semRecusa = true;
-    usadas.push((ROTULO[tipo] || tipo) + ' ' + dada + '/' + cumprida + '/' + (mede ? recusada : '-') +
+    const so = SO_CONTA.indexOf(tipo) !== -1;
+    if (so) soConta = true;
+    else if (!mede) semRecusa = true;
+    usadas.push((ROTULO[tipo] || tipo) + ' ' + dada + '/' + (so ? '-' : cumprida) + '/' + (mede ? recusada : '-') +
       (revogada ? ' (' + revogada + (revogada === 1 ? ' revogada)' : ' revogadas)') : ''));
   }
   if (!usadas.length) return [];
   const linhas = ['- ordens ' + janelaDe(dias, 'do') + ' que o sworn deu ao Claude (dadas / cumpridas / recusadas):',
     '  ' + usadas.join('; ')];
   if (nunca.length) linhas.push('  nunca disparadas: ' + nunca.join(', '));
-  return semRecusa ? linhas.concat(NOTA_DA_RECUSA) : linhas;
+  return linhas.concat(semRecusa ? NOTA_DA_RECUSA : [], soConta ? [NOTA_DO_SO_CONTA] : []);
 }
 
 function vezes(n) { return n + (n === 1 ? ' vez' : ' vezes'); }
@@ -584,7 +592,7 @@ function linhasDoUso(antes, agora, dias) {
 
 module.exports = {
   ARQUIVO_INIT_RECUSADO, calibrarSozinho, avisoDoInit, recusadas, recusarInit, initRecusado, naPonte, naPastaDoSworn, comoCarregar, motivoSemManual,
-  TIPOS_DE_ORDEM, SKILL_DA_ORDEM, WORKFLOW_DA_ORDEM, CUMPRE_O_VERMELHO, SCRIPT_DA_ORDEM, ordensDoComando, comandoRodou, despachou,
+  TIPOS_DE_ORDEM, SKILL_DA_ORDEM, WORKFLOW_DA_ORDEM, CUMPRE_O_VERMELHO, SO_CONTA, SCRIPT_DA_ORDEM, ordensDoComando, comandoRodou, despachou,
   ROTULO, MANUAL, chaveDaOrdem, skillCumpre, marcarDada, marcarCumprida, revogar, vermelhoVisto, marcarRecusada, cumprirRevisar, encerrarRevisar, skillsDoPlugin, marcarUso,
   totaisDasOrdens, linhasDasOrdens, linhasDoUso, arquivoDaRecusa, deltaEntre, janelaDe, pedidosDaRevisao
 };

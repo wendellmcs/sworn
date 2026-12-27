@@ -15,6 +15,8 @@ const PORTOES = ['portaoCommit', 'segredoNoCommit', 'avisoNoCommit', 'portaoRevi
 
 // acima disto as marcas mais velhas saem do arquivo, e o item delas avisa de novo
 const TETO_DE_VISTOS = 500;
+// #117: a linha da abertura mostra ate 8 nomes; o que nao coube nao conta como visto e sai na abertura seguinte
+const TETO_DE_NOMES = 8;
 
 function sha(texto) { return crypto.createHash('sha256').update(texto).digest('hex'); }
 
@@ -71,9 +73,10 @@ function arquivoDoVisto(raiz, env) {
 /**
  * A linha da abertura, so com o que esta maquina ainda nao viu neste projeto, ou '' (nada afrouxa, ou tudo ja foi
  * mostrado: o item que sai e volta igual nao avisa de novo). Marca como visto. Sem conseguir ler ou gravar as marcas, a
- * linha sai (e volta na proxima abertura): nunca cala por falha.
+ * linha sai (e volta na proxima abertura): nunca cala por falha. `semMarcar` (o compact e o resume, a mesma conversa):
+ * mostra e nao marca, porque a trava 5 le o visto como "o dono ja soube desta liberacao" (#103).
  */
-function aviso(raiz, projeto, dia, env) {
+function aviso(raiz, projeto, dia, env, semMarcar) {
   const r = levantar(projeto, dia);
   if (!r.itens.length) return '';
   let arquivo = null;
@@ -84,14 +87,22 @@ function aviso(raiz, projeto, dia, env) {
   } catch (e) { /* fail-closed: sem as marcas legiveis, nada conta como visto */ }
   const novos = r.itens.filter(function (i) { return vistos.indexOf(i.marca) === -1; });
   if (!novos.length) return '';
-  try {
-    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
-    const marcas = vistos.concat(novos.map(function (i) { return i.marca; })).slice(-TETO_DE_VISTOS);
-    require('./compactacao.js').gravarInteiro(arquivo, marcas.join('\n') + '\n');
-  } catch (e) { /* fail-closed: sem gravar, o aviso sai do mesmo jeito e volta na proxima abertura */ }
+  // as travas na frente: no fim da ordem alfabetica, o clone as esconderia atras de nomes menores
   const nomes = Array.from(new Set(novos.map(function (i) { return i.nome; })));
-  return 'sworn: .claude/sworn/projeto.json afrouxa protecoes que esta maquina ainda nao tinha visto: ' + nomes.join(', ') +
-    '. Diga ao dono quais sao e pergunte se foi ele quem desligou; se nao foi, a chave sai do projeto.json com o sim dele.';
+  const mostrados = nomes.length <= TETO_DE_NOMES ? nomes : nomes.slice().sort(function (a, b) {
+    return b.startsWith('travas.') - a.startsWith('travas.');
+  }).slice(0, TETO_DE_NOMES);
+  const resto = nomes.length - mostrados.length;
+  let marcado = false;
+  if (!semMarcar) try {
+    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+    const marcas = vistos.concat(novos.filter(function (i) { return mostrados.indexOf(i.nome) !== -1; })
+      .map(function (i) { return i.marca; })).slice(-TETO_DE_VISTOS);
+    require('./compactacao.js').gravarInteiro(arquivo, marcas.join('\n') + '\n');
+    marcado = true;
+  } catch (e) { /* fail-closed: sem gravar, o aviso sai do mesmo jeito e volta na proxima abertura */ }
+  return 'sworn: .claude/sworn/projeto.json afrouxa protecoes que esta maquina ainda nao tinha visto: ' + mostrados.join(', ') +
+    (resto ? ' (e mais ' + resto + (marcado ? ', na proxima abertura)' : ', no projeto.json)') : '') + '. Diga ao dono quais sao e pergunte se foi ele quem desligou; se nao foi, a chave sai do projeto.json com o sim dele.';
 }
 
 module.exports = { PORTOES, TETO_DE_VISTOS, levantar, arquivoDoVisto, aviso };

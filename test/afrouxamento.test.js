@@ -83,6 +83,18 @@ test('afrouxamento: a linha sai uma vez, volta quando muda, e nunca traz o valor
   assert.match(afrouxamento.aviso(raiz, p, DIA, env), /visto: comandosLiberados\. /, 'o valor trocado e item novo');
 });
 
+// #103: o visto e o que diz a trava 5 que o dono ja soube da liberacao; o compact reabre a mesma conversa, sem o dono
+test('afrouxamento: na reabertura da mesma conversa a linha sai sem marcar como vista', () => {
+  const env = maquina();
+  const raiz = comum.pasta('afrouxa-compact');
+  const p = { comandosLiberados: ['x'] };
+  const linha = afrouxamento.aviso(raiz, p, DIA, env, true);
+  assert.match(linha, /comandosLiberados/);
+  assert.ok(!fs.existsSync(afrouxamento.arquivoDoVisto(raiz, env)), 'nada gravado');
+  assert.strictEqual(afrouxamento.aviso(raiz, p, DIA, env), linha, 'a abertura de verdade ainda avisa');
+  assert.strictEqual(afrouxamento.aviso(raiz, p, DIA, env, true), '', 'e o que ela mostrou nao volta');
+});
+
 test('afrouxamento: caminho posto na marcha rapida conta, um item por padrao', () => {
   assert.deepStrictEqual(nomes({ marchas: { rapida: ['**'] } }), ['marchas.rapida']);
   for (const nada of [{ marchas: { rapida: [] } }, { marchas: { rapida: [''] } }, { marchas: { rapida: 'docs/**' } },
@@ -127,4 +139,45 @@ test('afrouxamento: sem onde gravar ou sem conseguir ler o visto, o aviso sai me
   const env = maquina();
   fs.mkdirSync(afrouxamento.arquivoDoVisto(raiz, env), { recursive: true });
   assert.match(afrouxamento.aviso(raiz, p, DIA, env), /portaoCommit/, 'visto ilegivel conta como nao visto');
+});
+
+// #117: a linha tem teto proprio, e o que nao coube sai na abertura seguinte (nada do que afrouxa some calado)
+test('afrouxamento: com tudo desligado a linha para no teto, com as travas na frente, e o resto sai nas aberturas seguintes', () => {
+  const env = maquina();
+  const raiz = comum.pasta('afrouxa-linha');
+  const p = { marchaPadrao: 'rapida', marchas: { rapida: ['**'] }, comandosLiberados: ['x'], travas: {} };
+  projetoLib.TRAVAS.forEach((t) => { p.travas[t] = false; });
+  afrouxamento.PORTOES.forEach((c) => { p[c] = false; });
+  const todos = nomes(p);
+  const vistos = [];
+  let linha;
+  let vezes = 0;
+  while ((linha = afrouxamento.aviso(raiz, p, DIA, env)) !== '') {
+    assert.ok(linha.length < 500, 'linha de ' + linha.length + ': ' + linha);
+    vezes += 1;
+    if (vezes === 1) projetoLib.TRAVAS.forEach((t) => assert.ok(linha.indexOf('travas.' + t) !== -1, linha));
+    const m = /tinha visto: (.*?)(?: \(e mais (\d+), na proxima abertura\))?\. Diga/.exec(linha);
+    vistos.push(...m[1].split(', '));
+    assert.strictEqual(Number(m[2] || 0), todos.length - vistos.length, linha);
+    assert.ok(vezes < 10, 'nao parou de avisar');
+  }
+  assert.ok(vezes > 1, 'cabia numa linha: o teste nao prova o teto');
+  assert.deepStrictEqual(vistos.sort(), todos.slice().sort(), 'cada nome sai uma vez');
+});
+
+test('afrouxamento: sem marcar, o resto nao e prometido para a proxima abertura', () => {
+  const p = { comandosLiberados: ['x'] };
+  for (const chave of afrouxamento.PORTOES.slice(0, 9)) p[chave] = false;
+  const semMarcar = afrouxamento.aviso(comum.pasta('afrouxa-resto'), p, DIA, maquina(), true);
+  assert.match(semMarcar, /\(e mais 2, no projeto\.json\)/);
+  assert.doesNotMatch(semMarcar, /proxima abertura/);
+  // a gravacao falha: a pasta das marcas e um arquivo
+  const env = maquina();
+  const raiz = comum.pasta('afrouxa-sem-gravar');
+  const pastaDoVisto = path.dirname(afrouxamento.arquivoDoVisto(raiz, env));
+  fs.mkdirSync(path.dirname(pastaDoVisto), { recursive: true });
+  fs.writeFileSync(pastaDoVisto, 'x');
+  const linha = afrouxamento.aviso(raiz, p, DIA, env);
+  assert.match(linha, /\(e mais 2, no projeto\.json\)/);
+  assert.doesNotMatch(linha, /proxima abertura/);
 });

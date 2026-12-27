@@ -56,7 +56,9 @@ function montar(extraProjeto) {
   };
   const ler = (f) => fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : null;
   const limpar = () => { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(tmp, { recursive: true, force: true }); };
-  return { dir, rodar, depois, antes, fim, comando, ler, limpar };
+  const contou = () => (JSON.parse(fs.readFileSync(path.join(tmp, 'sworn', 'sa5e.json'), 'utf8')).contadores || {})
+    .restaurou_fora_do_escopo || 0;
+  return { dir, env, rodar, depois, antes, fim, comando, ler, contou, limpar };
 }
 
 // #30 (D978): a edicao do Edit com o escopo ampliado no turno era desfeita pelo comando seguinte, ate um de leitura.
@@ -77,6 +79,7 @@ test('#30: o que ja estava mudado antes do comando fica', () => {
     fs.rmSync(path.join(m.dir, 'docs/intocavel.md'));
     assert.strictEqual(m.comando(() => {}), null, 'comando so de leitura');
     assert.strictEqual(m.comando(() => escrever(m, 'saida/app.js', 'no escopo\n')), null, 'mexeu so no escopo');
+    assert.strictEqual(m.contou(), 0, '#92: o comando que passa nao conta no uso');
     assert.strictEqual(m.ler('saida/LICENCAS.txt'), 'pelo Edit\n');
     assert.strictEqual(m.ler('outra/sujo.md'), 'a mao, pelo dono\n');
     assert.strictEqual(m.ler('docs/intocavel.md'), null, 'o que ja vinha apagado segue apagado');
@@ -97,6 +100,7 @@ test('#30: o editado que o comando muda ou apaga volta ao conteudo de antes dele
       fs.rmSync(path.join(m.dir, 'outra'), { recursive: true });
     });
     assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(m.contou(), 1, '#92: o que foi restaurado conta no uso');
     assert.deepStrictEqual(fs.readFileSync(path.join(m.dir, 'saida/LICENCAS.txt')), bytes);
     assert.strictEqual(m.ler('outra/sujo.md'), 'pelo Edit\r\n', 'apagado com a pasta');
     for (const f of ['outra/sujo.md', 'saida/LICENCAS.txt']) {
@@ -601,4 +605,195 @@ test('A5e: sem escopo declarado ou com travas.destrutivo false, nada muda', () =
       m.limpar();
     }
   }
+});
+
+// #117: a worktree do agente isolado (.claude/worktrees/<nome>) nao leva o projeto.json, e a conferencia so olhava o
+// projeto principal: o que o comando mudava na propria worktree, fora do escopo, ficava.
+function naCopia(m) {
+  const copia = path.join(m.dir, '.claude', 'worktrees', 'ag');
+  git(m.dir, ['worktree', 'add', '-q', '--detach', copia]);
+  const ler = (f) => fs.existsSync(path.join(copia, f)) ? fs.readFileSync(path.join(copia, f), 'utf8') : null;
+  return { cwd: copia, ler, escrever: (f, c) => fs.writeFileSync(path.join(copia, f), c) };
+}
+
+test('#117: o comando que roda na worktree e conferido na worktree, com o escopo do projeto, e o principal segue conferido', () => {
+  const m = montar();
+  try {
+    const c = naCopia(m);
+    abrir(m);
+    const o = m.comando(() => {
+      c.escrever('saida/LICENCAS.txt', '');
+      c.escrever('saida/app.js', 'no escopo\n');
+      escrever(m, 'outra/sujo.md', 'mudado de dentro da worktree\n');
+    }, { cwd: c.cwd });
+    assert.ok(o && o.decision === 'block', JSON.stringify(o));
+    assert.strictEqual(c.ler('saida/LICENCAS.txt'), LICENCAS, 'a worktree volta');
+    assert.strictEqual(c.ler('saida/app.js'), 'no escopo\n');
+    assert.strictEqual(m.ler('outra/sujo.md'), 's\n', 'o principal volta como antes');
+    assert.match(o.reason, /saida\/LICENCAS\.txt/);
+    assert.match(o.reason, /outra\/sujo\.md/);
+    assert.match(o.reason, /\.claude\/worktrees\/ag/, 'diz em qual copia foi');
+    // o comando que sai da pasta: quem diz a arvore e a foto de antes, e nao a pasta de depois
+    m.antes('sai', { cwd: c.cwd });
+    c.escrever('saida/LICENCAS.txt', '');
+    assert.ok(m.fim('sai', { cwd: m.dir }));
+    assert.strictEqual(c.ler('saida/LICENCAS.txt'), LICENCAS);
+  } finally { m.limpar(); }
+});
+
+test('#117: na worktree, o que ja estava mudado antes do comando fica, e sem a foto de antes nada se restaura', () => {
+  const m = montar();
+  try {
+    const c = naCopia(m);
+    c.escrever('outra/sujo.md', 'de antes do turno\n');
+    abrir(m);
+    assert.strictEqual(m.comando(() => c.escrever('saida/app.js', 'x2\n'), { cwd: c.cwd }), null);
+    assert.strictEqual(c.ler('outra/sujo.md'), 'de antes do turno\n');
+    c.escrever('saida/LICENCAS.txt', 'sem foto\n');
+    assert.strictEqual(m.fim('nunca-fotografado', { cwd: c.cwd }), null);
+    assert.strictEqual(c.ler('saida/LICENCAS.txt'), 'sem foto\n', 'a foto do turno e do principal: aqui nao se sabe de quem e');
+  } finally { m.limpar(); }
+});
+
+test('#117: a foto de um comando aberto no principal nao vale para a worktree, e a edicao feita nela fica', () => {
+  const m = montar();
+  try {
+    const c = naCopia(m);
+    abrir(m);
+    const fundo = { tool_input: { command: 'qualquer', run_in_background: true } };
+    escrever(m, 'outra/sujo.md', 'do principal\n');
+    m.antes('fundo-principal', fundo);
+    c.escrever('outra/sujo.md', 'da worktree\n');
+    m.antes('fundo-copia', Object.assign({ cwd: c.cwd }, fundo));
+    // editado na worktree com um comando dela aberto, e um comando do principal no meio, que tambem le as marcas de edicao
+    const editado = path.join(c.cwd, 'saida/LICENCAS.txt');
+    fs.writeFileSync(editado, 'pelo Edit na worktree\n');
+    m.rodar('marcar-trabalho.js', { hook_event_name: 'PostToolUse', tool_name: 'Edit', cwd: c.cwd,
+      tool_input: { file_path: editado }, tool_response: {} });
+    assert.strictEqual(m.comando(() => {}), null);
+    assert.strictEqual(m.comando(() => {}, { cwd: c.cwd }), null);
+    assert.strictEqual(c.ler('outra/sujo.md'), 'da worktree\n');
+    assert.strictEqual(c.ler('saida/LICENCAS.txt'), 'pelo Edit na worktree\n');
+    assert.strictEqual(m.ler('outra/sujo.md'), 'do principal\n');
+  } finally { m.limpar(); }
+});
+
+// ── revisao cega ──────────────────────────────────────────────────────────
+
+/** Um conflito de merge em saida/LICENCAS.txt na pasta `onde`. */
+function conflitar(onde) {
+  const arquivo = path.join(onde, 'saida/LICENCAS.txt');
+  git(onde, ['checkout', '-q', '-b', 'um-lado']);
+  fs.writeFileSync(arquivo, 'um\n');
+  git(onde, ['commit', '-qam', 'um']);
+  git(onde, ['checkout', '-q', '-b', 'outro-lado', 'HEAD~1']);
+  fs.writeFileSync(arquivo, 'outro\n');
+  git(onde, ['commit', '-qam', 'outro']);
+  spawnSync('git', ['merge', 'um-lado'], { cwd: onde, encoding: 'utf8' });
+}
+
+test('o conflito que ja existia antes do comando nao avisa; o que o comando mexe nele avisa', () => {
+  const m = montar();
+  try {
+    const c = naCopia(m);
+    conflitar(c.cwd);
+    assert.match(c.ler('saida/LICENCAS.txt'), /<<<<<<</);
+    abrir(m);
+    assert.strictEqual(m.comando(() => {}, { cwd: c.cwd }), null);
+    const o = m.comando(() => c.escrever('saida/LICENCAS.txt', ''), { cwd: c.cwd });
+    assert.match(o.reason, /Em conflito de merge[\s\S]*saida\/LICENCAS\.txt/);
+  } finally { m.limpar(); }
+});
+
+test('na worktree, o aviso diz onde a copia ficou a partir do projeto', () => {
+  const m = montar();
+  try {
+    const c = naCopia(m);
+    abrir(m);
+    const o = m.comando(() => c.escrever('saida/LICENCAS.txt', ''), { cwd: c.cwd });
+    assert.match(o.reason, /copiado em "\.claude\/worktrees\/ag\/\.sworn\/restaurados\//);
+  } finally { m.limpar(); }
+});
+
+test('a worktree com o projeto.json versionado nao recebe a foto do principal', () => {
+  const m = montar();
+  m.env.CLAUDE_PROJECT_DIR = m.dir; // o que o Claude Code entrega ao gancho
+  try {
+    git(m.dir, ['add', '-f', '.claude/sworn/projeto.json', '.claude/sworn/escopo.md']);
+    git(m.dir, ['commit', '-qm', 'config']);
+    const c = naCopia(m);
+    abrir(m);
+    escrever(m, 'outra/sujo.md', 'do principal\n');
+    m.antes('fundo', { tool_input: { command: 'qualquer', run_in_background: true } });
+    m.comando(() => c.escrever('outra/sujo.md', 'mudado na worktree\n'), { cwd: c.cwd });
+    assert.strictEqual(c.ler('outra/sujo.md'), 's\n');
+  } finally { m.limpar(); }
+});
+
+test('o link quebrado que o comando deixou fica registrado na copia antes de restaurar', (t) => {
+  const m = montar();
+  try {
+    abrir(m);
+    const arquivo = path.join(m.dir, 'saida/LICENCAS.txt');
+    let semLink = '';
+    const o = m.comando(() => {
+      fs.rmSync(arquivo);
+      try { fs.symlinkSync(path.join(m.dir, 'nao-existe'), arquivo, 'junction'); } catch (err) { semLink = err.code; }
+    });
+    if (semLink) { t.skip('sem permissao para link: ' + semLink); return; }
+    assert.match(o.reason, /copiado em "\.sworn\/restaurados\//, o.reason);
+  } finally { m.limpar(); }
+});
+
+test('o conflito que o comando resolveu nao se restaura: o aviso o diz, e o indice fica como o comando deixou', () => {
+  const m = montar();
+  try {
+    const c = naCopia(m);
+    conflitar(c.cwd);
+    abrir(m);
+    const o = m.comando(() => {
+      git(c.cwd, ['checkout', '--theirs', 'saida/LICENCAS.txt']);
+      git(c.cwd, ['add', 'saida/LICENCAS.txt']);
+    }, { cwd: c.cwd });
+    assert.match(o.reason, /Estavam em conflito de merge antes do comando[\s\S]*saida\/LICENCAS\.txt/);
+    assert.doesNotMatch(o.reason, /restaurou pelo git|Devolvidos/);
+    assert.strictEqual(c.ler('saida/LICENCAS.txt'), 'um\n');
+  } finally { m.limpar(); }
+});
+
+test('o conflito resolvido com a versao do ultimo commit some do git status, e o aviso sai uma vez', () => {
+  const m = montar();
+  try {
+    const c = naCopia(m);
+    conflitar(c.cwd);
+    abrir(m);
+    m.antes('aberta', { cwd: c.cwd }); // a foto de um comando que falhou nao repete o aviso nos seguintes
+    const o = m.comando(() => {
+      git(c.cwd, ['checkout', '--ours', 'saida/LICENCAS.txt']);
+      git(c.cwd, ['add', 'saida/LICENCAS.txt']);
+    }, { cwd: c.cwd });
+    assert.ok(o, 'o lado descartado sai no aviso');
+    assert.match(o.reason, /Estavam em conflito de merge antes do comando[\s\S]*saida\/LICENCAS\.txt/);
+    assert.strictEqual(c.ler('saida/LICENCAS.txt'), 'outro\n');
+    assert.strictEqual(m.comando(() => {}, { cwd: c.cwd }), null);
+  } finally { m.limpar(); }
+});
+
+test('a pasta trocada por um arquivo nao derruba a conferencia (o lstat de fora do Windows da ENOTDIR)', () => {
+  const m = montar();
+  const lstat = fs.lstatSync;
+  try {
+    abrir(m);
+    editar(m, 'outra/sujo.md', 'pelo Edit\n');
+    const o = m.comando(() => {
+      fs.rmSync(path.join(m.dir, 'outra'), { recursive: true });
+      escrever(m, 'outra', 'agora e arquivo\n');
+      fs.lstatSync = function (p, op) {
+        if (/outra[\\/]sujo\.md$/.test(String(p)) && lstat(path.dirname(p)).isFile()) throw Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' });
+        return lstat.call(fs, p, op);
+      };
+    });
+    assert.ok(o, 'a conferencia segue');
+    assert.doesNotMatch(o.reason, /Sem copia/);
+  } finally { fs.lstatSync = lstat; m.limpar(); }
 });

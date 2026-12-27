@@ -37,7 +37,7 @@ const causa = (e) => (e && e.message) || String(e);
 /** `filho` fica dentro de `pai`, e nunca e o proprio `pai` (os dois ja reais). */
 function dentroDe(filho, pai) {
   const rel = path.relative(pai, filho);
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
 /** O numero da pasta no disco e a hora de criacao: outra pasta nascida no mesmo caminho tem outros. */
@@ -252,23 +252,75 @@ function emSegundoPlano(args, env) {
 // ---- o clone de estudo e so para ler ----
 
 // atalho: reconhecer pela forma do comando.
-// limite: o que roda por outro caminho (um alias, um script de fora que chama o do clone, bash -c com o texto montado) passa.
+// limite: o que roda por outro caminho (um alias, um script de fora que chama o do clone, bash -c com o texto montado,
+// xargs ou timeout antes do bash -c) passa.
 // trocar quando: um estudo real mostrar codigo do clone rodando por uma forma que esta lista nao ve.
 const INTERPRETES = /^(node|nodejs|deno|bun|python[0-9.]*|py|pypy[0-9]*|ruby|perl|php|bash|sh|zsh|dash|ksh|fish|pwsh|powershell|cmd|wscript|cscript|source|\.)$/i;
 const CONSTRUTORES = /^(npm|npx|pnpm|pnpx|yarn|bunx|cargo|make|gmake|cmake|ninja|pip[0-9.]*|pipx|poetry|uv|go|mvn|mvnw|gradle|gradlew|dotnet|composer|bundle|rake|gem|mix|swift)$/i;
-const PREFIXOS = /^(sudo|env|nohup|time|exec|nice|command|xargs|&|call|start)$/i;
+const PREFIXOS = /^(sudo|env|nohup|time|timeout|exec|nice|command|xargs|&|call|start)$/i;
+// as opcoes que levam valor, por programa (a maiuscula conta: o -C do python nao e o -c). A palavra sem hifen e o
+// subcomando que vem antes do script (deno run). O codigo na linha (-c, -e) fica fora: depois dele so vem dado.
+const COM_VALOR = Object.fromEntries([
+  ['node nodejs', '-r --require --import --loader --experimental-loader -C --conditions --env-file --env-file-if-exists ' +
+    '--input-type --test-reporter --test-reporter-destination --test-name-pattern --watch-path --title'],
+  ['python py pypy', '-W -X'],
+  ['ruby', '-I -r -C -E'],
+  ['perl', '-I -M -m'],
+  ['php', '-d -c -z -t -S'],
+  ['bash sh zsh dash ksh', '-o +o -O +O --rcfile --init-file'],
+  ['fish', '-C --init-command'],
+  ['deno', 'run test bench serve x -c --config --import-map --preload'], // o -r dele (--reload) nao leva valor solto
+  ['bun', 'run test x -c --config --cwd -r --preload'],
+  ['powershell pwsh', '-executionpolicy -ep -ex -exec -windowstyle -w -version -inputformat -outputformat ' +
+    '-workingdirectory -wd -configurationname -psconsolefile'],
+  ['sudo', '-u --user -g --group -h --host -p --prompt -C --close-from -r --role -t --type -T --command-timeout ' +
+    '-U --other-user -R --chroot -D --chdir'],
+  ['env', '-u --unset -C --chdir'],
+  ['timeout', '-s --signal -k --kill-after'],
+  ['nice', '-n --adjustment'],
+  ['time', '-o --output -f --format'],
+  ['exec', '-a'],
+  ['xargs', '-I -n --max-args -P --max-procs -L --max-lines -s --max-chars -d --delimiter -a --arg-file -E']
+].flatMap(function (l) { return l[0].split(' ').map(function (p) { return [p, new Set(l[1].split(' '))]; }); }));
+// a opcao do prefixo que troca a pasta so do comando dele
+const PASTA_DO_PREFIXO = { env: ['-C', '--chdir'], sudo: ['-D', '--chdir'] };
 const MUDA_PASTA = /^(cd|pushd|chdir|set-location|sl|push-location)$/i;
 const ATRIBUICAO = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// o codigo colado na opcao (perl -ne'print'): depois dele so vem dado
+const CODIGO_COLADO = { perl: /^-[0-9aclnpsuwW]*[eE](?!$)/, ruby: /^-[0-9aclnpsvwW]*e(?!$)/, python: /^-[bBdEiIOPqRsSuvx]*c(?!$)/, php: /^-r(?!$)/ };
+// a opcao longa que leva o codigo: a palavra depois dela nunca e valor a pular
+const LONGA_DE_CODIGO = /^--(?:eval|print|run|command)$/;
 
-/** As palavras de um pedaco do comando, sem aspas (tambem as do meio, como em --prefix="<pasta>") e sem os parenteses
- *  e chaves das pontas. */
-function palavras(trecho) {
+/** O texto de cada `$( )` da palavra, ate o parentese que o fecha (sem ele, ate o fim). */
+function substituicoes(t) {
   const saida = [];
-  const re = /(?:"[^"]*"|'[^']*'|[^\s"']+)+/g;
-  let m;
-  while ((m = re.exec(trecho)) !== null) {
-    const p = m[0].replace(/"([^"]*)"|'([^']*)'/g, '$1$2').replace(/^[({]+|[)}]+$/g, '');
-    if (p) saida.push(p);
+  for (let i = t.indexOf('$('); i !== -1; i = t.indexOf('$(', i)) {
+    const de = i += 2;
+    for (let nivel = 1; nivel && i < t.length; i++) {
+      if (t[i] === '(') nivel++;
+      else if (t[i] === ')') nivel--;
+      else if (t[i] === "'") i = t.indexOf("'", i + 1) === -1 ? t.length : t.indexOf("'", i + 1);
+    }
+    saida.push(t.slice(de, i));
+  }
+  return saida;
+}
+
+/**
+ * Os comandos simples do texto, lidos pelo leitor de shell do estilo-shell.js: o operador entre aspas, no heredoc ou no
+ * comentario nao separa (#82), e o que vem em bash -c, cmd /c ou powershell -Command entra junto. O $( ) e a crase
+ * entre aspas duplas tambem rodam, e sao lidos como comando; entre aspas simples sao texto.
+ */
+function comandosDe(texto, ps) {
+  const shell = require('./estilo-shell.js');
+  const saida = [];
+  for (const cmd of shell.comandosSimples(texto, ps)) {
+    saida.push(cmd);
+    for (const w of cmd.palavras) {
+      if (!w.q || !/\$\(|`/.test(w.t) || texto.includes("'" + w.t.slice(w.qi) + "'")) continue;
+      const dentro = substituicoes(w.t).concat(ps ? [] : w.t.split('`').filter(function (x, k) { return k % 2; }));
+      dentro.forEach(function (d) { comandosDe(d, ps).forEach(function (c) { saida.push(c); }); });
+    }
   }
   return saida;
 }
@@ -276,10 +328,12 @@ function palavras(trecho) {
 /** O caminho real de uma palavra do comando, a partir da pasta: o arquivo pode nao existir, a pasta dele sim. A forma
  *  do Git Bash (/c/...) vira a do Windows. */
 function resolver(palavra, pasta) {
-  let t = palavra;
+  let t = palavra.replace(/^~(?=$|[\\/])/, function () { return os.homedir(); });
   if (WINDOWS) {
     const m = /^\/([a-zA-Z])(\/.*)?$/.exec(t);
     if (m) t = m[1] + ':' + (m[2] || '/');
+    // C:\x sem aspas, lido como bash, perde a barra: parte da raiz da unidade, e nao da pasta atual
+    t = t.replace(/^([a-zA-Z]:)(?=[^\\/])/, '$1/');
   }
   const abs = path.resolve(pasta, t);
   let base = abs;
@@ -297,6 +351,42 @@ function resolver(palavra, pasta) {
 /** O nome do programa, sem a pasta e sem a extensao do Windows. */
 function nomeDoPrograma(p) {
   return path.basename(p.replace(/\\/g, '/')).replace(/\.(exe|cmd|bat|com|ps1)$/i, '');
+}
+
+/** O programa sem a versao no nome: python3.11 e o python. */
+const semVersao = (nome) => nome.toLowerCase().replace(/[0-9.]+$/, '');
+
+/** A palavra e caminho ou arquivo, e nao um valor solto (utf8, Bypass, 5000)? O node acha o script sem o .js. */
+function ehArquivo(t, pasta) {
+  return /[\\/]|\.[a-z]\w*$/i.test(t) || ['', '.js'].some(function (x) { return fs.existsSync(resolver(t + x, pasta)); });
+}
+
+/** As opcoes com valor do programa, ou um conjunto vazio. */
+function comValor(nome) {
+  const p = semVersao(nome);
+  return Object.hasOwn(COM_VALOR, p) ? COM_VALOR[p] : new Set();
+}
+
+/** O valor da opcao que esta em `palavras[k]`: null quando ela nao leva valor; senao a opcao, o texto e se ele e a
+ *  palavra seguinte. Le o valor colado (--x=v, -Cv) e as curtas juntas (-nu bob). */
+function valorDe(nome, palavras, k) {
+  const tabela = comValor(nome);
+  const ps = /^(powershell|pwsh)$/i.test(nome);
+  const p = ps ? palavras[k].toLowerCase() : palavras[k];
+  if (tabela.has(p)) return { opcao: p, texto: palavras[k + 1], solto: true };
+  if (ps) return null;
+  const igual = p.indexOf('=');
+  if (p.startsWith('--')) {
+    const longa = p.slice(0, igual);
+    return igual !== -1 && tabela.has(longa) ? { opcao: longa, texto: p.slice(igual + 1), solto: false } : null;
+  }
+  for (let j = 1; j < p.length; j++) {
+    const curta = p[0] + p[j];
+    if (!tabela.has(curta)) continue;
+    return j === p.length - 1 ? { opcao: curta, texto: palavras[k + 1], solto: true } :
+      { opcao: curta, texto: p.slice(j + 1), solto: false };
+  }
+  return null;
 }
 
 /**
@@ -317,37 +407,80 @@ function executaNoEstudo(comando, cwd, env) {
   // D899: o cwd torto da entrada do gancho (numero, objeto) vale a pasta do processo; o path.resolve dele estourava,
   // e o io.blindar do portao destrutivo virava o estouro em permitir
   const base = typeof cwd === 'string' && cwd ? cwd : process.cwd();
-  let pasta = real(base) || path.resolve(base);
-  // o & sozinho tambem separa: segundo plano no bash, sequencia no cmd
-  for (const trecho of comando.split(/&&|\|\||[;|&\n]/)) {
-    const ps = palavras(trecho);
-    let i = 0;
-    while (i < ps.length && (ATRIBUICAO.test(ps[i]) || PREFIXOS.test(ps[i]))) i++;
-    if (i >= ps.length) continue;
-    const programa = ps[i];
-    const nome = nomeDoPrograma(programa);
-    const args = ps.slice(i + 1);
-    const primeiro = args.find(function (a) { return !a.startsWith('-'); });
-    if (MUDA_PASTA.test(nome)) {
-      // o cd do cmd leva a chave /d (troca de unidade junto) antes da pasta
-      const destino = args.find(function (a) { return !a.startsWith('-') && !(WINDOWS && /^\/d$/i.test(a)); });
-      if (destino) pasta = resolver(destino, pasta);
-      continue;
-    }
-    let achou = null;
-    if (/[\\/]/.test(programa) || programa.startsWith('.')) achou = noEstudo(resolver(programa, pasta));
-    if (!achou && INTERPRETES.test(nome) && primeiro) achou = noEstudo(resolver(primeiro, pasta));
-    if (!achou && CONSTRUTORES.test(nome)) {
-      achou = noEstudo(pasta);
-      for (const a of args) {
-        if (achou) break;
-        // a opcao com = (--prefix=<pasta>) e a curta colada (-C<pasta>) levam o valor junto
-        const curta = /^-[A-Za-z](.+)$/.exec(a);
-        const valor = !a.startsWith('-') ? a : a.indexOf('=') !== -1 ? a.slice(a.indexOf('=') + 1) : curta ? curta[1] : '';
-        if (valor) achou = noEstudo(resolver(valor, pasta));
+  const inicial = real(base) || path.resolve(base);
+  // quem chama nao diz o shell: le nos dois idiomas e barra se qualquer um barrar (no PowerShell a barra e do caminho)
+  for (const ps of [false, true]) {
+    let pasta = inicial;
+    for (const cmd of comandosDe(comando, ps)) {
+      // sem os parenteses e chaves das pontas (o {} do xargs fica); o lookbehind mantem a conta linear
+      const palavras = cmd.palavras.map(function (w) {
+        return w.t === '{}' ? w.t : w.t.replace(/^[({]+|(?<![)}])[)}]+$/g, '');
+      }).filter(Boolean);
+      let aqui = pasta;
+      let i = 0;
+      let prefixo = '';
+      while (i < palavras.length) {
+        const p = palavras[i];
+        if (PREFIXOS.test(p)) prefixo = p;
+        else if (prefixo && /^(?:-|\d+(?:\.\d+)?[smhd]?$)/.test(p) && !(prefixo === 'command' && /^-v$/i.test(p))) {
+          // o valor da opcao sai junto
+          const v = p.startsWith('-') ? valorDe(prefixo, palavras, i) : null;
+          const troca = PASTA_DO_PREFIXO[prefixo.toLowerCase()] || [];
+          if (v && v.texto && troca.includes(v.opcao)) aqui = resolver(v.texto, aqui);
+          if (v && v.solto) i++;
+        } else if (!ATRIBUICAO.test(p)) break;
+        i++;
       }
+      if (i >= palavras.length) continue;
+      const programa = palavras[i];
+      const nome = nomeDoPrograma(programa);
+      const args = palavras.slice(i + 1);
+      // o script do interprete: o primeiro que nao e opcao nem subcomando. O valor da opcao que e arquivo conta junto (a
+      // pre-carga e o --rcfile tambem rodam); a opcao longa fora da tabela pode levar valor, e a palavra depois dela so e o
+      // script se for arquivo. Sem script, o que o subcomando roda e a pasta
+      const scripts = [];
+      const tabela = comValor(nome);
+      const colado = CODIGO_COLADO[semVersao(nome).replace(/^py(?:py)?$/, 'python')];
+      let naPasta = false;
+      for (let k = 0; k < args.length; k++) {
+        if (args[k].startsWith('-') || (args[k].startsWith('+') && tabela.has('+o'))) {
+          if (colado && colado.test(args[k])) break;
+          if (args[k] === '--test') naPasta = true;
+          const v = valorDe(nome, args, k);
+          if (v && v.texto && ehArquivo(v.texto, aqui)) scripts.push(v.texto);
+          if (v && v.solto) k++;
+          continue;
+        }
+        const longa = k > 0 && /^--[^=]+$/.test(args[k - 1]) && !LONGA_DE_CODIGO.test(args[k - 1]);
+        if (tabela.has(args[k]) || (longa && !ehArquivo(args[k], aqui))) { naPasta = true; continue; }
+        naPasta = false;
+        scripts.push(args[k]);
+        break;
+      }
+      if (naPasta) scripts.push('.');
+      if (MUDA_PASTA.test(nome)) {
+        // o cd do cmd leva a chave /d (troca de unidade junto) antes da pasta
+        const destino = args.find(function (a) { return !a.startsWith('-') && !(WINDOWS && /^\/d$/i.test(a)); });
+        if (destino) pasta = resolver(destino, pasta);
+        continue;
+      }
+      let achou = null;
+      if (/[\\/]/.test(programa) || programa.startsWith('.')) achou = noEstudo(resolver(programa, aqui));
+      if (INTERPRETES.test(nome)) {
+        for (const s of scripts) achou = achou || noEstudo(resolver(s, aqui));
+      }
+      if (!achou && CONSTRUTORES.test(nome)) {
+        achou = noEstudo(aqui);
+        for (const a of args) {
+          if (achou) break;
+          // a opcao com = (--prefix=<pasta>) e a curta colada (-C<pasta>) levam o valor junto
+          const curta = /^-[A-Za-z](.+)$/.exec(a);
+          const valor = !a.startsWith('-') ? a : a.indexOf('=') !== -1 ? a.slice(a.indexOf('=') + 1) : curta ? curta[1] : '';
+          if (valor) achou = noEstudo(resolver(valor, aqui));
+        }
+      }
+      if (achou) return achou;
     }
-    if (achou) return achou;
   }
   return null;
 }
@@ -422,7 +555,10 @@ function clonar(url, opcoes, env) {
   const commit = git(reg.registro.caminho, ['rev-parse', 'HEAD']);
   const saida = { ok: true, pasta: reg.registro.caminho, commit: commit ? commit.trim() : null, url: url };
   if (!cheia.ok) saida.aviso = 'a marca da pasta nao se atualizou no registro: ' + cheia.erro;
-  if (!commit) saida.aviso = 'o commit lido nao se leu (git rev-parse HEAD falhou): cite a pasta, sem o commit';
+  if (!commit) {
+    saida.aviso = (saida.aviso ? saida.aviso + '; ' : '') + 'o commit lido nao se leu (git rev-parse HEAD falhou): cite a ' +
+      'pasta, sem o commit';
+  }
   return saida;
 }
 

@@ -1144,11 +1144,29 @@ io.blindar(function () {
     if (vermelhoAntes.declarou(e.last_assistant_message) && s.testesSemVermelho !== undefined) s.testesSemVermelho = [];
     const semVermelho = !doLaco && !barraPelaProva &&
       vermelhoAntes.motivoDoFecho(s.testesSemVermelho, e.last_assistant_message, projeto, cwd);
-    const nada = !doLaco && !barraPelaProva && !semVermelho && !semPrompt && !doTurno.length;
+    // #97 (ideia de affaan-m/ECC): formato e tipo dos arquivos editados, com a ferramenta do projeto. No laco da prova
+    // e na parada declarada os arquivos ficam para o proximo fecho: o trabalho nao acabou.
+    let formato = { motivo: null, aviso: null };
+    const acabou = !doLaco && !paradaSemAlegacao(e.last_assistant_message) && !esperaAlgoRodando(e.last_assistant_message);
+    if (acabou) {
+      try {
+        formato = require('./lib/formato-e-tipo.js').conferir(s, projeto, cwd, process.env);
+        if (formato.memoria) s.formatoETipo = formato.memoria;
+      } catch (err) {
+        // fail-open, com aviso: a conferencia e acessoria e nao decide o fecho.
+        formato.aviso = 'sworn: nao consegui conferir formato e tipo neste fecho (' +
+          require('./lib/escopo.js').ascii(require('./lib/texto.js').causaDoErro(err)).slice(0, 120) + ').';
+      }
+    }
+    // #105: o teste de quem usa o modulo mudado nao rodou (lib/consumidores.js); vai junto da prova que falta, numa volta so.
+    // Como o formato, fica para o proximo fecho enquanto algo ainda roda (D998): o teste pode ser o que se espera.
+    const deQuemUsa = !acabou ? null : require('./lib/consumidores.js').cobranca(s, e, projeto);
+    if (deQuemUsa) { doTurno.push(deQuemUsa.texto); s.quemUsaCobrado = deQuemUsa.cobrados; }
+    const nada = !doLaco && !barraPelaProva && !semVermelho && !semPrompt && !doTurno.length && !formato.motivo;
     // Item 10 do radar (D943): o "corrigido" que descreve um contorno vai ao dono junto do aviso do plano; nao barra.
     const contorno = evidencia.avisoDeContorno(e.last_assistant_message);
     if (nada) return encerrarOuSeguir(e, s, projeto,
-      [planoIlegivel, contorno, prova.aviso].filter(Boolean).join('\n\n') || null);
+      [planoIlegivel, contorno, prova.aviso, formato.aviso].filter(Boolean).join('\n\n') || null);
 
     const motivos = [];
     if (planoIlegivel) motivos.push(planoIlegivel);
@@ -1167,6 +1185,12 @@ io.blindar(function () {
     // resposta refeita
     if (contorno) motivos.push(contorno);
     if (prova.aviso) motivos.push(prova.aviso);
+    if (formato.motivo) {
+      s.contadores = s.contadores || {};
+      s.contadores.fecho_formato = (s.contadores.fecho_formato || 0) + 1;
+      motivos.push(formato.motivo);
+    }
+    if (formato.aviso) motivos.push(formato.aviso);
     barrar(e, s, motivos.concat(doTurno), semPrompt);
   });
 });

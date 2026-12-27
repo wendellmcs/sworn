@@ -154,16 +154,31 @@ function main() {
     process.exit(2);
   }
 
+  // #126: o arquivo fica fora do git; numa subpasta ou num worktree ligado, ele esta acima ou na copia principal
+  const vocabulario = sanit.acharVocabulario(raiz);
+  if (vocabulario.semGit) {
+    console.error('NAO DEU PARA MONTAR: o git nao disse onde fica o repositorio, e sem isso nao procuro o ' + sanit.ARQUIVO_LOCAL + '.');
+    console.error('Rode de novo; se repetir, confira `git rev-parse --git-common-dir` na origem.');
+    process.exit(2);
+  }
+  const naSuperficie = sanit.vocabularioNaSuperficie(arquivos);
+  if (naSuperficie.length > 0) {
+    console.error('NAO DEU PARA MONTAR: o vocabulario privado iria junto, e ele lista o que nao pode vazar:');
+    naSuperficie.forEach(function (a) { console.error('  ' + a.arquivo); });
+    console.error('Ponha ' + sanit.ARQUIVO_LOCAL + ' no .gitignore (e `git rm --cached` nele, se o git ja o rastreia) e rode de novo.');
+    process.exit(2);
+  }
   // #111: vocabulario do dono ilegivel ou com termo descartado reprova o export (fail-closed): o que ele protege
   // nao seria procurado
-  const vocab = sanit.problemaDoVocabulario(raiz);
+  const vocab = sanit.problemaDoVocabulario(raiz, vocabulario.arquivo);
   if (vocab) {
     console.error('NAO DEU PARA MONTAR: ' + vocab.problema + '.');
-    console.error('Corrija o ' + sanit.ARQUIVO_LOCAL + ' da origem e rode de novo.');
+    console.error('Corrija o ' + sanit.ARQUIVO_LOCAL + ' (' + vocabulario.onde + ') e rode de novo.');
     process.exit(2);
   }
 
   console.log('Origem: ' + raizPedida + '   Destino: ' + destinoPedido);
+  sanit.linhasDoVocabulario(vocabulario).forEach(function (l) { console.log(l); });
   console.log('Fora da superficie: ' + sanit.FORA_DO_PUBLICO.join(', ') +
               ', mais tudo que o .gitignore cobre.');
   console.log(arquivos.length + ' arquivos entram no export.');
@@ -218,13 +233,17 @@ function main() {
   // nome completo da conta do sistema). Por isso a identidade publica vem PRIMEIRO, e a sanitacao roda de novo depois
   // do commit, quando ve tambem quem assinou de fato: o push so vem com as duas rodadas limpas.
   console.log('1. Ponha a identidade publica (o apelido e o e-mail noreply do GitHub, nunca o seu nome):');
-  console.log('  git -C "' + destinoPedido + '" config user.name "<apelido>"');
-  console.log('  git -C "' + destinoPedido + '" config user.email "<numero>+<apelido>@users.noreply.github.com"');
+  console.log('  git -C "' + destino + '" config user.name "<apelido>"');
+  console.log('  git -C "' + destino + '" config user.email "<numero>+<apelido>@users.noreply.github.com"');
   console.log('  (as variaveis GIT_AUTHOR_* e GIT_COMMITTER_* do ambiente vencem esta config: tire-as antes)');
   console.log('2. Confira ANTES de commitar:');
-  console.log('  node "' + path.join(destinoPedido, 'scripts', 'sanitar.js') + '" --raiz "' + destinoPedido + '"');
-  console.log('  npm --prefix "' + destinoPedido + '" test');
-  console.log('3. Depois do commit e ANTES do push, rode a sanitacao de novo.');
+  // o export nao leva o vocabulario: o comando aponta para o arquivo de onde ele esta
+  const sanitar = '  node "' + path.join(destino, 'scripts', 'sanitar.js') + '" --raiz "' + destino + '"' +
+    (vocabulario.arquivo ? ' --vocabulario "' + vocabulario.arquivo + '"' : '');
+  console.log(sanitar);
+  console.log('  npm --prefix "' + destino + '" test');
+  console.log('3. Depois do commit e ANTES do push, rode a sanitacao de novo:');
+  console.log(sanitar);
   process.exit(0);
 }
 

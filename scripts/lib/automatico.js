@@ -20,7 +20,7 @@ const CHAVE_ANTIGA = { aprender: 'sugerirAprender', radar: 'oferecerRadar', audi
   atalhos: 'atalhosNaAbertura', paralelo: 'paralelismo' };
 // As pecas que a chave `automatico` aceita. O nome vai na linha que ensina a desligar.
 const PECAS = ['aprender', 'calibrar', 'auditar', 'init', 'marcha', 'prova', 'atualizacao', 'referencia', 'radar', 'elevar',
-  'design', 'atalhos', 'esforco', 'harness', 'modelos', 'vigia', 'paralelo'];
+  'design', 'atalhos', 'esforco', 'harness', 'modelos', 'vigia', 'paralelo', 'fundo'];
 
 /**
  * A automacao esta ligada? `automatico: false` desliga todas; `automatico: { peca: false }`, uma. O valor que nao e

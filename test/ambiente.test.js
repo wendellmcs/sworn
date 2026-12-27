@@ -688,3 +688,149 @@ test('H9-17: allowed-tools so nas tres skills, cada regra presa a um script do p
   }
   assert.deepStrictEqual(com.sort(), ['drift', 'review-plan', 'shortcuts']);
 });
+
+// #93 e #94 (affaan-m/ECC): o que o settings e o .mcp.json do projeto mandam rodar e que sai errado calado
+function projetoCom(nome, arquivos) {
+  const dir = comum.pasta('ambiente-' + nome);
+  for (const rel of Object.keys(arquivos)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    const v = arquivos[rel];
+    fs.writeFileSync(path.join(dir, rel), typeof v === 'string' ? v : JSON.stringify(v, null, 2) + '\n');
+  }
+  return dir;
+}
+
+test('#93: o servidor MCP sem versao fixa e acusado, com o arquivo:linha do pacote; o de versao fixa nao', () => {
+  const soltos = {
+    npx: ['npx', ['-y', 'pacote-a']], arroba: ['npx', ['@org/pacote-b@latest', '--porta', '1']],
+    cmd: ['cmd', ['/c', 'npx', '-y', 'pacote-c']], opcao: ['npx.cmd', ['--package=pacote-d', 'd']],
+    bun: ['bunx', ['pacote-e']], uv: ['uvx', ['pacote-f']], uvde: ['uvx', ['--python', '3.12', '--from', 'pacote-g[x]', 'g']],
+    doca: ['docker', ['run', '-i', '--rm', '-e', 'CHAVE', '-v/a:/b', 'org/imagem-h']],
+    docb: ['docker', ['run', '--env=A=1', 'ghcr.io:443/org/imagem-i:latest']]
+  };
+  const fixos = {
+    a: ['npx', ['-y', 'pacote-a@1.2.3']], b: ['npx', ['@org/b@0.1.0']], c: ['uvx', ['c==1.0']], d: ['uvx', ['d@1.0']],
+    e: ['docker', ['run', 'org/e:1.2']], f: ['docker', ['run', 'org/f@sha256:' + 'a'.repeat(64)]], g: ['node', ['servidor.js']],
+    // sem certeza, calado: caminho, repositorio, variavel, opcao desconhecida, imagem que pode ser a feita aqui
+    h: ['npx', ['./local']], i: ['npx', ['github:org/x']], j: ['npx', ['${PACOTE}']], k: ['npx', ['--nova', 'valor', 'x']],
+    l: ['docker', ['run', 'minha-imagem']], m: ['docker', ['compose', 'up']], n: ['uvx', ['--from', 'git+https://x/y', 'z']],
+    o: ['npx', []], p: ['npx', [5]], q: ['docker', ['run', 'localhost/x']]
+  };
+  const servidores = (m) => Object.fromEntries(Object.keys(m).map((k) => [k, { command: m[k][0], args: m[k][1] }]));
+  const dir = projetoCom('mcp', { '.mcp.json': { mcpServers: Object.assign(servidores(soltos), servidores(fixos),
+    { url: { type: 'http', url: 'https://x' }, torto: null }) } });
+  const r = ambiente.mandadoRodar(dir);
+  assert.deepStrictEqual(r.semVersao.map((x) => x.alvo), ['pacote-a', '@org/pacote-b@latest', 'pacote-c', 'pacote-d', 'pacote-e',
+    'pacote-f', 'pacote-g[x]', 'org/imagem-h', 'ghcr.io:443/org/imagem-i:latest']);
+  const linhas = fs.readFileSync(path.join(dir, '.mcp.json'), 'utf8').split('\n');
+  r.semVersao.forEach((x) => assert.ok(linhas[Number(x.onde.split(':')[1]) - 1].indexOf(x.alvo) !== -1, JSON.stringify(x)));
+  assert.deepStrictEqual(r.naoLidos, []);
+  const a = ambiente.avisoDaAbertura(dir);
+  assert.match(a, /^sworn: o \.mcp\.json baixa servidor MCP sem versao fixa/);
+  assert.match(a, /e mais 6\)/);
+  assert.ok(a.length < 600, a);
+  // a outra forma do arquivo: os servidores direto na raiz
+  assert.strictEqual(ambiente.mandadoRodar(projetoCom('mcp-raiz', { '.mcp.json': servidores({ x: soltos.npx }) })).semVersao.length, 1);
+});
+
+test('#93: o pacote que o projeto ja traz tem a versao do projeto, e nada do env nem dos args vai para o aviso', () => {
+  const s = (p) => ({ command: 'npx', args: [p, '--token', 'segredo-1'], env: { CHAVE: 'segredo-2' } });
+  const dir = projetoCom('mcp-local', { '.mcp.json': { mcpServers: { a: s('do-package'), b: s('instalado'), c: s('de-fora') } },
+    'package.json': { devDependencies: { 'do-package': '1.0.0' } }, 'node_modules/.bin/instalado': 'x' });
+  assert.deepStrictEqual(ambiente.mandadoRodar(dir).semVersao.map((x) => x.alvo), ['de-fora']);
+  assert.doesNotMatch(ambiente.avisoDaAbertura(dir), /segredo|token/);
+});
+
+test('#94: o gancho do settings que aponta para script que nao existe e acusado, so quando o caminho e certo', () => {
+  const gancho = (command, args) => ({ matcher: 'Bash', hooks: [Object.assign({ type: 'command', command }, args ? { args } : {})] });
+  const mortos = ['node .claude/hooks/a.js', 'python3 "$CLAUDE_PROJECT_DIR"/b.py --x', 'bash "${CLAUDE_PROJECT_DIR}/c d.sh"',
+    '.claude/hooks/e.sh', '"$CLAUDE_PROJECT_DIR/f.sh" 1'];
+  const calados = ['node existe.js', 'node "$CLAUDE_PROJECT_DIR/existe.js"', '[ -f x.sh ] && bash x.sh', 'bash x.sh || true',
+    'node "$OUTRA/x.js"', 'python -m modulo', 'bash -c "x.sh"', 'npx prettier', 'cd x; node y.js', 'node ~/x.js', '/usr/bin/x.sh',
+    'node ../fora.js', 'node semextensao', 'node .claude\\hooks\\x.js', 'echo oi', '', 'node "aspa.js', 'bash x*.sh'];
+  const dir = projetoCom('ganchos', { 'existe.js': '//\n',
+    '.claude/settings.json': { hooks: { PreToolUse: mortos.map((c) => gancho(c)), Stop: calados.map((c) => gancho(c)) } },
+    '.claude/settings.local.json': { hooks: { Stop: [gancho('node', ['${CLAUDE_PROJECT_DIR}/g.js']), gancho('node', ['existe.js']),
+      { hooks: [{ type: 'prompt', prompt: 'node z.js' }, null] }, null], Torto: 5 } } });
+  const r = ambiente.mandadoRodar(dir);
+  assert.deepStrictEqual(r.semScript.map((x) => x.alvo), ['.claude/hooks/a.js', 'b.py', 'c d.sh', '.claude/hooks/e.sh', 'f.sh', 'g.js']);
+  const linhas = fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8').split('\n');
+  r.semScript.slice(0, 5).forEach((x, i) => {
+    const m = /^\.claude\/settings\.json:(\d+)$/.exec(x.onde);
+    assert.ok(linhas[Number(m[1]) - 1].indexOf(JSON.stringify(mortos[i])) !== -1, JSON.stringify(x));
+  });
+  assert.match(r.semScript[5].onde, /^\.claude\/settings\.local\.json:\d+$/);
+  assert.match(ambiente.avisoDaAbertura(dir), /^sworn: gancho do projeto que aponta para script que nao existe/);
+});
+
+test('#93 e #94: sem achado, nada; o arquivo que nao se le e dito, sem o texto dele', () => {
+  assert.strictEqual(ambiente.avisoDaAbertura(projetoCom('vazio', {})), '');
+  assert.strictEqual(ambiente.avisoDaAbertura(projetoCom('limpo', { '.mcp.json': { mcpServers: {} }, '.claude/settings.json': {} })), '');
+  const a = ambiente.avisoDaAbertura(projetoCom('quebrado', { '.mcp.json': '{ "token": segredo-3 }', '.claude/settings.json': '[]' }));
+  assert.match(a, /NAO CONFERIDO/);
+  assert.match(a, /\.mcp\.json \(nao e JSON valido\)/);
+  assert.match(a, /\.claude\/settings\.json/);
+  assert.doesNotMatch(a, /segredo-3/);
+});
+
+// ── revisao cega ──────────────────────────────────────────────────────────
+
+test('a opcao que proibe baixar nao e acusada; a linha citada e a do pacote; package.json quebrado sai dito', () => {
+  const servidor = (s) => montar({ '.mcp.json': JSON.stringify({ mcpServers: { s: s } }) });
+  for (const s of [
+    { command: 'docker', args: ['run', '--pull=never', 'org/img'] },
+    { command: 'docker', args: ['run', '--pull', 'never', 'org/img'] },
+    { command: 'npx', args: ['--no', 'foo'] },
+    { command: 'npx', args: ['--no-install', 'foo'] },
+    { command: 'npx', args: ['--offline', 'foo'] }
+  ]) assert.deepStrictEqual(ambiente.mandadoRodar(servidor(s)).semVersao, [], JSON.stringify(s));
+  const linhas = montar({ '.mcp.json': '{\n "mcpServers": {\n "mcp-server-git": {\n "command": "uvx",\n' +
+    ' "args": ["mcp-server-git"]\n }\n }\n}\n' });
+  assert.strictEqual(ambiente.mandadoRodar(linhas).semVersao[0].onde, '.mcp.json:5');
+  const quebrado = montar({ '.mcp.json': JSON.stringify({ s: { command: 'npx', args: ['foo'] } }), 'package.json': '{ x' });
+  const aviso = ambiente.avisoDaAbertura(quebrado);
+  assert.match(aviso, /package\.json \(nao e JSON valido\)/);
+  assert.match(aviso, /Corrija/);
+});
+
+test('a skill ligada por link conta, e a pasta que nao se le entra em naoLidos', () => {
+  const dir = montar({ 'fora/minha/SKILL.md': 'x', '.claude/skills/outra/SKILL.md': 'x', '.claude/agents': 'nao e pasta' });
+  fs.symlinkSync(path.join(dir, 'fora', 'minha'), path.join(dir, '.claude', 'skills', 'minha'), 'junction');
+  const r = ambiente.detectar(dir);
+  assert.deepStrictEqual(r.skills.sort(), ['minha', 'outra']);
+  assert.ok(r.naoLidos.some((n) => n.startsWith('.claude/agents (')), JSON.stringify(r.naoLidos));
+});
+
+test('uma entrada que nao se le nao leva as outras; --offline depois do pacote; a linha e a da chave; package.json quebrado nao acusa', (t) => {
+  const dir = montar({ '.claude/skills/x/SKILL.md': 'x', '.claude/skills/y/SKILL.md': 'x' });
+  const real = fs.statSync;
+  t.mock.method(fs, 'statSync', function (p, o) {
+    if (path.basename(String(p)) === 'y') throw Object.assign(new Error('laco'), { code: 'ELOOP' });
+    return real.call(fs, p, o);
+  });
+  const r = ambiente.detectar(dir);
+  assert.deepStrictEqual(r.skills, ['x']);
+  assert.ok(r.naoLidos.some((n) => n.startsWith('.claude/skills/y (')), JSON.stringify(r.naoLidos));
+  t.mock.restoreAll();
+  const servidor = (s) => montar({ '.mcp.json': JSON.stringify({ mcpServers: { s: s } }) });
+  for (const s of [{ command: 'uvx', args: ['--from', 'foo', '--offline', 'foo'] }, { command: 'npx', args: ['-p', 'foo', '--no-install', 'foo'] }]) {
+    assert.deepStrictEqual(ambiente.mandadoRodar(servidor(s)).semVersao, [], JSON.stringify(s));
+  }
+  for (const s of [{ command: 'uvx', args: ['--from', 'foo', 'bar', '--offline'] }, { command: 'npx', args: ['-p', 'foo', '-c', 'bar'] },
+    { command: 'npx', args: ['--package=foo'] }]) assert.strictEqual(ambiente.mandadoRodar(servidor(s)).semVersao[0].alvo, 'foo', JSON.stringify(s));
+  const linhas = montar({ '.mcp.json': '{\n "mcpServers": {\n  "proxy": {\n   "command": "x",\n   "args": ["mcp-proxy", "mcp-git"]\n  },\n' +
+    '  "mcp-git": {\n   "command": "uvx",\n   "args": ["mcp-git"]\n  }\n }\n}\n' });
+  assert.strictEqual(ambiente.mandadoRodar(linhas).semVersao[0].onde, '.mcp.json:9');
+  const quebrado = montar({ '.mcp.json': JSON.stringify({ s: { command: 'npx', args: ['foo'] } }), 'package.json': '{ x' });
+  assert.deepStrictEqual(ambiente.mandadoRodar(quebrado).semVersao, []);
+});
+
+test('cada -p do npx e conferido; opcao fora das listas depois do pacote nao esconde a que proibe baixar', () => {
+  const alvos = (command, args) => ambiente.mandadoRodar(montar({ '.mcp.json': JSON.stringify({ mcpServers: { s: { command, args } } }) }))
+    .semVersao.map((x) => x.alvo);
+  assert.deepStrictEqual(alvos('npx', ['-p', 'foo', '-p', 'bar@1.2.3', 'foo']), ['foo']);
+  assert.deepStrictEqual(alvos('npx', ['-p', 'foo@1.2.3', '--package=bar', 'foo']), ['bar']);
+  assert.deepStrictEqual(alvos('npx', ['-p', 'foo@1.2.3', '-p', 'bar@1.2.3', 'foo']), []);
+  assert.deepStrictEqual(alvos('uvx', ['--from', 'foo', '--no-config', '--offline', 'foo']), []);
+  assert.deepStrictEqual(alvos('uvx', ['--from', 'foo', '--no-config', 'foo']), ['foo']);
+});

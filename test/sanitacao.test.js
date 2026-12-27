@@ -8,7 +8,9 @@ const comum = require('./lib/comum.js');
 comum.identidadeDeEnsaio();
 
 const RAIZ = path.join(__dirname, '..');
-const LOCAIS = sanit.classes(RAIZ);
+// #126: num worktree ligado o vocabulario so existe na copia principal
+const VOCABULARIO = sanit.acharVocabulario(RAIZ).arquivo;
+const LOCAIS = sanit.classes(RAIZ, VOCABULARIO);
 
 /**
  * D79: a sanitacao e um PORTAO, nao uma revisao. "Maestrosa, nao pode passar
@@ -227,7 +229,7 @@ test('superficie 1: o CONTEUDO publicavel nao vaza', () => {
  * no export, sem arquivo local, os dois testes rodam e TEM de passar - foi assim
  * que o commit inicial foi conferido antes de existir remoto.
  */
-const REPO_DE_TRABALHO = sanit.termosLocais(RAIZ).length > 0;
+const REPO_DE_TRABALHO = sanit.lerVocabularioLocal(RAIZ, VOCABULARIO).termos.length > 0;
 
 test('superficie 2: a AUTORIA do historico nao carrega e-mail pessoal (D132 §3)', (t) => {
   if (REPO_DE_TRABALHO) {
@@ -1049,6 +1051,13 @@ test('T-1a #13: auditar() direto nao diz LIMPO com vocabulario local quebrado', 
   assert.deepStrictEqual(d.vocabulario.descartados.map((x) => x.chave), ['regex_quebrada']);
   assert.strictEqual(d.limpo, false, 'termo descartado nao e procurado: o veredito nao pode ser LIMPO');
 
+  // o arquivo pedido que nao existe nao e a falta legitima: o nome errado nao pode sair LIMPO
+  const semEle = repo();
+  const errado = path.join(semEle, 'nome-errado.json');
+  assert.strictEqual(sanit.auditar(semEle, errado).limpo, false, 'o vocabulario pedido nao existe e o veredito saiu LIMPO');
+  assert.ok(sanit.autoteste(semEle, errado).falhas.some((f) => f.classe === 'vocabulario_local' && /nao existe/.test(f.porQue)));
+  assert.match(sanit.problemaDoVocabulario(semEle, errado).problema, /nao existe/);
+
   // controle: vocabulario valido (e ausente) segue limpo. O .gitignore tira o arquivo local da
   // superficie, como no repositorio real (senao o vocabulario se acusaria inteiro).
   const bom = repo();
@@ -1461,4 +1470,152 @@ test('A4-27: o autoteste prova cada isca e cada controle extra, nao so os primei
       assert.ok(sanit.autoteste(dir).falhas.some((f) => f.classe === 'segredo' && f.tipo === 'controle negativo'));
     } finally { segredo.controlesExtras.pop(); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ── #126: o vocabulario achado sem copia manual ───────────────────────────
+
+/** Um repositorio com o vocabulario ignorado no topo, o termo dele num arquivo da subpasta e um worktree ligado. */
+function repoComVocabulario(vocabulario) {
+  const dir = repo();
+  const g = (args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', shell: false });
+  fs.writeFileSync(path.join(dir, '.gitignore'), sanit.ARQUIVO_LOCAL + '\n', 'utf8');
+  fs.mkdirSync(path.join(dir, 'sub'));
+  fs.writeFileSync(path.join(dir, 'sub', 'b.txt'), 'x MARCA-INTERNA y\n', 'utf8');
+  g(['add', '-A']);
+  g(['commit', '-qm', 'sub']);
+  lerVocabulario(dir, vocabulario || { termos: [TERMO_SINTETICO] });
+  const wt = path.join(comum.temporaria('sworn wt-'), 'wt');
+  g(['worktree', 'add', '-q', '--detach', wt]);
+  assert.ok(fs.existsSync(path.join(wt, 'sub', 'b.txt')), 'a fixture precisa do worktree');
+  return { dir: dir, sub: path.join(dir, 'sub'), wt: wt };
+}
+
+test('#126: acharVocabulario procura na pasta pedida, no topo e na copia principal, e separa o ausente do git mudo', () => {
+  const r = repoComVocabulario();
+  const real = (a) => fs.realpathSync.native(a);
+  [[r.dir, 'na pasta pedida'], [r.sub, 'no topo do repositorio'], [r.wt, 'na copia principal do repositorio']].forEach(([raiz, onde]) => {
+    const a = sanit.acharVocabulario(raiz);
+    assert.strictEqual(a.onde, onde);
+    assert.strictEqual(real(a.arquivo), real(path.join(r.dir, sanit.ARQUIVO_LOCAL)));
+    assert.strictEqual(a.outro, null);
+    assert.strictEqual(a.semGit, false);
+  });
+  assert.deepStrictEqual(sanit.acharVocabulario(repo()), { arquivo: null, onde: null, outro: null, semGit: false });
+  assert.deepStrictEqual(sanit.acharVocabulario(comum.temporaria('sworn sem git-')), { arquivo: null, onde: null, outro: null, semGit: true });
+});
+
+test('#126: sanitar numa subpasta ou num worktree ligado usa o vocabulario do repositorio e diz de onde ele veio', () => {
+  const r = repoComVocabulario();
+  [[r.sub, 'no topo do repositorio'], [r.wt, 'na copia principal do repositorio']].forEach(([raiz, onde]) => {
+    const s = sanitar(raiz);
+    assert.strictEqual(s.status, 1, onde + ': ' + s.stdout + s.stderr);
+    assert.match(s.stdout, /S1 {2}sintetica {2}(sub\/)?b\.txt:1/);
+    assert.ok(s.stdout.includes('Vocabulario local: ' + onde + '.'), s.stdout);
+    assert.ok(!s.stdout.includes('SEM ' + sanit.ARQUIVO_LOCAL), s.stdout);
+    assert.ok(!s.stdout.includes('MARCA-INTERNA'), s.stdout);
+  });
+  const quebrado = repoComVocabulario('{ "termos": [ MARCA-INTERNA');
+  [quebrado.sub, quebrado.wt].forEach((raiz) => {
+    const s = sanitar(raiz);
+    assert.strictEqual(s.status, 2, s.stdout + s.stderr);
+    assert.ok(!(s.stdout + s.stderr).includes('MARCA-INTERNA'), s.stderr);
+  });
+});
+
+test('#126: sanitar --vocabulario procura os termos do arquivo pedido; ausente, quebrado ou sem valor sai 2', () => {
+  const r = repoComVocabulario();
+  const alvo = repo('x MARCA-INTERNA y\n'); // como a pasta exportada: repositorio proprio, sem o vocabulario
+  const com = (arquivo) => sanitar(alvo, ['--vocabulario', arquivo]);
+  const s = com(path.join(r.dir, sanit.ARQUIVO_LOCAL));
+  assert.strictEqual(s.status, 1, s.stdout + s.stderr);
+  assert.match(s.stdout, /S1 {2}sintetica {2}a\.txt:1/);
+  assert.match(s.stdout, / classes genericas \+ 1 do vocabulario local/);
+  assert.ok(!s.stdout.includes('MARCA-INTERNA') && !s.stdout.includes(r.dir), 'nem o termo nem o caminho da maquina saem: ' + s.stdout);
+
+  const nada = com(path.join(r.dir, 'nao-existe.json'));
+  assert.strictEqual(nada.status, 2, nada.stdout + nada.stderr);
+  assert.match(nada.stderr, /ERRO: o arquivo de --vocabulario nao existe/);
+
+  const ruim = path.join(comum.temporaria('sworn vocab-'), 'ruim.json');
+  for (const conteudo of ['', 'null', '{ MARCA-INTERNA']) {
+    fs.writeFileSync(ruim, conteudo);
+    const q = com(ruim);
+    assert.strictEqual(q.status, 2, conteudo + ': ' + q.stdout);
+    assert.ok(!(q.stdout + q.stderr).includes('MARCA-INTERNA'), q.stderr);
+  }
+  [['--vocabulario'], ['--vocabulario', '--so-conteudo']].forEach((args) => {
+    const u = sanitar(alvo, args);
+    assert.strictEqual(u.status, 2, args.join(' ') + ': ' + u.stdout);
+    assert.match(u.stderr, /--vocabulario pede um valor/);
+  });
+});
+
+test('#126: sanitar diz o vocabulario que existe perto e nao foi usado, e cala quando nao ha', () => {
+  const r = repoComVocabulario();
+  const alvo = repo();
+  const rodar = (raiz, cwd) => comum.scriptComoProcesso(SCRIPT, ['--raiz', raiz], { cwd: cwd }).stdout;
+  assert.match(rodar(alvo, r.sub), /AVISO - ha um \.sanitacao-local\.json perto da pasta atual \(no topo do repositorio\) e ele NAO foi usado\. Rode de novo com --vocabulario/);
+  assert.doesNotMatch(rodar(alvo, repo()), /NAO foi usado/, 'sem vocabulario perto, sem aviso');
+  assert.doesNotMatch(rodar(r.sub, r.dir), /NAO foi usado/, 'o que foi usado nao e avisado');
+  lerVocabulario(r.wt, { termos: [] });
+  assert.match(rodar(r.wt, r.dir), /AVISO - ha outro \.sanitacao-local\.json, diferente, na copia principal do repositorio, e ele NAO foi usado/);
+});
+
+test('#126: o vocabulario que existe e nao abre conta como achado, e nao da lugar ao de outra pasta', () => {
+  const r = repoComVocabulario();
+  fs.mkdirSync(path.join(r.sub, sanit.ARQUIVO_LOCAL)); // pasta com o nome do arquivo: existe, e a leitura falha
+  assert.strictEqual(sanit.acharVocabulario(r.sub).onde, 'na pasta pedida');
+  const s = sanitar(r.sub);
+  assert.strictEqual(s.status, 2, s.stdout + s.stderr);
+});
+
+test('#126: quando o git nao diz onde fica o repositorio, nem o sanitar nem o exportar seguem sem o vocabulario', () => {
+  const r = repoComVocabulario();
+  const cp = require('node:child_process');
+  const original = cp.spawnSync;
+  const destino = path.join(comum.temporaria('sworn destino-'), 'novo');
+  let s; let e;
+  cp.spawnSync = function (cmd, args) {
+    if (cmd === 'git' && args.includes('--show-toplevel')) return { status: 128, stdout: '', stderr: 'fatal' };
+    return original.apply(this, arguments);
+  };
+  try {
+    s = sanitar(r.sub);
+    e = comum.scriptComoProcesso('scripts/exportar.js', ['--raiz', r.sub, '--destino', destino, '--gravar']);
+  } finally { cp.spawnSync = original; }
+  assert.strictEqual(s.status, 2, s.stdout + s.stderr);
+  assert.match(s.stderr, /NAO DEU PARA MEDIR/);
+  assert.strictEqual(e.status, 2, e.stdout + e.stderr);
+  assert.match(e.stderr, /NAO DEU PARA MONTAR: o git nao disse onde fica o repositorio/);
+  assert.strictEqual(fs.existsSync(destino), false);
+});
+
+test('A4-san-1: argumento desconhecido e erro de uso, nunca a pasta atual calada', () => {
+  const dir = repo();
+  [['--raiz=' + dir], [dir], ['--vocabulario=x.json'], ['--so-conteudo', 'sobra']].forEach((args) => {
+    const r = comum.nodeSync(process.execPath, [SCRIPT].concat(args), { cwd: dir, encoding: 'utf8', timeout: 60000 });
+    assert.strictEqual(r.status, 2, args.join(' ') + ': ' + r.stdout + r.stderr);
+    assert.ok(/argumento nao reconhecido/.test(r.stderr) && /uso: sanitar\.js/.test(r.stderr), r.stderr);
+    assert.strictEqual(r.stdout.indexOf('Sanitacao de'), -1, 'erro de uso nao mede: ' + r.stdout);
+  });
+});
+
+// ── revisao: flags do termo local e o controle que acusa ──────────────────
+
+test('termo local com a flag y acha no meio da linha; flags invalidas nao culpam o JSON; o controle acusado nao sai', () => {
+  const dir = repo();
+  lerVocabulario(dir, { termos: [
+    { chave: 'com_y', padrao: 'sintetico', flags: 'iy', isca: 'sintetico', controle: 'outro' },
+    { chave: 'flags_ruins', padrao: 'abc', flags: 'gx', isca: 'abc', controle: 'def' },
+    { chave: 'controle_ruim', padrao: 'PRIVADO', isca: 'PRIVADO', controle: 'o PRIVADO vazou' }
+  ] });
+  const achados = sanit.varrerTexto('cliente SINTETICO', 'a.js', sanit.classes(dir));
+  assert.strictEqual(achados.filter((a) => a.classe === 'com_y').length, 1);
+  const falhas = sanit.autoteste(dir).falhas;
+  const ruim = falhas.find((f) => f.classe === 'flags_ruins');
+  assert.match(ruim.porQue, /"flags"/);
+  assert.doesNotMatch(ruim.porQue, /JSON/);
+  const controle = falhas.find((f) => f.classe === 'controle_ruim' && f.tipo === 'controle negativo');
+  assert.ok(controle, JSON.stringify(falhas));
+  assert.ok(!controle.porQue.includes('PRIVADO'), controle.porQue);
 });

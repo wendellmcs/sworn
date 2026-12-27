@@ -59,7 +59,19 @@ test('#87: a ordem das chaves, em qualquer nivel, e a descricao do comando nao f
   assert.notStrictEqual(de('Edit', { a: [1, 2] }), de('Edit', { a: [2, 1] }), 'a ordem da lista conta');
   assert.strictEqual(de('Bash', { command: 'x', description: 'Roda' }), de('Bash', { command: 'x', description: 'Tenta de novo' }));
   assert.notStrictEqual(de('Bash', { command: 'x' }), de('Bash', { command: 'x', timeout: 9 }));
-  assert.notStrictEqual(de('Grep', { description: 'a' }), de('Grep', { description: 'b' }), 'so no shell a descricao sai');
+  assert.notStrictEqual(de('Grep', { description: 'a' }), de('Grep', { description: 'b' }), 'so no shell e no Agent a descricao sai');
+});
+
+test('#118: MCP, Agent e WebFetch contam como as outras, e a descricao do despacho reescrita nao faz outra chamada', () => {
+  isolado('mcp', () => {
+    assert.deepStrictEqual(avisaram(6, chamada({ tool_name: 'mcp__banco__consultar', tool_input: { sql: 'select 1' } })), [5]);
+    assert.deepStrictEqual(avisaram(6, chamada({ tool_name: 'WebFetch', tool_input: { url: 'https://x.invalid', prompt: 'p' } })), [5]);
+  });
+  const de = laco.impressao;
+  for (const nome of ['Agent', 'Task']) {
+    assert.strictEqual(de(nome, { prompt: 'p', description: 'Procura' }), de(nome, { prompt: 'p', description: 'Procura de novo' }), nome);
+    assert.notStrictEqual(de(nome, { prompt: 'p' }), de(nome, { prompt: 'q' }), nome);
+  }
 });
 
 test('#87: cada subagente tem a sua conta na mesma sessao, e a lista do estado tem teto', () => {

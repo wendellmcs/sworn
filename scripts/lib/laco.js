@@ -1,27 +1,27 @@
 'use strict';
 // Pendencia #87: o aviso de laco de ferramenta. Origem da ideia: affaan-m/ECC (notar o agente que repete a mesma
 // chamada sem sair do lugar); so a ideia, o codigo e daqui.
-// A mesma ferramenta com a mesma entrada, 5 vezes sem outra chamada diferente entre elas (das que o sworn ve), ganha
-// uma linha no contexto: ler o erro inteiro ou mudar de caminho. So aviso, nunca bloqueio: esperar um processo tambem
-// repete, e de proposito. No estado da sessao fica a impressao (sha-256) da ultima chamada e quantas vezes ela veio
-// seguida, nunca o texto da entrada, que pode ter segredo; do que entrou, o aviso mostra so o caminho do arquivo
-// (file_path ou notebook_path; do caminho longo, o fim, onde esta o nome). Quem chama: marcar-trabalho.js (a chamada
-// que passou) e recibo-da-prova.js (o comando que falhou).
-// atalho: so conta a chamada que esses dois ganchos veem.
-// limite: MCP, Agent, WebFetch e a falha de Edit ou Read nem contam nem zeram.
-// trocar quando: um laco real passar por uma delas.
+// Quando avisa: a mesma ferramenta com a mesma entrada, 5 vezes sem outra chamada diferente entre elas (das que o
+// sworn ve). So aviso, nunca bloqueio: esperar um processo tambem repete, e de proposito.
+// O que guarda: no estado da sessao, a impressao (sha-256) da ultima chamada e quantas vezes ela veio seguida, nunca o
+// texto da entrada, que pode ter segredo.
+// O que mostra: o nome da ferramenta e, da entrada, so o caminho do arquivo (file_path ou notebook_path).
+// Quem chama, cada chamada uma vez so: marcar-trabalho.js (a que passou), recibo-da-prova.js (o comando de shell que
+// falhou), texto-de-fora.js (a web que passou) e contar-chamada.js (o MCP, o Agent e a falha das outras; #118).
+// atalho: aqui qualquer ferramenta conta, mas so chega a que o hooks/hooks.json liga a um desses ganchos.
+// limite: a ferramenta do harness que nao esta em nenhum matcher (TaskStop, ToolSearch...) nem conta nem zera.
+// trocar quando: uma delas aparecer repetida em uso real; basta entrar no matcher do contar-chamada.js.
 const { ehObjeto, causaDoErro } = require('./texto.js');
 
 const REPETICOES = 5; // avisa na 5a, na 10a, na 15a...
 const TETO_DE_AGENTES = 50; // os subagentes dividem o session_id; saem os que pararam ha mais tempo
 const TETO_DO_ARQUIVO = 200;
 
-/** O sha-256 da ferramenta com a entrada, sem depender da ordem das chaves. A `description` do shell fica fora: o
- *  modelo a reescreve a cada tentativa do mesmo comando. */
+/** O sha-256 da ferramenta com a entrada, sem depender da ordem das chaves. A `description` do shell e do
+ *  Agent (antes Task) fica fora: o modelo a reescreve a cada tentativa da mesma chamada. */
 function impressao(nome, entrada) {
   const ferramenta = nome.toLowerCase();
-  const shell = ferramenta === 'bash' || ferramenta === 'powershell';
-  const conta = shell ? Object.assign({}, entrada, { description: undefined }) : entrada;
+  const conta = ['bash', 'powershell', 'agent', 'task'].includes(ferramenta) ? Object.assign({}, entrada, { description: undefined }) : entrada;
   const emOrdem = JSON.stringify([ferramenta, conta], function (chave, valor) {
     if (!ehObjeto(valor)) return valor;
     return Object.fromEntries(Object.keys(valor).sort().map(function (c) { return [c, valor[c]]; }));

@@ -2,6 +2,7 @@
 'use strict';
 const io = require('./lib/io.js');
 const config = require('./lib/config.js');
+const estado = require('./lib/estado.js');
 
 // D387/D388 (#3): a regra "decisao do dono = exatamente 3 opcoes, a recomendada em primeiro"
 // (modelos/regras.md:9) deixa de ser so texto: AskUserQuestion fora do padrao e barrada antes de
@@ -70,6 +71,7 @@ io.blindar(function () {
       if (d) defeitos.push(d);
     });
     if (defeitos.length === 0) return io.permitir();
+    try { estado.incrementar(e.session_id, 'pergunta_fora_do_padrao'); } catch (err) { /* nega do mesmo jeito */ }
 
     return io.negarFerramenta([
       'Pergunta ao dono fora do padrao: ' + defeitos.join('; ') + '.',

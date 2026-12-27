@@ -3467,3 +3467,16 @@ test('#89: a prova vazia do gancho e dita mesmo com o vermelho de antes no trans
     assert.strictEqual(fechar('z3', vermelha.concat(edicao)).json, null);
   });
 });
+
+// D998 + #105: enquanto algo roda, o teste de quem usa o modulo ainda nao e cobrado
+test('#105: com a espera declarada o fecho nao cobra o teste de quem usa; no fim, cobra', () => {
+  comTmp((tmp) => {
+    const dir = projetoCom(tmp, 'q105', {});
+    comum.repo(dir, { 'src/preco.js': 'module.exports = 1;\n', 'test/preco.test.js': "require('../src/preco');\n" });
+    gravar(tmp, 'q1', dir, 'Edit', 'src/preco.js');
+    const espera = fecho(tmp, 'q1', dir, 'Pronto, mudei o preco.\n\nEspero: a suite inteira em segundo plano.');
+    assert.ok(!/quem usa/.test(espera.stdout), espera.stdout);
+    gravar(tmp, 'q2', dir, 'Edit', 'src/preco.js');
+    assert.match(fecho(tmp, 'q2', dir, 'Pronto, mudei o preco.').stdout, /quem usa/);
+  });
+});

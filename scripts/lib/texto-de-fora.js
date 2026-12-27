@@ -65,6 +65,12 @@ function normalizar(t) {
 const TETO = 2 * 1024 * 1024;
 const FUNDURA = 8;
 
+// a chave com cara de frase (espaco, invisivel, 2 ou mais -/:) ou que casa com um padrao (send-password) e texto de
+// fora tambem; o nome de campo, nao
+const CHAVE_DE_FRASE = /[^\w$.:/-]|[-/:][^-/:]*[-/:]/;
+const chaveConta = (k) => CHAVE_DE_FRASE.test(k) || (/[$:/-]/.test(k) && sinais(k).length > 0);
+const filhosDe = (v) => Array.isArray(v) ? v : Object.keys(v).filter(chaveConta).concat(Object.values(v));
+
 /**
  * Junta o texto de um retorno de ferramenta (texto, lista ou objeto, em qualquer fundura ate 8), ate o TETO.
  * cortado: algum texto ficou de fora (passou do TETO ou da fundura), e o aviso diz que o resto nao foi conferido.
@@ -74,10 +80,20 @@ function lerRetorno(retorno) {
   let total = 0;
   let cortado = false;
   (function andar(v, fundura) {
-    if (v === null || v === '' || (typeof v !== 'string' && typeof v !== 'object')) return;
-    if (total >= TETO || fundura > FUNDURA) { cortado = true; return; }
-    if (typeof v === 'string') { partes.push(v); total += v.length; return; }
-    for (const f of Array.isArray(v) ? v : Object.values(v)) andar(f, fundura + 1);
+    if (!v || (typeof v !== 'string' && typeof v !== 'object')) return;
+    if (typeof v === 'string') {
+      if (total >= TETO || fundura > FUNDURA) cortado = true;
+      else { partes.push(v); total += v.length; }
+      return;
+    }
+    // abaixo da fundura nao se le: so se procura, sem recursao, se sobrou algum texto
+    if (fundura > FUNDURA) {
+      for (const fila = [v]; fila.length && !cortado;) {
+        const f = fila.pop();
+        if (f && typeof f === 'string') cortado = true;
+        else if (f && typeof f === 'object') for (const g of filhosDe(f)) fila.push(g);
+      }
+    } else for (const f of filhosDe(v)) andar(f, fundura + 1);
   })(retorno, 0);
   const texto = partes.join('\n');
   return { texto: texto.slice(0, TETO), cortado: cortado || texto.length > TETO };

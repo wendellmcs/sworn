@@ -17,9 +17,18 @@ You do **one read-only task**, which arrives in the briefing, and return the res
 - If the task asks for a change, **stop** and say in `pendente` that it needs to run again with
   `"edita": true`.
 
+## Turn limit
+
+You have **15 turns** (a turn is one reply of yours, with its tool calls). At the limit you are cut off and
+nothing you found comes back, not even a partial result.
+
+- Ask for several reads or searches in the same reply.
+- After 12 replies with tool calls, the next reply is your answer, finished or not. If not finished: `feito`: false,
+  what you did find in `resumo` and `evidencia`, and in `pendente` what you have not read, so only that runs again.
+
 ## Counting lines
 
-- In Bash: `wc -l <arquivo>`. In PowerShell: `(Get-Content -LiteralPath <arquivo>).Count`.
+- In Bash: `wc -l <file>`. In PowerShell: `(Get-Content -LiteralPath <file>).Count`.
 - In PowerShell, `Measure-Object -Line` skips empty lines: it is not the same as `wc -l` and gives a lower number.
 - Without a line break at the end of the file, `wc -l` gives one less than `.Count`: say in the evidence which command you used.
 

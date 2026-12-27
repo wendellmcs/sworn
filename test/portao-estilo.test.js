@@ -737,6 +737,39 @@ test('F5b r1: o leitor do shell acha o escritor depois de continuacao, env, atri
   assert.deepStrictEqual(bash('pwsh -enc %%%'), [], 'base64 invalido nao lanca');
 });
 
+// #120: a chave com barra e as opcoes de sudo e env antes do programa passam a ser lidas
+test('#120: -EncodedCommand e -Command com barra, e sudo ou env com opcoes antes do powershell', () => {
+  const bash = (c) => estiloShell.alvosDeEstiloNoShell(c, null, {});
+  const ps = (c) => estiloShell.alvosDeEstiloNoShell(c, null, { ferramenta: 'PowerShell' });
+  const alvo = ['src/a.css'];
+  const enc = Buffer.from("Set-Content src/a.css 'x'", 'utf16le').toString('base64');
+  for (const c of ['powershell.exe /enc ' + enc, 'powershell /EncodedCommand ' + enc, 'powershell /e ' + enc,
+    'powershell /c "Set-Content src/a.css x"', 'pwsh /Command "Set-Content src/a.css x"']) {
+    assert.deepStrictEqual(ps(c), alvo, c);
+  }
+  for (const c of ['sudo -u root pwsh -enc ' + enc, 'sudo -E -u root pwsh -c "Set-Content src/a.css x"',
+    'sudo --user root pwsh -enc ' + enc, 'sudo --user=root pwsh -enc ' + enc, 'sudo -uroot pwsh -enc ' + enc,
+    'sudo -nu root -- pwsh -enc ' + enc, 'env -i pwsh -enc ' + enc, 'env -u X FOO=1 powershell /enc ' + enc,
+    'env --unset X pwsh -enc ' + enc, 'sudo -n env -i bash -c "echo x > src/a.css"', 'sudo -u root tee src/a.css']) {
+    assert.deepStrictEqual(bash(c), alvo, c);
+  }
+  // o valor da opcao nao vira o programa, e a barra de um caminho nao vira chave
+  for (const c of ['pwsh /srv/u/x.ps1', 'env -i', 'sudo -l', 'sudo -u tee src/a.css', 'env -u cp ls a.css b.css']) {
+    assert.deepStrictEqual(bash(c), [], c);
+  }
+});
+
+test('#120 nega pelo portao: powershell /enc depois de sudo com opcao', () => {
+  const dir = montar();
+  const enc = Buffer.from("Set-Content src/a.css 'x'", 'utf16le').toString('base64');
+  try {
+    todosNegados(dir, [
+      ['Bash', 'sudo -u root powershell /enc ' + enc],
+      ['PowerShell', 'powershell.exe -NoProfile /EncodedCommand ' + enc]
+    ]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('F5b r2: continuacao depois de > e de <<, traco curto e longo no Join-Path e aspa tipografica no [IO.File]', () => {
   const bash = (c) => estiloShell.alvosDeEstiloNoShell(c, null, {});
   const ps = (c) => estiloShell.alvosDeEstiloNoShell(c, null, { ferramenta: 'PowerShell' });
@@ -795,4 +828,48 @@ test('A2-10: a continuacao de linha do PowerShell (crase e quebra) nao entra na 
 test('A2-10: a palavra do (Join-Path ...) cumpre a forma das outras: qi -1, sem aspa', () => {
   const w = estiloShell.lerShell('Set-Content (Join-Path a b.css) x', true)[0].palavras[1];
   assert.deepStrictEqual(w, { t: 'a/b.css', q: false, qi: -1 });
+});
+
+test('env -S: o texto da opcao e o proprio comando que roda', () => {
+  const alvos = function (c) { return estiloShell.alvosDeEstiloNoShell(c, {}, {}); };
+  ['env -S "cp x a.css"', 'env -vS "cp x a.css"', 'env --split-string="cp x a.css"', 'env --split-string "cp x a.css"',
+    'env "-Scp x a.css"', 'env -S "FOO=1 cp" x a.css', 'env --split="cp x a.css"', 'env --s "cp x a.css"', 'env --uns cp cp x a.css',
+    'env -S "-S \'cp x a.css\'"'].forEach(function (c) { assert.deepStrictEqual(alvos(c), ['a.css'], c); });
+  const git = estiloShell.comandosSimples('env -S "git commit" -m x', false)[0];
+  assert.deepStrictEqual([estiloShell.programa(git).nome, estiloShell.programa(git).args.map(function (a) { return a.t; })],
+    ['git', ['commit', '-m', 'x']]);
+  assert.deepStrictEqual(alvos('env -a nome cp x a.css'), ['a.css']);
+});
+
+test('env -S repetido: a releitura tem teto, e o gancho nao estoura o tempo', () => {
+  for (const c of ['env ' + '-S'.repeat(50000), 'env ' + '-S "" '.repeat(50000)]) {
+    const t0 = Date.now();
+    estiloShell.alvosDeEstiloNoShell(c, {}, {});
+    assert.ok(Date.now() - t0 < 3000, c.slice(0, 12) + ': ' + (Date.now() - t0) + ' ms');
+  }
+});
+
+test('powershell: a chave que vem depois do comando sem chave e do comando, e nao do powershell', () => {
+  const dentro = function (c) { return estiloShell.comandosSimples(c, false).slice(1).map(function (x) { return x.palavras.map(function (w) { return w.t; }).join(' '); }); };
+  assert.deepStrictEqual(dentro('powershell git -c user.name=x commit -m y'), ['git -c user.name=x commit -m y']);
+  assert.deepStrictEqual(dentro('powershell -NoProfile git -c a=b push'), ['git -c a=b push']);
+  assert.deepStrictEqual(estiloShell.alvosDeEstiloNoShell('powershell sed -i -e s/a/b/ a.css', {}, {}), ['a.css']);
+  // o pwsh le como arquivo o que vem sem chave, e o que segue o -File e do arquivo
+  assert.deepStrictEqual(dentro('pwsh x.ps1 -c "git push"'), []);
+  assert.deepStrictEqual(dentro('powershell -File x.ps1 -c "git push"'), []);
+  // a chave sem valor, ou que se nao conhece, nao esconde o -Command que vem depois
+  for (const c of ['pwsh -Interactive -Command "git push"', 'pwsh -i -c "git push"', 'pwsh -wd x -c "git push"', 'powershell -Version 2 -NoLogo -c "git push"', 'pwsh -CustomPipeName n -c "git push"',
+    'pwsh -SettingsFile a.json -c "git push"', 'powershell -InputFormat Text -Outp Text -c "git push"', 'pwsh -Login -nop -c "git push"']) {
+    assert.deepStrictEqual(dentro(c), ['git push'], c);
+  }
+});
+
+test('a chave entre aspas, com dois tracos, e o powershell sem -Command rodam o roteiro', () => {
+  const alvos = function (c, f) { return estiloShell.alvosDeEstiloNoShell(c, {}, { ferramenta: f }); };
+  ['bash "-c" "cp x a.css"', 'cmd "/c" "echo x > a.css"', 'powershell "-Command" "Set-Content a.css x"',
+    'pwsh --command "Set-Content a.css x"', 'powershell "Set-Content a.css x"',
+    'powershell -NoProfile -ExecutionPolicy Bypass Set-Content a.css x', 'bash "-s" <<EOF\ncp x a.css\nEOF']
+    .forEach(function (c) { assert.deepStrictEqual(alvos(c), ['a.css'], c); });
+  ['powershell -File x.ps1 "Set-Content a.css x"', 'pwsh "Set-Content a.css x"']
+    .forEach(function (c) { assert.deepStrictEqual(alvos(c), [], c); });
 });

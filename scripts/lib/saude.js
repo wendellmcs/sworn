@@ -192,14 +192,21 @@ function testeCobre(teste, arquivo, leitura) {
   let m;
   while ((m = re.exec(lido)) !== null) {
     if (m[1] !== '/' && m[1] !== '\\') return true;
-    const citado = /([^"'`\s]*)$/.exec(lido.slice(0, m.index))[1] + '/' + arquivo.nome;
-    if (/^\.\.?[\\/]/.test(citado) || path.isAbsolute(citado) || /^\/[a-zA-Z]\//.test(citado)) {
-      if (caminhoComparavel(citado, path.dirname(teste)) === arquivo.caminho) return true;
-      continue;
+    // a pasta com espaco no nome: entre aspas, o caminho relativo ou absoluto vale inteiro
+    const aspas = /["'`]((?:\.\.?[\\/]|[a-zA-Z]:|\/)[^"'`\n]*)$/.exec(lido.slice(0, m.index));
+    if (aspas && caminhoComparavel(aspas[1] + '/' + arquivo.nome, path.dirname(teste)) === arquivo.caminho) return true;
+    // sem ponto, o trecho entre aspas com espaco (`'minha pasta/x.js'`) vale tambem inteiro
+    const entre = /["'`]([^"'`\n]*\s[^"'`\n]*)$/.exec(lido.slice(0, m.index));
+    for (const pasta of [/([^"'`\s]*)$/.exec(lido.slice(0, m.index))[1]].concat(entre ? [entre[1]] : [])) {
+      const citado = pasta + '/' + arquivo.nome;
+      if (/^\.\.?[\\/]/.test(citado) || path.isAbsolute(citado) || /^\/[a-zA-Z]\//.test(citado)) {
+        if (caminhoComparavel(citado, path.dirname(teste)) === arquivo.caminho) return true;
+        continue;
+      }
+      const partes = (process.platform === 'win32' ? citado.toLowerCase() : citado).split(/[\\/]/).filter(Boolean);
+      const fim = partesDoArquivo.slice(-partes.length);
+      if (partes.length <= partesDoArquivo.length && partes.every(function (p, i) { return fim[i] === p; })) return true;
     }
-    const partes = (process.platform === 'win32' ? citado.toLowerCase() : citado).split(/[\\/]/).filter(Boolean);
-    const fim = partesDoArquivo.slice(-partes.length);
-    if (partes.length <= partesDoArquivo.length && partes.every(function (p, i) { return fim[i] === p; })) return true;
   }
   return false;
 }
@@ -207,9 +214,9 @@ function testeCobre(teste, arquivo, leitura) {
 /**
  * F1d (D828.4): a prova focada do turno - todo arquivo de codigo editado depois da ultima prova declarada tem, depois
  * da propria ultima edicao, um teste que o cobre (testeCobre), e a ultima rodada desses testes passou (o verde seguido
- * de um vermelho, sem edicao no meio, nao vale). O teste em segundo plano conta pela posicao em que foi lancado. Sem
+ * de um vermelho, sem edicao no meio, nao vale). Todo teste conta pela posicao em que foi pedido. Sem
  * arquivo editado depois da prova, false: so quem tem a prova pendente pergunta pela focada.
- * `editados`: caminho comparavel -> { pos, caminho, nome }; `corridas`: [{ pos, comando, falhou }], na ordem.
+ * `editados`: caminho comparavel -> { pos, caminho, nome }; `corridas`: [{ pos, comando, falhou }], na ordem de `pos`.
  */
 function provaFocada(editados, corridas, desde, raiz) {
   const arquivos = Object.values(editados).filter(function (ed) { return ed.pos > desde; });
@@ -325,24 +332,23 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   let ultimaConferencia = null;
   // F5 (achado da R2b): a posicao da chamada da ultima conferencia que terminou; a lancada depois dela, sem fim, roda.
   let posDaUltimaConferencia = -1;
-  // `lancado`: a posicao do lancamento do teste em segundo plano (o fim vem depois e nao data a rodada). `pedido`: a
-  // posicao da chamada do teste de primeiro plano, que data a prova vazia como ja data a prova verde.
-  const anotar = function (comando, falhou, saida, pos, lancado, pedido) {
+  // `pedido`: a posicao da chamada do teste, ou a do lancamento do que roda em segundo plano. E ela que data a rodada:
+  // a edicao pedida entre a chamada e o resultado (`pos`) nao foi provada por ela (#115).
+  const anotar = function (comando, falhou, saida, pos, pedido) {
     const nada = nadaGuardado(comando, saida);
     const guardados = nada ? null : testesNoStash(comando, provasEmPedacos);
     if (guardados && !guardados.rodadas.includes(false)) return;   // D991: nenhum teste viu o codigo de agora
     // #89: zero testes nao e verde nem apaga o vermelho de antes
     if (!falhou && rodouZeroTestes(saida, comando)) {
-      // pela chamada ou pelo lancamento, nunca pelo resultado: a edicao pedida depois da prova nao foi provada por
-      // ela; a mais nova vale, mesmo que uma de antes termine depois dela
-      if (ehProva(comando, nada)) ultimaVazia = Math.max(ultimaVazia, lancado === undefined ? pedido : lancado);
+      // a mais nova vale, mesmo que uma de antes termine depois dela
+      if (ehProva(comando, nada)) ultimaVazia = Math.max(ultimaVazia, pedido);
       return 'vazia';
     }
     ultimoTeste = { comando: comando, falhou: falhou ||
       (textoMostraFalha(saida) && (!guardados || falhouForaDoStash(guardados.rodadas, saida))) };
     if (comPosicoes) ultimoTeste.pos = pos;
     if (saidaBarradaPeloSandbox(saida)) ultimoTeste.barradoPeloSandbox = true;
-    corridas.push({ pos: lancado === undefined ? pos : lancado, comando: guardados ? guardados.fora : comando, inteiro: nada,
+    corridas.push({ pos: pedido, comando: guardados ? guardados.fora : comando, inteiro: nada,
       falhou: ultimoTeste.falhou });
     if (ehProva(comando, nada)) provaVermelha = ultimoTeste.falhou;
   };
@@ -403,7 +409,7 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
       // O lancamento que nao chegou a rodar (erro na hora) nao tera aviso de fim: vale como o de primeiro plano. O
       // negado pelo harness nem chega aqui (D1024: nao entra em `pendentes`).
       delete emFundo[ev.id];
-      const vazia = anotar(pendentes[ev.id], ev.falhou === true, ev.saida, ev.pos, undefined, posDe[ev.id]) === 'vazia';
+      const vazia = anotar(pendentes[ev.id], ev.falhou === true, ev.saida, ev.pos, posDe[ev.id]) === 'vazia';
       if (!vazia && posDe[ev.id] > ultimaProva && valeInteira(pendentes[ev.id], ev.saida)) provou(ev.id, posDe[ev.id]);
     } else if (ev.tipo === 'fim_em_segundo_plano') {
       // D988: a lancada antes da cauda fica na posicao -1: toda edicao que a cauda mostra veio depois dela
@@ -455,6 +461,8 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   // R2b: so aparece quando alguma conferencia da tela terminou na cauda lida.
   if (ultimaConferencia) r.ultimaConferencia = ultimaConferencia;
   if (raiz) {
+    // a ultima rodada e a pedida por ultimo, nao a que terminou por ultimo (o segundo plano que termina tarde)
+    corridas.sort(function (a, b) { return a.pos - b.pos; });
     r.provaFocada = provaFocada(editados, corridas, ultimaProva, raiz);
     r.provaVermelha = provaVermelha;
     // F1c: a ultima rodada do grupo de coerencia depois da ultima edicao de codigo passou (sem rodada, false).
@@ -499,6 +507,10 @@ const BALDES_DE_BLOQUEIO = [
   'frente_invalida', 'fora_declarado',
   // D1034 (#69): edicao em arquivo que executa depois (gancho do git, fluxo do CI, husky) sem a pasta no "Dentro".
   'executa_depois',
+  // #96: o texto novo casa a regra do dono (conteudoBloqueado).
+  'conteudo_bloqueado',
+  // #97: formato ou tipo errado no arquivo que o turno editou.
+  'fecho_formato',
   // D412: handoff gravado no turno sem o prompt no chat.
   'handoff_sem_prompt',
   // s369 (P1 do dono): parada logo depois do handoff que o gatilho pediu.
@@ -520,7 +532,10 @@ const BALDES_DE_BLOQUEIO = [
   // D694 (T3 da escada): fim do turno com pedido de escalada sem despacho.
   'escalada_sem_despacho',
   // H6f (15.9): pronto com arquivo de teste editado sem um vermelho que o cobre depois.
-  'teste_sem_vermelho'
+  'teste_sem_vermelho',
+  // #92: as barradas que negavam sem contar - a pergunta ao dono fora das 3 opcoes, o segredo no commit e no handoff,
+  // o commit sem a suite inteira e o push antes do cartao visto.
+  'pergunta_fora_do_padrao', 'segredo_no_commit', 'segredo_no_handoff', 'commit_sem_suite', 'push_sem_cartao'
 ];
 
 /**

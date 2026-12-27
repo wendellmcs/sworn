@@ -17,7 +17,8 @@ const { entreAspas } = require('./texto.js');
 // dentro (script chamado por arquivo, `xargs`, `find -exec`, outro programa). Caminho em variavel so se
 // resolve quando o proprio comando a define antes, no primeiro nivel (D396 n. 2, `alvosDeEstiloNoShell`);
 // a que vem de fora, ou e definida dentro de `bash -c`/`eval`, fica sem valor e so conta pela extensao.
-// Prefixo com opcao (`sudo -u nome cp`, `env -i cp`) nao se le: a opcao vira o nome do programa.
+// Das opcoes de prefixo, so as do `sudo` e do `env` se leem (#120); nos outros (`nice -n 5 cp`) a opcao vira o
+// nome do programa.
 // ---------------------------------------------------------------------------
 
 const ESPACO = /[ \t\r]/;
@@ -26,10 +27,20 @@ const FIM_DE_PALAVRA = ' \t\r\n;|&()<>';
 // palavras que vem antes do comando de verdade
 const PREFIXOS = new Set(['{', '}', '!', 'then', 'do', 'else', 'elif', 'if', 'while', 'until', 'time', 'sudo',
   'command', 'exec', 'nohup', 'builtin', 'nice', 'env']);
+// #120: as opcoes destes dois prefixos se pulam, e estas levam o valor na palavra seguinte
+const OPCAO_COM_VALOR = new Map([
+  ['sudo', /^(?:-[^-ugCDhprtTUR]*[ugCDhprtTUR]|--(?:user|group|chdir|host|prompt|close-from|role|type|other-user|command-timeout|chroot))$/],
+  ['env', /^(?:-[^-uCSa]*[uCa]|--[uca][a-z0-9]*)$/]
+]);
+// o valor do `env -S` nao se descarta: e o proprio comando que o env roda. O env aceita a opcao longa abreviada
+const ENV_S = /^(?:-[^-uCSa]*S|--s[a-z-]*(?:=|$))/;
 // O PowerShell aceita as aspas tipograficas como aspas e os tracos longos como o `-` do parametro.
 const ASPAS_PS = [[/[\u2018\u2019\u201A\u201B]/g, "'"], [/[\u201C\u201D\u201E]/g, '"']];
 const TRACO_PS = '[-\\u2013\\u2014\\u2015]';
 const RE_TRACO_PS_LETRA = new RegExp('^' + TRACO_PS + '[A-Za-z]');
+const RE_INICIO_DE_CHAVE = new RegExp('^(?:/|' + TRACO_PS + '{1,2})');
+// as chaves do powershell que levam o valor na palavra seguinte
+const CHAVE_PS_COM_VALOR = /^-(?:ep|ex[a-z]*|w[a-z]*|v[a-z]*|i[a-z]*|o[a-z]*|ps[a-z]*|conf[a-z]*|cu[a-z]*|se[a-z]*)$/i;
 /** Troca 1 por 1 as aspas tipograficas pelas retas: os indices do texto ficam. */
 function aspasRetas(s) {
   ASPAS_PS.forEach(function (par) { s = s.replace(par[0], par[1]); });
@@ -41,6 +52,14 @@ function aspasRetas(s) {
 const PROFUNDIDADE_MAXIMA = 3;
 // D396 n. 3: ate onde se procura o `)` de um `(Join-Path ...)`; sem teto, texto com muitos `(` seria quadratico.
 const JANELA_JOIN_PATH = 2000;
+// #82: o de dentro se le de novo, e o aninhado que nao resolve dobrava a conta a cada nivel: teto do total relido
+const TETO_JOIN_PATH = 100 * JANELA_JOIN_PATH;
+// o `-S` dentro do `-S` rele o resto a cada volta: passado este tanto, o resto fica sem ler (nenhum comando real chega la)
+const TETO_ENV_S = 200000;
+// #82: cada `(` copia a lista dos abertos; sem teto, texto com muitos `(` e quadratico e o gancho estoura o tempo.
+// atalho: teto de niveis. limite: alem de 100 subshells abertos, o `cd` de um vaza para fora dele. trocar quando: um
+// comando real passar disso.
+const NIVEIS_MAXIMOS = 100;
 
 /**
  * Le o comando em comandos simples: { palavras: [{t, q, qi}], redir: [alvos de >], docs: [corpos de heredoc] }.
@@ -51,8 +70,10 @@ const JANELA_JOIN_PATH = 2000;
  * PowerShell fica vazia: o parentese dele nao isola a pasta.
  * A2-10 (H1): a lista leva tambem `comentarios`, o texto de cada comentario (`# ...`, sem o \r do fim), onde o
  * commit.js e o push.js leem as marcas; quem copiar a lista (filter, slice) perde esse campo.
+ * `relidoDeFora`: so o joinPathEm passa, o saldo do que ainda se pode reler.
  */
-function lerShell(comando, ps) {
+function lerShell(comando, ps, relidoDeFora) {
+  const relido = relidoDeFora || { resto: TETO_JOIN_PATH };
   let s = String(comando);
   if (ps) s = aspasRetas(s);
   const n = s.length;
@@ -62,6 +83,7 @@ function lerShell(comando, ps) {
   const comentarios = [];
   let parenteses = 0;
   let niveis = [];
+  let alemDoTeto = 0; // `(` abertos depois de NIVEIS_MAXIMOS
   const casos = []; // em que nivel abriu cada `case` ainda sem `esac`: o `)` do padrao dele nao fecha parentese
   let atual = { palavras: [], redir: [], docs: [] };
   const fecharComando = function () {
@@ -190,13 +212,18 @@ function lerShell(comando, ps) {
     }
     if (ps && c === '(' && atual.palavras.length) {
       // D396 n. 3: no PowerShell, `(Join-Path a b)` como argumento e o caminho a/b, nao o fim do comando
-      const jp = joinPathEm(s, i);
+      const jp = joinPathEm(s, i, relido);
       if (jp) { atual.palavras.push({ t: jp.t, q: false, qi: -1 }); i = jp.fim; continue; }
     }
     if (c === ';' || c === '(' || c === ')' || c === '|') {
       fecharComando();
-      if (c === '(' && !ps) niveis = niveis.concat(++parenteses);
-      else if (c === ')' && casos[casos.length - 1] !== niveis.length) niveis = niveis.slice(0, -1);
+      if (c === '(' && !ps) {
+        if (niveis.length < NIVEIS_MAXIMOS) niveis = niveis.concat(++parenteses);
+        else alemDoTeto++;
+      } else if (c === ')' && casos[casos.length - 1] !== niveis.length) {
+        if (alemDoTeto) alemDoTeto--;
+        else niveis = niveis.slice(0, -1);
+      }
       i++;
       continue;
     }
@@ -261,8 +288,8 @@ function lerShell(comando, ps) {
  * palavras soltas sao as partes (o nome do parametro, -Path ou -ChildPath, sai). O `)` so se procura
  * ate JANELA_JOIN_PATH caracteres; sem ele, null, e o `(` volta a fechar o comando, como antes.
  */
-function joinPathEm(s, i) {
-  if (!/^\([ \t]*join-path[ \t]/i.test(s.slice(i, i + 40))) return null;
+function joinPathEm(s, i, relido) {
+  if (relido.resto <= 0 || !/^\([ \t]*join-path[ \t]/i.test(s.slice(i, i + 40))) return null;
   const limite = Math.min(s.length, i + JANELA_JOIN_PATH);
   let fundo = 0;
   let j = i;
@@ -278,8 +305,9 @@ function joinPathEm(s, i) {
       break;
     }
   }
+  relido.resto -= j - i;
   if (j >= limite) return null;
-  const cmds = lerShell(s.slice(i + 1, j), true);
+  const cmds = lerShell(s.slice(i + 1, j), true, relido);
   if (cmds.length !== 1) return null;
   const partes = cmds[0].palavras.slice(1)
     .filter(function (p) { return p.q || !RE_TRACO_PS_LETRA.test(p.t); })
@@ -454,10 +482,30 @@ function ehEncodedCommand(t) {
 /** O roteiro de um -EncodedCommand: base64 do texto em UTF-16LE (o Buffer pula o que nao e base64: nunca lanca). */
 function roteiroCodificado(b64) { return Buffer.from(String(b64), 'base64').toString('utf16le'); }
 
-/** O programa de um comando simples, depois dos prefixos (`sudo`, `then`...) e das atribuicoes: { nome, args } ou null. */
+/**
+ * O programa de um comando simples, depois dos prefixos (`sudo`, `then`...) e das atribuicoes: { nome, args } ou null.
+ * O texto do `env -S` entra nas palavras do proprio `cmd`, no lugar da opcao: os `args` seguem sendo o fim delas.
+ */
 function programa(cmd) {
   let k = 0;
-  while (k < cmd.palavras.length && (PREFIXOS.has(cmd.palavras[k].t) || ehAtribuicao(cmd.palavras[k]))) k++;
+  let relido = 0;
+  while (k < cmd.palavras.length && (PREFIXOS.has(cmd.palavras[k].t) || ehAtribuicao(cmd.palavras[k]))) {
+    const prefixo = cmd.palavras[k++].t;
+    const comValor = OPCAO_COM_VALOR.get(prefixo);
+    while (comValor && k < cmd.palavras.length && cmd.palavras[k].t.startsWith('-')) {
+      const i = k;
+      const opcao = cmd.palavras[k++].t;
+      if (opcao === '--') break;
+      const divide = prefixo === 'env' && ENV_S.exec(opcao);
+      if (divide && relido < TETO_ENV_S) {
+        const valor = opcao.slice(divide[0].length) || (k < cmd.palavras.length ? cmd.palavras[k++].t : '');
+        relido += valor.length + cmd.palavras.length;
+        const dentro = [].concat.apply([], lerShell(valor, false).map(function (c) { return c.palavras; }));
+        cmd.palavras.splice.apply(cmd.palavras, [i, k - i].concat(dentro));
+        k = i;
+      } else if (comValor.test(opcao)) k++;
+    }
+  }
   if (k >= cmd.palavras.length) return null;
   return { nome: nomeDoPrograma(cmd.palavras[k].t), args: cmd.palavras.slice(k + 1) };
 }
@@ -469,10 +517,10 @@ function programa(cmd) {
 function internoDe(nome, args, cmd, ps) {
   const textos = args.map(function (a) { return a.t; });
   if (INTERPRETADOR_DE_SHELL.has(nome)) {
-    const ic = args.findIndex(function (a) { return !a.q && /^-[A-Za-z]*c$/.test(a.t); });
+    const ic = args.findIndex(function (a) { return /^-[A-Za-z]*c$/.test(a.t); });
     if (ic !== -1 && ic + 1 < args.length) return { texto: args[ic + 1].t, ps: false };
     // D396 n. 7: sem -c e sem arquivo de roteiro, o roteiro e o heredoc (`bash <<EOF`, `sh -s <<EOF`)
-    if (ic === -1 && cmd.docs.length && !args.some(function (a) { return a.q || !/^-/.test(a.t); })) {
+    if (ic === -1 && cmd.docs.length && !args.some(function (a) { return !/^-/.test(a.t); })) {
       return { texto: cmd.docs.join('\n'), ps: false };
     }
   } else if (nome === 'eval') {
@@ -482,14 +530,25 @@ function internoDe(nome, args, cmd, ps) {
     // atalho: le o de dentro com TODAS as regras do PowerShell (crase escapa, aspa simples, here-string, Join-Path), nao so a da barra.
     // limite: o cmd.exe nao tem nenhuma delas, e `echo a`> x.css` (crase literal no cmd) nao se le.
     // trocar quando: o cmd tiver leitor proprio.
-    const ic = args.findIndex(function (a) { return !a.q && /^\/[ck]$/i.test(a.t); });
+    const ic = args.findIndex(function (a) { return /^\/[ck]$/i.test(a.t); });
     if (ic !== -1) return { texto: textos.slice(ic + 1).join(' '), ps: true };
   } else if (INTERPRETADOR_PS.has(nome)) {
-    const ic = args.findIndex(function (a) { return !a.q && /^-c(?:o|om|omm|omma|omman|ommand)?$/i.test(a.t); });
-    const ie = args.findIndex(function (a) { return !a.q && ehEncodedCommand(a.t); });
-    if (ic !== -1 && ic + 1 < args.length) return { texto: textos.slice(ic + 1).join(' '), ps: true };
-    // F5b r1 (seguranca): o roteiro em base64 escapava sem ser lido
-    if (ie !== -1 && ie + 1 < args.length) return { texto: roteiroCodificado(args[ie + 1].t), ps: true };
+    // #120: o powershell aceita a chave tambem com barra (/enc), com os tracos longos e, o pwsh, com dois tracos
+    // as aspas o shell tira antes de entregar: a chave entre aspas e a mesma chave
+    const chaves = args.map(function (a) { return a.t.replace(RE_INICIO_DE_CHAVE, '-'); });
+    // so ate a 1a palavra sem chave: dali em diante o -c e o -e sao do comando dela
+    let k = 0;
+    while (k < args.length && chaves[k].startsWith('-')) {
+      const t = chaves[k++];
+      if (/^-f(?:i|il|ile)?$/i.test(t)) return null;
+      if (/^-c(?:o|om|omm|omma|omman|ommand)?$/i.test(t)) return k < args.length ? { texto: textos.slice(k).join(' '), ps: true } : null;
+      // F5b r1 (seguranca): o roteiro em base64 escapava sem ser lido
+      if (ehEncodedCommand(t)) return k < args.length ? { texto: roteiroCodificado(args[k].t), ps: true } : null;
+      // a mesma letra pode ser de uma chave sem valor (o -Interactive do pwsh): a chave que vem depois se le
+      if (CHAVE_PS_COM_VALOR.test(t) && k < args.length && !chaves[k].startsWith('-')) k++;
+    }
+    // o powershell 5.1 roda como -Command o que vem sem chave (o pwsh le como arquivo)
+    if (nome === 'powershell' && k < args.length) return { texto: textos.slice(k).join(' '), ps: true };
   }
   return null;
 }

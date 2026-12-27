@@ -289,7 +289,8 @@ function comOsDeDentro(comandos, nivel) {
 function gravaPorOpcao(t) {
   const args = t.slice(1);
   if (t[0] === 'sort') return args.some(function (p) { return /^-(?:[A-Za-z]*o|-o)/.test(p); });
-  if (t[0] === 'uniq') return args.filter(function (p) { return p === '-' || !/^-/.test(p); }).length > 1;
+  // o numero solto depois de -f, -s, -w ou da forma longa deles e o valor da opcao, nao um arquivo
+  if (t[0] === 'uniq') return args.filter(function (p, i) { return p === '-' || (!/^-/.test(p) && !/^(?:-[a-zA-Z]*[fsw]|--(?:skip-[fc]|ch)[a-z-]*)$/.test(args[i - 1] || '')); }).length > 1;
   return t[0] === 'cp' && args.some(function (p) { return /^-(?:[A-Za-z]*t|-t)/.test(p); });
 }
 
@@ -561,7 +562,7 @@ function motivo(comando, achados) {
   linhas.push('');
   linhas.push('Faca assim: reescreva o comando com o conserto de cada item acima e rode de novo.');
   linhas.push('');
-  linhas.push('So o dono libera: ele acrescenta o padrao em "comandosLiberados" de .claude/sworn/projeto.json.');
+  linhas.push('So o dono libera: ele mesmo acrescenta o padrao em "comandosLiberados" de .claude/sworn/projeto.json.');
   return linhas.map(ascii).join('\n');
 }
 

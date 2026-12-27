@@ -180,5 +180,6 @@ test('12: o gancho esta ligado no PreToolUse do Read, sozinho no grupo, com praz
   const grupo = hooks.filter(function (g) { return g.matcher === 'Read'; });
   assert.strictEqual(grupo.length, 1, JSON.stringify(hooks.map(function (g) { return g.matcher; })));
   assert.deepStrictEqual(grupo[0].hooks.map(function (h) { return (h.args || [])[0]; }), ['${CLAUDE_PLUGIN_ROOT}/scripts/aviso-leitura.js']);
-  assert.ok(grupo[0].hooks[0].timeout <= 5, 'cada Read paga este gancho: prazo curto');
+  // 10 s e o teto da trava do estado (TETO_DA_FILA_MS, 7 s) com folga: com 5 o Claude Code o matava segurando a trava
+  assert.ok(grupo[0].hooks[0].timeout <= 10, 'cada Read paga este gancho: prazo curto');
 });

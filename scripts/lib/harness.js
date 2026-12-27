@@ -91,6 +91,9 @@ function daOpencode2(nome, entrada) {
  */
 function matcherDoHarness(harness, matcher) {
   if (typeof matcher !== 'string') return matcher;
+  // #118: o matcher passa inteiro; sem ele, o gancho rodaria em toda ferramenta. No OpenCode a ferramenta de MCP se
+  // chama <servidor>_<ferramenta>, sem o prefixo: la o gancho nao casa, e a repeticao dela nao se conta (GUIA.md)
+  if (matcher === 'mcp__.*') return matcher;
   if (!/^\w+(\|\w+)*$/.test(matcher)) return undefined;
   const nomes = matcher.split('|');
   const pares = Object.assign({}, PATCH[harness]);

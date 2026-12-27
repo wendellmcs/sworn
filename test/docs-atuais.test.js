@@ -4,10 +4,22 @@
 // CONFERIDO. Repositorios de brinquedo do comum: o README do sworn muda e nao serve de fixture.
 const test = require('node:test');
 const assert = require('node:assert');
+const cp = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const comum = require('./lib/comum.js');
 const docs = require('../scripts/lib/docs-atuais.js');
+
+// relogio parado: o prazo interno do avisoDosNomes tem teste proprio, e a carga da maquina nao muda os outros
+test.beforeEach(function (t) {
+  t.mock.method(Date, 'now', function () { return 0; });
+  // o prazo de 3 s do git tambem mede a maquina: aqui ele ganha 60 s; o git que nao responde a tempo tem teste proprio
+  const spawnReal = cp.spawnSync;
+  t.mock.method(cp, 'spawnSync', function (programa, args, op) {
+    const curto = programa === 'git' && op && op.timeout === 3000;
+    return spawnReal.call(cp, programa, args, curto ? Object.assign({}, op, { timeout: 60000 }) : op);
+  });
+});
 
 function temp(nome) { return comum.pasta('docs-atuais-' + nome); }
 
@@ -202,4 +214,131 @@ test('R4: o README e o CLAUDE.md juntos citam; a lista para em 3 e conta o resto
     '`a/1.md`, README.md:4 `a/2.md`, README.md:5 `a/3.md` (e mais 2). Para o NAO CONFERIDO: commite o ' +
     'documento, se ainda nao estiver, e confira se a pasta esta no git e se o git responde; a proxima abertura confere ' +
     'de novo.');
+});
+
+// #109 e #104: o nome de codigo (variavel de ambiente, chave, funcao) que o documento cita e que o codigo nao tem mais
+test('#109 e #104: o nome citado que estava no codigo no commit da linha e sumiu e acusado; o resto fica calado', () => {
+  const dir = temp('nomes');
+  comum.repo(dir, {
+    'README.md': '# X\n\nPonha `API_VELHA=1` ou `API_NOVA`.\nChame `montarTudo()` e `lerAgora()`.\n\n```sh\nexport PORTA_VELHA=80\n' +
+      '# API_VELHA de novo: `API_VELHA`\nFOO_DO_USUARIO=1\n```\nNo seu projeto, `MINHA_CHAVE`, `UM`, `palavra`, `a/b_c.js` e `x y_z`.\n',
+    'CLAUDE.md': 'Use `chaveVelha`.\n',
+    'app.js': 'process.env.API_VELHA; process.env.API_NOVA; process.env.PORTA_VELHA; montarTudo(); lerAgora(); cfg.chaveVelha\n',
+    'docs/historia.md': 'antes: API_VELHA e montarTudo\n'
+  });
+  const base = sha(dir);
+  assert.strictEqual(docs.avisoDosNomes(dir), null, 'com tudo no codigo, nada');
+  // o nome dentro de outro nome nao conta; o arquivo ainda sem git add conta
+  fs.writeFileSync(path.join(dir, 'app.js'), 'process.env.NOVA_API_VELHA; process.env.API_NOVA\n');
+  fs.writeFileSync(path.join(dir, 'novo.js'), 'lerAgora()\n');
+  const c = function (n, linha, doc) { return (doc || 'README.md') + ':' + linha + ' `' + n + '` (estava no commit ' + base + ')'; };
+  assert.strictEqual(docs.avisoDosNomes(dir), 'sworn: o documento cita nome que o codigo nao tem mais: ' +
+    [c('API_VELHA', 3), c('montarTudo', 4), c('PORTA_VELHA', 7)].join(', ') +
+    ' (e mais 1). Atualize o nome no documento para o de hoje, ou tire a citacao; se o nome tinha de continuar no codigo, devolva-o.');
+  // a linha escrita depois que o nome saiu (o "foi removida") nao ficou para tras; a ainda sem commit tambem nao
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-q', '-m', 'tira']);
+  fs.writeFileSync(path.join(dir, 'README.md'), '# X\n\nA `API_VELHA` foi removida.\n');
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'ok\n');
+  assert.strictEqual(docs.avisoDosNomes(dir), null, 'a linha sem commit');
+  comum.git(dir, ['commit', '-q', '-am', 'avisa']);
+  assert.strictEqual(docs.avisoDosNomes(dir), null, 'a linha de depois');
+});
+
+test('#109: sem git, sem commit ou sem nome citado nao ha com o que comparar, e nada sai; o git sem resposta e dito', () => {
+  const fora = temp('nomes-fora');
+  fs.writeFileSync(path.join(fora, 'README.md'), 'Ponha `API_VELHA`.\n');
+  assert.strictEqual(docs.avisoDosNomes(fora), null, 'fora do git');
+  comum.git(fora, ['init', '-q']);
+  assert.strictEqual(docs.avisoDosNomes(fora), null, 'sem commit');
+  const dir = temp('nomes-mudo');
+  comum.repo(dir, { 'README.md': 'Ponha `API_VELHA`.\n', 'app.js': 'API_VELHA\n' });
+  fs.writeFileSync(path.join(dir, 'app.js'), '//\n');
+  const real = cp.spawnSync;
+  // o git que passa do prazo em cada uma das tres perguntas
+  ['--untracked', 'blame', '-o'].forEach(function (qual) {
+    cp.spawnSync = function (p, args) {
+      const passa = args.indexOf(qual) !== -1 && (qual !== '-o' || args.indexOf('--untracked') === -1);
+      return passa ? { status: null, error: Object.assign(new Error('x'), { code: 'ETIMEDOUT' }) } : real.apply(cp, arguments);
+    };
+    try {
+      assert.match(docs.avisoDosNomes(dir) || '', /^sworn: NAO CONFERIDO se o README\.md e o CLAUDE\.md citam nome que o codigo nao tem mais/, qual);
+    } finally { cp.spawnSync = real; }
+  });
+  assert.match(docs.avisoDosNomes(dir, true), /NAO CONFERIDO/, 'depois do prazo da abertura, dito sem chamar o git');
+  fs.writeFileSync(path.join(dir, 'README.md'), 'Nada de nome aqui.\n');
+  assert.strictEqual(docs.avisoDosNomes(dir, true), null);
+});
+
+test('#109: o nome citado com e sem `$` e achado quando o codigo so tem o com `$`', () => {
+  const dir = temp('nomes-cifrao');
+  comum.repo(dir, { 'README.md': 'Use `$user_id` e `user_id`.\n', 'app.php': '$user_id = 1;\n' });
+  assert.strictEqual(docs.avisoDosNomes(dir), null);
+});
+
+test('#109: o teto conta nomes distintos, e o que passa dele e dito', () => {
+  const dir = temp('nomes-teto');
+  comum.repo(dir, { 'README.md': '`nome_repetido` '.repeat(200) + '\n', 'CLAUDE.md': '`lerConfig()`\n',
+    'app.js': 'nome_repetido; lerConfig()\n' });
+  fs.writeFileSync(path.join(dir, 'app.js'), 'nome_repetido\n');
+  assert.match(docs.avisoDosNomes(dir) || '', /CLAUDE\.md:1 `lerConfig`/);
+  const muitos = Array.from({ length: 202 }, function (_, i) { return '`nome_' + i + '`'; }).join(' ');
+  fs.writeFileSync(path.join(dir, 'README.md'), muitos + '\n');
+  fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'ok\n');
+  assert.match(docs.avisoDosNomes(dir) || '', /NAO CONFERIDO.*mais de 200 nomes.*2 ficaram/);
+});
+
+test('#109: o git que responde com erro tem a causa dita', () => {
+  const dir = temp('nomes-erro');
+  comum.repo(dir, { 'README.md': 'Ponha `API_VELHA`.\n', 'app.js': 'API_VELHA\n' });
+  const real = cp.spawnSync;
+  cp.spawnSync = function () { return { status: 128, stdout: '', stderr: 'fatal: detected dubious ownership in repository\nx\n' }; };
+  try {
+    const m = docs.avisoDosNomes(dir);
+    assert.match(m, /o git respondeu com erro \(fatal: detected dubious ownership in repository\)/);
+    assert.doesNotMatch(m, /nao respondeu|proxima abertura/);
+  } finally { cp.spawnSync = real; }
+});
+
+test('#109: a configuracao do usuario no git grep nao muda o resultado', () => {
+  const dir = temp('nomes-config');
+  comum.repo(dir, { 'README.md': 'Ponha `API_VELHA`.\n', 'app.js': 'API_VELHA\n' });
+  comum.git(dir, ['config', 'grep.lineNumber', 'true']);
+  comum.git(dir, ['config', 'grep.column', 'true']);
+  assert.strictEqual(docs.avisoDosNomes(dir), null);
+  comum.git(dir, ['config', 'submodule.recurse', 'true']);
+  assert.strictEqual(docs.avisoDosNomes(dir), null, 'o git recusa --untracked com a busca nos submodulos');
+  comum.git(dir, ['config', 'color.ui', 'always']);
+  fs.writeFileSync(path.join(dir, 'app.js'), '//\n');
+  assert.match(docs.avisoDosNomes(dir) || '', /README\.md:1 `API_VELHA`/, 'com cor, o que sumiu ainda e dito');
+});
+
+test('#109: o git lento no primeiro grep nao puxa os outros, que passariam do prazo do gancho', () => {
+  const dir = temp('nomes-lento');
+  comum.repo(dir, { 'README.md': 'Ponha `API_VELHA`.\n', 'app.js': 'API_VELHA\n' });
+  fs.writeFileSync(path.join(dir, 'app.js'), '//\n');
+  const real = cp.spawnSync;
+  const agora = Date.now;
+  let chamadas = 0;
+  let adiante = 0;
+  Date.now = function () { return agora() + adiante; };
+  cp.spawnSync = function () { chamadas++; adiante += 3100; return real.apply(cp, arguments); };
+  try {
+    assert.match(docs.avisoDosNomes(dir), /NAO CONFERIDO.*passou do prazo/);
+    assert.strictEqual(chamadas, 1);
+  } finally { cp.spawnSync = real; Date.now = agora; }
+});
+
+test('#109: o nome menor com `$` dentro de um maior e achado', () => {
+  const dir = temp('nomes-cifrao-duplo');
+  comum.repo(dir, { 'README.md': 'Use `$$user_id`, `$user_id`, `$foo_a$bar_b` e `$foo_a`.\n', 'app.php': '$$user_id = $foo_a$bar_b;\n' });
+  assert.strictEqual(docs.avisoDosNomes(dir), null);
+});
+
+test('#109: o nome com `$` que comeca dentro de outro citado e termina depois dele nao e dado como sumido', () => {
+  const dir = temp('nomes-cifrao-cruzado');
+  comum.repo(dir, { 'README.md': 'Use `foo_a$bar_b` e `bar_b$baz_c`.\n', 'app.js': 'foo_a$bar_b$baz_c\n' });
+  assert.strictEqual(docs.avisoDosNomes(dir), null);
+  fs.writeFileSync(path.join(dir, 'app.js'), '//\n');
+  assert.match(docs.avisoDosNomes(dir) || '', /README\.md:1 `foo_a\$bar_b`/, 'o que sumiu mesmo e dito');
 });

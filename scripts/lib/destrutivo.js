@@ -1,5 +1,7 @@
 'use strict';
+const path = require('node:path');
 const escopo = require('./escopo.js');
+const { normalizar } = require('./glob.js');
 
 // ===========================================================================
 // D51: O LEITOR. A trava LE o comando antes de casar as regras.
@@ -481,12 +483,15 @@ function lerComando(cmd, fundo, opts) {
   // o valor literal ja esta em `tokens`.
   if (nivel < FUNDO) {
     const aninhados = [];
-    const { canal: canalNu, roda } = canalDoTexto(cmd, mudos, op.rodaDepois);
+    const { canal: canalNu, roda, rodaTextoGuardado } = canalDoTexto(cmd, mudos, op.rodaDepois);
     const canal = Math.max(canalNu, canalCitado(segmentos));
     for (const seg of segmentos) {
       if (canal === Infinity) seg.relerTudo = true; // o grep redefinido na linha pode rodar o seu padrao
       const sai = !!op.sai || canal > seg.inicio;
-      const inerte = aspaIncerta || sai ? Infinity : soEscreve(seg);
+      // #123: a linha que a barra final cortou e comeca por `-` so tem opcoes: quem decide e a leitura que junta as duas
+      const soOpcoes = (op.semContinuacao || op.craseSepara) && seg.tokens.length > 0 && seg.tokens[0][0] === '-';
+      if (!aspaIncerta && !sai && (soOpcoes || (!rodaTextoGuardado && guardaTexto(seg)))) seg.soProsa = true;
+      const inerte = aspaIncerta || sai ? Infinity : seg.soProsa ? -1 : soEscreve(seg);
       const solto = sai ? textoSolto(seg) : '';
       if (solto !== '') for (const s of lerComando(solto, nivel + 1, { sai: true, redirJunto: !!op.redirJunto })) aninhados.push(s);
       for (let k = 0; k < seg.tokens.length; k++) {
@@ -566,6 +571,7 @@ function soTexto(seg, k) {
 // `-OutVariable x`: toda opcao com `v`) tambem. Se o texto SAI dali para quem o roda, quem diz e `canalDoTexto`.
 const SO_ESCREVE = /^(?:echo|printf|write-(?:output|host|warning|error|verbose|debug|information))$/;
 const GIT_COM_TEXTO = /^(?:commit|tag|notes|merge|stash|log)$/;
+const GH_COM_TEXTO = /^gh (?:pr|issue|release) (?:create|edit|comment|review|merge|close)$/;
 // o ssh roda la o que chega pelo cano; o $shell so conta como programa ("echo $x" nao roda nada)
 function rodaTexto(t, k) {
   return (k === 0 && /^\$[A-Za-z{]/.test(t)) || nomeBase(t) === 'ssh' || portaAqui(t) || NOME_DE_SHELL.has(nomeBase(t));
@@ -577,8 +583,15 @@ function soEscreve(seg) {
   if (i < T.length && SO_ESCREVE.test(nomeBase(T[i]))) {
     return T.some(function (t, k) { return k > i && (seg.citados[k] ? /^-[a-z]*v\w*$/i : /^-[a-z]*v/i).test(t); }) ? Infinity : i;
   }
+  if (i < T.length && GH_COM_TEXTO.test([nomeBase(T[i])].concat(T.slice(i + 1, i + 3)).join(' '))) return i + 2;
   const g = gitDoSegmento(seg);
   return g !== null && g.k < T.length && GIT_COM_TEXTO.test(T[g.k]) ? g.k : Infinity;
+}
+// `$m = "texto"` do PowerShell: guardar nao roda, e a variavel acaba com a chamada. O `$env:` fica de fora: outro programa a le.
+function guardaTexto(seg) {
+  const T = seg.tokens;
+  return T.length === 3 && /^\$(?:(?:script|global|local|private):)?\w+$/i.test(T[0]) && /^\+?=$/.test(T[1]) &&
+    !!seg.citados[2] && !SUBSTITUI.test(seg.texto);
 }
 
 // Por onde o texto escrito chega a quem o roda NA MESMA chamada. O texto so e prosa quando, do segmento que o escreve
@@ -597,13 +610,25 @@ function soEscreve(seg) {
 // Falso positivo aceito: o canal nao prova que leva ESTE texto (`echo "clc novo"; npm test > a.log; npm start` barra).
 // Limite: o arquivo rodado por OUTRA chamada quem le e o portao (roteiros, em chamadasExternas); o nome redefinido por um
 // arquivo carregado (`. ./funcoes.sh`, o perfil do shell) nao se ve.
-const NAO_RODA = /^(?:tail|head|e?grep|fgrep|wc|cat|uniq|cut|tr|ls|tee|tee-object|out-file|(?:set|add)-content|out-null|out-host|select-(?:string|object)|echo|printf|write-(?:output|host|warning|error|verbose|debug|information)|exit|\$\?)$/;
-const GRAVA_DO_CANO = /^(?:uniq|tee|tee-object|out-file|(?:set|add)-content)$/;
+const NAO_RODA = /^(?:tail|head|e?grep|fgrep|wc|cat|uniq|sort|sed|cut|tr|ls|tee|tee-object|out-file|(?:set|add)-content|out-null|out-host|select-(?:string|object)|echo|printf|write-(?:output|host|warning|error|verbose|debug|information)|exit|\$\?)$/;
+const GRAVA_DO_CANO = /^(?:uniq|sort|tee|tee-object|out-file|(?:set|add)-content)$/;
+// #123: o sed so e inerte com um script de troca ou de linha, e o sort sem opcao longa (`--compress-program` roda um programa)
+const SED_INERTE = /^\s*sed(?:\s+-[nEru]*e?)*\s+(["']?)(?:s\/[^\/;'"`$\\\n]*\/[^\/;'"`$\\\n]*\/[gpIi0-9]*|\d*[pdq])\1\s*(?:>.*)?$/;
+const SORT_INERTE = /^\s*sort(?!.*(?:--|["'\\$]))/i;
+// #123: quem vem depois do arquivo gravado e nao o roda. O commit e o push rodam os ganchos, que podem ser esse arquivo:
+// so nao contam quando ele e um documento. A variavel que troca o programa do git (GIT_*, EDITOR, PAGER) desfaz as duas.
+const GIT_NAO_RODA = /^\s*git\s+(?:-C\s+\S+\s+)?(?:add|status|diff|log|show|rm|mv|tag|branch|rev-parse|ls-files)(?!\S)/;
+const NAO_RODA_DOCUMENTO = /^\s*(?:git\s+(?:-C\s+\S+\s+)?(?:commit|push)(?!\S)(?!.*--(?:rec|ex))|gh\s+(?:pr|issue|release)\s+[a-z])/;
+const DOCUMENTO = /[\s"'>][^\s"'<>|;&]*\.(?:md|txt|log|csv)["']?(?=[\s;&|)}]|$)/iy;
+const TROCA_PROGRAMA_DO_GIT = /GIT_|EDITOR|PAGER|VISUAL/i;
+const TEXTO_GUARDADO = /^\s*\$(?!env:)\w[\w:]*\s*\+?=\s*(["'])[^"'`$]*\1\s*$/i;
 const SEM_GRAVAR = /(?:\d|\*|&)?>>?\s*(?:&\s*(?:\d+|-)|\/dev\/null|\$null)(?=[\s;&|)}]|$)/gi;
-// o nome so vale sem caminho: o `./tail` pode ser o arquivo que o texto virou
-function programaDe(pedaco) {
+// o nome so vale sem caminho: o `./tail` pode ser o arquivo que o texto virou. `cru` e o mesmo pedaco com as aspas.
+function programaDe(pedaco, cru) {
   const p = pedaco.trim().replace(/^if(?:\s+|$)/i, '').split(/\s+/);
-  return (p[depoisDaFila(p)] || '').toLowerCase();
+  const nome = (p[depoisDaFila(p)] || '').toLowerCase();
+  if ((nome === 'sed' && !SED_INERTE.test(cru)) || (nome === 'sort' && !SORT_INERTE.test(cru))) return nome + '?';
+  return nome;
 }
 // #122: o nome que a linha redefine (`tail() { sh; }`, `Set-Alias cat iex`, `alias grep=sh`, `$function:tail = { ... }`).
 // `nua` vem com as aspas em `_`: o nome entre aspas nao se le e conta como inerte redefinido (fail-closed).
@@ -646,18 +671,34 @@ function canalDoTexto(cmd, mudos, rodaDepois) {
   let de = 0;
   for (const m of mudos) { nua += cmd.slice(de, m[0]) + m[2].repeat(m[1] - m[0]); de = m[1]; }
   nua = (nua + cmd.slice(de)).replace(SEM_GRAVAR, function (m) { return ' '.repeat(m.length); }).replace(/>[|&]/g, '>>');
-  if (redefineInerte(cmd, nua)) return { canal: Infinity, roda: Infinity };
+  if (redefineInerte(cmd, nua)) return { canal: Infinity, roda: Infinity, rodaTextoGuardado: true };
   let roda = rodaDepois ? Infinity : -1;
   let rodaArquivo = roda; // conta tambem a substituicao citada num programa de NAO_RODA: echo "$(./x.ps1)" roda o x.ps1
+  let rodaScript = roda; // o ultimo que pode rodar o arquivo gravado...
+  let rodaDocumento = roda; // ...e o documento gravado
   let canal = -1;
   let desvia = false; // o `exec > arquivo` grava o que se escreve depois dele, ate o ultimo programa que roda
+  const trocaGit = TROCA_PROGRAMA_DO_GIT.test(cmd);
   for (const m of nua.matchAll(/[^;|&\n\r{}()]+/g)) {
-    const programa = programaDe(m[0]);
-    if (programa !== '' && !NAO_RODA.test(programa)) roda = Math.max(roda, m.index);
-    if (m[0].indexOf('`') !== -1) rodaArquivo = Math.max(rodaArquivo, m.index);
+    const cru = cmd.slice(m.index, m.index + m[0].length);
+    const programa = programaDe(m[0], cru);
+    const crase = m[0].indexOf('`') !== -1;
+    if (crase) rodaArquivo = Math.max(rodaArquivo, m.index);
     if (programa === 'exec' && m[0].indexOf('>') !== -1) desvia = true;
+    if (programa !== '' && !NAO_RODA.test(programa)) roda = Math.max(roda, m.index);
+    else if (!crase) continue;
+    if (!crase && !trocaGit && GIT_NAO_RODA.test(m[0])) continue;
+    rodaScript = m.index;
+    if (!crase && !trocaGit && (NAO_RODA_DOCUMENTO.test(m[0]) || TEXTO_GUARDADO.test(cru))) continue;
+    rodaDocumento = m.index;
   }
   rodaArquivo = Math.max(rodaArquivo, roda);
+  if (rodaDepois) rodaScript = rodaDocumento = Infinity;
+  // o alvo do `>` ou do `tee` que comeca em `p` e documento?
+  const rodaOArquivo = function (p) {
+    DOCUMENTO.lastIndex = p;
+    return DOCUMENTO.test(cmd) ? rodaDocumento : rodaScript;
+  };
   if (desvia) canal = rodaArquivo - 1; // o separador antes dele: quem escreve o texto nao conta a si mesmo
   const doCano = /&?\s*([^;|&\n\r{}()]*)/y;
   const abertos = [];
@@ -667,8 +708,11 @@ function canalDoTexto(cmd, mudos, rodaDepois) {
     const p = m.index;
     if (m[0] === '|') {
       doCano.lastIndex = p + 1;
-      const programa = programaDe(doCano.exec(nua)[1]);
-      if (!NAO_RODA.test(programa) || (GRAVA_DO_CANO.test(programa) && rodaArquivo > p)) canal = Math.max(canal, p);
+      const pedaco = doCano.exec(nua)[1];
+      const de = doCano.lastIndex - pedaco.length;
+      const programa = programaDe(pedaco, cmd.slice(de, doCano.lastIndex));
+      const tee = /^tee\s+(?:-a\s+)?(?=\S+\s*$)/.exec(pedaco);
+      if (!NAO_RODA.test(programa) || (GRAVA_DO_CANO.test(programa) && (tee ? rodaOArquivo(de + tee[0].length - 1) : rodaArquivo) > p)) canal = Math.max(canal, p);
     } else if (m[0] === '`') {
       if (crase === -1) crase = inicio;
       if (roda >= crase) canal = Math.max(canal, p);
@@ -681,12 +725,12 @@ function canalDoTexto(cmd, mudos, rodaDepois) {
       if (a && a.captura && roda >= a.inicio) canal = Math.max(canal, p);
       if (a) { inicio = a.inicio; continue; }
     } else if (m[0] === '>' || m[0][0] === '-' || m[0][0] === '$') {
-      if ((m[0][0] === '$' ? roda : rodaArquivo) > p) canal = Math.max(canal, p);
+      if ((m[0][0] === '$' ? roda : m[0] === '>' ? rodaOArquivo(p + /^>?[ \t]*/.exec(cmd.slice(p + 1, p + 9))[0].length) : rodaArquivo) > p) canal = Math.max(canal, p);
     }
     if (/^[|();&\n\r{}]/.test(m[0])) inicio = p + m[0].length;
   }
   if (abertos.some(function (a) { return a.captura && roda >= a.inicio; })) canal = nua.length;
-  return { canal: canal, roda: rodaArquivo };
+  return { canal: canal, roda: rodaArquivo, rodaTextoGuardado: rodaDocumento !== -1 };
 }
 
 // O segmento sem os argumentos que sao so texto, para as regras que leem a frase inteira; null quando nao ha nenhum.
@@ -803,9 +847,14 @@ function lerTudo(cmd, opcoes) {
 }
 
 /** As leituras de `lerTudo` mais a que mantem inteiro o redirecionamento, quando a linha tem um. So soma. */
+// #128: o portao pergunta duas coisas da mesma linha (classificar e chamadasExternas); a segunda reusa a leitura da
+// primeira. So a ultima linha fica guardada, e a leitura que estoura o prazo nao se guarda.
+let ultimaLeitura = { cmd: null, segmentos: null };
 function lerComRedirecionamento(cmd, lidos) {
+  if (ultimaLeitura.cmd === cmd) return ultimaLeitura.segmentos;
   const segmentos = lidos || lerTudo(cmd);
-  return /[<>]/.test(cmd) ? segmentos.concat(lerTudo(cmd, { redirJunto: true })) : segmentos;
+  ultimaLeitura = { cmd: cmd, segmentos: /[<>]/.test(cmd) ? segmentos.concat(lerTudo(cmd, { redirJunto: true })) : segmentos };
+  return ultimaLeitura.segmentos;
 }
 /** Poe os redirecionamentos depois dos argumentos, como o shell os le: `>a sh 2>&1 x.sh` e `sh x.sh >a 2>&1`. */
 function redirecionamentosNoFim(tokens, citados) {
@@ -1321,6 +1370,8 @@ const NO_GPG = new RegExp('^--' + abrev('no-gpg-sign') + '$');
 const VERIFY = new RegExp('^--ver' + abrev('ify') + '$');
 const GPG = new RegExp('^--' + abrev('gpg-sign') + '(?:=|$)');
 function pulaChecagem(seg) {
+  const v = versaoQueCommita(seg);
+  if (v !== null) return v.semGancho;
   const g = gitDoSegmento(seg);
   if (g === null) return false;
   if (g.k >= seg.tokens.length || nu(seg.tokens[g.k]) !== 'commit') return false;
@@ -1487,7 +1538,8 @@ function trocaConfigGit(seg) {
 // trava barra qualquer escrita dela, tambem o --unset e a secao inteira, sem excecao por pasta (quem instala o gancho e
 // a ferramenta dele, ou o dono). Ler passa (--get, get, --list, a chave sem valor). O git para de ler opcao na chave:
 // `git config core.hooksPath --get` GRAVA. Devolve null para o que nao grava.
-// Limite: `git config --edit`, o arquivo .git/config escrito direto e a chave que comeca legivel fora destas secoes.
+// O `--edit` abre o arquivo inteiro num editor, e a trava nao ve o que ele grava: barra. O arquivo escrito direto, `gravaGuardado`.
+// Limite: a chave que comeca legivel fora destas secoes.
 const CONFIG_VALOR = /^(?:-f|--(?:file|blob|type|default|comment|value|url))$/;
 const CONFIG_SUB = /^(?:list|get|set|unset|rename-section|remove-section|edit)$/;
 const SECAO_GANCHO = /^(?:core|include|includeif(?:\..*)?|commit)$/i;
@@ -1506,12 +1558,14 @@ function gravacaoDoGit(seg) {
     if (acao === '' && CONFIG_SUB.test(t)) { acao = t; continue; }
     if (t[0] !== '-') break;
     if (t === '--') { k++; break; }
-    if (/^(?:-l|--li[a-z]*|--ge[a-z-]*|-e|--e[a-z]*)$/.test(t)) return null;
+    if (/^(?:-e|--e[a-z]*)$/.test(t)) return { edita: true };
+    if (/^(?:-l|--li[a-z]*|--ge[a-z-]*)$/.test(t)) return null;
     if (/^--unset/.test(t)) acao = 'unset';
     else if (/^--re[mn]/.test(t)) acao = 'remove-section';
     else if (CONFIG_VALOR.test(t)) k++;
   }
-  if (/^(?:list|get|edit)$/.test(acao) || k >= T.length) return null;
+  if (acao === 'edit') return { edita: true };
+  if (/^(?:list|get)$/.test(acao) || k >= T.length) return null;
   if (/-section$/.test(acao)) return { secoes: T.slice(k) };
   if (acao === '' && k + 1 >= T.length) return null; // so a chave: leitura
   // `(git config core.hooksPath) -eq "x"`: o parentese fecha logo depois da chave, e o que segue nao e o valor
@@ -1522,16 +1576,158 @@ function gravacaoDoGit(seg) {
 function gravaConfigGit(seg) {
   const c = gravacaoDoGit(seg);
   if (c === null) return false;
+  if (c.edita) return true;
   if (c.secoes) return c.secoes.some(function (x) { return SECAO_GANCHO.test(x) || ILEGIVEL.test(x); });
   const secao = c.chave.split('.')[0];
   if (ILEGIVEL.test(secao) || (SECAO_GANCHO.test(secao) && ILEGIVEL.test(c.chave))) return true;
   return parTroca({ par: c.chave + '=' + c.valor, env: false });
 }
 
+// #127, #103: o comando que grava num destes arquivos muda o que a trava obedece sem passar pelo comando que ela le (`git
+// config`), nem pelo dono (o projeto.json do sworn). Um lugar so diz em que arquivos um segmento escreve: o `>`, os
+// programas de gravar, de criar e de baixar arquivo, o destino do cp/mv e o `sed -i`. Ler e copiar DE la passa.
+// Limite: o caminho relativo depois de um `cd .git`, o caminho numa variavel e a escrita por node ou python.
+const ALVOS_GUARDADOS = [
+  { re: /(?:^|[\\/])\.git[\\/]config(?:\.worktree)?$/i, motivo: 'git' },
+  { re: /(?:^|[\\/])\.git[\\/](?:modules|worktrees)[\\/]/i, fim: /[\\/]config(?:\.worktree)?$/i, motivo: 'git' },
+  { re: /^(?:~|\$HOME|\$\{HOME\}|\$env:(?:HOME|USERPROFILE)|%USERPROFILE%|\/root|\/home\/[^/]+|(?:[a-z]:|\/[a-z])?[\\/]users[\\/][^\\/]+)[\\/](?:\.gitconfig|\.config[\\/]git[\\/]config)$|^\/etc\/gitconfig$/i, motivo: 'git' },
+  { re: /(?:^|[\\/])\.claude[\\/]sworn[\\/]projeto\.json$/i, motivo: 'sworn' }
+];
+const MOTIVO_ALVO = {
+  git: 'escrita direta na configuracao do git: a trava nao le o que entra nela, e um core.hooksPath ali desliga a checagem do ' +
+    'projeto; grave uma chave por vez com git config <chave> <valor>',
+  sworn: 'comando de shell que escreve o projeto.json do sworn: quem libera a trava e o dono, editando o arquivo ele mesmo'
+};
+const GRAVA_PS = /^(?:tee-object|out-file|(?:set|add)-content|sc|ac|new-item|ni)$/;
+const GRAVA_CAMINHO = /^-(?:pa?t?h?|l[a-z]*|pspath|filepath)(?::([^]*))?$/i;
+// o -FilePath cortado do Out-File e do Tee-Object; no Set-Content, -Fi e o -Filter
+const ARQUIVO_PS = /^-f(?:i[a-z]*)?(?::([^]*))?$/i;
+const PS_CHAVE_SEM_VALOR = /^-(?:force|append|nonewline|noclobber|passthru|confirm|whatif)(?::|$)/i;
+const COPIA = /^(?:cp|mv|copy|move|install|ln|(?:copy|move)-item|cpi|mi)$/;
+const COPIA_PS = /^(?:copy|move|(?:copy|move)-item|cpi|mi)$/;
+// Os parametros do Copy-Item e do Move-Item, pelo que o valor deles e. Na abreviacao que serve a dois, vale a lista de cima.
+const PARAMETROS_COPIA = {
+  destino: ['destination'],
+  origem: ['path', 'literalpath', 'pspath'],
+  chave: ['force', 'recurse', 'container', 'confirm', 'passthru', 'cf', 'whatif', 'verbose', 'debug', 'usetransaction'],
+  valor: ['filter', 'include', 'exclude', 'credential', 'fromsession', 'tosession', 'erroraction', 'ea', 'errorvariable', 'ev', 'warningaction',
+    'warningvariable', 'wv', 'informationaction', 'infa', 'informationvariable', 'iv', 'outvariable', 'ov', 'outbuffer', 'ob', 'pipelinevariable', 'pv', 'progressaction']
+};
+/** A opcao do cp, do mv e do Copy-Item como o PowerShell a le (por prefixo do nome): { papel, valor colado }; papel undefined se nao e dele. */
+function opcaoDoPS(t) {
+  const m = /^-([a-z]+)(?::([^]*))?$/i.exec(t);
+  return { papel: m ? Object.keys(PARAMETROS_COPIA).find(function (p) {
+    return PARAMETROS_COPIA[p].some(function (nome) { return nome.indexOf(m[1].toLowerCase()) === 0; });
+  }) : undefined, valor: m && m[2] || '' };
+}
+/** A mesma opcao como o GNU a le: a 1a letra do aglomerado que leva valor (o -t e o destino) fica com o resto dele. */
+function opcaoDoGnu(t) {
+  if (/:/.test(t) && opcaoDoPS(t).papel) return {}; // -Path:x so existe no PowerShell
+  const m = /^--(?:(t)|su|m|ow|g)[a-z-]*(?:=([^]*))?$/.exec(t) || /^-[a-zA-Z]*?(?:(t)|[Smog])([^]*)$/.exec(t);
+  return m ? { papel: m[1] ? 'destino' : 'valor', valor: m[2] || '' } : {};
+}
+/** Os arquivos em que a copia escreve, com as opcoes lidas por `ler`. O valor vem colado ou no token seguinte. */
+function destinosDaCopia(args, ler, minimo) {
+  const nomes = [];
+  const origens = [];
+  let destino = '';
+  for (let k = 0; k < args.length; k++) {
+    if (args[k][0] !== '-') { if (args[k]) nomes.push(args[k]); continue; }
+    const o = ler(args[k]);
+    if (!o.papel && minimo > 1) return []; // o PowerShell recusa a opcao que nao conhece: rodou o cp do GNU
+    if (!o.papel || o.papel === 'chave') continue;
+    const valor = o.valor || args[++k] || '';
+    if (o.papel === 'destino') destino = destino || valor;
+    else if (o.papel === 'origem' && valor) origens.push(valor);
+  }
+  if (!destino && nomes.length + origens.length >= minimo) destino = nomes.pop();
+  // o destino pode ser a pasta: `cp a/config .git/`
+  return !destino ? [] : [destino].concat(origens.concat(nomes).map(function (t) { return destino.replace(/[\\/]$/, '') + '/' + nomeBase(t); }));
+}
+const BAIXA = /^(?:curl|wget|invoke-(?:webrequest|restmethod)|iwr|irm)$/;
+const OUTFILE = /^-outf[a-z]*(?::([^]*))?$/i; // o curl e o wget sao apelidos do Invoke-WebRequest no Windows PowerShell
+const BAIXA_PARA = { curl: /^-[0-46aBfgGiIjJklLMnNOpqRsSvVZ#:]*o([^]+)?$|^--output(?:=([^]*))?$/,
+  wget: /^-[bcdEFHhkKLmnNpqrSvVx46]*[oOa]([^]+)?$|^--(?:output-[df]|append-o)[a-z-]*(?:=([^]*))?$/ };
+const BAIXA_NA_PASTA = { curl: /^--output-dir(?:=([^]*))?$/,
+  wget: /^-[bcdEFHhkKLmnNpqrSvVx46]*P([^]+)?$|^--directory-p[a-z]*(?:=([^]*))?$/ };
+/** O valor da 1a opcao que casa: o colado (grupo 1) ou o token seguinte; '' sem ela. */
+function valorDaOpcao(args, re) {
+  const k = args.findIndex(function (t) { return re.test(t); });
+  return k === -1 ? '' : re.exec(args[k]).slice(1).find(Boolean) || args[k + 1] || '';
+}
+/** Os arquivos em que o segmento escreve, como estao na linha. */
+function alvosGravados(seg) {
+  let out = [];
+  if (seg.soProsa) return out;
+  const T = semRedirecionar(seg, function (red) { if (red.grava) out.push(red.grava); });
+  const i = programaEm(T);
+  const nome = i < T.length ? nomeBase(T[i]) : '';
+  const args = T.slice(i + 1);
+  const solto = function (t) { return t !== '' && t[0] !== '-'; };
+  if (nome === 'tee') out = out.concat(args.filter(solto), valorDaOpcao(args, ARQUIVO_PS) || []);
+  else if ((nome === 'sed' && args.some(function (t) { return /^(?:-[a-zA-Z]*i|--in-place)/.test(t); })) ||
+    (nome === 'perl' && args.some(function (t) { return /^-[a-zA-Z0-9]*i/.test(t); }))) out = out.concat(args.filter(solto));
+  else if (GRAVA_PS.test(nome)) {
+    let alvo = valorDaOpcao(args, GRAVA_CAMINHO) || (/^[ot]/.test(nome) ? valorDaOpcao(args, ARQUIVO_PS) : '');
+    for (let k = 0; !alvo && k < args.length; k++) {
+      if (solto(args[k])) alvo = args[k];
+      else if (!PS_CHAVE_SEM_VALOR.test(args[k]) && !/:[^]/.test(args[k])) k++;
+    }
+    if (alvo) out.push(alvo);
+    const filho = /^n/.test(nome) ? valorDaOpcao(args, /^-name(?::([^]*))?$/i) : ''; // New-Item -Path pasta -Name arquivo
+    if (filho) out.push(alvo + '/' + filho);
+  } else if (COPIA.test(nome)) {
+    // o cp e o mv sao tambem apelidos do PowerShell, e a linha nao diz qual dos dois roda: valem os alvos das duas leituras
+    const soPS = COPIA_PS.test(nome);
+    if (!soPS) out = out.concat(destinosDaCopia(args, opcaoDoGnu, 1));
+    if (soPS || /^(?:cp|mv)$/.test(nome)) out = out.concat(destinosDaCopia(args, opcaoDoPS, soPS ? 1 : 2));
+  } else if (BAIXA.test(nome)) {
+    const para = BAIXA_PARA[nome];
+    const nomes = [];
+    // todas, e nao so a 1a: o -o (log) do wget tambem casa
+    args.forEach(function (t, k) {
+      const m = OUTFILE.exec(t) || (para && para.exec(t));
+      if (m) nomes.push(m.slice(1).find(Boolean) || args[k + 1] || '');
+    });
+    out = out.concat(nomes);
+    // na pasta pedida, com o nome dado (curl) ou o do fim do endereco
+    const pasta = para ? valorDaOpcao(args, BAIXA_NA_PASTA[nome]) : '';
+    if (pasta) out = out.concat((nome === 'curl' ? nomes : []).concat(args.filter(function (t) { return solto(t) && /\//.test(t); })
+      .map(function (t) { return nomeBase(t.split(/[?#]/)[0]); })).map(function (t) { return pasta.replace(/[\\/]$/, '') + '/' + t; }));
+  }
+  return out;
+}
+/** Os tokens do segmento sem os redirecionamentos; cada um deles vai a `visita`. */
+function semRedirecionar(seg, visita) {
+  const T = [];
+  for (let p = 0; p < seg.tokens.length; p++) {
+    const red = redirecionamento(seg, p);
+    if (red === null) { T.push(nu(seg.tokens[p])); continue; }
+    if (visita) visita(red);
+    p = red.ate;
+  }
+  return T;
+}
+/** Onde esta o programa que o segmento roda, passados os que rodam outro (`sudo tee`, `env X=1 cp`); o eval e o iex sao ele mesmos. */
+function programaEm(T) {
+  let i = depoisDaFila(T);
+  while (i < T.length && portaAqui(T[i]) && !RODA_O_TEXTO.has(nomeBase(T[i]))) i = depoisDoPortador(T, i);
+  return i;
+}
+function gravaGuardado(seg) {
+  for (const bruto of alvosGravados(seg)) {
+    const alvo = path.posix.normalize(bruto.replace(/\\/g, '/')); // .git//config e .git/./config sao o mesmo arquivo
+    const g = ALVOS_GUARDADOS.find(function (x) { return x.re.test(alvo) && (!x.fim || x.fim.test(alvo)); });
+    if (g) return MOTIVO_ALVO[g.motivo];
+  }
+  return null;
+}
+
 // #121b: a variavel que a ferramenta de gancho le para nao rodar (husky, lefthook, pre-commit), posta na frente de um git
 // que roda gancho ou antes dele na mesma linha. `HUSKY=0 npm ci` (nao instalar) e `HUSKY=1` passam. Le a linha, e nao so o
 // segmento: o `export HUSKY=0; git commit` poe num e usa no outro.
-// Limite: a variavel posta em outra chamada ou no perfil, o programa que chama o git por dentro (`HUSKY=0 npm version`) e
+// #127: o `npm version <nova>` commita por dentro, e conta como git que roda gancho.
+// Limite: a variavel posta em outra chamada ou no perfil, o outro programa que chama o git por dentro (lerna, release-it) e
 // os desligadores de outras ferramentas. O `unset` no meio da linha nao se acompanha (barra a mais).
 const DESLIGA_GANCHO = {
   HUSKY: /^(?:0|false)$/i,
@@ -1543,8 +1739,30 @@ const DESLIGA_GANCHO = {
 const MOTIVO_DESLIGA_GANCHO = 'variavel que desliga os ganchos (HUSKY, LEFTHOOK, SKIP) na linha de um git que os roda pula a checagem do ' +
   'projeto; rode sem ela e conserte o que o gancho apontar';
 const GIT_RODA_GANCHO = /^(?:commit|push|merge|rebase|cherry-pick|revert|am|pull)$/;
+const NPM = /^(?:npm|pnpm|yarn|bun)(?:\.(?:cmd|exe|ps1))?$/i;
+const NPM_LEVA_VALOR = /^(?:-w|-C|-F|--(?:prefix|workspace|registry|dir|filter|cwd|loglevel|userconfig))$/;
+/** O `npm version <nova>` do segmento, que cria o commit e a tag: { semGancho }; null quando nao ha um, ou quando ele nao commita. */
+function versaoQueCommita(seg) {
+  const a = seg.soProsa ? null : achaDepoisDaFila(seg, NPM);
+  if (a === null) return null;
+  let sub = false;
+  let nova = false;
+  const op = {};
+  const T = seg.tokens.slice(a.k + 1).map(nu);
+  for (let k = 0; k < T.length && !REDIRECIONA.test(T[k]) && T[k] !== '--'; k++) {
+    const m = /^--(no-)?(git-tag-version|commit-hooks)(?:=(.*))?$/.exec(T[k]);
+    if (m) {
+      op[m[2]] = m[1] ? m[3] !== 'false' : (m[3] || T[k + 1]) === 'false';
+      if (m[3] === undefined && /^(?:true|false)$/.test(T[k + 1])) k++;
+    } else if (T[k][0] !== '-') { if (sub) nova = true; else if (T[k] === 'version') sub = true; else return null; }
+    else if (sub && /^--(?:patch|minor|major|pre[a-z]*|new-version)$/.test(T[k])) nova = true; // a forma do yarn
+    else if (NPM_LEVA_VALOR.test(T[k])) k++;
+  }
+  return sub && nova && !op['git-tag-version'] ? { semGancho: op['commit-hooks'] === true } : null;
+}
 function rodaGancho(seg, nome) {
   if (seg.soProsa) return false;
+  if (versaoQueCommita(seg) !== null) return true;
   const g = gitDoSegmento(seg);
   if (g !== null) return g.k < seg.tokens.length && (GIT_RODA_GANCHO.test(nu(seg.tokens[g.k])) || subDesconhecido(seg, g));
   return nome === 'SKIP' && achaDepoisDaFila(seg, /^pre-commit(?:\.exe)?$/i) !== null;
@@ -1615,8 +1833,8 @@ function desconhecidoPula(seg) {
 /** Gravar o apelido cujo valor a trava barraria. Limite: o valor que vem de variavel (`git config alias.x "$V"`) nao se le aqui;
  *  o portao o le gravado, no uso. */
 function gravaApelido(seg) {
-  const c = voltasDoApelido >= 2 ? null : gravacaoDoGit(seg);
-  if (c === null || c.secoes || c.tira || !/^alias\./i.test(c.chave) || c.valor.trim() === '') return false;
+  const c = voltasDeDentro >= 2 ? null : gravacaoDoGit(seg);
+  if (c === null || c.edita || c.secoes || c.tira || !/^alias\./i.test(c.chave) || c.valor.trim() === '') return false;
   return linhaBarra(c.valor.trim());
 }
 
@@ -1630,10 +1848,10 @@ function gravaApelido(seg) {
 // entra no lugar dele (comArgs). O apelido gravado antes (`git config alias.x ...`) quem le e o portao (chamadasExternas).
 const TOKEN_LIMPO = /^[A-Za-z0-9_@%+=:,.\/-]+$/;
 const PASSOS_DO_APELIDO = 10;
-let voltasDoApelido = 0;
+let voltasDeDentro = 0; // o classificar chamado por dentro de outro: o apelido, o Start-Process e o xargs
 function linhaBarra(linha) {
-  voltasDoApelido++;
-  try { return classificar(linha[0] === '!' ? linha.slice(1) : 'git ' + linha).destrutivo; } finally { voltasDoApelido--; }
+  voltasDeDentro++;
+  try { return classificar(linha[0] === '!' ? linha.slice(1) : 'git ' + linha).destrutivo; } finally { voltasDeDentro--; }
 }
 // O valor do apelido com os argumentos da chamada: no fim, como o git faz, e no lugar do `"$@"` e do `$1` do que o shell
 // roda. So os 5 primeiros lugares recebem os argumentos: sem teto, 200 KB de `$1` multiplicariam a linha.
@@ -1654,7 +1872,7 @@ function chamadaDoGit(seg) {
 }
 function apelidoEsconde(seg) {
   const g = gitDoSegmento(seg);
-  if (g === null || voltasDoApelido >= 2) return false;
+  if (g === null || voltasDeDentro >= 2) return false;
   const apelidos = new Map();
   for (const c of g.cfg) {
     const m = c.env ? null : /^alias\.([^=]+)=([\s\S]*)$/i.exec(c.par);
@@ -1737,7 +1955,7 @@ function apagaDoRegistro(seg) { return cmdletPS(seg, /^(?:remove-itemproperty|rp
 // Limite: a lista posta antes numa variavel (`$a = '-c','x'; Start-Process pwsh $a`).
 const ABRE_PROCESSO = /^(?:start-process|saps|start)$/i;
 function processoEsconde(seg) {
-  const a = voltasDoApelido >= 2 ? null : cmdletPS(seg, ABRE_PROCESSO);
+  const a = voltasDeDentro >= 2 ? null : cmdletPS(seg, ABRE_PROCESSO);
   if (a === null) return false;
   const nome = seg.tokens[a.k];
   const partes = seg.texto.slice(seg.texto.indexOf(nome) + nome.length)
@@ -1745,9 +1963,9 @@ function processoEsconde(seg) {
   let k = partes.findIndex(abreResto);
   if (k === -1) k = partes.findIndex(function (t) { return t[0] !== '-'; });
   if (k === -1) return false;
-  voltasDoApelido++;
+  voltasDeDentro++;
   let r;
-  try { r = classificar(partes.slice(k).join(' ')); } finally { voltasDoApelido--; }
+  try { r = classificar(partes.slice(k).join(' ')); } finally { voltasDeDentro--; }
   return r.destrutivo && 'Start-Process abre um comando que a trava barraria: ' + r.motivo;
 }
 
@@ -1780,6 +1998,7 @@ function apagaComSplat(seg) {
 const TRACOS = '(?:--?|/|[' + String.fromCharCode(0x2013, 0x2014, 0x2015) + '])';
 const PS_CODIFICADO = new RegExp('^' + TRACOS + '(?:e|ec|e' + abrev('ncodedcommand') + ')$', 'i');
 const PS_FIM_DAS_OPCOES = new RegExp('^' + TRACOS + '(?:c|com(?:' + abrev('mand') + ')?|' + abrev('file') + ')$', 'i');
+const PS_ARQUIVO = new RegExp('^' + TRACOS + abrev('file') + '$', 'i');
 const PS_CHAVE = new RegExp('^' + TRACOS + '[A-Za-z?]+(?::.*)?$');
 const PS_CHAVE_SOLTA = new RegExp('^' + TRACOS + '(?:nop(?:' + abrev('rofile') + ')?|nol(?:' + abrev('ogo') + ')?|noni(?:' +
   abrev('nteractive') + ')?|noe(?:' + abrev('xit') + ')?|sta|mta)$', 'i');
@@ -1871,35 +2090,134 @@ function dryRunClean(t) {
 // #122i: o texto que o git guarda (a mensagem do commit, a nota, a tag, o arquivo de outro commit) foi gravado por outra
 // chamada, e nenhuma leitura desta linha o ve: mandado a um shell, barra. Duas formas: a substituicao entregue a quem roda
 // texto (`eval "$(git log ...)"`, `iex (git show ...)`, `bash <(git show ...)`) e o cano ate um shell que le da entrada.
-// Limite: a saida guardada antes numa variavel (`x=$(git log ...); eval "$x"`), a que passa pelo xargs ou pelo tee, e o
-// interpretador que nao e shell. O arquivo gravado por outra chamada, o portao le ao rodar.
+// #127: conta tambem a que chega la por uma variavel da linha (`x=$(git log ...); eval "$x"`, `| while read l; do eval "$l"`),
+// pelo xargs que a poe no lugar do comando, pelo tee, e a que o python, o node e afins leem da entrada como codigo.
+// Limite: a variavel de outra chamada, a variavel sozinha como comando (`$x` no bash; no PowerShell so se imprime), e o
+// arquivo que o git gravou e o python ou o node rodam. O script gravado por outra chamada, o portao le ao rodar.
 const MOTIVO_SAIDA_DO_GIT = 'a saida do git (mensagem de commit, nota ou arquivo) vai para um shell, e a trava nao le o que ela manda rodar; ' +
   'grave o texto num arquivo, leia e rode o arquivo';
 const GIT_COM_SAIDA = 'log|show|cat-file|notes|tag|config|stash|reflog|whatchanged|for-each-ref';
 const GIT_SAI = new RegExp('^(?:' + GIT_COM_SAIDA + ')$');
 const SAIDA_CITADA = new RegExp('(?:^|[\\s;&|(){}"\'])(?:eval|iex|invoke-expression|source|\\.|(?:(?:ba|z|k|da)?sh|pwsh|powershell)(?:\\.exe)?' +
   '(?:\\s+-[a-z]+)*)\\s+(?:<<<\\s*)?["\']?(?:[$<]?\\(|`)\\s*git(?:\\.exe)?\\s+(?:-[Cc]\\s+\\S+\\s+|--\\S+\\s+)*(?:' + GIT_COM_SAIDA + ')(?![\\w-])', 'i');
-/** A substituicao entregue a quem roda texto, ou o cano que leva a saida do git a um shell que le comandos da entrada
+// A variavel que recebe a saida do git: `X=$(git log`, "X=`git show", `$x = git log`, `$x = (git log`. Sem o `$` na frente nem a
+// substituicao (`X=git log`) nada se guarda.
+const GUARDA_DO_GIT = new RegExp('(\\$(?:\\w+:)?)?\\b([A-Za-z_]\\w*)[ \\t]*=[ \\t]*["\']?(\\$?\\(|`)?[ \\t]*git(?:\\.exe)?[ \\t]+' +
+  '(?:-[Cc][ \\t]+\\S+[ \\t]+|--\\S+[ \\t]+)*(?:' + GIT_COM_SAIDA + ')(?![\\w-])', 'gi');
+// A variavel no lugar do comando, no texto que um shell roda: no comeco, depois de um separador, do eval ou de uma palavra do shell.
+const NO_LUGAR_DO_COMANDO = /(?:^|[;&|({\n]|(?:^|\s)(?:eval|iex|invoke-expression|do|then|else|exec|!)(?=\s))\s*\$\{?([\w@*]+)/gi;
+function rodaVariavel(texto, sujas) {
+  for (const m of texto.replace(/["']/g, '').matchAll(NO_LUGAR_DO_COMANDO)) if (sujas.has(m[1].toLowerCase())) return true;
+  return false;
+}
+const VARIAVEL = /\$\{?(\w+)/g;
+function citaVariavel(t, sujas) {
+  for (const m of t.matchAll(VARIAVEL)) if (sujas.has(m[1].toLowerCase())) return true;
+  return false;
+}
+/** O texto que o programa em `i` roda: o resto do eval, a string do `-c`; undefined quando ele nao roda texto. */
+function textoRodado(T, i) {
+  if (i >= T.length) return undefined;
+  if (RODA_O_TEXTO.has(nomeBase(T[i]))) return T.slice(i + 1).join(' ');
+  if (!NOME_DE_SHELL.has(nomeBase(T[i]))) return undefined;
+  for (let p = i + 1; p < T.length && (/^-/.test(T[p]) || /^-/.test(T[p - 1]) || FLAG_DO_C.test(T[p])); p++) {
+    if (FLAG_DO_C.test(T[p])) return T[p + 1] === undefined ? '' : T[p + 1];
+  }
+  return undefined;
+}
+// O interpretador que le o CODIGO da entrada: sem arquivo e sem opcao que o traga por outro lado (-c, -m, -e, -p, -n). O arquivo
+// ou o -c deixa a entrada como dado (`git log | python3 -c "..."`), e passa.
+const INTERPRETADOR = /^(?:python[\d.]*|py|node|nodejs|perl|ruby|php|deno|bun)$/;
+const TRAZ_CODIGO = /^(?:-[a-zA-Z]*[cmepnrhvVE]|--(?:eval|print|check|version|help|test|run|watch))/;
+const INTERP_LEVA_VALOR = /^(?:-r|--require|--import|--loader|-W|-X)$/;
+function leCodigoDaEntrada(T, i) {
+  const nome = i < T.length ? nomeBase(T[i]) : '';
+  if (!INTERPRETADOR.test(nome)) return false;
+  let k = i + 1;
+  if (/^(?:deno|bun)$/.test(nome) && T[k++] !== 'run') return false;
+  for (; k < T.length; k++) {
+    if (T[k] === '-') return true;
+    if (nome !== 'php' && INTERP_LEVA_VALOR.test(T[k])) { k++; continue; }
+    if (T[k][0] !== '-' || (!/^-[WX]./.test(T[k]) && TRAZ_CODIGO.test(T[k]) && !/^-[BIOSqsu]+$/.test(T[k]) && !(/^python|^py$/.test(nome) && T[k] === '-E'))) return false;
+  }
+  return true;
+}
+// O xargs que poe o item no lugar do comando: `xargs sh -c` sem string, `xargs -I{} sh -c "{}"`, `xargs sh -c 'eval "$0"'`, `xargs -I{} {}`.
+// O item como argumento (`xargs -I{} sh -c 'git show {}'`) passa.
+const DO_XARGS = new Set(['item_do_xargs', '0', '1', '@', '*']);
+/** { i: o programa que o xargs roda, item: o marcador do `-I` ou '' }; null sem xargs. */
+function doXargs(T) {
+  const i = programaEm(T);
+  const x = T.slice(0, i).findIndex(function (t) { return /^(?:xargs|parallel)$/.test(nomeBase(t)); });
+  if (x === -1) return null;
+  let item = nomeBase(T[x]) === 'parallel' ? '{}' : '';
+  for (let k = x + 1; k < i; k++) {
+    const m = /^(?:-I|--replace=?|-i)(.*)$/.exec(T[k]);
+    if (m) item = m[1] || (T[k] === '-I' ? T[k + 1] : '{}');
+  }
+  return { i: i, item: item };
+}
+// O texto a vista que o xargs entrega (`echo reset --hard | xargs git`) se le como a linha que ele monta.
+function xargsMonta(antes, seg) {
+  const E = semRedirecionar(antes);
+  const e = programaEm(E);
+  const T = semRedirecionar(seg);
+  const x = e < E.length && SO_ESCREVE.test(nomeBase(E[e])) && voltasDeDentro < 2 ? doXargs(T) : null;
+  if (x === null || x.i >= T.length) return null;
+  const texto = E.slice(e + 1).join(' ');
+  const cita = function (t) { return TOKEN_LIMPO.test(t) ? t : "'" + t.replace(/'/g, '_') + "'"; };
+  const linha = T.slice(x.i).map(function (t) { return x.item && t.indexOf(x.item) !== -1 ? t.split(x.item).join(texto) : cita(t); }).join(' ');
+  voltasDeDentro++;
+  let r;
+  try { r = classificar(x.item ? linha : linha + ' ' + texto); } finally { voltasDeDentro--; }
+  return r.destrutivo ? r.motivo : null;
+}
+function xargsRodaOItem(T) {
+  const x = doXargs(T);
+  if (x === null) return false;
+  const i = x.i;
+  const item = x.item;
+  if (item && T[i] === item) return true;
+  const texto = textoRodado(T, i);
+  if (texto === undefined) return false;
+  return texto === '' || rodaVariavel(item ? texto.split(item).join('$item_do_xargs') : texto, DO_XARGS);
+}
+/** A substituicao entregue a quem roda texto, ou o caminho que leva a saida do git a quem le comandos da entrada
  *  (`git log --format=%B | tail -1 | sh`). */
-function saidaDoGitAoShell(segmentos) {
+function saidaDoGitAoShell(segmentos, cmd) {
   let comGit = false; // o cano corrente, desde o comeco dele, ja passou por um git que devolve texto guardado
   let nivel = 0;
   const gravados = new Set(); // o arquivo em que o git gravou o que devolveu (`git show HEAD:x > x.sh; sh x.sh`)
+  const sujas = new Set(); // a variavel que guarda o que ele devolveu
+  for (const m of cmd.matchAll(GUARDA_DO_GIT)) if (m[1] || m[3]) sujas.add(m[2].toLowerCase());
   for (const seg of segmentos) {
     if (seg.doCano !== true || seg.nivel !== nivel) comGit = false;
     nivel = seg.nivel;
     if (seg.soProsa) continue;
     if (SAIDA_CITADA.test(seg.texto)) return true;
-    if (roteirosDoSegmento(seg).some(function (r) { return r.entrada ? comGit : gravados.has(r.arquivo.replace(/^\.[\\/]/, '')); })) return true;
+    let T = null;
+    let i = 0;
+    if (sujas.size > 0) {
+      T = semRedirecionar(seg);
+      i = programaEm(T);
+      const texto = textoRodado(T, i);
+      if (texto !== undefined && rodaVariavel(texto, sujas)) return true;
+      // `echo "$x" |`, `$x |` e `sh <<< "$x"`: a saida do git entra no cano por ela
+      const aqui = seg.tokens.findIndex(function (t) { return /^<<</.test(t); });
+      if (aqui !== -1 ? citaVariavel(seg.tokens.slice(aqui).join(' '), sujas)
+        : i < T.length && (SO_ESCREVE.test(nomeBase(T[i])) || T[i][0] === '$') && T.slice(i).some(function (t) { return citaVariavel(t, sujas); })) comGit = true;
+    }
+    if (roteirosDoSegmento(seg).some(function (r) { return r.entrada ? comGit : gravados.has(normalizar(r.arquivo)); })) return true;
     const g = gitDoSegmento(seg);
     if (g !== null && g.k < seg.tokens.length && (GIT_SAI.test(nu(seg.tokens[g.k])) || subDesconhecido(seg, g))) comGit = true;
     if (!comGit) continue;
-    for (let p = 0; p < seg.tokens.length; p++) {
-      const red = redirecionamento(seg, p);
-      if (red === null) continue;
-      if (red.grava) gravados.add(red.grava.replace(/^\.[\\/]/, ''));
-      p = red.ate;
-    }
+    if (T === null) { T = semRedirecionar(seg); i = programaEm(T); }
+    if (seg.doCano === true && (leCodigoDaEntrada(T, i) || xargsRodaOItem(T))) return true;
+    for (const alvo of alvosGravados(seg)) gravados.add(normalizar(alvo));
+    // quem da nome ao item do cano: `while read l`, `ForEach-Object { ... $_ ... }`
+    const le = T.findIndex(function (t) { return t === 'read'; });
+    if (le !== -1 && le <= 3) for (const t of T.slice(le + 1)) { if (/^[A-Za-z_]\w*$/.test(t)) sujas.add(t.toLowerCase()); }
+    if (/^(?:foreach-object|foreach|%)$/i.test(T[i] || '')) sujas.add('_').add('psitem');
   }
   return false;
 }
@@ -2107,7 +2425,15 @@ function classificarNoPrazo(comando, projeto) {
   }
   // As duas regras da linha inteira (#121b, #122i): o que um segmento poe ou escreve, outro usa.
   if (desligaGancho(segmentos)) return { destrutivo: true, motivo: MOTIVO_DESLIGA_GANCHO };
-  if (saidaDoGitAoShell(lerComRedirecionamento(cmd, segmentos))) return { destrutivo: true, motivo: MOTIVO_SAIDA_DO_GIT };
+  const comRed = lerComRedirecionamento(cmd, segmentos);
+  if (saidaDoGitAoShell(comRed, cmd)) return { destrutivo: true, motivo: MOTIVO_SAIDA_DO_GIT };
+  let antes = null;
+  for (const seg of comRed) {
+    noPrazo();
+    const motivo = gravaGuardado(seg) || (antes !== null && seg.doCano === true && !seg.soProsa ? xargsMonta(antes, seg) : null);
+    if (motivo !== null) return { destrutivo: true, motivo: motivo };
+    antes = seg;
+  }
   // Regra do projeto roda sobre o comando inteiro, como sempre rodou: o dono
   // escreve o padrao contra o comando que ele ve, nao contra o segmento.
   const doDono = regraDoProjeto(cmd, projeto);
@@ -2482,7 +2808,7 @@ function roteirosDoSegmento(seg) {
       if (red !== null) { deEntrada = red.le || deEntrada; p = red.ate; continue; }
       if (soEntrada) continue;
       if (t === '-' || t === '/dev/stdin') { out.push({ entrada: true }); return; }
-      if (ps && new RegExp('^' + TRACOS + abrev('file') + '$', 'i').test(t)) { if (p + 1 < T.length) out.push(T[p + 1] === '-' ? { entrada: true } : { arquivo: T[p + 1] }); return; }
+      if (ps && PS_ARQUIVO.test(t)) { if (p + 1 < T.length) out.push(T[p + 1] === '-' ? { entrada: true } : { arquivo: T[p + 1] }); return; }
       if (ps ? PS_FIM_DAS_OPCOES.test(t) : /^-[a-z]*c$/i.test(t)) { if (T[p + 1] === '-') out.push({ entrada: true }); else analisa(p + 1); return; }
       if (!ps && /^-[a-z]*n[a-z]*$/.test(t)) return; // o `bash -n` so confere a sintaxe
       if (!ps && /^-[a-z]*s[a-z]*$/.test(t)) { soEntrada = true; continue; } // o -s le da entrada; o resto e argumento, menos o `<`
@@ -2498,7 +2824,7 @@ function roteirosDoSegmento(seg) {
 }
 
 // O `cat x.sh y.sh` no comeco do cano: os arquivos que ele manda ao shell do fim.
-const MOSTRA_ARQUIVO = /^(?:cat|type|gc|get-content)$/;
+const MOSTRA_ARQUIVO = /^(?:cat|tac|head|tail|sed|e?grep|type|gc|get-content)$/;
 function arquivosMostrados(seg) {
   const T = seg.tokens;
   const out = [];
@@ -2641,7 +2967,7 @@ function motivo(comando, r, alvo) {
     /* a 1a opcao depende da regra: so as de apagar arquivo tem a forma que passa */
     apagar ? 'Apagar arquivo pelo nome (sem -r e sem curinga), dentro do escopo, fora dos intocaveis e fora de ' +
       '.claude/ e de .git, passa. Na pasta temporaria do sistema passa ate a pasta inteira, num comando so dela, com o ' +
-      'caminho escrito por extenso.' : null,
+      'caminho escrito por extenso (no Bash, com barra normal: C:/pasta).' : null,
     apagar ? '' : null,
     'Faca uma destas:',
     apagar

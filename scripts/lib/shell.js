@@ -630,7 +630,7 @@ function motivoCdSolto(comando, achado, { modoAuto } = {}) {
     for (const resto of o.slice(1)) linhas.push(resto);
   });
   linhas.push('');
-  linhas.push('So o dono libera: ele acrescenta o padrao em "comandosLiberados" de .claude/sworn/projeto.json.');
+  linhas.push('So o dono libera: ele mesmo acrescenta o padrao em "comandosLiberados" de .claude/sworn/projeto.json.');
   return linhas.map(ascii).join('\n');
 }
 

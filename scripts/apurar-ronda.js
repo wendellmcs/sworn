@@ -839,6 +839,12 @@ if (r.encerrar) {
   }
 }
 
+// #106 (ideia de mvanhorn/last30days-skill): so quando muda o proximo passo e o `motivo` nao o diz; sem isso o campo nao sai.
+const lembrete = !r.encerrar && r.novos.length
+  ? 'confira na fonte cada achado novo desta ronda: o real, conserte com um teste que falhe antes; o falso, ponha em ' +
+    'refutados.json com a prova. Depois prepare a ronda ' + (r.ronda + 1)
+  : r.encerrar && !aprovou ? 'fechou sem aprovar: no relatorio, diga o que segue aberto, com arquivo:linha' : undefined;
+
 process.stdout.write(JSON.stringify({
   arquivo: arquivoRevisado,
   ronda: r.ronda,
@@ -864,6 +870,6 @@ process.stdout.write(JSON.stringify({
   rondasSemMapa: semMapa,
   vereditosDescartados: descartados,
   revisaoFechadaContada: contada,
-  lembrete: 'placar A/B e sinal; o achado com arquivo:linha e a prova'
+  lembrete: lembrete
 }, null, 2) + '\n');
 process.exit(0);

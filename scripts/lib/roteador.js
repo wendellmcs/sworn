@@ -19,6 +19,9 @@
  * /sworn:parallel direto (pela ponte, de despachar os subagentes do harness). Nao e de uma vez por sessao: sai a cada
  * pedido largo (A_CADA_PEDIDO), vale um turno (o abrir-turno.js a revoga no pedido seguinte) e nao mexe no esforco baixo.
  * Cumpre-a o workflow chamado (marcar-trabalho.js) ou o despacho de um subagente de trabalho (portao-agente.js).
+ * D1043: a rota do pedido de melhorar. "Melhore o projeto" traz uma linha: leia como "melhore 10x". Medida com juiz cego:
+ * ganha no pedido de melhorar e perde no de criar do zero, que por isso nao a recebe. Uma vez por sessao; nada a cumpre,
+ * so conta (ordens.SO_CONTA). Com o elevar ou o plano no mesmo pedido ela nao sai: os dois ja pedem isso.
  * Nada aqui lanca: entrada torta devolve lista vazia, e o gancho segue como antes.
  */
 const ordens = require('./ordens.js');
@@ -29,9 +32,9 @@ const marcha = require('./marcha.js');
 const glob = require('./glob.js');
 const { ehObjeto } = require('./texto.js');
 const { ehNomeDeTeste } = require('./vermelho-antes.js');
-const { PROJETO_PT, PROJETO_EN } = require('./radar-oferta.js');
+const { PROJETO_PT, PROJETO_EN, parecePedidoDeMelhoria } = require('./radar-oferta.js');
 
-const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'paralelo', 'rapida'];
+const TIPOS = ['tela', 'plano', 'etapa', 'diagnosticar', 'aaa', 'bug', 'teste', 'elevar', 'fundo', 'paralelo', 'rapida'];
 // As rotas que nao sao de uma vez por sessao: nao entram em `rotasDadas`, e a chave `automatico` de mesmo nome as cala.
 const A_CADA_PEDIDO = ['paralelo'];
 const TETO_DO_PEDIDO = 20000;
@@ -77,7 +80,7 @@ const DEFEITO = new RegExp(
   'nunca houve|nao vi|nunca vi) +)' +
   '\\b(?:erros?(?! +(?:nenhum|algum)\\b)|(?<!\\bno +)(?:errors?|bugs)|bug(?:ou|ad[oa]s?)?|quebr(?:ou|aram|ad[oa]s?|ando)|' +
   'crash\\w*|broken?)\\b' +
-  '|\\bn(?:ao)? (?:esta |estao )?funcion(?:a|am|ando)\\b|\\bpar(?:ou|aram) de funcionar\\b' +
+  '|\\bn(?:ao)? (?:esta |estao )?funcion(?:a|am|ando|ou|aram|ava|avam)\\b|\\bpar(?:ou|aram) de funcionar\\b' +
   // o apostrofo reto ou o curvo (qualquer sinal que nao e letra nem espaco)
   '|\\b(?:not|isn[^\\w\\s]?t|aren[^\\w\\s]?t|doesn[^\\w\\s]?t|don[^\\w\\s]?t|does not|do not) work(?:s|ing)?\\b');
 // A pilha de erro colada, no texto inteiro: a linha "at f (arquivo:linha)" do Node e do Java, o traceback e o File do
@@ -166,8 +169,8 @@ const REVISAO_COMPLETA = new RegExp(
   ESTREITO_PT + '\\b)' +
   '|\\b(?:full|complete|thorough|comprehensive|deep) +(?:review|audit|overhaul|analysis)\\b' +
   '(?! +(?:of|on|for) +(?:(?:this|that|the|my|your|a) +)?' + ESTREITO_EN + '\\b)');
-// "10x" e o "padrao AAA" so contam com o projeto na frase ("melhore sua resposta 10x", nao)
-const MULT = new RegExp('\\b(?:10 *x|10 +vezes|dez +vezes|ten *x|ten +times|padrao +(?:aaa|premium|maximo)|' +
+// "10x", "100x" e o "padrao AAA" so contam com o projeto na frase ("melhore sua resposta 10x", nao)
+const MULT = new RegExp('\\b(?:100? *x|100? +vezes|(?:dez|cem) +vezes|ten *x|(?:ten|hundred) +times|padrao +(?:aaa|premium|maximo)|' +
   'nivel +(?:aaa|maximo)|(?:aaa|premium|top[- ]tier) +(?:standard|level|quality)|world[- ]class|' +
   'melhor +(?:possivel|que +existe)|best +(?:possible|in +class))\\b');
 // A frase do pedido amplo; o ponto seguido de letra ou barra ("app.js", "docs/a.md") nao corta a frase.
@@ -286,7 +289,8 @@ function ehLargo(t) {
 }
 
 /**
- * Os tipos que a mensagem do dono pede: diagnosticar, bug, teste, plano, elevar, depois paralelo (fora do modo plano).
+ * Os tipos que a mensagem do dono pede: diagnosticar, bug, teste, plano, elevar, fundo, depois
+ * paralelo (fora do modo plano).
  * `opcoes.modo` e o permission_mode do gancho: 'plan' baixa a barra do elevar. Nao texto = [].
  */
 function doPedido(prompt, opcoes) {
@@ -309,6 +313,7 @@ function doPedido(prompt, opcoes) {
   })) tipos.push('plano');
   const emPlano = ehObjeto(opcoes) && opcoes.modo === 'plan';
   if ((t.match(FRASE_SEM_ARQUIVO) || []).some(function (f) { return ehAmplo(f, emPlano); })) tipos.push('elevar');
+  if (tipos.indexOf('elevar') === -1 && tipos.indexOf('plano') === -1 && parecePedidoDeMelhoria(prompt.slice(0, TETO_DO_PEDIDO))) tipos.push('fundo');
   // no modo plano o dono ainda desenha: nada roda
   if (!emPlano && ehLargo(t)) tipos.push('paralelo');
   return tipos;
@@ -438,6 +443,11 @@ function textoDa(tipo, contexto) {
         'pendencias. Seguem do dono: publicar, tirar o que o usuario ve, a aparencia e gasto acima de US$ 10.'
       : ' que o dono aprova.');
   }
+  if (tipo === 'fundo') {
+    // D1043, de Felix Rieseberg (ORIGENS.md): pedir 10x. Medido com juiz cego: o roteiro longo perdeu ate para o pedido puro
+    return 'sworn: leia o pedido acima como "melhore 10x". Se for ajuste pequeno, ignore. ' +
+      'Desligar: "automatico": { "fundo": false } no projeto.json.';
+  }
   if (tipo === 'paralelo') {
     const cabeca = 'sworn: o pedido lista 3 ou mais itens. Se sao tarefas e 3 ou mais nao dependem uma da outra, ';
     const pe = ' Se os itens dependem um do outro, ou a lista nao e de tarefas, siga em sequencia. ' +
@@ -483,6 +493,7 @@ function dar(s, tipos, contexto) {
     if ((tipo === 'aaa' || tipo === 'rapida') && ordens.naPonte()) continue;
     // o esforco baixo vale para o turno inteiro: a sessao que ja recebeu outra rota nao baixa
     if (tipo === 'rapida' && dadas.length) continue;
+    if (tipo === 'fundo' && !automatico.ligada(ehObjeto(contexto) ? contexto.projeto : null, tipo)) continue;
     // D1029: a rota de cada pedido nao entra nas dadas nem tira o esforco baixo; a chave do projeto a cala, e o
     // projeto que nao se leu tambem (ele pode te-la desligado)
     if (A_CADA_PEDIDO.indexOf(tipo) !== -1) {
@@ -493,7 +504,8 @@ function dar(s, tipos, contexto) {
     }
     let texto = textoDa(tipo, contexto);
     // a rota que pede mais, chegando depois, revoga a ordem do esforco baixo, que valia para a tarefa inteira
-    const baixa = dadas.indexOf('rapida');
+    // a 'fundo' vale para o ajuste pequeno tambem ("se for, ignore"): nao revoga o esforco baixo
+    const baixa = tipo === 'fundo' ? -1 : dadas.indexOf('rapida');
     if (baixa !== -1) {
       dadas.splice(baixa, 1);
       ordens.revogar(s, 'rapida');

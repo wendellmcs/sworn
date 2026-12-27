@@ -399,6 +399,10 @@ const TRAVA_DO_BALDE = {
   fora_do_escopo: 4, sem_escopo: 4, intocavel: 4, frente_invalida: 4, fora_declarado: 4,
   // D1034 (#69): o piso do que executa depois, no mesmo portao-escopo
   executa_depois: 4,
+  // #96: a regra do dono sobre o texto gravado, no mesmo portao-escopo
+  conteudo_bloqueado: 4,
+  // #97: formato e tipo do arquivo editado, no fecho
+  fecho_formato: 3,
   comando_destrutivo: 5, shell_idioma_errado: 5, outra_frente: 5, cd_solto: 5, restaurou_fora_do_escopo: 5,
   armadilha_shell: 5,
   // R1: o comando que rodaria codigo do clone de estudo, negado pelo portao-destrutivo
@@ -431,7 +435,10 @@ const TRAVA_DO_BALDE = {
   // Plano 091 (#1, D558/D559): portao proprio da revisao antes do commit, com chave propria (portaoCommit)
   commit_sem_revisao: null,
   // D786 passo 5: a ordem do compact cobrada no portao do Write/Edit, sem chave: cai sozinha depois de 3 negacoes
-  ordem_do_compact: null
+  ordem_do_compact: null,
+  // 0.110.0: portoes que ja negavam e ninguem contava; cada um com chave propria, fora da conta das travas
+  pergunta_fora_do_padrao: null, segredo_no_commit: null, segredo_no_handoff: null, commit_sem_suite: null,
+  push_sem_cartao: null
 };
 const TRAVA_DO_COMANDO = { init: 1, review: 2 };
 

@@ -86,9 +86,13 @@ agent you call.
    not read. None with a grade of 2 or more:
    don't deepen, and the card says so.
 3. **In parallel**, through `/sworn:parallel` with the `sworn:reader` agent: batches of up to 5 in
-   the triage, one agent per deepened one, cap of 8 per burst, each agent with its own
-   temporary folder. Before dispatching, say how many agents and in which model. An agent that fails, times out
-   or comes back empty: its repository goes to `Não li:` with the reason, and never vanishes from the card.
+   the triage, one agent per deepened one (or per slice of it, below), cap of 8 per burst, each agent with its own
+   temporary folder. Each reader gets at most about 50 to 60 files (an estimate from its turn limit, not a measured
+   number): split a larger repository into slices, one reader per slice, or the cut-off agent returns nothing.
+   Before dispatching, say how many agents and in which model. An agent that fails, times out
+   or comes back empty: its repository goes to `Não li:` with the reason, and never vanishes from the card. With the
+   repository in slices, only the slice that failed goes to `Não li:`, and the `peças` layer is `parcial`: in its
+   `N de M`, `N` adds up the pieces read by the slices that came back, and `M` is every piece counted.
 
 **License, always.** ELv2, AGPL, closed or no license: only the idea, rewritten — never copy
 code. Open and compatible license: code only with attribution, and only if it is less code than

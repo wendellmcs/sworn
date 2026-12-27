@@ -32,7 +32,13 @@ const shell = require('./estilo-shell.js');
 
 // As opcoes globais do git que levam o valor na palavra seguinte (`--git-dir X`); as outras, ou ficam sozinhas
 // (--no-pager, -p), ou levam o valor colado (`--git-dir=X`).
-const GLOBAL_COM_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env']);
+const GLOBAL_COM_VALOR = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--config-env', '--attr-source']);
+// Os subcomandos que os portoes procuram; o git ignora o apelido com nome de comando dele.
+const PROCURADOS = new Set(['commit', 'add', 'push']);
+// O repositorio apontado a mao (#125): a variavel antes do git, ou exportada para os comandos seguintes.
+const APONTA_NA_FRENTE = /^GIT_(DIR|WORK_TREE)=([\s\S]*)$/;
+const APONTA_NO_AMBIENTE = /^(?:\$\{?)?(?:env:[\\/]?)?GIT_(?:DIR|WORK_TREE)(?:[=}]|$)/i;
+const EXPORTA = new Set(['export', 'declare', 'typeset', 'set-item', 'new-item', 'si', 'ni']);
 // Os programas que trocam a pasta do shell; o PowerShell tem os dele (Set-Location e o apelido sl).
 const TROCA_PASTA = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
 // o que roda texto no proprio shell: o cd de dentro dele vale para o que vem depois (no `bash -c`, nao)
@@ -46,31 +52,77 @@ function idiomas(ferramenta) {
 }
 
 /**
- * As opcoes globais no comeco dos argumentos `a` de um git: { i, pastas, configs }. `i` e a posicao do subcomando (ou
- * a.length, sem ele); `pastas`, os valores dos -C; `configs`, os dos -c (separado ou colado, `-cX`), na ordem.
+ * As opcoes globais no comeco dos argumentos `a` de um git: { i, pastas, configs, gitDir, workTree }. `i` e a posicao do
+ * subcomando (ou a.length, sem ele); `pastas`, os valores dos -C; `configs`, os dos -c (separado ou colado, `-cX`), na
+ * ordem, e os do --config-env com o valor `$` (so o ambiente sabe); `gitDir` e `workTree`, os do --git-dir e do
+ * --work-tree (o ultimo vale), ou null. O git nao abrevia opcao global, e ignora o `-c core.worktree` (conferido no 2.53).
  */
 function opcoesDoGit(a) {
-  const pastas = [];
-  const configs = [];
-  let i = 0;
-  while (i < a.length && /^-/.test(a[i].t)) {
-    const t = a[i].t;
-    const seguinte = i + 1 < a.length ? a[i + 1].t : null;
-    if (t === '-C' && seguinte !== null) pastas.push(seguinte);
-    if (t === '-c') configs.push(seguinte === null ? '' : seguinte);
-    else if (/^-c./.test(t)) configs.push(t.slice(2));
-    i += GLOBAL_COM_VALOR.has(t) ? 2 : 1;
+  const o = { i: 0, pastas: [], configs: [], gitDir: null, workTree: null };
+  while (o.i < a.length && /^-/.test(a[o.i].t)) {
+    const t = a[o.i].t;
+    const seguinte = o.i + 1 < a.length ? a[o.i + 1].t : null;
+    const colado = /^(--[a-z-]+)=([\s\S]*)$/.exec(t);
+    const nome = colado ? colado[1] : t;
+    const valor = colado ? colado[2] : seguinte;
+    if (t === '-C' && seguinte !== null) o.pastas.push(seguinte);
+    if (t === '-c') o.configs.push(seguinte === null ? '' : seguinte);
+    else if (/^-c./.test(t)) o.configs.push(t.slice(2));
+    else if (nome === '--config-env' && valor !== null) o.configs.push(valor.replace(/=[^=]*$/, '=$'));
+    else if (nome === '--git-dir') o.gitDir = valor;
+    else if (nome === '--work-tree') o.workTree = valor;
+    o.i += GLOBAL_COM_VALOR.has(t) ? 2 : 1;
   }
-  return { i: i, pastas: pastas, configs: configs };
+  return o;
 }
 
-/** Um comando simples que roda o git: { sub, args, pastas } (as pastas dos -C, na ordem) ou null. */
+/**
+ * Um comando simples que roda o git: { sub, args, pastas, gitDir, workTree, escondido, fala, incerto } (as pastas dos -C,
+ * na ordem) ou null. O apelido dado na linha (`-c alias.ci="commit -a" ci`) sai trocado, seguindo a cadeia, como o git faz.
+ * `escondido` (#23): pode rodar um commit que nao se le; `fala`: e o texto dele diz commit (ou e apelido de shell), entao
+ * pode levar qualquer arquivo; `incerto`: nem o repositorio do commit se sabe.
+ */
 function lerGit(cmd) {
   const prog = shell.programa(cmd);
   if (!prog || prog.nome !== 'git') return null;
-  const a = prog.args;
-  const o = opcoesDoGit(a);
-  return o.i < a.length ? { sub: a[o.i].t, args: a.slice(o.i + 1), pastas: o.pastas } : null;
+  const o = opcoesDoGit(prog.args);
+  if (o.i >= prog.args.length) return null;
+  const g = { sub: prog.args[o.i].t, args: prog.args.slice(o.i + 1), pastas: o.pastas, gitDir: o.gitDir, workTree: o.workTree,
+    escondido: false, fala: false, incerto: false };
+  for (const w of cmd.palavras.slice(0, -1 - prog.args.length)) {
+    const m = APONTA_NA_FRENTE.exec(w.t);
+    if (m && m[1] === 'DIR' && o.gitDir === null) g.gitDir = m[2];
+    if (m && m[1] === 'WORK_TREE' && o.workTree === null) g.workTree = m[2];
+  }
+  const apelidos = new Map();
+  for (const valor of o.configs) {
+    const ap = /^alias\.([^=]+)=([\s\S]*)$/i.exec(valor);
+    if (ap) apelidos.set(ap[1].toLowerCase(), ap[2]);
+  }
+  let palavra = prog.args[o.i];
+  let texto = '';
+  // apagar o apelido ja seguido corta o laco a=b, b=a
+  for (let k = palavra.t.toLowerCase(); !PROCURADOS.has(palavra.t) && apelidos.has(k); k = palavra.t.toLowerCase()) {
+    const ap = apelidos.get(k);
+    apelidos.delete(k);
+    texto += ' ' + ap;
+    if (/^\s*!/.test(ap)) { g.escondido = true; break; }
+    const dele = [].concat.apply([], shell.lerShell(ap, false).map(function (c) { return c.palavras; }));
+    const i = opcoesDoGit(dele).i;
+    if (i >= dele.length) break;
+    palavra = dele[i];
+    g.sub = palavra.t;
+    g.args = dele.slice(i + 1).concat(g.args);
+  }
+  if (PROCURADOS.has(g.sub) && !g.escondido) return g;
+  const falaNosArgs = falaCommit([palavra].concat(g.args).map(function (a) { return a.t; }).join(' '));
+  const chaves = !palavra.q && CHAVES.test(palavra.t) && falaNosArgs;
+  // a palavra incerta antes do commit (`git $OPCOES commit`) pode ser um -C
+  if (INCERTA.test(palavra.t) || chaves) { g.escondido = true; g.incerto = falaNosArgs; }
+  if (falaCommit(texto)) g.escondido = true;
+  if (OUTRA_PASTA.test(texto)) g.incerto = true;
+  g.fala = g.escondido && (falaNosArgs || texto !== '');
+  return g;
 }
 
 // as variaveis que o proprio shell muda (no cd, no read sem nome, a cada comando): nunca se expandem
@@ -146,7 +198,7 @@ function alvoDoCd(args, ps) {
 
 /**
  * A primeira chamada `git <sub>` do comando, lido no idioma `ps`, e a pasta onde ela roda: { sub, args, pastas, pasta }
- * ou null. A pasta e a do ultimo `cd` antes dela, com os `-C` dela por cima, na ordem (A2-01: o -C de outro git antes
+ * ou null; com `todas`, todas vao para essa lista, e com `escondidos` tambem os commits que nao se leem (#23). A pasta e a do ultimo `cd` antes dela, com os `-C` dela por cima, na ordem (A2-01: o -C de outro git antes
  * nao conta; L2-s103-10: `-C a -C b` e a/b; L2-s103-09: `-C ""` nao muda a pasta, como no git); sem nenhum, null.
  * `cd -` volta: no bash, a pasta do cd anterior (dois `cd -` voltam ao ponto); no PowerShell, um passo atras na
  * historia (dois `cd -` voltam dois passos). Sem cd anterior no comando, a pasta de antes e a do shell (null).
@@ -154,16 +206,56 @@ function alvoDoCd(args, ps) {
  * com ele. limite: o shell guarda a pasta de antes entre comandos; aqui ela comeca na do shell a cada comando. O cd antes
  * de `&` ou de `|`, que o bash tambem roda a parte, vale como o de fora.
  */
-function chamadaNoIdioma(comando, ps, sub, todas) {
+function chamadaNoIdioma(comando, ps, sub, todas, escondidos) {
   // historia: as pastas de antes, a mais recente no fim (o bash so olha a ultima); pilha: a do pushd
   let s = { cd: null, historia: [], pilha: [] };
   const fora = []; // o estado de cada nivel de fora do comando de agora
   let abertos = []; // os niveis (bash -c, parenteses) em volta do comando de antes
   let mesmoShell = false; // o comando de antes roda o texto dele no proprio shell (eval)?
   const simples = shell.comandosSimples(comando, ps);
+  let textoDeTudo = null;
+  // as palavras dos comandos, sem os comentarios, montadas uma vez so
+  const palavras = function () {
+    if (textoDeTudo === null) textoDeTudo = simples.map(function (c) { return c.palavras.map(function (w) { return w.t; }).join(' '); }).join(' ');
+    return textoDeTudo;
+  };
+  let apontado = false; // um comando de antes exportou o GIT_DIR ou o GIT_WORK_TREE
+  let arvoreApontada = false; // e foi o GIT_WORK_TREE
+  // o que a linha pos na variavel: o valor da palavra (`X='...'`), a lista do bash (`X=(...)`, comandos um nivel abaixo)
+  // e, no PowerShell, o comando da atribuicao (`$X = '...'`), com os seguintes ate um git ou outra
+  // atribuicao, quando o valor segue adiante (`@(...)`, `(...)`, a linha de baixo): ali o leitor nao diz onde fecha
+  const valorPosto = function (nome) {
+    const atribui = function (n) { return new RegExp('^(?:\\[[^=]*\\]\\s*)?\\$\\{?(?:\\w+:)?' + n + '\\}?\\s*\\+?=', 'i'); };
+    const noPs = atribui(nome);
+    const outra = atribui('\\w+');
+    const noBash = new RegExp('^' + nome + '\\+?=');
+    return simples.map(function (c, i) {
+      const linha = function (x) { return x ? x.palavras.map(function (w) { return w.t; }).join(' ') : ''; };
+      const ehGit = function (x) { const p = shell.programa(x); return !!p && p.nome === 'git'; };
+      let v = linha(c);
+      if (c.ps) {
+        if (!noPs.test(v)) return '';
+        if (/[=@\],+]$/.test(v)) for (let k = i + 1; simples[k] && !ehGit(simples[k]) && !outra.test(linha(simples[k])); k++) v += ' ' + linha(simples[k]);
+        return v;
+      }
+      v = c.palavras.filter(function (w) { return noBash.test(w.t); }).map(function (w) { return w.t; }).join(' ');
+      if (/=$/.test(v)) for (let k = i + 1; simples[k] && simples[k].niveis.length > c.niveis.length; k++) v += ' ' + linha(simples[k]);
+      return v;
+    }).join('\n');
+  };
+  // uma das variaveis que fazem de subcomando (`git $X`, `git $P $X`) recebeu na linha um valor com outra pasta?
+  const trazPasta = function (g) {
+    const textos = [g.sub].concat(g.args.map(function (w) { return w.t; }));
+    // ate o subcomando: a opcao literal (`git $P --no-pager $X`) e o valor dela ficam no meio
+    const fim = textos.findIndex(function (t, i) { return !/^[$-]/.test(t || '') && !GLOBAL_COM_VALOR.has(textos[i - 1]); });
+    const nomes = (fim < 0 ? textos : textos.slice(0, fim)).join(' ').match(/\$\{?(?:(?:env|script|global|local):)?\w+/gi) || [];
+    return nomes.some(function (n) { return /[=\s,](?:-C|--git-dir|--work-tree)(?=[\s=,]|$)/m.test(valorPosto(/\w+$/.exec(n)[0])); });
+  };
   // o roteiro lido por `source` ou `.` muda variaveis sem o nome delas na linha: com ele, nenhuma se expande
   const leRoteiro = simples.some(function (c) { const p = shell.programa(c); return !!p && (p.nome === 'source' || p.nome === '.'); });
+  let ordem = 0;
   for (const cmd of simples) {
+    ordem++;
     while (fora.length && cmd.niveis[fora.length - 1] !== abertos[fora.length - 1]) s = fora.pop();
     for (const nivel of cmd.niveis.slice(fora.length)) {
       fora.push(s);
@@ -174,6 +266,10 @@ function chamadaNoIdioma(comando, ps, sub, todas) {
     abertos = cmd.niveis;
     const prog = shell.programa(cmd);
     mesmoShell = !!prog && NO_MESMO_SHELL.has(prog.nome);
+    if (apontaNoAmbiente(cmd, prog)) {
+      apontado = true;
+      if (cmd.palavras.some(function (w) { return /GIT_WORK_TREE/i.test(w.t); })) arvoreApontada = true;
+    }
     if (!prog) continue;
     const noAmbiente = function (p) { return leRoteiro ? p : comAmbiente(p, cmd.ps, comando, !cmd.profundidade); };
     const empilha = prog.nome === 'pushd' || prog.nome === 'push-location';
@@ -207,11 +303,16 @@ function chamadaNoIdioma(comando, ps, sub, todas) {
       if (empilha) s.pilha.push(antes);
       continue;
     }
-    const g = lerGit(cmd);
-    if (!g || g.sub !== sub) continue;
+    let g = lerGit(cmd);
+    if (!g && escondidos) g = commitDeOutroPrograma(cmd, prog, palavras);
+    if (!g || !(g.sub === sub && !g.escondido) && !(escondidos && g.escondido)) continue;
     let pasta = s.cd;
     for (const p of g.pastas) if (p !== '') pasta = juntar(pasta, noAmbiente(p));
     g.pasta = pasta;
+    g.ordem = ordem; // a posicao na linha, para saber que add vem antes de que commit
+    if (g.gitDir !== null) g.gitDir = noAmbiente(g.gitDir);
+    if (g.workTree !== null) g.workTree = noAmbiente(g.workTree);
+    if (apontado && g.gitDir === null || arvoreApontada && g.workTree === null || g.escondido && trazPasta(g)) g.incerto = true;
     if (!todas) return g;
     todas.push(g);
   }
@@ -241,77 +342,66 @@ function chamadasGit(comando, ferramenta, sub) {
 
 /*
  * Pendencia #23 (s380): o commit que o leitor nao ve sem rodar o shell. A palavra com variavel ou substituicao ($X,
- * ${X}, crase) pode ser qualquer coisa; a expansao de chaves ({a,b}) vira varias palavras; o apelido dado na linha
- * (`-c alias.x=...`) faz do `x` outro comando; o texto mandado por pipe a um shell que le a entrada roda. Na duvida,
+ * ${X}, crase) pode ser qualquer coisa; a expansao de chaves ({a,b}) vira varias palavras; o apelido de shell dado na
+ * linha (`-c alias.x='!...'`) roda o que quiser; o texto mandado por pipe a um shell que le a entrada roda. Na duvida,
  * conta como commit: o portao fica fechado, e o caminho que passa e o de sempre (a revisao ou a marca).
  * limite: o apelido do arquivo de configuracao (o atalho acima) e o `| iex` do PowerShell seguem sem leitura.
  */
 const INCERTA = /[$`]/;
-const CHAVES = /\{[^{}]*,[^{}]*\}/;
+const CHAVES = /\{[^{},]*,[^{}]*\}/;
 const SHELL_DA_ENTRADA = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+// o texto que o leitor nao segue pode levar o commit a outro repositorio
+const OUTRA_PASTA = /(?:^|[\s"'({;&|])(?:-C|cd|pushd)(?=[\s"',]|$)|--git-dir|--work-tree|GIT_(?:DIR|WORK_TREE)/;
 
 /** A palavra `commit` sozinha dentro do texto (nao `commit-tree`, nem `recommit`). */
 function falaCommit(t) { return /(?:^|[^\w-])commit(?:$|[^\w-])/i.test(t); }
 
-/** Os argumentos de um git (os do shell.programa) rodam um commit que o lerGit nao ve? */
-function gitEscondido(args) {
-  const apelidos = new Map();
-  const o = opcoesDoGit(args);
-  for (const valor of o.configs) {
-    const ap = /^alias\.([^=]+)=([\s\S]*)$/i.exec(valor);
-    if (ap) apelidos.set(ap[1].toLowerCase(), ap[2]);
+/** O comando deixa o GIT_DIR ou o GIT_WORK_TREE no ambiente dos seguintes (ou do que ele roda: `GIT_DIR=x bash -c`)? */
+function apontaNoAmbiente(cmd, prog) {
+  if (!prog || prog.nome !== 'git') {
+    const naFrente = prog ? cmd.palavras.slice(0, -1 - prog.args.length) : cmd.palavras;
+    if (naFrente.some(function (w) { return APONTA_NA_FRENTE.test(w.t); })) return true;
   }
-  const i = o.i;
-  if (i >= args.length) return false;
-  const sub = args[i];
-  // o git segue a cadeia de apelidos (alias.a=b, alias.b=commit); o visto corta o laco a=b, b=a
-  const visto = new Set();
-  let nome = sub.t.toLowerCase();
-  let ap = apelidos.get(nome);
-  while (ap !== undefined && !visto.has(nome)) {
-    if (/^\s*!/.test(ap) || falaCommit(ap)) return true;
-    visto.add(nome);
-    nome = (ap.trim().split(/\s+/)[0] || '').toLowerCase();
-    ap = apelidos.get(nome);
-  }
-  if (INCERTA.test(sub.t)) return true;
-  if (!sub.q && CHAVES.test(sub.t)) {
-    return falaCommit(sub.t) || args.slice(i + 1).some(function (a) { return falaCommit(a.t); });
-  }
-  return false;
+  if (!prog) return false;
+  if (cmd.ps && APONTA_NO_AMBIENTE.test(prog.nome)) return true; // $env:GIT_DIR = 'x'
+  return EXPORTA.has(prog.nome) && prog.args.some(function (a) { return APONTA_NO_AMBIENTE.test(a.t); });
 }
 
-/** O comando, lido no idioma `ps`, roda um commit escondido (#23)? */
-function commitEscondido(comando, ps) {
-  const simples = shell.comandosSimples(comando, ps);
-  // as palavras dos comandos, sem os comentarios; o pipe nao fica no leitor, entao vale qualquer comando da linha
-  // (na duvida, fechado)
-  const palavras = simples.map(function (c) { return c.palavras.map(function (w) { return w.t; }).join(' '); }).join(' ');
-  const falaDeGit = /\bgit\b/i.test(palavras) && falaCommit(palavras);
-  for (const cmd of simples) {
-    const prog = shell.programa(cmd);
-    if (!prog) continue;
-    if (prog.nome === 'git') { if (gitEscondido(prog.args)) return true; continue; }
-    // o programa que so o shell sabe qual e (`$G commit`), com a palavra commit solta; a atribuicao do PowerShell
-    // (`$m = git log --grep commit`) nao roda o `$m`
-    if ((INCERTA.test(prog.nome) || CHAVES.test(prog.nome)) && !(prog.args.length && prog.args[0].t === '=') &&
-        prog.args.some(function (a) { return !a.q && a.t.toLowerCase() === 'commit'; })) return true;
-    // `echo git commit | sh`: o shell so com opcoes (o -c traz o roteiro depois) e sem heredoc le a entrada
-    if (falaDeGit && SHELL_DA_ENTRADA.has(prog.nome) && !cmd.docs.length &&
-        prog.args.every(function (a) { return /^-/.test(a.t); })) return true;
+/** O commit escondido (#23) de um programa que nao e o git: a chamada, com `escondido`, ou null. */
+function commitDeOutroPrograma(cmd, prog, palavras) {
+  if (prog.nome === 'git') return null;
+  const achado = { sub: null, args: [], pastas: [], gitDir: null, workTree: null, escondido: true, fala: true, incerto: true };
+  // o programa que so o shell sabe qual e (`$G commit`), com a palavra commit solta; a atribuicao do PowerShell
+  // (`$m = git log --grep commit`) nao roda o `$m`
+  if ((INCERTA.test(prog.nome) || CHAVES.test(prog.nome)) && !(prog.args.length && prog.args[0].t === '=') &&
+      prog.args.some(function (a) { return !a.q && a.t.toLowerCase() === 'commit'; })) return achado;
+  // `echo git commit | sh`: o shell so com opcoes (o -c traz o roteiro depois) e sem heredoc le a entrada
+  if (!SHELL_DA_ENTRADA.has(prog.nome) || cmd.docs.length || !prog.args.every(function (a) { return /^-/.test(a.t); })) return null;
+  // o pipe nao fica no leitor, entao vale qualquer comando da linha (na duvida, fechado)
+  if (!/\bgit\b/i.test(palavras()) || !falaCommit(palavras())) return null;
+  achado.incerto = OUTRA_PASTA.test(palavras());
+  return achado;
+}
+
+/**
+ * Todos os commits do comando (#125): os visiveis e os escondidos (#23), cada um com a pasta e o repositorio apontado
+ * dele, na primeira leitura que acha algum.
+ */
+function commitsDoComando(comando, ferramenta) {
+  const todos = [];
+  if (typeof comando !== 'string' || !comando) return todos;
+  for (const ps of idiomas(ferramenta)) {
+    chamadaNoIdioma(comando, ps, 'commit', todos, true);
+    if (todos.length) break;
   }
-  return false;
+  return todos;
 }
 
 /**
  * O comando roda um `git commit`? Entre aspas, em heredoc ou em comentario nao conta; o escondido (#23) conta, e o
  * texto que vai por pipe a um shell conta por qualquer comando da linha que fale de git e de commit.
  */
-function ehCommit(comando, ferramenta) {
-  if (chamadaGit(comando, ferramenta, 'commit') !== null) return true;
-  if (typeof comando !== 'string' || !comando) return false;
-  return idiomas(ferramenta).some(function (ps) { return commitEscondido(comando, ps); });
-}
+function ehCommit(comando, ferramenta) { return commitsDoComando(comando, ferramenta).length > 0; }
 
 /** Algum comentario do comando (do primeiro nivel, lido no idioma da ferramenta) tem a marca `re`? */
 function temMarca(comando, ferramenta, re) {
@@ -430,6 +520,78 @@ function topo(pasta, falha) {
   if (s === null) return null;
   if (k !== null) toposLidos.set(k, s.trim());
   return s.trim();
+}
+
+/** As respostas do `git rev-parse` que dizem o repositorio de `pasta` com o `env`: { topo, gitDir }, ou null. */
+function perguntarRepositorio(pasta, env) {
+  const r = git.rodar(pasta, ['rev-parse', '--show-toplevel', '--absolute-git-dir'], { timeout: git.prazoDoCorrer(), env: env });
+  const l = git.ok(r) ? r.stdout.split(/\r?\n/) : [];
+  return l[0] && l[1] ? { topo: real(l[0]), gitDir: real(l[1]) } : null;
+}
+
+/**
+ * #125: o repositorio da chamada `g` (a do chamadaGit ou do commitsDoComando) no disco: { topo, gitDir, env }. `topo`
+ * null: nao se sabe qual e, e quem chama barra ou avisa. `gitDir` so vem no apontado a mao, e `env` so quando o
+ * --git-dir ou o --work-tree casam uma pasta com um .git que nao e o dela: e o ambiente que leva os outros gits ao par.
+ */
+function repositorio(g, cwd) {
+  const nenhum = { topo: null, gitDir: null, env: undefined };
+  if (g.incerto) return nenhum;
+  const pasta = pastaNoDisco(g.pasta, cwd);
+  if (g.gitDir === null && g.workTree === null) return { topo: topo(pasta), gitDir: null, env: undefined };
+  const env = {};
+  for (const par of [['GIT_DIR', g.gitDir], ['GIT_WORK_TREE', g.workTree]]) {
+    if (par[1] !== null) env[par[0]] = pastaNoDisco(par[1], pasta);
+  }
+  const r = perguntarRepositorio(pasta, env);
+  if (!r) return nenhum;
+  const proprio = perguntarRepositorio(r.topo);
+  if (proprio && chave(proprio.topo) === chave(r.topo) && chave(proprio.gitDir) === chave(r.gitDir)) {
+    return { topo: r.topo, gitDir: r.gitDir, env: undefined };
+  }
+  return { topo: r.topo, gitDir: r.gitDir, env: { GIT_DIR: r.gitDir, GIT_WORK_TREE: r.topo } };
+}
+
+/** A chave que separa um repositorio (o do `repositorio`) de outro; '' no que nao se sabe. */
+function chaveDoRepositorio(r) { return r.topo === null ? '' : chave(r.topo) + '\n' + (r.env ? chave(r.gitDir) : ''); }
+
+/** Roda `fn` com o `env` de um repositorio apontado a mao: todo git de dentro vai a ele. Sem `env`, so roda. */
+function noRepositorio(env, fn) {
+  const antes = {};
+  for (const n of Object.keys(env || {})) { antes[n] = process.env[n]; process.env[n] = env[n]; }
+  try { return fn(); } finally {
+    for (const n of Object.keys(antes)) { if (antes[n] === undefined) delete process.env[n]; else process.env[n] = antes[n]; }
+  }
+}
+
+/** A pasta de trabalho dona do `gitDir` (a do lado do .git, ou a que a copia ligada anota em `gitdir`), ou null. */
+function donaDoGitDir(gitDir) {
+  let pasta = path.dirname(gitDir);
+  try { pasta = path.dirname(fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').trim()); } catch (e) { /* nao e copia ligada */ } // fail-closed: a dona errada nao passa na conferencia abaixo
+  const r = perguntarRepositorio(pasta);
+  return r && chave(r.gitDir) === chave(gitDir) ? r.topo : null;
+}
+
+/**
+ * #125: os pendentes de cada repositorio de `alvos` (os do `repositorio`), sem repetir arquivo. `medirNo(arquivos, topo)`
+ * e o `pendentes` de quem chama. No par apontado a mao, contam os arquivos da pasta dona do .git (o indice pode te-los)
+ * e os da pasta de trabalho dada, medidos contra aquele .git.
+ */
+function pendentesNos(alvos, arquivos, raiz, medirNo) {
+  const porRel = new Map();
+  function somar(lista) { for (const p of lista) if (!porRel.has(p.rel)) porRel.set(p.rel, p); }
+  const vistos = new Set();
+  for (const r of alvos) {
+    const k = chaveDoRepositorio(r);
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    if (!r.env) { somar(medirNo(arquivos, r.topo)); continue; }
+    const dona = donaDoGitDir(r.gitDir);
+    if (dona !== null) somar(medirNo(arquivos, dona));
+    const dentro = arquivos.filter(function (a) { return typeof a === 'string' && dentroDoTopo(r.topo, path.resolve(raiz, a)) !== null; });
+    somar(noRepositorio(r.env, function () { return medirNo(dentro, r.topo); }));
+  }
+  return Array.from(porRel.values());
 }
 
 /** O caminho real de `p` (o nome curto do Windows e o link viram o caminho de verdade); sem ele, o resolvido. */
@@ -968,6 +1130,6 @@ function comAprovado(aprovados, arquivo) {
   return semAprovado(aprovados, arquivo).concat([path.resolve(String(arquivo))]);
 }
 
-module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, ensaioNaTemporaria, chamadaGit, chamadasGit, temMarca, inspetores, topo, pendentes, motivo,
+module.exports = { MARCA, ehCommit, semRevisao, pastaDoComando, pastaNoDisco, commitNaTemporariaNova, ensaioNaTemporaria, chamadaGit, chamadasGit, commitsDoComando, repositorio, noRepositorio, chaveDoRepositorio, pendentesNos, temMarca, inspetores, topo, pendentes, motivo,
   motivoSemResposta, semAprovado, comAprovado, ehTexto, aprovado, comTeto, semTeto, noTeto, chave, dispensadosNoLote,
   hashDoArquivo, comHash, mudouDepois };

@@ -5,16 +5,31 @@
 // que ve o aviso antes de fechar o turno. Le os diffs pelo mesmo caminho do segredo no commit (segredo-commit.js).
 // #90: e o caractere invisivel nas linhas acrescentadas. Origem da ideia, em versao propria: affaan-m/ECC - procurar
 // Unicode escondido (largura zero, direcao, Tags) no que entra no repositorio, antes que alguem o leia como ordem.
+// #91, #95, #102, #110, #116: e as conferencias que olham alem do diff (aviso-commit-config.js, aviso-commit-falta.js).
 const segredo = require('./segredo-commit.js');
 const veredito = require('./veredito.js');
 const commit = require('./commit.js');
 const escopo = require('./escopo.js');
+const entra = require('./aviso-commit-entra.js');
+const config = require('./aviso-commit-config.js');
+const falta = require('./aviso-commit-falta.js');
 const { ESCONDIDOS, BANDEIRA } = require('./texto-de-fora.js');
 
 const MAX_CITADOS = 6;
 // os codigos citados de cada classe numa linha; o resto sai so contado
 const MAX_CODIGOS = 3;
 
+// #116: o conjunto e o das propriedades Unicode, como a leitura normalizada do texto-de-fora.js, e nao uma lista a mao;
+// aqui, onde um so ja avisa, cada familia leva a condicao que cala o uso legitimo. Os numeros e a marca de fim de verso
+// arabes (Cf) se veem na tela e ficam fora.
+const IGNORAVEL = '\\p{Default_Ignorable_Code_Point}\\uFFF9-\\uFFFB';
+const MARCA_RTL = '\\u200E\\u200F\\u061C';
+const HANGUL_VAZIO = '\\u3164\\u115F\\u1160\\uFFA0';
+const LETRA_RTL = /(?=\p{L})[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+const LETRA_HANGUL = /[\uAC00-\uD7A3\u1100-\u115E\u1161-\u11FF\u3131-\u3163\uFFA1-\uFFDC]/;
+const HIFEN_SUAVE = 0xAD;
+
+// [classe, regex, a linha em que ela cala]
 const INVISIVEIS = [
   ['largura zero', new RegExp('[' + ESCONDIDOS.larguraZero + ']', 'gu')],
   // ZWNJ e ZWJ sao parte do emoji composto e de escritas como a persa e as da India: so contam colados em letra, digito
@@ -24,30 +39,45 @@ const INVISIVEIS = [
   // trocar quando: um caso real esconder texto assim.
   ['largura zero', new RegExp('(?<=[A-Za-z0-9_])[' + ESCONDIDOS.juntores + ']+(?=[A-Za-z0-9_])', 'gu')],
   ['direcao', new RegExp('[' + ESCONDIDOS.direcao + ']', 'gu')],
-  ['bloco Tag', new RegExp('[' + ESCONDIDOS.tags + ']', 'gu')]
+  ['bloco Tag', new RegExp('[' + ESCONDIDOS.tags + ']', 'gu')],
+  ['direcao', new RegExp('[' + MARCA_RTL + ']', 'gu'), LETRA_RTL],
+  ['invisivel', new RegExp('[' + HANGUL_VAZIO + ']', 'gu'), LETRA_HANGUL],
+  // o seletor de variacao so tem sentido depois do emoji ou do ideograma
+  ['invisivel', /(?<=[A-Za-z_])[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]+/gu],
+  // os outros: colados entre letras ASCII, ou tres seguidos (o emoji composto nao passa de dois)
+  ['invisivel', new RegExp('(?<=[A-Za-z0-9_])(?:(?![' + MARCA_RTL + HANGUL_VAZIO + '])[' + IGNORAVEL + '])+(?=[A-Za-z0-9_])', 'gu')],
+  ['invisivel', new RegExp('(?:(?![' + MARCA_RTL + HANGUL_VAZIO + '])[' + IGNORAVEL + ']){3,}', 'gu')]
 ];
-// quase nenhuma linha tem um destes: um teste so antes das quatro leituras (o diff pode ter centenas de milhares)
-const ALGUM = new RegExp('[' + ESCONDIDOS.larguraZero + ESCONDIDOS.juntores + ESCONDIDOS.direcao + ESCONDIDOS.tags + ']', 'u');
+// quase nenhuma linha tem um destes: um teste so antes das leituras (o diff pode ter centenas de milhares)
+const ALGUM = new RegExp('[' + IGNORAVEL + ']', 'u');
 // A imagem, o pacote e a fonte nao tem texto a conferir: o binario com um destes nomes nao sai no aviso.
 const BINARIO_ESPERADO = /\.(png|jpe?g|gif|webp|avif|bmp|ico|icns|tiff?|psd|pdf|zip|gz|tgz|7z|rar|jar|woff2?|ttf|otf|eot|mp3|mp4|m4a|mov|avi|webm|wav|ogg|exe|dll|so|dylib|class|wasm|xlsx?|docx?|pptx?)$/i;
 
 /**
  * Os invisiveis da linha, por classe: "largura zero U+200B; direcao U+202E", ou null. O BOM no comeco da linha 1 e do
- * arquivo, nao esconde nada. O caractere cru nunca sai daqui. Linear no tamanho da linha.
+ * arquivo, nao esconde nada. O hifen suave da prosa separa silabas: so conta em `arquivo` de codigo. O caractere cru
+ * nunca sai daqui. Linear no tamanho da linha.
  */
-function invisiveis(t, num) {
+function invisiveis(t, num, arquivo) {
   if (!ALGUM.test(t)) return null;
   const linha = (num === 1 && t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t).replace(BANDEIRA, '');
   const porClasse = new Map();
-  for (const [classe, re] of INVISIVEIS) {
+  const ditos = new Set(arquivo === undefined || entra.ehCodigo(arquivo) ? [] : [HIFEN_SUAVE]);
+  for (const [classe, re, cala] of INVISIVEIS) {
+    if (cala && cala.test(linha)) continue;
     for (const m of linha.matchAll(re)) {
-      if (!porClasse.has(classe)) porClasse.set(classe, new Set());
-      for (const ch of new Set(m[0])) porClasse.get(classe).add('U+' + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));
+      for (const ch of new Set(m[0])) {
+        const n = ch.codePointAt(0);
+        if (ditos.has(n)) continue;
+        ditos.add(n);
+        if (!porClasse.has(classe)) porClasse.set(classe, []);
+        porClasse.get(classe).push('U+' + n.toString(16).toUpperCase().padStart(4, '0'));
+      }
     }
   }
   if (!porClasse.size) return null;
   return Array.from(porClasse, function (par) {
-    const codigos = Array.from(par[1]);
+    const codigos = par[1];
     return par[0] + ' ' + codigos.slice(0, MAX_CODIGOS).join(' ') +
       (codigos.length > MAX_CODIGOS ? ' e mais ' + (codigos.length - MAX_CODIGOS) : '');
   }).join('; ');
@@ -77,11 +107,11 @@ function naoConferidos(leva) {
 // jest, vitest), Python (pytest, unittest), Go, Rust, Java (JUnit).
 const PULADO = [
   /\b(?:it|test|describe|context|suite|bench)\s*\.\s*(?:skip|only|todo)\b/,
-  /\b(?:xit|xdescribe|xtest|xcontext|fit|fdescribe)\s*\(/,
+  /(?<![.\w$])(?:xit|xdescribe|xtest|xcontext|fit|fdescribe)\s*\(/, // o .fit( do objeto nao e teste
   /\bt\s*\.\s*(?:skip|todo)\s*\(/,
   /@pytest\.mark\.(?:skip|skipif|xfail)\b|\bpytest\.skip\s*\(|@unittest\.skip/,
   /\bt\.Skip(?:Now|f)?\s*\(/,
-  /#\[ignore\]/,
+  /#\[ignore\s*(?:\]|=)/,
   /@(?:Disabled|Ignore)\b/
 ];
 // A opcao do node:test ({ skip: true }, { todo: 'motivo' }, { only: true }) so conta na mesma linha da chamada do
@@ -147,7 +177,7 @@ function achar(leva) {
     const k = (removida ? '-' : '+') + arquivo + ':' + num + ':' + t;
     if (vistas.has(k)) return;
     vistas.add(k);
-    const codigos = removida ? null : invisiveis(t, num);
+    const codigos = removida ? null : invisiveis(t, num, arquivo);
     if (codigos) escondidos.push({ arquivo: arquivo, linha: num, codigos: codigos });
     const teste = veredito.ehArquivoDeTeste(arquivo);
     if (teste && ehAssercao(t)) saldo.set(arquivo, (saldo.get(arquivo) || 0) + (removida ? 1 : -1));
@@ -202,9 +232,24 @@ function texto(a) {
     '; ' + achados.assercoesAMenos + ' a menos no saldo do commit' : '';
   citar(achados.assercoes, 'Assercoes a menos nos testes (por arquivo, removidas menos acrescentadas' + saldoDoCommit + ')',
     function (x) { return escopo.asciiEmUmaLinha(x.arquivo) + ': ' + x.menos + ' a menos'; }, 'menos');
+  citar(achados.config, 'Config do analisador que ja existia (conserte o codigo em vez de afrouxar a regra)', function (x) {
+    return onde(x) + ': ' + (x.tipo === 'afrouxa' ? 'afrouxa ou desliga regra' : 'mudou; confira se nao afrouxa regra');
+  }, 'linha');
+  citar(achados.projeto, 'O projeto.json passa a afrouxar o sworn (so vale se o dono pediu)',
+    function (x) { return escopo.asciiEmUmaLinha(x.arquivo) + ': ' + escopo.asciiEmUmaLinha(x.nomes); }, 'nomes', 'string');
   const daProva = linhas.length > 0;
   citar(achados.invisiveis, 'Caractere invisivel ou de direcao em linha acrescentada (esconde texto, ou faz o codigo parecer outro)',
     function (x) { return onde(x) + ' (' + escopo.ascii(x.codigos) + ')'; }, 'linha');
+  citar(achados.workflows, 'Workflow do GitHub com risco', function (x) { return onde(x) + ': ' + escopo.ascii(x.oque); }, 'linha');
+  citar(achados.aninhados, 'Repositorio aninhado sem .gitmodules: o clone recebe a pasta vazia (declare o submodulo ou tire a ' +
+    'pasta do commit)', function (x) { return escopo.asciiEmUmaLinha(x.arquivo) + ': repositorio aninhado, o commit leva so o ponteiro dele'; },
+    'arquivo', 'string');
+  citar(achados.semGit, 'Import de arquivo que existe no disco e esta fora do git (quebra no clone; ponha o arquivo no git)',
+    function (x) { return onde(x) + ': ' + escopo.asciiEmUmaLinha(x.alvo); }, 'linha');
+  citar(achados.changelog, 'Codigo mudado sem entrada no registro de mudancas (acrescente a linha)', function (x) {
+    return escopo.asciiEmUmaLinha(x.arquivo) + ': sem linha nova no ' + escopo.asciiEmUmaLinha(x.registro) + ' (' + x.juntos +
+      ' dos ultimos ' + x.total + ' commits de codigo a trouxeram)' + (x.mais > 0 ? '; e mais ' + x.mais + ' de codigo' : '');
+  }, 'registro', 'string');
   // o fecho que pede justificar ou desfazer so vale com achado
   const achou = linhas.length > 0;
   const fora = Array.isArray(achados.naoConferidos) ? achados.naoConferidos : [];
@@ -213,8 +258,10 @@ function texto(a) {
   citar(fora.filter(semDiff), 'Diff do commit que o git nao entregou: nada dele foi conferido (teste pulado, supressao, ' +
     'assercao, invisiveis; nao e zero achado, confira a mao)', porque, 'motivo', 'string');
   // o binario e o arquivo novo que nao se leu: nenhuma das buscas passou pelas linhas deles
-  citar(fora.filter(function (x) { return !semDiff(x); }), 'Arquivo que nao deu para ler: nada dele foi conferido (teste ' +
+  citar(fora.filter(function (x) { return !semDiff(x) && !(x && x.parte); }), 'Arquivo que nao deu para ler: nada dele foi conferido (teste ' +
     'pulado, supressao, assercao, invisiveis; nao e zero achado, confira a mao)', porque, 'motivo', 'string');
+  citar(fora.filter(function (x) { return !!x && x.parte === true; }), 'Conferencia que nao terminou (nao e zero achado, confira a mao)',
+    porque, 'motivo', 'string');
   if (!linhas.length) return null;
   return [
     'sworn - aviso do commit (o commit segue): ' + (daProva ? 'o que ele leva pode enfraquecer a prova.' : 'confira o que ele leva.'),
@@ -227,16 +274,62 @@ function texto(a) {
   ]).join('\n');
 }
 
-/** O aviso do commit do `comando`, ou null (sem achado, fora de repositorio ou levantamento que lancou: fail-open,
- *  e so um aviso). `levar`, se vier, e o segredo.levantamentoUnico do gancho, dividido com o segredo. */
+/** #116: o repositorio aninhado que entra como ponteiro sem o .gitmodules que diz de onde ele vem. */
+function aninhados(ctx) {
+  // o ponteiro ja no indice, e a pasta (com / no fim) que o git add do comando leva
+  const todos = ctx.ponteiros.concat(Array.from(ctx.novos).filter(function (n) { return /\/$/.test(n); }));
+  if (!todos.length) return {};
+  const declarados = new Set(Array.from((ctx.depois('.gitmodules') || '').matchAll(/^\s*path\s*=\s*(\S[^\r\n]*)$/gm),
+    function (m) { return m[1].trim(); }));
+  return { aninhados: todos.filter(function (p) { return !declarados.has(p.replace(/\/$/, '')); })
+    .map(function (p) { return { arquivo: p }; }) };
+}
+
+const CONFERENCIAS = [
+  ['config do analisador', config.doAnalisador],
+  ['projeto.json do sworn', config.doProjeto],
+  ['workflow do GitHub', config.doWorkflow],
+  ['import de arquivo fora do git', falta.doImport],
+  ['registro de mudancas (CHANGELOG)', falta.doChangelog],
+  ['repositorio aninhado', aninhados]
+];
+
+/** As conferencias que olham alem do diff, dentro dos `achados`. A que falha diz que falhou, e as outras seguem. */
+function alemDoDiff(achados, comando, ferramenta, cwd, leva) {
+  let ctx = null;
+  function falhou(nome) { achados.naoConferidos.push({ arquivo: nome, motivo: 'a conferencia falhou ou passou do prazo', parte: true }); }
+  try { ctx = entra.contexto(comando, ferramenta, cwd, leva); } catch (e) { return falhou(CONFERENCIAS.map(function (c) { return c[0]; }).join(', ')); } // fail-open: diz que nao conferiu
+  if (!ctx) return;
+  // o segredo-commit.js le todo arquivo novo do disco: a pasta que o add nao leva nao entra neste commit
+  achados.naoConferidos = achados.naoConferidos.filter(function (x) { return !/\/$/.test(x.arquivo) || ctx.pega(x.arquivo, true); });
+  CONFERENCIAS.forEach(function (c) {
+    try {
+      const r = c[1](ctx);
+      const mais = r.naoConferidos || [];
+      delete r.naoConferidos;
+      Object.assign(achados, r);
+      achados.naoConferidos = achados.naoConferidos.concat(mais);
+    } catch (e) { falhou(c[0]); } // fail-open: diz que nao conferiu
+  });
+  // a pasta que a conferencia dos aninhados ja olhou nao sai tambem como arquivo nao lido
+  if (achados.aninhados) achados.naoConferidos = achados.naoConferidos.filter(function (x) { return !/\/$/.test(x.arquivo); });
+}
+
+/** O aviso do commit do `comando`, ou null (sem achado ou fora de repositorio). O levantamento que lanca nao para o
+ *  commit: o aviso diz que nada foi conferido. `levar`, se vier, e o segredo.levantamentoUnico do gancho, dividido com
+ *  o segredo. */
 function aviso(comando, ferramenta, cwd, levar) {
+  let leva;
   try {
-    const leva = levar ? levar() : segredo.oQueOCommitLeva(comando, ferramenta, cwd);
+    leva = levar ? levar() : segredo.oQueOCommitLeva(comando, ferramenta, cwd);
     if (!leva) return null;
     const achados = achar(leva);
     achados.naoConferidos = naoConferidos(leva);
+    alemDoDiff(achados, comando, ferramenta, cwd, leva);
     return texto(achados);
-  } catch (e) { return null; } // fail-open: o aviso que nao se levanta nao para nada
+  } catch (e) { // fail-open: o aviso que nao se levanta nao para o commit, mas diz que nao olhou
+    return texto({ naoConferidos: [{ arquivo: '(commit)', motivo: 'o levantamento falhou', semDiff: true }] });
+  }
 }
 
 module.exports = { aviso, achar, texto, ehPulado, ehAssercao, PULADO, SUPRESSAO, ASSERCAO };

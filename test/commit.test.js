@@ -1204,6 +1204,11 @@ test('F1d: com provaPorArquivoTocado, o commit espera a suite inteira verde depo
     // a suite vermelha depois da edicao tambem nega
     negouPelaSuite(tentar(transcrito([edita('e'), cmd('a', PROVA), res('a', 'Exit code 1\n# fail 2', true)])),
       /A ultima rodada da suite inteira falhou\./, 'suite vermelha');
+    // #115: a suite que rodou zero testes nao e a que nao rodou: o motivo diz qual das duas
+    const vazia = tentar(transcrito([edita('e'), cmd('a', PROVA), res('a', '# tests 0\n# pass 0\n# fail 0')]));
+    negouPelaSuite(vazia, NAO_RODOU, 'suite com zero testes');
+    assert.match(motivo(vazia), /a prova rodou zero testes: confira o filtro ou o caminho/);
+    assert.doesNotMatch(motivo(semSuite), /zero testes/);
     // a suite lancada em segundo plano, sem o aviso de fim, ainda roda
     negouPelaSuite(tentar(transcrito([edita('e'), cmd('b', PROVA, { run_in_background: true }),
       res('b', 'Command running in background with ID: b1')])), /A suite inteira ainda roda/, 'suite em segundo plano');
@@ -1239,6 +1244,7 @@ test('D875: a edicao fora do projeto depois da suite passa o commit enquanto o c
     // sem a impressao gravada no lancamento: a edicao de fora conta como antes
     const antes = tentar();
     assert.ok(negou(antes) && NAO_RODOU.test(motivo(antes)), 'sem impressao: ' + JSON.stringify(antes.json));
+    assert.strictEqual(lerEstado(tmp).contadores.commit_sem_suite, 1, 'a barrada conta no uso (#92)');
     // o lancamento da suite pelo gancho grava a impressao (outro comando nao grava)
     const lancar = function (id, comando) {
       return hook('portao-commit.js', dir, tmp, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: id,
@@ -1848,4 +1854,116 @@ test('#59: ensaioNaTemporaria so vale para o repositorio dentro da temporaria qu
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+// #125: os commits escondidos depois do visivel, e o repositorio apontado a mao
+test('#125: commitsDoComando da todos os commits, visiveis e escondidos, cada um com a pasta e o repositorio apontado', () => {
+  const resumo = function (c, f) {
+    return commit.commitsDoComando(c, f || 'Bash').map(function (g) {
+      return [g.args.map(function (a) { return a.t; }).join(' '), g.pasta, g.gitDir, g.workTree, g.escondido, g.incerto];
+    });
+  };
+  assert.deepStrictEqual(resumo('git commit -m a; cd b && git -c alias.ci="commit -a" ci -m x'),
+    [['-m a', null, null, null, false, false], ['-a -m x', 'b', null, null, false, false]]);
+  assert.deepStrictEqual(resumo('git --git-dir=.git --work-tree w commit'), [['', null, '.git', 'w', false, false]]);
+  assert.deepStrictEqual(resumo('git --git-dir a --git-dir=b commit'), [['', null, 'b', null, false, false]]);
+  // a opcao do git vence a variavel posta na frente dele
+  assert.deepStrictEqual(resumo('GIT_DIR=v GIT_WORK_TREE=w git --git-dir=o commit'), [['', null, 'o', 'w', false, false]]);
+  assert.deepStrictEqual(resumo('git commit -m a; git $X commit').map(function (g) { return g.slice(4); }), [[false, false], [true, true]]);
+  // o apelido de shell que nao fala de outra pasta roda no repositorio do proprio git
+  assert.deepStrictEqual(resumo('git -C r -c alias.x="!git commit" x').map(function (g) { return [g[1]].concat(g.slice(4)); }), [['r', true, false]]);
+  assert.deepStrictEqual(resumo('git --config-env=alias.x=VALOR x').map(function (g) { return g[4]; }), [true]);
+  assert.deepStrictEqual(resumo('git --attr-source HEAD commit'), [['', null, null, null, false, false]]);
+  // o git nao troca o comando dele por apelido, e o laco de apelidos acaba
+  assert.deepStrictEqual(resumo('git -c alias.commit=log commit -m x'), [['-m x', null, null, null, false, false]]);
+  assert.deepStrictEqual(resumo('git -c alias.a=b -c alias.b=a a'), []);
+  // o git add e o git push por apelido tambem se leem
+  assert.strictEqual(commit.chamadaGit('git -c alias.p="push -f" p origin', 'Bash', 'push').args.length, 2);
+});
+
+test('#125: no portao, o commit apontado por --git-dir, por GIT_DIR ou por apelido depois do visivel cobra a revisao de la', () => {
+  comDoisRepos(function (dir, tmp, outro) {
+    const o = outro.replace(/\\/g, '/');
+    const par = '--git-dir="' + o + '/.git" --work-tree="' + o + '"';
+    const fora = FORA_DA_TEMPORARIA(tmp);
+    hook('marcar-trabalho.js', dir, tmp, { hook_event_name: 'PostToolUse', tool_name: 'Write',
+      tool_input: { file_path: path.join(outro, 'src', 'grande.js') } });
+    for (const c of ['git ' + par + ' commit -am x', 'GIT_DIR="' + o + '/.git" GIT_WORK_TREE="' + o + '" git commit -am x',
+      'git --git-dir="' + o + '/.git" commit -m x', 'git commit -m a; git ' + par + ' commit -am x',
+      'git commit -m a; git -C "' + o + '" -c alias.ci=commit ci -m x', 'git --git-dir="$X" commit -m x',
+      'export GIT_DIR="' + o + '/.git"; git commit -m x', 'git -C "' + o + '" --work-tree="' + dir.replace(/\\/g, '/') + '" commit -m x']) {
+      const r = commitar(dir, tmp, c, null, fora);
+      assert.ok(negou(r), 'passou: ' + c);
+      assert.match(motivo(r), /src\/grande\.js/, c);
+    }
+    // o repositorio daqui, dito a mao, nao cobra o arquivo do outro
+    for (const c of ['git --git-dir=.git --work-tree=. commit -m x', 'git -C src --git-dir=../.git --work-tree=.. commit -m x']) {
+      const r = commitar(dir, tmp, c, null, fora);
+      assert.ok(!negou(r), c + ': negou ' + JSON.stringify(r.json));
+    }
+  });
+});
+
+test('#125: o arquivo daqui que entra no repositorio de la, pela pasta de trabalho, pede revisao', () => {
+  comDoisRepos(function (dir, tmp, outro) {
+    const git = '--git-dir="' + outro.replace(/\\/g, '/') + '/.git" --work-tree=.';
+    tocar(dir, tmp, 'src/novo.js');
+    // no HEAD daqui, e ainda novo para o de la
+    for (const args of [['add', 'src/novo.js'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'novo', '--', 'src/novo.js']]) {
+      assert.strictEqual(spawnSync('git', args, { cwd: dir, encoding: 'utf8', shell: false }).status, 0);
+    }
+    const r = commitar(dir, tmp, 'git ' + git + ' add . && git ' + git + ' commit -m x', null, FORA_DA_TEMPORARIA(tmp));
+    assert.ok(negou(r), 'passou');
+    assert.match(motivo(r), /src\/novo\.js/);
+    // o ambiente do repositorio de la vale so na medida dele, e sai mesmo com ela lancando
+    const de = { topo: dir, gitDir: path.join(outro, '.git'), env: { GIT_DIR: path.join(outro, '.git'), GIT_WORK_TREE: dir } };
+    comVariavel('GIT_WORK_TREE', 'antes', function () {
+      const vistos = [];
+      commit.pendentesNos([Object.assign({}, de, { gitDir: path.join(tmp, 'nao-ha') })], [path.join(dir, 'src', 'novo.js')], dir, function () {
+        vistos.push([process.env.GIT_DIR, process.env.GIT_WORK_TREE]);
+        return [];
+      });
+      assert.deepStrictEqual(vistos, [[de.env.GIT_DIR, dir]]);
+      assert.throws(function () { commit.pendentesNos([de], [], dir, function () { throw new Error('x'); }); }, /x/);
+      assert.deepStrictEqual([process.env.GIT_DIR, process.env.GIT_WORK_TREE], [undefined, 'antes'], 'a variavel do repositorio de la vazou');
+    });
+  });
+});
+
+test('o GIT_WORK_TREE exportado e a variavel que traz um -C deixam o repositorio do commit incerto', () => {
+  const incertos = function (c) { return commit.commitsDoComando(c, 'Bash').map(function (g) { return g.incerto; }); };
+  assert.deepStrictEqual(incertos('export GIT_WORK_TREE=/x; git --git-dir=/y/.git commit -am m'), [true]);
+  assert.deepStrictEqual(incertos('export GIT_WORK_TREE=/x; git --git-dir=/y/.git --work-tree=/x commit -am m'), [false]);
+  assert.deepStrictEqual(incertos('export GIT_DIR=/x; git --git-dir=/y/.git commit -am m'), [false], 'o --git-dir vence o exportado');
+  assert.deepStrictEqual(incertos("X='-C /outro commit -am m'; git $X"), [true]);
+  assert.deepStrictEqual(incertos("X='--git-dir=/o/.git commit -m m'; git ${X}"), [true]);
+  // a lista do bash, a variavel que vem depois de outra e a atribuicao do PowerShell
+  assert.deepStrictEqual(incertos('X=(-C /outro commit -am m); git "${X[@]}"'), [true]);
+  assert.deepStrictEqual(incertos('X=(--no-pager\n-C /outro commit -am m); git "${X[@]}"'), [true]);
+  assert.deepStrictEqual(incertos("P=--no-pager; X='-C /outro commit -am m'; git $P $X"), [true]);
+  assert.deepStrictEqual(incertos("P=--no-pager; X='commit -am m'; git $P $X"), [false]);
+  assert.deepStrictEqual(incertos("P=--no-pager; X='-C /outro commit -am m'; git $P --no-pager $X"), [true], 'a opcao literal no meio');
+  assert.deepStrictEqual(incertos("P=--no-pager; X='-C /outro commit -am m'; git $P -c a.b=c $X"), [true], 'a opcao com valor no meio');
+  assert.deepStrictEqual(incertos("X='commit -am'; M='usa -C aqui'; git $X msg \"$M\""), [false], 'depois do subcomando nao conta');
+  assert.deepStrictEqual(incertos('X=(commit -am m); git -C r log; git "${X[@]}"'), [false]);
+  const noPs = function (c) { return commit.commitsDoComando(c, 'PowerShell').map(function (g) { return g.incerto; }); };
+  assert.deepStrictEqual(noPs("$X = '-C','/outro','commit','-am','m'; git $X"), [true]);
+  assert.deepStrictEqual(noPs("$x = @('--no-pager','-C','/outro','commit'); git $X"), [true]);
+  assert.deepStrictEqual(noPs("$env:X='--git-dir=/o/.git commit'; git $env:X"), [true]);
+  assert.deepStrictEqual(noPs("[string[]]$X = '-C','/outro','commit','-am','m'; git $X"), [true]);
+  assert.deepStrictEqual(noPs("$X = ('-C','/outro','commit'); git $X"), [true], 'o parentese sem @');
+  assert.deepStrictEqual(noPs("$X = @(\n'--no-pager'\n'-C'\n'/outro'\n'commit'\n)\ngit $X"), [true], 'um elemento por linha');
+  assert.deepStrictEqual(noPs("$X = 'commit','-am','m'; git -C r log; git $X"), [false]);
+  assert.deepStrictEqual(noPs("$X = @('commit','-am','m'); git -C r log; git $X"), [false]);
+  assert.deepStrictEqual(noPs("$X = @('commit','-am','m'); $Y = '-C','/outro'; git $X"), [false], 'o valor de outra variavel');
+  // sem outra pasta no valor, ou no valor de outra variavel, segue o repositorio daqui
+  assert.deepStrictEqual(incertos("X='commit -am m'; git $X"), [false]);
+  assert.deepStrictEqual(incertos('D=$(git -C r rev-parse HEAD); for c in status log; do git $c; done'), [false]);
+});
+
+test('#125: a palavra enorme com chave aberta e virgulas nao prende o portao', () => {
+  const antes = Date.now();
+  assert.deepStrictEqual(commit.commitsDoComando('git {' + ','.repeat(200000) + ' commit', 'Bash'), []);
+  // com custo ao quadrado, passava de um minuto
+  assert.ok(Date.now() - antes < 10000, (Date.now() - antes) + ' ms');
 });

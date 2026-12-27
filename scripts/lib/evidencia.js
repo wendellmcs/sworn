@@ -308,11 +308,14 @@ function textoMostraFalha(texto) {
 // #89 (ideia de affaan-m/ECC): verde vazio nao e prova. So os sinais em que o executor diz que nada rodou; um sinal de
 // teste rodado, de qualquer pacote, vence (so o zero total invalida). Build e lint nao dizem nada disto e seguem valendo.
 // atalho: regex por linha, sem interpretar o resumo de cada executor.
-// limite: a saida com a marca do corte vale (o resumo pode estar fora dela), e com pipe os sinais por pacote (go, cargo, dotnet) nao contam; nos demais, um `| tail` que esconda o pacote que rodou deixa o zero de outro reprovar; no node 24, o filtro por nome que nao casa nada conta o arquivo como 1 teste e passa.
+// limite: a saida com a marca do corte vale (o resumo pode estar fora dela), e com pipe os sinais por pacote (go, cargo, dotnet) nao contam; nos demais, um `| tail` que esconda o pacote que rodou deixa o zero de outro reprovar.
 // trocar quando: um uso real errar por um desses.
 const ZERO_TESTES = 'a prova rodou zero testes: confira o filtro ou o caminho';
 const NADA_RODOU = [/^\s*(?:\u2139|#) tests 0\s*$/m, /^\s*No tests found\b/m, /^\s*No test files found\b/m,
-  /^(?:=+ )?no tests ran\b/m, /^collected 0 items\b/m, /^\s*0 passing\b/m];
+  /^(?:=+ )?no tests ran\b/im, /^collected 0 items\b/m, /^\s*0 passing\b/m, /^Ran 0 tests in\b/m, /^0 examples, 0 failures\b/m,
+  // #115: o filtro que pulou tudo, no resumo do pytest, do jest e do vitest
+  /^(?:=+ )?(?=\d.*\b(?:skipped|deselected)\b)(?:\d+ (?:skipped|deselected|warnings?),? )+in [\d.]+s\b/m,
+  /^[ \t]*Tests:\s+(?:\d+ (?:skipped|todo), )+\d+ total\b/m, /^[ \t]*Tests\s+\d+ (?:skipped|todo)(?: \| \d+ (?:skipped|todo))* \(\d+\)/m];
 const NADA_NO_PACOTE = [/^(?:\?|ok)\s+\S+.*\[no (?:test files|tests to run)\]/m, /^testing: warning: no tests to run/m,
   /^running 0 tests$/m, /^\s*No test is available\b/m];
 const ALGO_RODOU = [/^\s*(?:\u2139|#) tests [1-9]/m, /\b[1-9]\d* (?:passed|passing|failed|failing)\b/,
@@ -322,9 +325,62 @@ const ALGO_RODOU = [/^\s*(?:\u2139|#) tests [1-9]/m, /\b[1-9]\d* (?:passed|passi
   /^Ran [1-9]\d* tests?\b/m, /^[1-9]\d* examples?, \d+ failures?\b/m, /^\s*[1-9]\d* pass$/m];
 const SAIDA_CORTADA = /<persisted-output>|\bOutput too large\b|\b(?:lines|characters) truncated\b/;
 
+const FILTRO_POR_NOME = /--test-name-pattern(?:=|\s+)("[^"]*"|'[^']*'|[^\s"']+)/g;
+const RESULTADO_DO_NODE = /^(?:\u2714 (.+) \([\d.]+ms\)|ok \d+ - (.+))$/;
+
+/**
+ * #115: no node 24 o arquivo em que o --test-name-pattern nao casou nada sai como 1 teste que passou, com o caminho dele
+ * por nome. A saida com esse `tests N` trocado por `tests 0`, quando os N resultados a vista sao so arquivos; na duvida,
+ * a saida como veio. O teste cujo titulo parece um arquivo casa o filtro, e o caminho citado no comando nao e titulo.
+ * limite: o nome do arquivo achado pelo node (sem estar no comando) que casa o filtro nao se distingue de um titulo.
+ */
+function semArquivoFiltrado(t, comando) {
+  // o npm ecoa o script do package.json em `> <comando>`
+  const texto = comando + '\n' + (t.match(/^> .*$/gm) || []).join('\n');
+  const rodadas = texto.split(/&&|\|\||[;\n]/).filter(function (p) { return /\s--test(?:\s|$|-name-pattern\b)/.test(p); });
+  if (!rodadas.length || !rodadas.every(function (p) { return p.includes('--test-name-pattern'); })) return t;
+  const filtros = [];
+  const semFiltro = texto.replace(FILTRO_POR_NOME, function (tudo, f) { filtros.push(f.replace(/^(["'])(.*)\1$/, '$2')); return ''; })
+    .replace(/\\(?=["'])/g, '').replace(/\\/g, '/'); // a aspa escapada abre o comando de um shell dentro de outro
+  if (!filtros.length || filtros.some(function (f) { return f.includes('$'); })) return t;
+  let res;
+  try {
+    res = filtros.map(function (f) { const m = /^\/(.*)\/([a-z]*)$/.exec(f); return m ? new RegExp(m[1], m[2].replace(/[gy]/g, '')) : new RegExp(f); });
+  } catch (e) { return t; }
+  // as palavras inteiras do comando: o titulo que e so o fim de um caminho citado nao e arquivo
+  const palavras = function (s) { return s.match(/"[^"]*"|'[^']*'|[^\s"']+/g) || []; };
+  const abrir = function (p) {
+    const s = p.replace(/^["']|["']$/g, '');
+    // o comando dentro de `bash -c "..."`, em qualquer nivel
+    return /\s--test\b/.test(s) ? [].concat(...palavras(s).map(abrir)) : [s.replace(/^(?:\.\/)+/, '')];
+  };
+  const citados = [].concat(...palavras(semFiltro).map(abrir));
+  const ehArquivo = function (nome) {
+    return /\.[cm]?[jt]s$/.test(nome) &&
+      (citados.indexOf(nome.replace(/\\+/g, '/')) !== -1 || !res.some(function (r) { return r.test(nome); }));
+  };
+  const linhas = t.split('\n');
+  let nomes = [];
+  return linhas.map(function (l) {
+    const n = /^(?:\u2139|#) tests (\d+)\s*$/.exec(l);
+    if (n) {
+      const soArquivos = nomes.length === Number(n[1]) && nomes.every(ehArquivo);
+      nomes = [];
+      return soArquivos ? l.replace(n[1], '0') : l;
+    }
+    const m = RESULTADO_DO_NODE.exec(l);
+    if (m) nomes.push(m[1] || m[2]);
+    // o recuado e o teste de um describe, que so sai quando casou
+    else if (/^\s+(?:\u2714|ok \d)/.test(l)) nomes.push('');
+    return l;
+  }).join('\n');
+}
+
 /** A saida de `comando` diz explicitamente que nenhum teste rodou. A que mostra falha e vermelha, nao vazia. */
 function rodouZeroTestes(saida, comando) {
-  const t = comoTexto(saida).replace(COR_DO_TERMINAL, '').replace(/\r/g, '');
+  // no node o "tests N" conta os pulados: tudo pulado e zero
+  const t = semArquivoFiltrado(comoTexto(saida).replace(COR_DO_TERMINAL, '').replace(/\r/g, ''), comoTexto(comando))
+    .replace(/^((?:\u2139|#) tests )([1-9]\d*)$(?=(?:\n(?:\u2139|#) (?!tests)\w+ .*)*?\n(?:\u2139|#) skipped \2$)/gm, '$10');
   // o pipe (fora de aspas; `||` nao e) pode ter deixado de fora os pacotes que rodaram
   const comPipe = /(^|[^|])\|(?!\|)/.test(comoTexto(comando).replace(/"[^"]*"|'[^']*'/g, ''));
   const sinais = comPipe ? NADA_RODOU : NADA_RODOU.concat(NADA_NO_PACOTE);

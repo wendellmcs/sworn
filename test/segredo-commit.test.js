@@ -29,8 +29,10 @@ function commitar(dir, comando, ferramenta) {
   assert.strictEqual(r.status, 0, 'o portao quebrou: ' + r.stderr);
   const json = r.stdout.trim() ? JSON.parse(r.stdout) : null;
   const saida = json && json.hookSpecificOutput;
-  return { status: r.status, negou: !!(saida && saida.permissionDecision === 'deny'),
-    motivo: saida ? saida.permissionDecisionReason || '' : '', stderr: r.stderr };
+  const estado = path.join(tmp, 'sworn', 'c1.json');
+  const contadores = fs.existsSync(estado) ? JSON.parse(fs.readFileSync(estado, 'utf8')).contadores : {};
+  return { status: r.status, contadores: contadores, negou: !!(saida && saida.permissionDecision === 'deny'),
+    motivo: saida ? saida.permissionDecisionReason || '' : '', aviso: saida ? saida.additionalContext || '' : '', stderr: r.stderr };
 }
 
 function gravar(dir, rel, conteudo) {
@@ -45,6 +47,7 @@ test('segredo no commit: o staged com segredo nega, com arquivo:linha e a classe
   const r = commitar(dir, 'git commit -m x');
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(r.negou, 'o commit com segredo staged passou');
+  assert.strictEqual(r.contadores.segredo_no_commit, 1, 'a barrada conta no uso (#92)');
   assert.match(r.motivo, /src\/a\.js:2/);
   assert.match(r.motivo, /segredo, chave ou token/);
   assert.ok(r.motivo.indexOf(ISCA) === -1, 'o motivo repetiu o segredo');
@@ -52,14 +55,21 @@ test('segredo no commit: o staged com segredo nega, com arquivo:linha e a classe
   assert.match(r.motivo, /# sworn: segredo-visto/);
 });
 
-test('segredo no commit: a linha certa no segundo trecho do diff e no arquivo novo staged', () => {
+test('segredo no commit: a linha certa no segundo trecho do diff', () => {
   const dir = repo();
   gravar(dir, 'src/a.js', 'UM\ndois\ntres\nquatro\ncinco\n' + ISCA + '\n');
-  gravar(dir, 'src/novo b.js', 'x\n\n' + ISCA + '\n');
   comum.git(dir, ['add', '-A']);
   const r = commitar(dir, 'git commit -m x');
   assert.ok(r.negou);
   assert.match(r.motivo, /src\/a\.js:6/);
+});
+
+test('segredo no commit: a linha certa no arquivo novo staged, com espaco no nome', () => {
+  const dir = repo();
+  gravar(dir, 'src/novo b.js', 'x\n\n' + ISCA + '\n');
+  comum.git(dir, ['add', '-A']);
+  const r = commitar(dir, 'git commit -m x');
+  assert.ok(r.negou);
   assert.match(r.motivo, /src\/novo b\.js:3/);
 });
 
@@ -409,4 +419,226 @@ test('segredo no commit: o conflito apagado de um lado (sem diff no git) le o ar
   // apagado na resolucao: nada a ler, e nada a avisar
   fs.unlinkSync(path.join(dir, 'd.js'));
   assert.deepStrictEqual(segredo.oQueOCommitLeva('git commit -am x', 'Bash', dir).naoLidos, []);
+});
+
+// #125: todos os commits do comando, o repositorio apontado a mao e a opcao longa abreviada
+const comBarra = function (p) { return p.replace(/\\/g, '/'); };
+
+/** Um segundo repositorio com b.js no indice e, no disco, o segredo (no indice tambem, com `staged`). */
+function outroRepo(staged) {
+  const outro = comum.repo(comum.temporaria('sworn-segredo-outro-'), { 'b.js': 'b\n' });
+  gravar(outro, 'b.js', 'b\n' + ISCA + '\n');
+  if (staged) comum.git(outro, ['add', 'b.js']);
+  return outro;
+}
+
+test('#125: o commit por apelido da linha se le, sozinho ou depois de um commit visivel', () => {
+  const dir = repo();
+  gravar(dir, 'src/a.js', 'um\n' + ISCA + '\n');
+  [['git commit --allow-empty -m a && git -c alias.ci="commit -a" ci -m x'], ['git -c alias.ci=commit ci -am x'],
+    ['git -c alias.a="b -a" -c alias.b=commit a -m x'], ['git commit --allow-empty -m a && git commit -am b'],
+    ['git commit --allow-empty -m a; git -c alias.ci="!git commit -am x" ci'],
+    ['git commit --allow-empty -m a; echo "git commit -am x" | sh'], ['git $OPCOES commit -am x'],
+    ["git commit --allow-empty -m a; git -c 'alias.ci=commit -a' ci -m x", 'PowerShell']].forEach(function (caso) {
+    const r = commitar(dir, caso[0], caso[1]);
+    assert.ok(r.negou, 'passou: ' + caso[0]);
+    assert.match(r.motivo, /src\/a\.js:2/, caso[0]);
+  });
+  // o apelido de outra coisa e o comando que so o shell sabe nao levam o disco: o mudado sem stage segue fora
+  ['git -c alias.st=status st && git commit -m x', 'git -c alias.st="status -a" st; git commit -m x',
+    'for c in status log; do git $c; done'].forEach(function (c) {
+    assert.strictEqual(commitar(dir, c).negou, false, 'negou: ' + c);
+  });
+});
+
+test('#125: cada commit do comando varre o repositorio dele', () => {
+  const dir = repo();
+  const o = comBarra(outroRepo(true));
+  ['git commit --allow-empty -m a && git -C "' + o + '" commit -m x',
+    'git commit --allow-empty -m a && git -C "' + o + '" -c alias.ci=commit ci -m x',
+    'git -C "' + o + '" commit -m x && git commit --allow-empty -m a'].forEach(function (c) {
+    const r = commitar(dir, c);
+    assert.ok(r.negou, 'passou: ' + c);
+    assert.match(r.motivo, /b\.js:2/, c);
+  });
+});
+
+test('#125: o git add -f por apelido e o do repositorio apontado a mao se leem', () => {
+  const dir = repoComIgnorado();
+  const d = comBarra(dir);
+  assert.ok(commitar(dir, 'git -c alias.junta="add -f" junta cfg/s.env && git commit -m x').negou, 'o apelido do add passou');
+  const daqui = '--git-dir="' + d + '/.git" --work-tree="' + d + '"';
+  assert.ok(commitar(repo(), 'git ' + daqui + ' add -f "' + d + '/cfg/s.env" && git ' + daqui + ' commit -m x').negou,
+    'o add -f com --git-dir passou');
+});
+
+test('#125: --git-dir, --work-tree e GIT_DIR levam a varredura ao repositorio certo, em todas as formas', () => {
+  const dir = repo();
+  const o = comBarra(outroRepo(false));
+  const rel = comBarra(path.relative(dir, o));
+  [['git --git-dir="' + o + '/.git" --work-tree="' + o + '" commit -am x'],
+    ['git --git-dir "' + o + '/.git" --work-tree "' + o + '" commit -am x'],
+    ['git --git-dir=' + rel + '/.git --work-tree=' + rel + ' commit -am x'],
+    ['git -C src --git-dir=../' + rel + '/.git --work-tree=../' + rel + ' commit -am x'],
+    ['GIT_DIR="' + o + '/.git" GIT_WORK_TREE="' + o + '" git commit -am x'],
+    ['env GIT_DIR="' + o + '/.git" git --work-tree="' + o + '" commit -am x'],
+    ['O="' + o + '"; git --git-dir="$O/.git" --work-tree="$O" commit -am x'],
+    ['git commit --allow-empty -m a; git --git-dir="' + o + '/.git" --work-tree="' + o + '" -c alias.ci=commit ci -am x'],
+    ['git --git-dir="' + o + '/.git" --work-tree="' + o + '" commit -am x', 'PowerShell'],
+    // so a pasta de trabalho: o b.js de la entra pelo add no repositorio daqui
+    ['git --work-tree="' + o + '" add . && git --work-tree="' + o + '" commit -m x']
+  ].forEach(function (caso) {
+    const r = commitar(dir, caso[0], caso[1]);
+    assert.ok(r.negou, 'passou: ' + caso[0]);
+    assert.match(r.motivo, /b\.js:2/, caso[0]);
+  });
+  // so o --git-dir: a pasta de trabalho e a atual, e o indice e o de la
+  const pronto = comBarra(outroRepo(true));
+  assert.ok(commitar(dir, 'git --git-dir="' + pronto + '/.git" commit -m x').negou, 'o indice de la nao se leu');
+  // o segredo daqui nao entra no commit de la, e o par que aponta o proprio repositorio e o de sempre
+  const limpo = comBarra(comum.repo(comum.temporaria('sworn-segredo-outro-'), { 'c.js': 'c\n' }));
+  gravar(dir, 'src/a.js', 'um\n' + ISCA + '\n');
+  ['git --git-dir="' + limpo + '/.git" --work-tree="' + limpo + '" commit -am x',
+    'git --git-dir=.git --work-tree=. commit -m x'].forEach(function (c) {
+    const r = commitar(dir, c);
+    assert.strictEqual(r.negou, false, 'negou: ' + c);
+    assert.doesNotMatch(r.aviso, /repositorio do commit/, c);
+  });
+});
+
+test('#125: o commit cujo repositorio nao se sabe avisa, e o que o git recusa ou cria na temporaria nova fica calado', () => {
+  const dir = repo();
+  [['git --git-dir="$X" commit -m x'], ['git --git-dir=~/pontos --work-tree=~ commit -m x'], ['git -C "$X" commit -m x'],
+    ['cd ~/x && git commit -m x'], ['export GIT_DIR=/x/.git; git commit -m x'], ['GIT_WORK_TREE=/x bash -c "git commit -m x"'],
+    ['git $OPCOES commit -m x'], ['git -c alias.ci="!git -C /x commit" ci'], ['git commit --allow-empty -m a; git -C "$X" commit -m x'],
+    ['$env:GIT_DIR = "/x/.git"; git commit -m x', 'PowerShell'], ['Set-Item env:GIT_DIR /x; git commit -m x', 'PowerShell']
+  ].forEach(function (caso) {
+    const r = commitar(dir, caso[0], caso[1]);
+    assert.strictEqual(r.negou, false, 'negou: ' + caso[0]);
+    assert.match(r.aviso, /\(repositorio do commit\)/, 'calou: ' + caso[0]);
+  });
+  ['git commit --allow-empty -m x', 'T=$(mktemp -d) && git -C "$T" init -q && git -C "$T" commit --allow-empty -m x',
+    'unset GIT_DIR; git commit --allow-empty -m x'].forEach(function (c) {
+    assert.doesNotMatch(commitar(dir, c).aviso, /repositorio do commit/, c);
+  });
+  // a pasta que existe e nao e repositorio: o git recusa o commit, e nao ha o que varrer
+  const solta = comBarra(comum.temporaria('sworn-segredo-solta-'));
+  assert.strictEqual(segredo.oQueOCommitLeva('git -C "' + solta + '" commit -m x', 'Bash', dir), null);
+});
+
+test('#125: a opcao longa do git commit vale pelo comeco que o git aceita, e a de valor abreviada leva a palavra seguinte', () => {
+  const leva = function (t) { return segredo.levaONaoStaged(t.split(' ').map(function (p) { return { t: p }; })); };
+  ['--al', '--all', '--patc', '--interac', '--interactive', '--pathspec-fr=x', '--pathspec-from-file x', '--messag x a.js',
+    '--m x a.js', '--author=x a.js', '--inter-hunk 3 a.js', '-U 3 a.js', '-m x -- a.js', '--gpg a.js'
+  ].forEach(function (t) { assert.strictEqual(leva(t), true, t); });
+  ['--messag x', '--m x', '--auth x', '--dat x', '--fil x', '--reu x', '--ree x', '--fix x', '--sq x', '--tr x', '--te x',
+    '--clean x', '--unif 3', '--inter-hunk 3', '-U 3', '--message=x', '--allow-empty', '--allow-e', '--amend', '--am', '--porcelain',
+    '--pathspec-file-nul', '--no-verify', '--gpg-sign', '-m x --'
+  ].forEach(function (t) { assert.strictEqual(leva(t), false, t); });
+});
+
+test('segredo no commit: com dois repositorios, cada achado sai com o dele e a regra de um nao vale no outro', () => {
+  const a = comBarra(repo());
+  const b = comBarra(repo());
+  [a, b].forEach(function (d) { gravar(d, 'src/a.js', ISCA + '\n'); comum.git(d, ['add', '-A']); });
+  gravar(b, '.gitignore', '*.env\n');
+  gravar(a, 'x.env', ISCA + '\n');
+  comum.git(a, ['add', 'x.env']);
+  const m = commitar(a, 'git commit -m x && git -C "' + b + '" commit -m x').motivo;
+  assert.strictEqual((m.match(/src\/a\.js:1/g) || []).length, 2, m);
+  assert.ok(m.includes(path.basename(a) + '/src/a.js:1') && m.includes(path.basename(b) + '/src/a.js:1'), m);
+  assert.doesNotMatch(m, /ja esta no \.gitignore/);
+});
+
+test('segredo no commit: o arquivo ja rastreado que uma regra posta depois cobre nao entrou por git add -f', () => {
+  const dir = repo();
+  gravar(dir, 'config.env', 'a\n');
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-qm', 'env']);
+  gravar(dir, '.gitignore', '*.env\n');
+  gravar(dir, 'config.env', ISCA + '\n');
+  const m = commitar(dir, 'git commit -am x').motivo;
+  assert.match(m, /config\.env:1/);
+  assert.match(m, /Tire o segredo do arquivo/);
+  assert.doesNotMatch(m, /git add -f/);
+});
+
+test('segredo no commit: com o ls-tree sem resposta o conselho e o geral; sem commit nenhum, o ignorado segue coberto', () => {
+  const dir = repo();
+  gravar(dir, 'config.env', 'a\n');
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-qm', 'env']);
+  gravar(dir, '.gitignore', '*.env\n');
+  gravar(dir, 'config.env', ISCA + '\n');
+  const git = require('../scripts/lib/git.js');
+  const rodar = git.rodar;
+  git.rodar = function (cwd, args) {
+    return args[0] === 'ls-tree' ? { status: null, stdout: '', stderr: '', error: { code: 'ETIMEDOUT' } } : rodar.apply(this, arguments);
+  };
+  let m;
+  try { m = segredo.motivo('git commit -am x', 'Bash', dir); } finally { git.rodar = rodar; }
+  assert.match(m, /Tire o segredo do arquivo/);
+  assert.doesNotMatch(m, /git add -f/);
+  const novo = comum.temporaria('sworn-segredo-');
+  comum.git(novo, ['init', '-q']);
+  gravar(novo, '.gitignore', '*.env\n');
+  gravar(novo, 'x.env', ISCA + '\n');
+  comum.git(novo, ['add', '-f', 'x.env']);
+  assert.match(segredo.motivo('git commit -m x', 'Bash', novo), /ja esta no \.gitignore: x\.env/);
+});
+
+test('segredo no commit: o arquivo posto no indice antes da regra nao vira git add -f que ninguem usou', () => {
+  const dir = repo();
+  gravar(dir, 'x.env', ISCA + '\n');
+  comum.git(dir, ['add', '-A']);
+  gravar(dir, '.gitignore', '*.env\n');
+  const m = commitar(dir, 'git commit -m x').motivo;
+  assert.match(m, /ja esta no \.gitignore: x\.env/);
+  assert.match(m, /git rm --cached/);
+  assert.doesNotMatch(m, /Entrou por git add -f/);
+});
+
+test('segredo no commit: os git da mensagem dividem um prazo so', () => {
+  const dir = repoComIgnorado();
+  comum.git(dir, ['add', '-f', 'cfg/s.env']);
+  const outro = comBarra(outroRepo(true));
+  const git = require('../scripts/lib/git.js');
+  const rodarOriginal = git.rodar;
+  const agoraOriginal = Date.now;
+  let relogio = agoraOriginal();
+  let rodaram = 0;
+  Date.now = function () { return relogio; };
+  git.rodar = function (cwd, args) {
+    if (args[0] === 'check-ignore') { rodaram++; relogio += 60000; }
+    return rodarOriginal.apply(this, arguments);
+  };
+  try {
+    assert.match(segredo.motivo('git commit -m x; git -C "' + outro + '" commit -m x', 'Bash', dir), /cfg\/s\.env:1/);
+  } finally { git.rodar = rodarOriginal; Date.now = agoraOriginal; }
+  assert.strictEqual(rodaram, 1);
+});
+
+test('#129: o ignorado que entrou por git add -f nao recebe o conselho de ir para o .gitignore', () => {
+  const dir = repoComIgnorado();
+  const naLinha = commitar(dir, 'git add -f cfg/s.env && git commit -m x').motivo;
+  comum.git(dir, ['add', '-f', 'cfg/s.env']);
+  const noIndice = commitar(dir, 'git commit -m x').motivo;
+  [naLinha, noIndice].forEach(function (m) {
+    assert.match(m, /ja esta no \.gitignore/);
+    assert.match(m, /tire o -f do git add/);
+    assert.match(m, /git rm --cached/);
+    assert.doesNotMatch(m, /arquivo no \.gitignore/);
+  });
+  // o que nao esta ignorado recebe o conselho, sem falar do -f
+  const comum1 = repo();
+  gravar(comum1, 'src/a.js', ISCA + '\n');
+  const m = commitar(comum1, 'git commit -am x').motivo;
+  assert.match(m, /arquivo no \.gitignore/);
+  assert.doesNotMatch(m, /git add/);
+  // com os dois tipos, os dois conselhos, e o do -f diz de qual arquivo fala
+  gravar(dir, 'src/a.js', ISCA + '\n');
+  const dois = commitar(dir, 'git commit -am x').motivo;
+  assert.match(dois, /arquivo no \.gitignore/);
+  assert.match(dois, /ja esta no \.gitignore.*cfg\/s\.env/);
+  assert.doesNotMatch(dois, /ja esta no \.gitignore.*src\/a\.js/);
 });

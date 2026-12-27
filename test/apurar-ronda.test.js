@@ -2678,3 +2678,37 @@ test('H6e3: pelo CLI, o P2 herdado vira "descartado antes"; P1, outra janela, ou
     }
   });
 });
+
+test('#106: o lembrete do fim so sai quando muda o proximo passo, e diz qual e', () => {
+  comTmp((tmp) => {
+    const cwd = comum.temporaria('sworn-apurar-lembrete-');
+    const vd = (achados) => ({ lente: 'design', melhor: 'A', achados: achados });
+    const p1 = (linha) => ({ estado: 'confirmado', trecho: 'x' + linha, severidade: 'P1', arquivo: 'B.txt', linha: linha, descricao: 'valor cru ' + linha });
+    const ronda = (n, achados) => {
+      gravarMapa(cwd, n, { A: 'HEAD', B: 'trabalho' });
+      gravarRonda(cwd, n, [vd(achados)]);
+      const r = rodar(['--sessao', 'lembrete'], cwd, tmp);
+      assert.strictEqual(r.status, 0, r.stdout);
+      return r.json;
+    };
+    const um = ronda(1, [p1(10)]);
+    assert.strictEqual(um.encerrar, false, um.motivo);
+    assert.match(um.lembrete, /teste que falhe antes[\s\S]*refutados\.json/);
+    ronda(2, [p1(200)]);
+    const teto = ronda(3, [p1(400)]);
+    assert.strictEqual(teto.encerrar && !teto.aprovado, true, teto.motivo);
+    assert.match(teto.lembrete, /sem aprovar[\s\S]*segue aberto/);
+
+    const limpo = comum.temporaria('sworn-apurar-lembrete-limpo-');
+    gravarMapa(limpo, 1, { A: 'HEAD', B: 'trabalho' });
+    gravarRonda(limpo, 1, [vd([])]);
+    const primeira = rodar(['--sessao', 'lembrete-limpo'], limpo, tmp).json;
+    assert.strictEqual(primeira.encerrar, false, primeira.motivo);
+    assert.ok(!('lembrete' in primeira), 'ronda seca que segue: o motivo ja diz o que falta');
+    gravarMapa(limpo, 2, { A: 'HEAD', B: 'trabalho' });
+    gravarRonda(limpo, 2, [vd([])]);
+    const seco = rodar(['--sessao', 'lembrete-limpo'], limpo, tmp).json;
+    assert.strictEqual(seco.aprovado, true, seco.motivo);
+    assert.ok(!('lembrete' in seco), 'aprovado sem achado: nenhum caractere a mais');
+  });
+});

@@ -1,7 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const ev = require('../scripts/lib/evidencia.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const ev =require('../scripts/lib/evidencia.js');
 const comum = require('./lib/comum.js');
 
 // P17-93 (H1): a largura de linha que todo motivo cumpre: o citado() corta o comando em 120, e o recuo leva 2.
@@ -864,7 +867,16 @@ test('evidencia: rodouZeroTestes ve so o zero total dito pela saida do executor'
     ['cargo test nada', 'running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out\n' +
       '\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored'],
     ['npx mocha', '\n  0 passing (1ms)\n'],
-    ['dotnet test', 'No test is available in A.dll. Make sure that test discoverer is registered.']
+    ['dotnet test', 'No test is available in A.dll. Make sure that test discoverer is registered.'],
+    // #115: o filtro que pulou tudo
+    ['pytest -k nada', 'collected 5 items / 5 deselected / 0 selected\n\n============ 5 deselected in 0.01s ============'],
+    ['pytest -q -k nada || true', '3 skipped, 5 deselected, 1 warning in 65.32s (0:01:05)'],
+    ['npx jest -t nada', 'Test Suites: 2 skipped, 0 of 2 total\nTests:       5 skipped, 5 total\nSnapshots:   0 total\nTime:        0.4 s'],
+    ['npx vitest run -t nada', ' Test Files  1 skipped (1)\n      Tests  5 skipped (5)'],
+    // a saida real do Python 3.14 (do 3.12 em diante e assim), e a do Django e do Python mais velho
+    ['python -m unittest -k nada || true', '\n' + '-'.repeat(70) + '\nRan 0 tests in 0.000s\n\nNO TESTS RAN'],
+    ['python -m unittest -k nada | tail -1', 'NO TESTS RAN'],
+    ['python manage.py test', 'Found 0 test(s).\n\n' + '-'.repeat(70) + '\nRan 0 tests in 0.000s\n\nOK']
   ];
   for (const [comando, saida] of vazias) assert.strictEqual(ev.rodouZeroTestes(saida, comando), true, comando + ': ' + saida);
   const valem = [
@@ -889,8 +901,98 @@ test('evidencia: rodouZeroTestes ve so o zero total dito pela saida do executor'
     ['cargo test', 'running 0 tests\n... [1200 lines truncated] ...\n'],
     // o pipe pode ter cortado os outros pacotes: go, cargo e dotnet so contam sem pipe
     ['cargo test 2>&1 | tail -5', 'running 0 tests\n\ntest result: ok. 0 passed; 0 failed'],
-    ['go test ./... | tail -1', '?   \tex.com/z\t[no test files]']
+    ['go test ./... | tail -1', '?   \tex.com/z\t[no test files]'],
+    // #115: pulou uns e rodou outros
+    ['pytest', '===== 1 passed, 3 skipped, 5 deselected in 0.02s ====='],
+    ['pytest', '===== 3 skipped, 2 xfailed in 0.02s ====='],
+    ['pytest', '===== 1 warning in 0.02s ====='],
+    ['npx jest -t algo', 'Test Suites: 1 skipped, 1 passed, 1 of 2 total\nTests:       5 skipped, 1 passed, 6 total'],
+    ['npx vitest run', '      Tests  1 passed | 5 skipped (6)'],
+    ['python -m unittest', 'Ran 2 tests in 0.000s\n\nOK (skipped=1)']
   ];
   for (const [comando, saida] of valem) assert.strictEqual(ev.rodouZeroTestes(saida, comando), false, comando + ': ' + saida);
   assert.ok(/^[\x20-\x7E]+$/.test(ev.ZERO_TESTES), ev.ZERO_TESTES);
+});
+
+// #115: no node 24 o arquivo em que o --test-name-pattern nao casou nada sai como 1 teste que passou, com o caminho dele.
+test('evidencia: o --test-name-pattern que nao casa nada, pela saida real do node desta maquina', () => {
+  const dir = comum.temporaria('sworn-filtro-');
+  fs.mkdirSync(path.join(dir, 'test'));
+  const casos = "const { test, describe, it } = require('node:test');\ntest('soma', () => {});\n" +
+    "test('soma.js', () => {});\ndescribe('caixa.js', () => { it('dentro', () => {}); });\n";
+  fs.writeFileSync(path.join(dir, 'test', 'a b.test.js'), casos);
+  fs.writeFileSync(path.join(dir, 'test', 'soma.test.js'), casos);
+  fs.writeFileSync(path.join(dir, 'solto.js'), "require('node:assert').ok(true);\n");
+  const env = Object.assign({}, process.env);
+  delete env.NODE_TEST_CONTEXT;   // sem ela o node filho roda como executor, e nao como arquivo desta suite
+  const conferir = function (args, esperado) {
+    const r = spawnSync(process.execPath, ['--test'].concat(args), { cwd: dir, encoding: 'utf8', env: env });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    const comando = 'node --test ' + args.map(function (a) { return /\s/.test(a) ? '"' + a + '"' : a; }).join(' ');
+    assert.strictEqual(ev.rodouZeroTestes(r.stdout, comando), esperado, comando + '\n' + r.stdout);
+  };
+  for (const rep of ['spec', 'tap']) {
+    const R = '--test-reporter=' + rep;
+    conferir([R, '--test-name-pattern=nada'], true);
+    conferir([R, '--test-name-pattern', 'nada', 'test/soma.test.js'], true);
+    conferir([R, '--test-name-pattern=nada', path.join(dir, 'test', 'a b.test.js')], true);
+    // o filtro que casa o nome do arquivo citado no comando, mas nenhum teste
+    conferir([R, '--test-name-pattern=/SOMA.TEST/i', 'test/soma.test.js'], true);
+    conferir([R, '--test-name-pattern=/NADA/i', '--test-name-pattern=outro nada'], true);
+    conferir([R, '--test-name-pattern=soma'], false);
+    // o teste cujo titulo parece um arquivo, e o que mora num describe assim
+    conferir([R, '--test-name-pattern=soma.js', 'test/a b.test.js'], false);
+    conferir([R, '--test-name-pattern=dentro', 'test/a b.test.js'], false);
+    // sem o filtro, o arquivo sem node:test e prova de verdade
+    conferir([R, 'solto.js'], false);
+  }
+});
+
+test('evidencia: o filtro do node por pedaco do comando, pelo eco do npm e com a lista cortada', () => {
+  const vazia = '\u2714 test\\a.test.js (164.5762ms)\n\u2139 tests 1\n\u2139 suites 0\n\u2139 pass 1\n\u2139 fail 0\n';
+  const cheia = '\u2714 soma (1.2ms)\n\u2139 tests 1\n\u2139 suites 0\n\u2139 pass 1\n\u2139 fail 0\n';
+  const F = 'node --test --test-name-pattern=nada';
+  const eco = '\n> x@1.0.0 test\n> ' + F + '\n\n';
+  const casos = [
+    [eco + vazia, 'npm test', true],
+    [vazia + vazia, F + ' a.test.js && ' + F + ' b.test.js', true],
+    [vazia + cheia, F + ' a.test.js; ' + F + ' b.test.js', false],
+    [cheia + vazia, F + ' a.test.js; ' + F + ' b.test.js', false],
+    // o arquivo sem node:test, rodado sem filtro ao lado do filtrado
+    [vazia + vazia, 'node --test a.test.js && ' + F + ' b.test.js', false],
+    [vazia, 'npm test', false],
+    // a lista cortada: nem todo resultado esta a vista
+    [vazia.replace('tests 1', 'tests 9'), F + ' | tail -9', false],
+    // o teste cujo titulo parece um arquivo casa o filtro escrito como /regex/i
+    [vazia.replace('test\\a.test.js', 'soma.js'), 'node --test --test-name-pattern=/SOMA/i', false],
+    // filtro que o node nao leria como regex, ou montado pelo shell: sem conclusao
+    [vazia, 'node --test --test-name-pattern=$FILTRO', false],
+    [vazia, 'node --test "--test-name-pattern=("', false]
+  ];
+  for (const [saida, comando, esperado] of casos) assert.strictEqual(ev.rodouZeroTestes(saida, comando), esperado, comando + '\n' + saida);
+});
+
+test('revisao g8: o titulo que e o fim do caminho nao vira zero testes; tudo pulado e o zero do RSpec sao vazios', () => {
+  const uma = '\u2714 index.js (1ms)\n\u2139 tests 1\n\u2139 pass 1\n';
+  assert.strictEqual(ev.rodouZeroTestes(uma, 'node --test --test-name-pattern="index.js" test/index.js'), false);
+  assert.strictEqual(ev.rodouZeroTestes(uma, 'node --test --test-name-pattern=nada ./index.js'), true);
+  assert.strictEqual(ev.rodouZeroTestes('# tests 3\n# suites 0\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 3\n', 'node --test'), true);
+  assert.strictEqual(ev.rodouZeroTestes('# tests 3\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 2\n', 'node --test'), false);
+  assert.strictEqual(ev.rodouZeroTestes('0 examples, 0 failures', 'rspec -e x'), true);
+  assert.strictEqual(ev.rodouZeroTestes('10 examples, 0 failures', 'rspec'), false);
+});
+
+test('o arquivo citado dentro de bash -c "..." nao vira titulo de teste', () => {
+  const saida = '\u2714 test/evidencia.test.js (30ms)\n\u2139 tests 1\n\u2139 pass 1\n';
+  const comando = 'bash -c "node --test --test-name-pattern=evidencia test/evidencia.test.js"';
+  assert.strictEqual(ev.rodouZeroTestes(saida, comando), true);
+});
+
+test('o arquivo citado num shell dentro de outro tambem nao vira titulo de teste', () => {
+  const saida = '\u2714 test/evidencia.test.js (30ms)\n\u2139 tests 1\n\u2139 pass 1\n';
+  const node = 'node --test --test-name-pattern=evidencia test/evidencia.test.js';
+  for (const comando of ['bash -c "sh -c \'' + node + '\'"', 'bash -c "sh -c \\"' + node + '\\""']) {
+    assert.strictEqual(ev.rodouZeroTestes(saida, comando), true, comando);
+    assert.strictEqual(ev.rodouZeroTestes(saida.replace('test/evidencia.test.js', 'evidencia.js'), comando), false, comando);
+  }
 });

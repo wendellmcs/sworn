@@ -154,6 +154,10 @@ const SEM_RESPOSTA = 'the agent was skipped, or the model service failed on ever
   'run this task again if you still need it'
 // A7-55: um stack trace enorme nao incha o resultado; o corte e por caractere.
 const MAX_CAUSA = 300
+function cortar(texto) {
+  const c = [...texto]
+  return c.length > MAX_CAUSA ? c.slice(0, MAX_CAUSA).join('') + '...' : texto
+}
 // A7-71: throw null, throw undefined e new Error('') sao "sem mensagem" (antes viravam 'null', 'undefined' e 'Error').
 function mensagemDoErro(e) {
   if (e == null) return ''
@@ -162,6 +166,8 @@ function mensagemDoErro(e) {
 // Quem so le abre no agente leve do plugin (agents/reader.md: sem CLAUDE.md, sem lista de skills, sem Edit/Write);
 // o agente padrao abria com ~56 mil tokens por tarefa. Quem edita segue no padrao, com as regras do projeto.
 const LEITOR = 'sworn:reader'
+// o maxTurns do agents/reader.md (o script nao le disco; o teste cobra que os dois sejam iguais)
+const TETO_DO_LEITOR = 15
 phase('Tasks')
 const saidas = await parallel(rodam.map((t) => () => agent(instrucao(t), Object.assign({
   label: 'task ' + t.n + (t.edita ? ' (edita)' : '') + (t.papel ? ' - ' + t.papel : ''),
@@ -179,10 +185,17 @@ function resultado(t, saida) {
     // A mensagem vai entre aspas, como do agente (o ponto final dela nao encosta no ';'); vazia, diz que veio vazia.
     // A7-57: o passo diz onde esta a causa: na mensagem, ou, sem ela, no registro do agente no /workflows. A7-76:
     // com mensagem que nao aponta nada, rodar de novo; se parar igual, o /workflows mostra onde parou.
-    const causa = [...String(saida.erroDoAgente).trim()]
-    const cortada = causa.length > MAX_CAUSA ? causa.slice(0, MAX_CAUSA).join('') + '...' : causa.join('')
+    const causa = String(saida.erroDoAgente).trim()
+    const cortada = cortar(causa)
+    const parou = 'the agent stopped on an error (' + JSON.stringify(cortada) + '); '
+    // #81: o leitor cortado no teto de turnos chega so com este erro, que nao fala do teto
+    if (!t.edita && /without calling StructuredOutput/i.test(cortada)) {
+      return Object.assign(base, { respondeu: false, motivo: parou + 'most likely the reader hit its limit of ' +
+        TETO_DO_LEITOR + ' turns, which ends with not even a partial result: split the task into smaller ones (fewer ' +
+        'files each) and run them again' })
+    }
     return Object.assign(base, { respondeu: false, motivo: causa.length
-      ? 'the agent stopped on an error (' + JSON.stringify(cortada) + '); fix the cause if the message names one, ' +
+      ? parou + 'fix the cause if the message names one, ' +
         'then run this task again; if it stops the same way, open /workflows, which lists each agent run, to see ' +
         'where it stopped'
       : 'the agent stopped on an error with no message; open /workflows, which lists each agent run, to see where it ' +
@@ -194,13 +207,15 @@ function resultado(t, saida) {
   return r
 }
 
-// O agente roda na copia isolada e pode devolver o caminho absoluto dela: vale o caminho declarado ou um que acabe nele.
+// O agente roda na copia isolada e pode devolver o caminho absoluto dela: a raiz da worktree sai; o relativo vale
+// inteiro, e so o absoluto de outra copia vale pelo fim.
 function foraDoDono(t, saida) {
   if (!t.donoDe || !Array.isArray(saida.arquivos)) return []
   const meus = t.donoDe.map((d) => d.toLowerCase())
   return saida.arquivos.filter((a) => {
-    const c = caminho(String(a)).toLowerCase()
-    return !meus.some((d) => c === d || c.endsWith('/' + d))
+    const c = caminho(String(a)).toLowerCase().replace(/^.*\/\.claude\/worktrees\/[^/]+\//, '')
+    const absoluto = /^([a-z]:)?\//.test(c)
+    return !meus.some((d) => c === d || (absoluto && c.endsWith('/' + d)))
   })
 }
 
@@ -211,15 +226,24 @@ const obstaculos = rodam.map((t, i) => ({ n: t.n, saida: saidas[i] }))
   .filter((o) => o.saida && typeof o.saida.obstaculos === 'string' && o.saida.obstaculos.trim() &&
     !SEM_OBSTACULO.test(o.saida.obstaculos.trim()))
   .map((o) => {
-    const texto = o.saida.obstaculos.trim()
-    return { n: o.n, obstaculos: texto.length > MAX_CAUSA ? texto.slice(0, MAX_CAUSA) + '...' : texto }
+    return { n: o.n, obstaculos: cortar(o.saida.obstaculos.trim()) }
   })
+
+const resultados = rodam.map((t, i) => resultado(t, saidas[i]))
+// #81: rodar nao e responder
+const mudas = resultados.filter((r) => !r.respondeu).map((r) => r.n)
+if (mudas.length) {
+  log('parallel: ' + mudas.length + ' of ' + rodam.length + ' task(s) came back with NO result: ' + mudas.join(', ') +
+    '. Each `motivo` says why.')
+}
 
 return {
   aviso: 'an agent result is a claim: check the critical part at the source before calling it done' +
     (obstaculos.length ? '; pass each of `obstaculos` on in the briefing of the next agent that does the same kind of task' : ''),
   obstaculos,
   rodaram: rodam.length,
+  responderam: rodam.length - mudas.length,
+  semResultado: mudas.length,
   naoRodaram: fora.map((t) => ({ n: t.n, tarefa: t.tarefa })),
-  resultados: rodam.map((t, i) => resultado(t, saidas[i])),
+  resultados,
 }

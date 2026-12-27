@@ -310,7 +310,9 @@ test('D986: sed -i so em arquivo LF passa; com CRLF, alvo que nao se le ou arqui
     "if git diff --quiet; then sed -i 's/a/x/' lf.js; fi", "for f in lf.js lf2.js; do sed -i 's/a/x/' $f; done",
     "while false; do sed -i 's/a/x/' lf.js; done", 'echo "$(git rev-parse HEAD)"; sed -i \'s/a/x/\' lf.js',
     "sort lf.js | uniq -c; uniq lf.js; sed -i 's/a/x/' lf.js", "sed -b -i 's/a/b/' lf.js; sed -i 's/a/x/' lf.js",
-    "sed -b -i 's/b$/c/' lf.js; sed -i 's/a/x/' lf.js", 'echo "$(ls) #1"; sed -i s/a/x/ lf.js', "uniq - < lf.js; sed -i 's/a/x/' lf.js",
+    "sed -b -i 's/b$/c/' lf.js; sed -i 's/a/x/' lf.js", 'echo "$(ls) #1"; sed -i s/a/x/ lf.js', "uniq - < lf.js; sed -i 's/a/x/' lf.js", "uniq -f 1 lf.js; sed -i 's/a/x/' lf.js", "uniq -cw 3 lf.js; sed -i 's/a/x/' lf.js",
+    "uniq --skip-fields 1 lf.js; sed -i 's/a/x/' lf.js", "uniq --skip-chars 1 --check-chars 3 lf.js; sed -i 's/a/x/' lf.js",
+    "uniq --skip-f 1 --skip-c 1 --check 3 lf.js; sed -i 's/a/x/' lf.js",
     "for f in lf.js; do sed -i 's/a/x/' $f; echo $f; done", "for f in lf.js lf2.js; do sed -i 's/x/y/' $f; done; npm test",
     'for v in 1 2; do sed -i "s/x/$v/" lf.js; done', "V=1; sed -i \"s/a/$V/\" lf.js && sed -i 's/b/c/' lf.js"];
   if (/^[A-Za-z]:/.test(b)) passa.push("sed -i 's/a/x/' /" + b[0].toLowerCase() + b.slice(2) + '/lf.js');

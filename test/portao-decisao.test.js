@@ -55,6 +55,21 @@ test('D387/portao-decisao: 3 opcoes com a recomendada em primeiro passa', () => 
   comProjeto({ versaoConfig: 1 }, (dir) => { liberou(hook(dir, entrada(pergunta(TRES)))); });
 });
 
+test('#92/portao-decisao: a pergunta barrada conta no uso; a que passa nao', () => {
+  comProjeto({ versaoConfig: 1 }, (dir) => {
+    const tmp = comum.temporaria('sworn-decisao-tmp-');
+    const contar = (id, rotulos) => {
+      const r = comum.ganchoComoProcesso(SCRIPT, Object.assign({ session_id: id, cwd: dir, hook_event_name: 'PreToolUse',
+        tool_name: 'AskUserQuestion' }, entrada(pergunta(rotulos))), { cwd: dir, env: comum.ambiente({ SWORN_TMP: tmp }) });
+      assert.strictEqual(r.status, 0, r.stderr);
+      const arquivo = path.join(tmp, 'sworn', id + '.json');
+      return fs.existsSync(arquivo) ? JSON.parse(fs.readFileSync(arquivo, 'utf8')).contadores.pergunta_fora_do_padrao || 0 : 0;
+    };
+    assert.strictEqual(contar('dec-barrada', ['A (Recomendado)', 'B']), 1);
+    assert.strictEqual(contar('dec-passa', TRES), 0);
+  });
+});
+
 test('D387/portao-decisao: a marca aceita (Recomendada), (Recom.) e (Recommended), em qualquer caixa', () => {
   comProjeto({ versaoConfig: 1 }, (dir) => {
     for (const marca of ['Fazer (Recomendada)', 'Fazer (Recom.)', 'Fazer (Recommended)', 'Fazer (RECOMENDADO)']) {

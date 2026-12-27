@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const aud = require('../scripts/lib/auditoria.js');
+const frases = require('../scripts/lib/frases-sem-ganho.js');
 const comum = require('./lib/comum.js');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'auditar.js');
@@ -155,6 +156,43 @@ test('auditoria: gatilho comparado sem caixa e sem acento sobrando', () => {
     { gatilho: 'ao fechar tarefa', acao: 'y' }
   ]);
   assert.strictEqual(r.length, 1);
+});
+
+// D1043: "voce e um especialista" e "revise a cada passo" custam contexto em toda sessao; a auditoria os aponta, com a linha
+test('auditoria D1043: aponta a persona e o ritual a cada passo, e deixa em paz a citacao, a negacao e a regra com gatilho', () => {
+  const achar = (l) => frases.achar([{ arquivo: 'CLAUDE.md', texto: l }]).map((x) => x.tipo);
+  for (const l of ['Você é um especialista em React.', 'Voce e uma engenheira senior de software com 20 anos de experiencia', 'Aja como um arquiteto experiente.',
+    'You are a world-class senior engineer.', "You're an expert in TypeScript", 'Act as an expert reviewer.', '- You are the best programmer in the world']) {
+    assert.deepStrictEqual(achar(l), ['persona'], l);
+  }
+  for (const l of ['Revise tudo a cada passo.', 'Verifique seu trabalho depois de cada etapa', 'Double-check your work after every step.', 'review the code after each change',
+    'Seja extremamente cuidadoso.', 'Be extra careful.', 'Pense passo a passo.', 'Think step by step.']) {
+    assert.deepStrictEqual(achar(l), ['ritual'], l);
+  }
+  for (const l of ['nunca escreva "você é um especialista" no prompt', 'Nao use persona do tipo voce e um especialista', "Don't add 'you are an expert' lines", 'voce e um subagente: devolva JSON',
+    'You are an inspector. You receive two artifacts', 'ao fechar tarefa -> rodar os testes', 'The user is an expert in SQL', 'antes do commit, revise o diff', 'cada passo do plano leva um comando', '']) {
+    assert.deepStrictEqual(achar(l), [], l);
+  }
+  // a linha certa, o trecho curto, e o bloco de codigo fora
+  const r = frases.achar([{ arquivo: 'a.md', texto: '# A\r\n\n```\nyou are an expert\n```\nYou are an expert ' + 'x'.repeat(400) }, null, { arquivo: 'b.md' }]);
+  assert.strictEqual(r.length, 1);
+  assert.strictEqual(r[0].arquivo, 'a.md');
+  assert.strictEqual(r[0].linha, 6);
+  assert.ok(r[0].trecho.length <= 120, r[0].trecho);
+  assert.deepStrictEqual(frases.achar(null), []);
+});
+
+test('auditoria D1043: le o CLAUDE.md, o AGENTS.md, as regras, as skills e os agentes do projeto', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aud-frase-'));
+  try {
+    for (const rel of ['CLAUDE.md', 'AGENTS.md', '.claude/sworn/regras.md', '.claude/skills/z/SKILL.md', '.claude/agents/rev.md']) {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), 'titulo\nYou are an expert.\n');
+    }
+    const r = aud.auditar(dir, { fontesCanonicas: ['CLAUDE.md'] });
+    assert.deepStrictEqual(r.frasesSemGanho.map((x) => x.arquivo + ':' + x.linha).sort(),
+      ['.claude/agents/rev.md:2', '.claude/skills/z/SKILL.md:2', '.claude/sworn/regras.md:2', 'AGENTS.md:2', 'CLAUDE.md:2']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('memoria: arquivo abaixo dos dois limites cabe inteiro e nada fica de fora', () => {
@@ -693,6 +731,21 @@ test('item 15: memorias - idade pelo mtime, fria acima de 90 dias, duplicada pel
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+/** A idade das regras com 60 s para o git blame: o prazo de 3 s mede a maquina, e com ela ocupada a idade virava null. */
+function idadeSemPrazo(dir, regras, agora) {
+  const git = require('../scripts/lib/git.js');
+  const real = git.correr;
+  const prazos = [];
+  git.correr = function (cwd, args, op) {
+    prazos.push(op.timeout);
+    return real(cwd, args, Object.assign({}, op, { timeout: 60000 }));
+  };
+  let idades;
+  try { idades = aud.idadeDasRegras(dir, regras, agora); } finally { git.correr = real; }
+  assert.deepStrictEqual(prazos, [3000], 'o git blame tem de receber o prazo de 3 s');
+  return idades;
+}
+
 test('item 15: regras - idade pelo git blame do regras.md; sem git, dias null (nao sei)', () => {
   const dir = pasta('regras-idade');
   try {
@@ -700,7 +753,7 @@ test('item 15: regras - idade pelo git blame do regras.md; sem git, dias null (n
     fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
     const arq = path.join(dir, '.claude', 'sworn', 'regras.md');
     fs.writeFileSync(arq, '# Regras\n\n- ao commitar -> rodar a suite\n');
-    const regras = aud.idadeDasRegras(dir, require('../scripts/lib/regra.js').parseRegras(fs.readFileSync(arq, 'utf8')), agora);
+    const regras = idadeSemPrazo(dir, require('../scripts/lib/regra.js').parseRegras(fs.readFileSync(arq, 'utf8')), agora);
     assert.deepStrictEqual(regras, [{ linha: 3, gatilho: 'ao commitar', dias: null, fria: false }], 'fora do git: nao sei');
     const git = function (args, env) { comum.git(dir, args, env); };
     git(['init', '-q']);
@@ -709,7 +762,7 @@ test('item 15: regras - idade pelo git blame do regras.md; sem git, dias null (n
     git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'r'], { GIT_AUTHOR_DATE: velho, GIT_COMMITTER_DATE: velho });
     fs.appendFileSync(arq, '- ao publicar -> mostrar o cartao\n');
     const lidas = require('../scripts/lib/regra.js').parseRegras(fs.readFileSync(arq, 'utf8'));
-    const idades = aud.idadeDasRegras(dir, lidas, agora);
+    const idades = idadeSemPrazo(dir, lidas, agora);
     assert.deepStrictEqual(idades.map(function (r) { return [r.gatilho, r.dias, r.fria]; }),
       [['ao commitar', 200, true], ['ao publicar', 0, false]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -901,4 +954,158 @@ test('F4b: a fonte de consulta fica fora dos tokens do peso, como fica fora dos 
     // 13 caracteres: a quebra de linha final conta (4 tokens; 3 sem ela).
     assert.strictEqual(r.pesoEmTokens.projeto, 4);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #108 (D1043): a SKILL.md entra inteira no contexto quando a skill carrega, e so cresce se ninguem barrar. Teto de
+// linhas e de bytes, a partir do tamanho de 2026-12-27 (a maior comum, playbook: 353 linhas e 23253 bytes). Subir um
+// teto e decisao do dono. O init tem teto proprio porque e uma entrevista guiada, em passos, que grava o projeto.json
+// e as regras, e so carrega quando o dono a chama (790 linhas e 52320 bytes no mesmo dia). Origem da ideia, em versao
+// propria: mvanhorn/last30days-skill (o teto da skill travado por teste).
+const TETO_DA_SKILL = { linhas: 400, bytes: 26000 };
+const TETOS_PROPRIOS = { init: { linhas: 810, bytes: 54000 } };
+
+/** A frase do estouro (nome, tamanho, teto e o que fazer), ou null quando a skill cabe. */
+function acimaDoTeto(nome, texto) {
+  const lf = texto.replace(/\r\n/g, '\n');
+  const linhas = lf.split('\n').length - (lf.endsWith('\n') ? 1 : 0);
+  const bytes = Buffer.byteLength(lf, 'utf8');
+  const teto = TETOS_PROPRIOS[nome] || TETO_DA_SKILL;
+  if (linhas <= teto.linhas && bytes <= teto.bytes) return null;
+  return 'skills/' + nome + '/SKILL.md tem ' + linhas + ' linhas e ' + bytes + ' bytes (teto ' + teto.linhas +
+    ' e ' + teto.bytes + '): mova detalhe para skills/' + nome + '/references/ ou corte; so o dono sobe o teto';
+}
+
+test('#108: cada SKILL.md cabe no teto de linhas e de bytes', () => {
+  const skills = path.join(__dirname, '..', 'skills');
+  const nomes = fs.readdirSync(skills).filter(function (n) { return fs.existsSync(path.join(skills, n, 'SKILL.md')); });
+  assert.ok(nomes.length >= 10, 'as skills do plugin nao foram achadas');
+  assert.deepStrictEqual(nomes.map(function (n) {
+    return acimaDoTeto(n, fs.readFileSync(path.join(skills, n, 'SKILL.md'), 'utf8'));
+  }).filter(Boolean), []);
+  // o proprio teto: barra por linhas e por bytes, e diz o nome, o tamanho e o que fazer
+  assert.match(acimaDoTeto('nova', 'a\n'.repeat(401)), /skills\/nova\/SKILL\.md tem 401 linhas e 802 bytes .*references/);
+  assert.match(acimaDoTeto('nova', 'a'.repeat(26001)), /26001 bytes/);
+  assert.match(acimaDoTeto('init', 'a\n'.repeat(811)), /teto 810 e 54000/);
+  assert.strictEqual(acimaDoTeto('nova', 'a\n'.repeat(400)), null);
+});
+
+test('auditoria: C++ e C# nao sao o mesmo gatilho; o gatilho em outro alfabeto entra na conta', () => {
+  assert.deepStrictEqual(aud.contradicoes([
+    { gatilho: 'ao editar C++', acao: 'a' }, { gatilho: 'ao editar C#', acao: 'b' }]), []);
+  for (const gatilho of ['\u7de8\u96c6\u3059\u308b\u3068\u304d', '\u043f\u0440\u0438 \u043a\u043e\u043c\u043c\u0438\u0442\u0435']) {
+    assert.strictEqual(aud.contradicoes([{ gatilho: gatilho, acao: 'a' }, { gatilho: gatilho, acao: 'b' }]).length, 1, gatilho);
+  }
+});
+
+test('auditoria: o + e o # soltos sao pontuacao no gatilho; so o colado no fim da palavra conta', () => {
+  for (const [a, b] of [['issue #12', 'issue 12'], ['commit + push', 'commit push'], ['commit+push', 'commit push'],
+    ['issue#12', 'issue 12'], ['ctrl+1', 'ctrl 1'], ['C#8', 'C# 8'], ['C++20', 'C++ 20'], ['editar F#7', 'editar F# 7']]) {
+    assert.strictEqual(aud.contradicoes([{ gatilho: a, acao: 'a' }, { gatilho: b, acao: 'b' }]).length, 1, a);
+  }
+  assert.deepStrictEqual(aud.contradicoes([{ gatilho: 'C++20', acao: 'a' }, { gatilho: 'C#20', acao: 'b' }]), []);
+  assert.deepStrictEqual(aud.contradicoes([{ gatilho: 'C#8', acao: 'a' }, { gatilho: 'C 8', acao: 'b' }]), []);
+});
+
+test('item 15: idade das regras em repositorio SHA-256', () => {
+  const dir = pasta('regras-sha256');
+  try {
+    const agora = Date.parse('2026-10-25T12:00:00Z');
+    fs.mkdirSync(path.join(dir, '.claude', 'sworn'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'sworn', 'regras.md'), '# Regras\n\n- ao commitar -> rodar a suite\n');
+    const velho = new Date(agora - 200 * DIA).toISOString();
+    comum.git(dir, ['init', '-q', '--object-format=sha256']);
+    comum.git(dir, ['add', '.']);
+    comum.git(dir, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'r'],
+      { GIT_AUTHOR_DATE: velho, GIT_COMMITTER_DATE: velho });
+    const idades = idadeSemPrazo(dir, [{ linha: 3, gatilho: 'ao commitar' }], agora);
+    assert.deepStrictEqual(idades.map(function (r) { return [r.dias, r.fria]; }), [[200, true]]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('D1043: o agente que nao se le vai a naoLidos, nao some calado', () => {
+  const dir = pasta('agente-ilegivel');
+  const original = fs.readFileSync;
+  try {
+    fs.mkdirSync(path.join(dir, '.claude', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.claude', 'agents', 'revisor.md'), 'You are an expert reviewer.\n');
+    fs.readFileSync = function (p) {
+      if (/revisor\.md$/.test(String(p))) { const e = new Error('EACCES'); e.code = 'EACCES'; throw e; }
+      return original.apply(fs, arguments);
+    };
+    const r = aud.auditar(dir, {});
+    assert.deepStrictEqual(r.peso.naoLidos, ['.claude/agents/revisor.md (EACCES)']);
+  } finally { fs.readFileSync = original; fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('auditoria D1043, revisao g8: cerca, negacao de outra frase, virgula, sem artigo, ritual com gatilho e trecho', () => {
+  const achar = (l) => frases.achar([{ arquivo: 'CLAUDE.md', texto: l }]);
+  const tipos = (l) => achar(l).map((x) => x.tipo);
+  assert.deepStrictEqual(tipos('```npm test```\nVoce e um especialista em X.'), ['persona'], 'codigo em linha nao abre cerca');
+  assert.deepStrictEqual(tipos('````\n```\nYou are an expert.\n```\n````'), [], 'a cerca de 4 crases contem a de 3');
+  for (const l of ['Nunca pule testes. Tenha muito cuidado.', 'Do not skip tests. Think step by step.']) assert.deepStrictEqual(tipos(l), ['ritual'], l);
+  for (const l of ['You are a thoughtful, senior engineer.', 'Você é especialista em segurança.', 'Atue como especialista em React.']) {
+    assert.deepStrictEqual(tipos(l), ['persona'], l);
+  }
+  for (const l of ['Voce e quem escolhe o melhor caminho.', 'Tenha muito cuidado ao rodar migração em produção', 'Be very careful when deleting files']) {
+    assert.deepStrictEqual(tipos(l), [], l);
+  }
+  const longa = 'palavra '.repeat(25) + 'fim. Pense passo a passo. ' + 'Fim '.repeat(20);
+  assert.strictEqual(achar(longa)[0].trecho, 'Pense passo a passo.');
+});
+
+test('auditoria: persona e ritual, frases que casam e que nao casam', () => {
+  const achar = (l) => frases.achar([{ arquivo: 'CLAUDE.md', texto: l }]);
+  const tipos = (l) => achar(l).map((x) => x.tipo);
+  for (const l of ['Atue como engenheiro sênior.', 'Você é desenvolvedor experiente.', 'Aja como engenheiro de software sênior.',
+    'Do not act as an expert. You are a senior engineer.', 'Act as my own expert.']) {
+    assert.deepStrictEqual(tipos(l), ['persona'], l);
+  }
+  for (const l of ['Do not review after every step. Verify after each edit.', 'Nunca revise a cada passo. Verifique a cada mudança.',
+    "Let's think step by step.", '- **Think step by step before answering.**', '1. be very careful!']) {
+    assert.deepStrictEqual(tipos(l), ['ritual'], l);
+  }
+  for (const l of ['If you are asked for the best option, compare both.', 'Be very careful during production migrations.',
+    'Be very careful in production.', 'Be very careful not to drop tables.', 'Be extra careful on the billing module.',
+    'Be very careful about secrets.', 'Ao rodar migração em produção, tenha muito cuidado.', '- Quando apagar dados, seja muito cuidadoso.',
+    'Tenha muito cuidado durante a migração.', 'Tenha muito cuidado para não apagar.', 'Before a release, be very careful.',
+    'Do not, under any circumstances, think step by step.', 'Você é livre para chamar um especialista quando travar.']) {
+    assert.deepStrictEqual(tipos(l), [], l);
+  }
+  const longa = 'x '.repeat(25) + 'x. Review ' + 'word '.repeat(11) + 'after each step. ' + 'End '.repeat(40);
+  assert.match(achar(longa)[0].trecho, /^Review .*after each step\.$/);
+});
+
+test('auditoria: a persona e o ritual so contam no comeco da frase, e na duvida nao se acusa', () => {
+  const achar = (l) => frases.achar([{ arquivo: 'CLAUDE.md', texto: l }]);
+  for (const l of ['Você é desenvolvedor backend sênior.', 'Atue como engenheiro de software muito experiente.', 'Você é um desenvolvedor backend sênior.',
+    'Act as senior software engineer.', 'Act as expert reviewer.', 'I want you to act as an expert.', 'Você é um agente especialista em React.']) {
+    assert.deepStrictEqual(achar(l).map((x) => x.tipo), ['persona'], l);
+  }
+  for (const l of [
+    // a ordem depois de outra oracao: pode ser gatilho ou negacao (limite escrito no topo do modulo)
+    "Don't rush, take your time, think step by step.", "Don't rush: think step by step.", 'Não tenha pressa, pense passo a passo.', 'Bad: be very careful.',
+    'Em produção, tenha muito cuidado.', 'Antes do deploy, tenha muito cuidado.', 'After a failed migration, be extra careful.', 'Em produção: tenha muito cuidado.',
+    'Avoid filler, e.g. be very careful.', '`deploy.sh`: be very careful.', '"Be very careful." is noise.',
+    // a frase que segue
+    'Be very careful with `x`.', 'Be very careful\nwhen deleting files.', 'You should not\nthink step by step.', 'Verify if the build passes after each change.',
+    // a conjuncao e o papel sem elogio
+    'Se você e o especialista discordarem, pergunte ao dono.', 'Você e um engenheiro sênior devem aprovar.', 'You are a reviewer, not an expert.',
+    'You are an assistant helping expert users.', 'Act as best you can.', "You are the expert's helper.", 'Você é quem chama especialista quando trava.']) {
+    assert.deepStrictEqual(achar(l), [], l);
+  }
+  const longa = 'Ao rodar a migração do banco de produção, tenha muito cuidado. ' + 'neutro '.repeat(13) + 'fim. Tenha muito cuidado.';
+  assert.strictEqual(achar(longa)[0].trecho, 'Tenha muito cuidado.', 'o trecho e a frase acusada, nao a que tem gatilho');
+});
+
+test('auditoria: a memoria com description em bloco YAML e a descricao fora do latim entram no cruzamento', () => {
+  const dir = pasta('memoria-bloco');
+  try {
+    const texto = '---\ndescription: >-\n  publicar planilha remota\n  conferir formula quebrada\n---\n';
+    fs.writeFileSync(path.join(dir, 'a.md'), texto);
+    fs.writeFileSync(path.join(dir, 'b.md'), texto);
+    const r = aud.idadeDasMemorias(path.join(dir, 'MEMORY.md'), Date.now());
+    assert.strictEqual(r.duplicadas.length, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  const descricao = 'проверка безопасности перед публикацией';
+  assert.strictEqual(aud.sobreposicoes([{ nome: 'a', descricao: descricao }, { nome: 'b', descricao: descricao }]).length, 1);
 });

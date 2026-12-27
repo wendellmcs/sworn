@@ -343,9 +343,11 @@ test('R1: o export e o worktree de origem entram na limpeza do sworn, ligados', 
   assert.ok(!pastas.listar(env).some((x) => x.caminho === fs.realpathSync.native(repo)));
 });
 
-test('#111: exportar reprova (saida 2, nada montado) com o vocabulario local ilegivel ou com termo descartado', () => {
+// #130: o arquivo vazio (o disco cheio no meio da gravacao) e o `null` sao JSON quebrado e JSON sem lista, nao "ausente"
+test('#111: exportar reprova (saida 2, nada montado) com o vocabulario local ilegivel, vazio, null ou com termo descartado', () => {
   const marca = 'Zq' + 'xwv';
-  const ruins = ['{ "termos": [ ' + marca, JSON.stringify({ termos: 'x' }), JSON.stringify({ termos: [{ chave: 'p', padrao: '' }] })];
+  const ruins = ['{ "termos": [ ' + marca, JSON.stringify({ termos: 'x' }), JSON.stringify({ termos: [{ chave: 'p', padrao: '' }] }),
+    '', 'null'];
   for (const conteudo of ruins) {
     const de = origem();
     escrever(de, '.gitignore', 'local.json\n.sanitacao-local.json\n');
@@ -359,4 +361,89 @@ test('#111: exportar reprova (saida 2, nada montado) com o vocabulario local ile
       assert.strictEqual(fs.existsSync(para), false, conteudo);
     }
   }
+});
+
+// #126: o vocabulario privado mora fora do git, entao a subpasta e o worktree ligado nao o tem na propria pasta
+const MARCA = 'Zq' + 'xwv';
+const VOCABULARIO = JSON.stringify({ termos: [{ chave: 'interna', padrao: MARCA, isca: 'x ' + MARCA, controle: 'outra coisa' }] });
+
+/** Origem com o vocabulario ignorado no topo, uma subpasta e um worktree ligado; `onde` diz de onde se exporta. */
+function origemComVocabulario(conteudo) {
+  const repo = origem();
+  escrever(repo, '.gitignore', 'local.json\n.sanitacao-local.json\n');
+  escrever(repo, path.join('pacote', 'a.md'), 'fala de ' + MARCA + '\n');
+  comum.nodeSync('git', ['add', '-A'], { cwd: repo, encoding: 'utf8' });
+  comum.nodeSync('git', ['commit', '-qm', 'pacote'], { cwd: repo, encoding: 'utf8' });
+  escrever(repo, '.sanitacao-local.json', conteudo);
+  const wt = path.join(pasta('wt'), 'wt');
+  comum.nodeSync('git', ['worktree', 'add', '-q', '--detach', wt], { cwd: repo, encoding: 'utf8' });
+  assert.ok(fs.existsSync(path.join(wt, 'pacote', 'a.md')), 'a fixture precisa do worktree');
+  return { repo: repo, sub: path.join(repo, 'pacote'), wt: wt, subDoWt: path.join(wt, 'pacote') };
+}
+
+test('#126: exportar acha o vocabulario da subpasta e do worktree ligado, nao o copia, e imprime o comando que o usa', () => {
+  const o = origemComVocabulario(VOCABULARIO);
+  for (const [de, onde] of [[o.repo, 'na pasta pedida'], [o.sub, 'no topo do repositorio'],
+    [o.wt, 'na copia principal do repositorio'], [o.subDoWt, 'na copia principal do repositorio']]) {
+    const para = path.join(pasta('destino'), 'novo');
+    const r = exportar(de, para, ['--gravar']);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.ok(r.stdout.includes('Vocabulario local: ' + onde + '.'), r.stdout);
+    assert.ok(!(r.stdout + r.stderr).includes(MARCA), 'o termo do dono saiu na tela: ' + r.stdout);
+    assert.deepStrictEqual(arquivosDe(para).filter((a) => a.includes('sanitacao-local')), [], 'o vocabulario foi para o export');
+    // o comando impresso, como sai: duas vezes (antes do commit e antes do push), e rodado acha o termo no export
+    const comandos = r.stdout.match(/node "[^"\n]*sanitar\.js" --raiz "[^"\n]*" --vocabulario "[^"\n]*"/g) || [];
+    assert.strictEqual(comandos.length, 2, r.stdout);
+    assert.strictEqual(comandos[0], comandos[1]);
+    const args = comandos[0].match(/"[^"]*"|--\S+/g).slice(1).map((a) => a.replace(/"/g, ''));
+    assert.ok(path.isAbsolute(args[3]), 'o comando tem de valer de qualquer pasta: ' + args[3]);
+    assert.strictEqual(fs.realpathSync.native(args[3]), fs.realpathSync.native(path.join(o.repo, '.sanitacao-local.json')));
+    const s = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'sanitar.js')].concat(args),
+      { encoding: 'utf8', timeout: 60000, env: comum.ambiente() });
+    assert.strictEqual(s.status, 1, onde + ': ' + s.stdout + s.stderr);
+    assert.match(s.stdout, /S1 {2}interna {2}/);
+  }
+});
+
+test('#126: o vocabulario quebrado reprova o export tambem na subpasta e no worktree ligado', () => {
+  const o = origemComVocabulario('{ "termos": [ ' + MARCA);
+  for (const de of [o.sub, o.wt]) {
+    const para = path.join(pasta('destino'), 'novo');
+    const r = exportar(de, para, ['--gravar']);
+    assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+    assert.ok(r.stderr.includes('NAO DEU PARA MONTAR: .sanitacao-local.json'), r.stderr);
+    assert.ok(!(r.stdout + r.stderr).includes(MARCA), r.stderr);
+    assert.strictEqual(fs.existsSync(para), false);
+  }
+});
+
+test('#126: o vocabulario que entraria na superficie (fora do .gitignore) reprova o export, em qualquer pasta e caixa', () => {
+  for (const rel of ['.sanitacao-local.json', path.join('pacote', '.sanitacao-local.json'), '.Sanitacao-Local.JSON']) {
+    const de = origem();
+    escrever(de, rel, VOCABULARIO);
+    const para = path.join(pasta('destino'), 'novo');
+    const r = exportar(de, para, ['--gravar']);
+    assert.strictEqual(r.status, 2, rel + ': ' + r.stdout + r.stderr);
+    assert.match(r.stderr, /NAO DEU PARA MONTAR: o vocabulario privado iria junto/);
+    assert.ok(r.stderr.includes(rel.replace(/\\/g, '/')) && r.stderr.includes('.gitignore'), r.stderr);
+    assert.ok(!(r.stdout + r.stderr).includes(MARCA), r.stderr);
+    assert.strictEqual(fs.existsSync(para), false, rel);
+  }
+});
+
+test('#126: outro vocabulario perto, diferente do usado, e dito; a copia igual nao', () => {
+  const o = origemComVocabulario(VOCABULARIO);
+  const rodar = () => exportar(o.wt, path.join(pasta('destino'), 'novo'));
+  escrever(o.wt, '.sanitacao-local.json', JSON.stringify({ termos: [] }));
+  assert.match(rodar().stdout, /AVISO - ha outro \.sanitacao-local\.json, diferente, na copia principal do repositorio, e ele NAO foi usado/);
+  escrever(o.wt, '.sanitacao-local.json', VOCABULARIO);
+  assert.ok(!/AVISO/.test(rodar().stdout), 'a copia igual nao muda a busca');
+});
+
+test('exportar: o destino com separador no fim nao escapa a aspa dos comandos impressos', () => {
+  const de = origem();
+  const para = path.join(pasta('destino'), 'novo');
+  const saida = exportar(de, para + path.sep, ['--gravar']).stdout;
+  assert.ok(saida.indexOf('--raiz "' + para + '"') !== -1, saida);
+  assert.ok(saida.indexOf(para + path.sep + '"') === -1, saida);
 });

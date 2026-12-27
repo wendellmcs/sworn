@@ -68,8 +68,8 @@ momento fixo (antes de escrever, antes de um comando, quando o agente fecha o tu
 | **Menos vigilância sua** | A primeira edição configura o projeto sozinha, a decisão técnica é tomada e registrada, e o que precisa de você chega com exatamente 3 opções, a recomendada primeiro. |
 
 <!-- pagina:inventario -->
-**O que vem na caixa:** **17** skills (**13** comandos que você chama e **4** que entram sozinhas), **3** agentes, **18** ganchos em
-**11** momentos da sessão, um fluxo paralelo e **80** scripts. Grátis, licença MIT,
+**O que vem na caixa:** **17** skills (**13** comandos que você chama e **4** que entram sozinhas), **3** agentes, **22** ganchos em
+**11** momentos da sessão, um fluxo paralelo e **82** scripts. Grátis, licença MIT,
 [dois comandos para instalar](#como-instalar).
 <!-- /pagina:inventario -->
 

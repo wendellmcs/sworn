@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { lerSaida } = require('../scripts/lib/harness.js');
 
 const RAIZ = path.join(__dirname, '..');
 const BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'sworn-ilegivel-'));
@@ -24,8 +25,16 @@ function rodar(args, entrada, cwd) {
     env: Object.assign({}, process.env, { SWORN_TMP: path.join(BASE, '_sessoes'), SWORN_VIGIA: path.join(BASE, '_vigia'),
       CLAUDE_PROJECT_DIR: '' })
   });
-  assert.strictEqual(r.status, 0, r.stderr);
+  // o processo que nem abriu ou morreu no prazo sai com status null: a causa esta no error e no signal
+  assert.strictEqual(r.status, 0, args.join(' ') + ': error ' + (r.error && r.error.message) + ', signal ' + r.signal +
+    ', stderr ' + r.stderr);
   return r.stdout;
+}
+
+/** Nem nega a ferramenta, nem segura o fecho, nem segura a mensagem: as tres formas de barrar que o harness entende. */
+function naoBarra(args) {
+  const d = lerSaida(rodar(args, '{cortado'));
+  assert.deepStrictEqual([d.negar, d.bloquear, d.segurar], [undefined, undefined, undefined], args.join(' ') + ': ' + d.bruto);
 }
 
 function motivo(stdout, rotulo) {
@@ -103,10 +112,6 @@ test('#84: a ponte le a trava do projeto da sessao (o cwd da entrada), nao da pa
 
 test('#84: os outros ganchos seguem sem barrar com a entrada ilegivel', () => {
   for (const script of ['portao-estilo.js', 'portao-commit.js', 'portao-pacote.js', 'portao-decisao.js',
-    'portao-fecho.js', 'marcar-trabalho.js']) {
-    assert.doesNotMatch(rodar([script], '{cortado'), /chamada barrada|"deny"/, script);
-  }
-  for (const script of ['abertura', 'portao-fecho', 'portao-decisao']) {
-    assert.doesNotMatch(rodar(['ponte.js', 'codex', script], '{cortado'), /chamada barrada|"deny"/, script);
-  }
+    'portao-fecho.js', 'marcar-trabalho.js']) naoBarra([script]);
+  for (const script of ['abertura', 'portao-fecho', 'portao-decisao']) naoBarra(['ponte.js', 'codex', script]);
 });

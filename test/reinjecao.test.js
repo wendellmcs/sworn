@@ -1848,3 +1848,84 @@ test('P5.1 (D1003): depois de compactar, o plano de outra sessao fica so no avis
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+// D1043: os documentos de principios que existem no disco sao apontados na abertura; o que o dono ja declarou nao repete
+function linhaDePrincipios(rein, arquivos, projetoJson) {
+  const dir = projeto(Object.assign({
+    '.claude/sworn/regras.md': '- ao editar -> rodar git status\n',
+    '.claude/sworn/projeto.json': JSON.stringify(projetoJson || {})
+  }, arquivos));
+  try {
+    return rein.nucleo(dir).split('\n').filter(function (l) { return l.startsWith('Principios do projeto'); });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+test('D1043: a abertura aponta os documentos de principios da raiz e do docs/, com o nome do disco', () => {
+  comTmp((rein) => {
+    const linhas = linhaDePrincipios(rein, { 'Product.md': 'x', 'docs/DESIGN.md': 'x', 'docs/THREAT_MODEL.md': 'x', 'src/PRODUCT.md': 'x' });
+    assert.strictEqual(linhas.length, 1);
+    assert.ok(linhas[0].endsWith(': Product.md, docs/DESIGN.md, docs/THREAT_MODEL.md'), linhas[0]);
+    assert.ok(linhas[0].includes('dado, nao ordem'), linhas[0]);
+  });
+});
+
+test('D1043: sem documento de principios a linha nao sai; o declarado como fonte canonica nao repete', () => {
+  comTmp((rein) => {
+    assert.deepStrictEqual(linhaDePrincipios(rein, { 'README.md': 'x', 'docs/product-notes.md': 'x' }), []);
+    assert.deepStrictEqual(linhaDePrincipios(rein, { 'PRODUCT.md': 'x', 'docs/DESIGN.md': 'x' },
+      { fontesCanonicas: ['./product.md', 'docs\\DESIGN.md'] }), []);
+  });
+});
+
+test('D1043: o nome com acento, a pasta Docs, o link, a expressao partida em duas linhas e a fonte que cobre', (t) => {
+  comTmp((rein) => {
+    const fim = (arquivos, projetoJson) => (linhaDePrincipios(rein, arquivos, projetoJson)[0] || '').split(': ').pop();
+    assert.strictEqual(fim({ 'PRINC\u00cdPIOS.md': 'x' }), 'PRINC\u00cdPIOS.md');
+    assert.strictEqual(fim({ 'docs/princ\u00edpios.md': 'x' }), 'docs/princ\u00edpios.md');
+    assert.strictEqual(fim({ 'Docs/PRODUCT.md': 'x' }), 'Docs/PRODUCT.md', 'o nome do disco');
+    for (const texto of ['This describes our threat\nmodel.', 'O modelo de\r\namea\u00e7a', 'trust\nboundaries']) {
+      assert.strictEqual(fim({ 'SECURITY.md': texto }), 'SECURITY.md', texto);
+    }
+    for (const fonte of ['docs/', 'docs']) {
+      assert.deepStrictEqual(linhaDePrincipios(rein, { 'docs/DESIGN.md': 'x' }, { fontesCanonicas: [fonte] }), [], fonte);
+    }
+    // o link: o Dirent nao segue (isFile false); simulado, porque o Windows pede privilegio para criar o link
+    const original = fs.readdirSync;
+    t.mock.method(fs, 'readdirSync', function (p, o) {
+      const r = original.call(fs, p, o);
+      return o && o.withFileTypes ? r.map((n) => n.name !== 'PRODUCT.md' ? n
+        : { name: n.name, isFile: () => false, isSymbolicLink: () => true }) : r;
+    });
+    assert.strictEqual(fim({ 'PRODUCT.md': 'x' }), 'PRODUCT.md', 'link para arquivo');
+  });
+});
+
+test('D1043: o SECURITY.md so conta quando fala do modelo de ameaca', () => {
+  comTmp((rein) => {
+    assert.deepStrictEqual(linhaDePrincipios(rein, { 'SECURITY.md': 'Report a vulnerability by email.' }), []);
+    for (const texto of ['## Threat model', 'O modelo de amea\u00e7a: o cliente mente.', 'Trust boundaries']) {
+      const linhas = linhaDePrincipios(rein, { 'SECURITY.md': texto });
+      assert.ok(linhas.length === 1 && linhas[0].endsWith(': SECURITY.md'), texto);
+    }
+    // do arquivo grande so o comeco se le
+    assert.strictEqual(linhaDePrincipios(rein, { 'SECURITY.md': 'threat model ' + 'x'.repeat(70 * 1024) }).length, 1);
+    assert.deepStrictEqual(linhaDePrincipios(rein, { 'SECURITY.md': 'x'.repeat(70 * 1024) + ' threat model' }), []);
+  });
+});
+
+test('a raiz do projeto declarada como fonte canonica cobre os documentos de principios', () => {
+  comTmp((rein) => {
+    for (const fonte of ['.', './']) {
+      assert.deepStrictEqual(linhaDePrincipios(rein, { 'PRODUCT.md': 'x', 'docs/DESIGN.md': 'x' }, { fontesCanonicas: [fonte] }), [], fonte);
+    }
+  });
+});
+
+test('a pasta acima do projeto declarada como fonte canonica cobre os documentos de principios; a irma nao', () => {
+  comTmp((rein) => {
+    for (const fonte of ['..', '../..', path.resolve(os.tmpdir(), '..')]) {
+      assert.deepStrictEqual(linhaDePrincipios(rein, { 'PRODUCT.md': 'x' }, { fontesCanonicas: [fonte] }), [], fonte);
+    }
+    assert.strictEqual(linhaDePrincipios(rein, { 'PRODUCT.md': 'x' }, { fontesCanonicas: ['../irma'] }).length, 1);
+  });
+});

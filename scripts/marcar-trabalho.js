@@ -288,6 +288,14 @@ io.blindar(function () {
     // #87: a mesma chamada 5 vezes seguidas (lib/laco.js); so aviso, a lib nunca lanca
     const laco = require('./lib/laco.js').avisar(e);
     if (laco) aviso = aviso ? aviso + '\n\n' + laco : laco;
+    // #98: anota o que a IA deixou em cada arquivo, para o prompt seguinte ver o que o dono desfez (lib/desfeito.js)
+    if (ferramenta !== 'read' && ferramenta !== 'grep' && ferramenta !== 'glob') require('./lib/desfeito.js').anotar(e);
+    // #99 e #105: a prova trocada na caixa aberta do plano e o arquivo novo fora da convencao da pasta; nunca lancam
+    if (ferramenta === 'edit' || ferramenta === 'write') {
+      for (const texto of [require('./lib/plano-conferir.js').avisoDaProvaTrocada(e), require('./lib/convencoes.js').avisar(e)]) {
+        if (texto) aviso = aviso ? aviso + '\n\n' + texto : texto;
+      }
+    }
     // D1024: a primeira edicao configura o projeto sozinha (lib/configurar-sozinho.js), e a linha diz o que ela fez
     // Pelos dois canais (molde do portao-apelido): o `systemMessage` chega ao dono sem depender do modelo (na prova ao
     // vivo de 2026-12-24 o modelo nao repetiu a linha), e o contexto manda o agente contar, com a mesma frase do

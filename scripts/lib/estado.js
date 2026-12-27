@@ -21,7 +21,7 @@ function caminhoSessao(sessionId) {
 // A2 (s193): o arquivo vem do disco e pode estar torto (editado a mao, versao velha). Array nao e sessao: o
 // JSON.stringify perde o que se pendura nele, e o contador nunca persistia. Balde de contador que nao e objeto
 // fazia todo `s.contadores[x] = ...` lancar em modo estrito; valor que nao e numero somava como texto ("2" + 1 =
-// "21"). O torto sai; o resto da sessao fica, como o descarregar faz com o contadores.json (:227).
+// "21"). O torto sai; o resto da sessao fica, como o descarregarTravado faz com o contadores.json.
 const BALDES = ['contadores', 'contadoresSessao'];
 
 function objetoSimples(x) {
@@ -39,19 +39,55 @@ function sessaoLida(obj) {
   return obj;
 }
 
+/**
+ * #80: ha, na pasta do arquivo, um temporario novo do gravarAtomico: alguem esta no meio da troca. O velho e resto de
+ * processo morto; o que some entre a lista e a conferida acabou de ser renomeado.
+ */
+function trocaEmCurso(arquivo) {
+  const pasta = path.dirname(arquivo);
+  const inicio = path.basename(arquivo) + '.';
+  try {
+    return fs.readdirSync(pasta).some(function (n) {
+      if (!n.startsWith(inicio) || !n.endsWith('.tmp')) return false;
+      const s = fs.statSync(path.join(pasta, n), { throwIfNoEntry: false });
+      return !s || Date.now() - s.mtimeMs <= TRAVA_VELHA_MS;
+    });
+  } catch (e) { return false; } // sem a pasta nao ha troca
+}
+
+// as sessoes que existem e a ultima leitura nao conseguiu ler: o `gravar` nao poe nada por cima delas
+const naoLidas = new Map(); // o arquivo e o codigo do erro, que o aviso mostra
+const TETO_DA_LEITURA_MS = 2000;
+
 function ler(sessionId) {
   // D244/defeito 11: no Windows, ler no instante do rename de outro processo da EPERM/EBUSY, e
   // o caminho de reserva do gravar (escrita direta) deixa o arquivo vazio por um instante - medido:
   // 1 leitura de 0 bytes a cada ~8000 contra um escritor. Nada disso e "sem estado": tenta de
-  // novo. So a AUSENCIA do arquivo (ENOENT) e resposta imediata; JSON que segue quebrado depois
-  // das tentativas vira {} como antes.
+  // novo. JSON que segue quebrado depois das tentativas vira {} como antes.
+  // #80: a AUSENCIA do arquivo (ENOENT) so e "nunca existiu", resposta sem espera, quando duas leituras seguidas nao o
+  // acham e nao ha troca em curso: a 2a cobre a troca que acabou entre a leitura e a conferida.
+  const arquivo = caminhoSessao(sessionId);
+  // o teto em tempo: com milhares de arquivos na pasta, listar a cada volta levava as 200 perto do prazo do gancho (10 s)
+  const fim = Date.now() + TETO_DA_LEITURA_MS;
+  let ausente = false;
   for (let i = 0; ; i++) {
     try {
-      const bruto = fs.readFileSync(caminhoSessao(sessionId), 'utf8');
-      return sessaoLida(JSON.parse(texto.semBom(bruto)));
+      const lida = sessaoLida(JSON.parse(texto.semBom(fs.readFileSync(arquivo, 'utf8'))));
+      naoLidas.delete(arquivo);
+      return lida;
     } catch (e) {
-      if ((e && e.code === 'ENOENT') || i >= 200) return {};
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      if (i >= 200 || Date.now() > fim) {
+        // o erro do disco (preso, falha de leitura) nao e "sem sessao"; o JSON quebrado nao tem `code`, e com uma pasta no
+        // lugar do arquivo nao ha o que guardar: o `gravar` lanca, e quem chama sabe que nao gravou
+        if (e.code && !/^(?:ENOENT|EISDIR)$/.test(e.code)) naoLidas.set(arquivo, e.code); else naoLidas.delete(arquivo);
+        return {};
+      }
+      if (e.code === 'ENOENT' && !trocaEmCurso(arquivo)) {
+        if (ausente) { naoLidas.delete(arquivo); return {}; }
+        ausente = true;
+        continue;
+      }
+      dormir(5);
     }
   }
 }
@@ -77,7 +113,8 @@ function gravarAtomico(destino, dados) {
   }
   // s369: sob carga (a suite em paralelo) 100 tentativas (500 ms) acabavam, a escrita direta abaixo - que nao e atomica -
   // entrava, e o leitor via o estado vazio (389 de 3000 leituras). Ela e o ultimo recurso: 2 s de tentativas antes.
-  for (let i = 0; i < 400; i++) {
+  const fim = Date.now() + 2000;
+  for (let i = 0; i < 400 && Date.now() < fim; i++) {
     try { fs.renameSync(temp, destino); return; } catch (e) {
       if (e.code !== 'EPERM' && e.code !== 'EBUSY' && e.code !== 'EACCES') break;
       dormir(5);
@@ -89,12 +126,24 @@ function gravarAtomico(destino, dados) {
 
 function gravar(sessionId, estado) {
   fs.mkdirSync(raiz(), { recursive: true });
-  gravarAtomico(caminhoSessao(sessionId), JSON.stringify(estado || {}));
+  const arquivo = caminhoSessao(sessionId);
+  // a sessao que nao se leu fica como esta: perde-se esta mudanca, nao o estado inteiro. Quem chama nao recebe sinal de
+  // proposito: sem ler nao ha conta certa a devolver, e a trava que conta segue barrando em vez de abrir
+  if (naoLidas.has(arquivo)) {
+    process.stderr.write('sworn: nao li o estado desta sessao em ' + arquivo + ' (erro ' + naoLidas.get(arquivo) + '), e a ' +
+      'mudanca deste gancho nao foi gravada. O proximo gancho tenta de novo; se repetir, veja se ' +
+      'outro programa segura o arquivo e se a sua conta pode ler e gravar nele.\n');
+    return;
+  }
+  gravarAtomico(arquivo, JSON.stringify(estado || {}));
 }
 
 // D244/defeito 11: trava por sessao para o ler-mudar-gravar. Hooks de um disparo paralelo
 // (varios Agent no mesmo turno) rodam ao mesmo tempo, e sem trava um gravava por cima do outro.
 const PRAZO_TRAVA_MS = 2000;
+// D1043: a trava que muda de mao diz que a fila anda, e o prazo recomeca; o teto, mais os 2 s da leitura e os 2 s do
+// renomear, cabe no menor prazo de gancho que a usa (10 s)
+const TETO_DA_FILA_MS = 5000;
 const TRAVA_VELHA_MS = 10000;
 
 function caminhoTrava(sessionId) {
@@ -106,7 +155,9 @@ function travar(sessionId) { return travarEm(caminhoTrava(sessionId)); }
 
 function travarEm(trava) {
   fs.mkdirSync(raiz(), { recursive: true });
-  const limite = Date.now() + PRAZO_TRAVA_MS;
+  const teto = Date.now() + TETO_DA_FILA_MS;
+  let limite = Date.now() + PRAZO_TRAVA_MS;
+  let mao = null;
   for (;;) {
     try { fs.closeSync(fs.openSync(trava, 'wx')); return true; } catch (e) {
       if (e.code !== 'EEXIST' && e.code !== 'EPERM' && e.code !== 'EBUSY') return false;
@@ -116,7 +167,12 @@ function travarEm(trava) {
       // limite: dois processos que acham a mesma trava velha no mesmo instante podem, o segundo, apagar a trava nova do primeiro, e um disparo da contagem se perde.
       // trocar quando: houver trava velha de verdade (so depois de um processo morto no meio) com mais de um processo esperando.
       let velha = false;
-      try { velha = Date.now() - fs.statSync(trava).mtimeMs > TRAVA_VELHA_MS; } catch (x) { velha = false; }
+      try {
+        const hora = fs.statSync(trava).mtimeMs;
+        velha = Date.now() - hora > TRAVA_VELHA_MS;
+        if (mao !== null && hora !== mao) limite = Math.min(teto, Date.now() + PRAZO_TRAVA_MS);
+        mao = hora;
+      } catch (x) { velha = false; }
       if (velha) {
         try { caminho.apagarArquivo(trava); continue; } catch (x) { /* nao se apaga: espera o prazo */ }
       }
@@ -156,7 +212,7 @@ function alterar(sessionId, fn) {
   try {
     const atual = ler(sessionId);
     const novo = fn(atual) || atual;
-    // Sem a trava (prazo de 2 s estourado), grava mesmo assim, como antes da D244: parar o
+    // Sem a trava (prazo estourado), grava mesmo assim, como antes da D244: parar o
     // portao por causa do contador seria pior. Neste caso raro, um disparo pode se perder.
     gravar(sessionId, novo);
     return novo;
@@ -183,7 +239,7 @@ const NOME_DE_SESSAO = /^([a-zA-Z0-9_-]+)\.(?:json(?:\.trava|\.\d+\.[a-z0-9]+\.t
  * Apaga, na pasta de estado, so os arquivos de sessao (e as marcas de veredito dela) com `mtime` mais
  * velho que 7 dias, nunca os da sessao atual (comparada pelo id saneado, sem diferenciar caixa: ABC e abc
  * sao o mesmo arquivo no Windows). Nao apaga mais nada: nome desconhecido, pasta e a propria raiz ficam.
- * Nao usa `alterar` nem `travar` (nao pode esperar a trava de 2 s), nunca lanca e devolve quantos apagou.
+ * Nao usa `alterar` nem `travar` (nao pode esperar a trava, que vai de 2 s ao teto da fila), nunca lanca e devolve quantos apagou.
  * `opcoes.limiteMs` e `opcoes.idadeMs` existem para o teste; numero que nao e finito (NaN, Infinity) cai
  * no padrao (D396 n. 9). A pasta se le entrada a entrada, com o prazo conferido antes de cada uma: lida
  * inteira de uma vez, uma pasta grande gastava o orcamento antes do primeiro olhar no prazo (D396 n. 8).
@@ -243,6 +299,10 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   // D875: a impressao do codigo em cada lancamento da prova (impressao-codigo.js); a prova e o commit vem em turnos
   // diferentes, entao vale a sessao inteira.
   'impressoesDaProva',
+  // #98: o que a IA deixou em cada arquivo editado (lib/desfeito.js); o dono desfaz entre um turno e outro.
+  'desfeito',
+  // #105: os arquivos cujos testes de quem os usa o fecho ja cobrou (lib/consumidores.js).
+  'quemUsaCobrado',
   // Plano 091 (#7): a ordem do init sai uma vez por sessao; sem isto, o fecho do turno a apagava e o compact repetia.
   'avisoDoInit',
   // Plano 091 (#6): o manual carregado vale a sessao inteira; sem isto, o portao do manual negava de novo a cada turno.
@@ -288,6 +348,13 @@ const CAMPOS_DA_SESSAO = ['avisouSemConfig', 'avisouTipoErrado', 'avisouApelido'
   'provaDoGancho', 'provaDoGanchoEstourou', 'provaDoGanchoFalhou', 'provaDoGanchoFoto',
   // D721 (A1-06): o aviso do padrao invalido em comandosBloqueados sai 1 vez por sessao (portao-destrutivo.js).
   'avisouBloqueadoInvalido',
+  // #96: o mesmo aviso, do padrao invalido em conteudoBloqueado (portao-escopo.js).
+  'avisouConteudoInvalido',
+  // #100: o aviso do teste com o banco fora da maquina sai 1 vez por sessao, e o de que nao deu para ler, outra
+  // (true ou 'fraco', lib/banco-de-fora.js).
+  'avisouBancoDeFora',
+  // #97: o que o fecho ja conferiu de formato e tipo, o que ja disse e a ferramenta que falhou (lib/formato-e-tipo.js).
+  'formatoETipo',
   // D786 passo 3: a compactacao depois de um aviso de saude rearma so o gatilho de tamanho (abertura.js,
   // saude.avaliar).
   'saudeRearmada',

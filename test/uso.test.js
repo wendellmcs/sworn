@@ -175,7 +175,7 @@ test('A6-111: cada contador que o uso.js liga a uma trava so sobe depois da leit
   // ("sem leitura antes"), nunca passa calado.
   const LEITURA = {
     fecho: [['portao-fecho.js', ['travasDe(projeto).fecho === false) return null;', 'if (travas.fecho === false) {']]],
-    destrutivo: [['portao-destrutivo.js', ['if (travas.destrutivo === false) return io.permitir();']],
+    destrutivo: [['portao-destrutivo.js', ['if (travas.destrutivo === false) {']],
       ['conferir-depois.js', ['projetoLib.travasDe(projeto).destrutivo === false) return io.permitir();']]],
     // os dois `if` que guardam o outra_frente; o deOutraFrente nasce da chave (conferido abaixo)
     outraFrente: [['portao-escopo.js', ['if (deOutraFrente && !escopoLib.dentro(alvo, esc)) {',
@@ -183,6 +183,10 @@ test('A6-111: cada contador que o uso.js liga a uma trava so sobe depois da leit
   };
   assert.ok(ler('portao-escopo.js').includes('const deOutraFrente = travas.outraFrente !== false &&'),
     'o deOutraFrente do portao-escopo.js nasce da chave outraFrente');
+  // #103: a chave que a propria IA desligou nao vale; a que o dono desligou libera ja no bloco da leitura
+  assert.match(ler('portao-destrutivo.js'),
+    /if \(travas\.destrutivo === false\) \{\s+daIA = escritaPelaIA\([^\n]+\);\s+if \(!daIA\) return io\.permitir\(\);\s+\}/,
+    'a chave destrutivo desligada pelo dono libera no bloco da leitura');
   // A leitura que retorna com a chave desligada (`=== false`, com o return na linha ou no bloco) guarda o resto da
   // funcao; o `if (...) {` que so roda com a chave ligada guarda so o bloco que abre: da chave dele ate o incremento a
   // profundidade nunca volta a zero (um bloco irmao ou o else, depois de ele fechar, reprova). O texto nao prova o

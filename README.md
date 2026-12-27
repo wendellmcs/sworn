@@ -68,8 +68,8 @@ runs at a fixed moment (before a write, before a command, when the agent ends it
 | **Less babysitting** | The first edit configures the project on its own, technical decisions are made and recorded, and what does need you arrives as exactly 3 options, the recommended one first. |
 
 <!-- pagina:inventario -->
-**In the box:** **17** skills (**13** commands you call and **4** that load on their own), **3** agents, **18** hooks across
-**11** moments of the session, one parallel workflow and **80** scripts. Free, MIT license,
+**In the box:** **17** skills (**13** commands you call and **4** that load on their own), **3** agents, **22** hooks across
+**11** moments of the session, one parallel workflow and **82** scripts. Free, MIT license,
 [two commands to install](#install).
 <!-- /pagina:inventario -->
 

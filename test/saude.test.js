@@ -1525,6 +1525,13 @@ test('F1d: testesDoTranscript ve a prova focada por arquivo tocado e a ultima pr
     fsT.mkdirSync(pathT.join(raiz, 'com espaco'));
     fsT.writeFileSync(pathT.join(raiz, 'com espaco', 'x.test.js'), "require('../scripts/lib/x.js');\n");
     assert.strictEqual(ver([edita('e1', x), cmd('a', 'node --test "com espaco/x.test.js"'), res('a', '# fail 0')]).provaFocada, true);
+    // o arquivo numa pasta com espaco, citado pelo teste com e sem ponto
+    const vaga = pathT.join(raiz, 'minha pasta', 'vaga.js');
+    for (const citacao of ["require('../minha pasta/vaga.js');", "path.join(RAIZ, 'minha pasta/vaga.js');"]) {
+      fsT.writeFileSync(pathT.join(raiz, 'test', 'vaga.test.js'), citacao + '\n');
+      assert.strictEqual(ver([edita('e1', vaga), cmd('a', 'node --test test/vaga.test.js'), res('a', '# fail 0')]).provaFocada,
+        true, citacao);
+    }
     // o teste que nao e arquivo comum (uma pasta com o nome) nao cobre
     fsT.mkdirSync(pathT.join(raiz, 'test', 'pasta.test.js'));
     assert.strictEqual(ver([edita('e1', x), cmd('a', 'node --test test/pasta.test.js'), res('a', '# fail 0')]).provaFocada, false);
@@ -1561,6 +1568,9 @@ test('F1d: testesDoTranscript ve a prova focada por arquivo tocado e a ultima pr
     const fimBg = fimDoFundo('bg', 'completed', 'Background command "x" completed (exit code 0)', saidaBg);
     assert.strictEqual(ver([lanca, lancado('bg'), edita('e1', x), fimBg]).provaFocada, false, 'lancado antes da edicao');
     assert.strictEqual(ver([edita('e1', x), lanca, lancado('bg'), fimBg]).provaFocada, true, 'lancado depois da edicao');
+    // #115: o de primeiro plano tambem conta pela chamada, nao pelo resultado que chega depois da edicao
+    assert.strictEqual(ver([cmd('a', 'node --test test/x.test.js'), edita('e1', x), res('a', '# fail 0')]).provaFocada, false,
+      'chamado antes da edicao');
     // o arquivo editado que nenhum teste rodado cita: nao e focada
     assert.strictEqual(ver([edita('e1', x), edita('e2', y), cmd('a', 'node --test test/x.test.js'), res('a', '# fail 0')]).provaFocada, false);
     // o teste que nao cita o arquivo: nao cobre
@@ -1588,6 +1598,14 @@ test('F1d: testesDoTranscript ve a prova focada por arquivo tocado e a ultima pr
       fimDoFundo('bv', 'failed', 'Background command "x" failed with exit code 1', saidaVermelha)]).provaVermelha,
     true, 'prova em segundo plano vermelha');
     assert.strictEqual(ver([edita('e1', x)]).provaVermelha, false, 'sem prova nenhuma');
+    // a ultima rodada e a pedida por ultimo: o verde do segundo plano que termina tarde nao encobre o vermelho
+    assert.strictEqual(ver([edita('e1', x), lanca, lancado('bg'), cmd('b', 'node --test test/x.test.js'),
+      res('b', 'Exit code 1\n# fail 1', true), fimBg]).provaFocada, false, 'verde antigo terminou depois');
+    // a pasta com espaco no nome, citada entre aspas no teste
+    fsT.mkdirSync(pathT.join(raiz, 'minha pasta'));
+    fsT.writeFileSync(pathT.join(raiz, 'test', 'esp.test.js'), "require('../minha pasta/x.js');\n");
+    assert.strictEqual(ver([edita('e1', pathT.join(raiz, 'minha pasta', 'x.js')), cmd('a', 'node --test test/esp.test.js'),
+      res('a', '# fail 0')]).provaFocada, true, 'caminho com espaco');
     // sem a raiz, os campos novos nao aparecem (quem chama sem pedir nao muda)
     const t = transcript([edita('e1', x), cmd('a', 'node --test test/x.test.js'), res('a', '# fail 0')]);
     transcritos.push(t);
@@ -1601,6 +1619,7 @@ test('F1d: testesDoTranscript ve a prova focada por arquivo tocado e a ultima pr
     };
     assert.strictEqual(comGrupo([edita('e1', x), cmd('g', G), res('g', '# fail 0')]).coerenciaVerde, true, 'grupo verde');
     assert.strictEqual(comGrupo([edita('e1', x)]).coerenciaVerde, false, 'grupo nao rodou');
+    assert.strictEqual(comGrupo([cmd('g', G), edita('e1', x), res('g', '# fail 0')]).coerenciaVerde, false, 'grupo chamado antes da edicao');
     assert.strictEqual(comGrupo([cmd('g', G), res('g', '# fail 0'), edita('e1', x)]).coerenciaVerde, false,
       'grupo antes da edicao');
     assert.strictEqual(comGrupo([edita('e1', x), cmd('g', G), res('g', 'Exit code 1\n# fail 1', true)]).coerenciaVerde,

@@ -23,8 +23,9 @@ const CHAVES = [
 // D1024: `inferido`, as chaves que a configuracao sozinha preencheu sem ninguem responder (lib/configurar-sozinho.js).
 // D958 P1: `dispensas`, a dispensa de portao com validade (dispensasDe abaixo).
 // D1028: `advisor`, o modelo mais forte do agente sworn-advisor no Codex e no OpenCode (lib/advisor.js).
+// #96: `conteudoBloqueado`, a lista de expressoes regulares do texto que a IA nao grava (lib/conteudo-bloqueado.js).
 const CHAVES_OPCIONAIS = ['referencias', 'marcaDeAtalho', 'fontesDeConsulta', 'admissao', 'provaDeCoerencia', 'perfil',
-  'dispensas', 'automatico', 'inferido', 'advisor'];
+  'dispensas', 'automatico', 'inferido', 'advisor', 'conteudoBloqueado'];
 const TIPOS_REFERENCIA = ['tela', 'codigo', 'texto'];
 
 // D990: a chave `escopo`, que nunca teve leitor (D104), saiu; no arquivo antigo que a traz, e ignorada. D999: o mesmo
@@ -57,7 +58,7 @@ const VAZIO_SUBSTITUI = ['referencias'];
 // As listas que os portoes LEEM de verdade. O aviso de tipo e estreito de
 // proposito (D101): so campo que muda decisao de portao, e so quando o TIPO
 // esta errado. Chave faltando e assunto de validar(), nunca do aviso.
-const LISTAS_LIDAS = ['comandosLiberados', 'comandosBloqueados', 'intocaveis'];
+const LISTAS_LIDAS = ['comandosLiberados', 'comandosBloqueados', 'intocaveis', 'conteudoBloqueado'];
 // D442/5 (S-35, S-68): as chaves de liga/desliga do topo (a lista abaixo; D484: sem numero, que envelhece). Quem le testa `=== false` (ou `=== true`, no
 // vigia, que e opt-in): so o booleano decide (D388, D415) - `"false"` entre aspas NAO desliga. Por isso o valor
 // torto e avisado na abertura (abertura.js), reprovado em validar() e aceito pelo re-init.
@@ -357,7 +358,7 @@ function validar(obj) {
   if (!obj.plataforma || !ehTexto(obj.plataforma.so) || !ehTexto(obj.plataforma.shell)) {
     erros.push('plataforma precisa de so e shell, os dois texto nao vazio');
   }
-  for (const lista of ['fontesCanonicas', 'intocaveis', 'comandosBloqueados', 'inferido']) {
+  for (const lista of ['fontesCanonicas', 'intocaveis', 'comandosBloqueados', 'inferido', 'conteudoBloqueado']) {
     if (lista in obj && !ehListaDeTexto(obj[lista])) erros.push(lista + ' tem de ser lista de texto');
   }
   // D958 P1: o item do comandosLiberados e texto ou { padrao, ate, motivo }; o da chave dispensas, { portao, padrao,
@@ -381,7 +382,7 @@ function validar(obj) {
   }
   // `for..of` sobre {} ou numero ESTOURA, e validador que estoura nao reprova: ele
   // derruba quem o chamou. O tipo errado ja virou erro nomeado no laco acima.
-  for (const lista of ['comandosBloqueados', 'comandosLiberados']) {
+  for (const lista of ['comandosBloqueados', 'comandosLiberados', 'conteudoBloqueado']) {
     const itens = lista === 'comandosLiberados' ? liberados : obj[lista];
     if (!Array.isArray(itens)) continue;
     for (const padrao of itens) {
