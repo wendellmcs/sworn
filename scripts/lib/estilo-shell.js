@@ -447,7 +447,8 @@ function ehAtribuicao(w) {
 /** `-EncodedCommand` do pwsh/powershell e os apelidos dele (-e, -ec, -enc...): o roteiro vem em base64. */
 function ehEncodedCommand(t) {
   const x = String(t).toLowerCase();
-  return x === '-e' || x === '-ec' || (x.length >= 4 && '-encodedcommand'.indexOf(x) === 0);
+  /* `-en` tambem e aceito pelo powershell 5.1 (medido); `-ex` e o -ExecutionPolicy, e nao e prefixo daqui */
+  return x === '-ec' || (x.length >= 2 && '-encodedcommand'.indexOf(x) === 0);
 }
 
 /** O roteiro de um -EncodedCommand: base64 do texto em UTF-16LE (o Buffer pula o que nao e base64: nunca lanca). */

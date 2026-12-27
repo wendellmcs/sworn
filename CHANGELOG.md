@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.109.0 — seis proteções novas, do desvio do gancho ao caractere invisível
+
+Seis ideias do estudo de `affaan-m/ECC`, reescritas aqui sem código de lá (as linhas estão no `ORIGENS.md`). Todas
+ligam sozinhas, por gancho, em qualquer projeto.
+
+**Novo**
+
+- **O comando que desvia do gancho do git por outro caminho barra.** A trava do comando destrutivo já barrava o
+  `git commit --no-verify`. Agora barra o mesmo `--no-verify` em `git push`, `merge`, `pull` e `am`; a configuração
+  trocada na própria linha (`git -c core.hooksPath=...`, `--config-env`, as variáveis `GIT_CONFIG_COUNT`,
+  `GIT_CONFIG_GLOBAL` e `GIT_CONFIG_SYSTEM`); e o apelido definido na linha que esconde um comando barrado. No
+  PowerShell, barra `Clear-Content`, `Clear-Disk`, `Format-Volume`, `Remove-ItemProperty`, o apagar com os parâmetros
+  numa variável (`Remove-Item @opts`) e todo `powershell` ou `pwsh` com `-EncodedCommand`, porque o comando em base64
+  não é lido por ninguém.
+- **O cartão antes do `git push` confere o que sobe, não o que está no disco.** A sanitação do cartão lia os arquivos
+  como estão na pasta: o segredo já apagado do disco, mas ainda num commit que ia subir, passava. Agora ela lê as
+  linhas acrescentadas de cada commit que o remoto não tem. O que não se conseguiu ler (binário, arquivo grande
+  demais, prazo estourado) sai no cartão como "Nao conferido", com o nome, em vez de contar como limpo.
+- **A mesma chamada de ferramenta repetida 5 vezes seguidas ganha um aviso.** A mesma ferramenta com a mesma entrada,
+  na 5ª, na 10ª, na 15ª vez sem outra chamada diferente no meio (das que o sworn vê): uma linha no contexto manda ler
+  o erro inteiro e mudar de caminho. É só aviso,
+  nunca bloqueio, porque esperar um processo também repete. O estado guarda uma impressão da chamada, nunca o texto
+  dela, e cada subagente tem a sua conta.
+- **A abertura diz o que o `projeto.json` do repositório afrouxa.** O projeto clonado pode trazer um `projeto.json`
+  que desliga proteções. A abertura lista o que está desligado e a máquina ainda não tinha visto, e pede para perguntar
+  ao dono se foi ele quem desligou; depois só avisa do que aparecer de novo, sem repetir o que já mostrou. Caminho posto
+  na marcha rápida também entra na lista. A marca do que já foi visto fica fora do repositório, na pasta de
+  configuração do usuário.
+- **A prova que rodou zero testes não vale como verde.** O filtro errado ou o caminho errado fazem o executor sair com
+  código zero sem rodar nada. O fecho do turno, o recibo da prova e a prova do gancho passam a ler esse sinal
+  (`node --test`, jest, vitest, pytest, mocha, `go test`, `cargo test`, `dotnet test`) e respondem "a prova rodou zero
+  testes: confira o filtro ou o caminho". Não é verde nem vermelha: é prova que falta.
+- **O aviso do commit aponta o caractere invisível.** No commit que passa, a linha acrescentada com caractere de
+  largura zero, de direção do texto ou da faixa de etiquetas sai no aviso, com o arquivo e a linha: é o que esconde
+  texto de quem revisa, ou faz o código parecer outro. O que o aviso não conseguiu ler sai como "nada dele foi
+  conferido", em vez de zero achado.
+
+**Corrigido**
+
+- **O `-en` do PowerShell conta como `-EncodedCommand`.** O portão do idioma de shell só reconhecia `-e`, `-ec` e
+  `-enc`; o `-en`, que o PowerShell também aceita, passava.
+
+Ficam de fora, declarados: o comando guardado numa variável (`iex $cmd`) segue passando pela trava, e também o texto sem
+aspas gravado num arquivo e rodado na mesma linha, e o cano escrito dentro de outras aspas (`bash -c "... | sh"`); ao
+contrário, `echo "Clear-Content x" > nota.md; git add nota.md` barra sem precisar; o cartão do push e
+o aviso do invisível não conferem o nome do arquivo, só o conteúdo; no node 24, o filtro por nome que não casa nada
+conta o arquivo como um teste e passa; o aviso da chamada repetida não vê as ferramentas de MCP, o `Agent` nem o
+`WebFetch`; a marca de direção solta (U+200E, U+200F) e o hífen opcional ficam fora do conjunto do invisível.
+
+Para quem mantém o plugin: são **52 baldes** de contador: 33 que negam, 19 que só contam; o novo, `laco_de_ferramenta`,
+é dos que só contam.
+
 ## 0.108.4 — a lista de atalhos vê o comentário colado numa chave ou num parêntese
 
 **Corrigido**

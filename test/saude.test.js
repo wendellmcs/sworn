@@ -1954,3 +1954,51 @@ test('#58: o mesmo portao conta ate 2 vezes no gatilho de bloqueios', () => {
   // numero negativo ou quebrado no estado corrompido nao desconta dos outros portoes
   assert.strictEqual(bloqueios({ cd_solto: -5, comando_destrutivo: 2, sem_escopo: 0.5 }).valor, 2.5);
 });
+
+// #89: a prova que rodou zero testes nao data a prova nem apaga o vermelho de antes dela.
+test('#89: testesDoTranscript nao conta a prova vazia, em primeiro nem em segundo plano', () => {
+  const vazia = 'ℹ tests 0\nℹ fail 0';
+  const cheia = 'ℹ tests 3\nℹ fail 0';
+  const P = 'node --test';
+  const ler = (linhas) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, P));
+  let t = ler([edita('e', 'src/a.js'), cmd('a', P), res('a', vazia)]);
+  assert.deepStrictEqual([t.provaPendente, t.provaVazia, t.ultimoTeste], [true, true, null]);
+  t = ler([edita('e', 'src/a.js'), cmd('v', P), res('v', 'Exit code 1\n# fail 2', true), edita('f', 'src/a.js'), cmd('a', P),
+    res('a', vazia)]);
+  assert.strictEqual(t.ultimoTeste.falhou, true, 'o verde vazio apagou o vermelho');
+  t = ler([edita('e', 'src/a.js'), cmd('a', P), res('a', vazia), cmd('b', P), res('b', cheia)]);
+  assert.deepStrictEqual([t.provaPendente, t.provaVazia], [false, undefined]);
+  // a falha com zero testes segue vermelha, como antes
+  t = ler([edita('e', 'src/a.js'), cmd('a', P), res('a', 'Exit code 1\n' + vazia, true)]);
+  assert.deepStrictEqual([t.provaPendente, t.provaVazia, t.ultimoTeste.falhou], [false, undefined, true]);
+  // segundo plano: quem decide e a saida do fim
+  const dir = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'sworn-vazia-'));
+  try {
+    const saida = pathT.join(dir, 'a.output');
+    fsT.writeFileSync(saida, vazia);
+    const fim = fimDoFundo('a', 'completed', 'Background command "suite" completed (exit code 0)', saida);
+    t = ler([edita('e', 'src/a.js'), emFundo('a', P), lancado('a'), fim]);
+    assert.deepStrictEqual([t.provaPendente, t.provaVazia, t.ultimoTeste, t.provaRodando], [true, true, null, false]);
+  } finally { fsT.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('#89: a prova vazia em segundo plano e datada pelo lancamento, nao pelo aviso de fim', () => {
+  const P = 'node --test';
+  const vazia = '# tests 0\n# fail 0';
+  const dir = fsT.mkdtempSync(pathT.join(osT.tmpdir(), 'sworn-vazia-lanc-'));
+  try {
+    const saida = pathT.join(dir, 'a.output');
+    fsT.writeFileSync(saida, vazia);
+    const fim = fimDoFundo('a', 'completed', 'Background command "suite" completed (exit code 0)', saida);
+    const ler = (linhas) => comTranscript(linhas, (f) => saude.testesDoTranscript(f, P));
+    // lancada antes da edicao, terminada depois: nao foi tentada depois da ultima edicao
+    let t = ler([emFundo('a', P), lancado('a'), edita('e', 'src/a.js'), fim]);
+    assert.deepStrictEqual([t.provaPendente, t.provaVazia], [true, undefined]);
+    // primeiro plano: a prova pedida antes da edicao, com o resultado depois dela, tambem nao foi tentada depois
+    t = ler([cmd('a', P), edita('e', 'src/a.js'), res('a', vazia)]);
+    assert.deepStrictEqual([t.provaPendente, t.provaVazia], [true, undefined]);
+    // a de antes que termina por ultimo nao esconde a vazia lancada depois da edicao
+    t = ler([emFundo('a', P), lancado('a'), edita('e', 'src/a.js'), cmd('b', P), res('b', vazia), fim]);
+    assert.deepStrictEqual([t.provaPendente, t.provaVazia], [true, true]);
+  } finally { fsT.rmSync(dir, { recursive: true, force: true }); }
+});

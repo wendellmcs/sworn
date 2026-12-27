@@ -6,14 +6,25 @@
 const git = require('./git.js');
 const commit = require('./commit.js');
 const escopo = require('./escopo.js');
+const segredo = require('./segredo-commit.js');
 
 // A grafia que o cartao manda escrever; o MARCA_RE aceita a mesma marca com outro espacamento.
 const MARCA = '# sworn: push-visto';
 const MARCA_RE = /#\s*sworn:\s*push-visto\b/;
 const MAX_COMMITS = 5;
 const MAX_ARQUIVOS = 8;
-// O conteudo varrido para a sanitacao: os arquivos do push, ate este teto (o portao tem prazo de gancho).
-const TETO_DA_VARREDURA = 200;
+// #83. Ideia de affaan-m/ECC, em versao propria: antes do push, varrer o que sobe (as linhas de cada commit), nao o disco.
+// Os tetos da varredura, porque o gancho inteiro tem 40 s: os bytes do diff, o prazo do git que o mostra e o do
+// levantamento todo. O commit que nao coube sai no cartao como nao conferido.
+const SAIDA_DO_DIFF = 32 * 1024 * 1024;
+const PRAZO_DO_DIFF_MS = 12000;
+const ORCAMENTO_MS = 20000;
+// O log com a raiz, a subpasta e o formato fixos, contra a config da maquina. --cc: do merge sai so a linha que ele
+// mesmo escreveu; a que veio do outro lado e conferida no commit dela, ou ja esta no remoto.
+const LOG_FIXO = ['-c', 'core.quotepath=false', '-c', 'log.showRoot=true', '-c', 'diff.relative=false',
+  '-c', 'log.showSignature=false', 'log'];
+const DIFF_DOS_COMMITS = LOG_FIXO.concat(['--format=%x01%h', '-p', '--cc', '-U0', '--no-color', '--no-ext-diff',
+  '--no-textconv', '--no-renames', '--submodule=short', '--src-prefix=a/', '--dst-prefix=b/']);
 const BUFFER_DO_LOG = 16 * 1024 * 1024;
 // O achado de sanitacao num autor (superficie 2 do sanitacao.js) aponta o autor pelo numero na lista do cartao.
 const SUPERFICIE_AUTOR = 2;
@@ -94,15 +105,70 @@ function porNulo(s) {
     .filter(function (l) { return l !== ''; });
 }
 
+/** Os arquivos que o git trata como binario no diff de um commit (ele diz so "Binary files"), fora os apagados. */
+function binariosDoDiff(diff) {
+  const nomes = [];
+  let nome = null;
+  for (const l of diff.split('\n')) {
+    // `a/x b/x`: sem renomeacao as duas metades sao o mesmo caminho, entao a segunda comeca no meio
+    if (l.startsWith('diff --git ')) { const s = l.slice(11); nome = segredo.caminhoDoCabecalho(s.slice((s.length + 1) / 2)); }
+    else if (l.startsWith('diff --cc ')) nome = segredo.caminhoDoCabecalho(l.slice(10).replace(/^"?/, '$&b/'));
+    else if (l.startsWith('deleted file mode ')) nome = null;
+    else if (l.startsWith('Binary files ') && nome !== null) nomes.push(nome);
+  }
+  return nomes;
+}
+
+/**
+ * #83: a sanitacao das linhas que cada commit da `faixa` adiciona, ate o instante `fim`: { achados, naoConferidos,
+ * varridos }. O git que falha, estoura o teto ou o prazo ainda vale pelos commits que mostrou inteiros; o resto sai em
+ * `naoConferidos` ({ commit, arquivo, porQue }), nunca como zero.
+ */
+function varrerCommits(cwd, commits, faixa, classes, saida, fim) {
+  const san = require('./sanitacao.js');
+  const s = { achados: [], naoConferidos: [], varridos: 0 };
+  const semPrazo = 'o prazo da varredura acabou antes de ler este commit inteiro';
+  const resta = Math.min(PRAZO_DO_DIFF_MS, fim - Date.now());
+  const g = resta > 0 ? git.rodar(cwd, DIFF_DOS_COMMITS.concat(faixa), { timeout: resta, maxBuffer: saida }) : null;
+  const codigo = g && g.error ? g.error.code : null;
+  const falha = !g || codigo === 'ETIMEDOUT' ? semPrazo
+    : codigo === 'ENOBUFS' ? 'o diff passou do teto de leitura antes do fim deste commit'
+      : 'o git falhou antes de mostrar este commit inteiro';
+  const blocos = ('\n' + ((g && g.stdout) || '')).split('\n\u0001').slice(1);
+  const diffs = new Map(blocos.map(function (b) { return [b.split('\n', 1)[0], b]; }));
+  const cortado = git.ok(g) ? null : blocos[blocos.length - 1];
+  for (const c of commits) {
+    const diff = diffs.get(c.sha);
+    let porQue = diff === undefined || diff === cortado ? falha : null;
+    for (const l of segredo.linhasDoDiff(diff, { combinado: true })) {
+      if (Date.now() >= fim) { porQue = semPrazo; break; }
+      for (const a of san.varrerTexto(l.texto, l.arquivo, classes)) {
+        s.achados.push(Object.assign(a, { linha: l.linha, superficie: 1, commit: c.sha }));
+      }
+    }
+    for (const b of binariosDoDiff(diff || '')) {
+      s.naoConferidos.push({ commit: c.sha, arquivo: b, porQue: 'binario para o git, que nao mostra as linhas' });
+    }
+    if (porQue) s.naoConferidos.push({ commit: c.sha, arquivo: null, porQue: porQue });
+    else s.varridos++;
+  }
+  return s;
+}
+
 /**
  * O que o push levaria. `cwd` e a pasta do push. Tudo vem do git local, pelo que ele sabe do remoto: os commits que
  * nenhum ramo daquele remoto tem. O que nao foi conferido fica null, com o porque em `porQue` (commits e arquivos) e
  * em `porQueSanitacao`. `ferramenta`: a do gancho, que da o idioma do comando.
+ * `varridos` conta os commits de linhas lidas por inteiro, e `naoConferidos` o que a sanitacao nao leu. `tetos`
+ * ({ saida, orcamento }) e para os testes.
  */
-function levantar(cwd, comando, classes, ferramenta) {
+function levantar(cwd, comando, classes, ferramenta, tetos) {
+  const t = Object.assign({ saida: SAIDA_DO_DIFF, orcamento: ORCAMENTO_MS }, tetos);
+  const fim = Date.now() + t.orcamento;
   const p = ler(comando, ferramenta);
   const r = { remoto: p.remoto, url: null, ramo: null, avisos: p.avisos, semNome: false, todos: p.todos, porQue: null,
-    commits: null, arquivos: null, autores: null, sanitacao: null, porQueSanitacao: null, varridos: 0 };
+    commits: null, arquivos: null, autores: null, sanitacao: null, porQueSanitacao: null, varridos: 0,
+    naoConferidos: [] };
   const ramoLocal = (git.correr(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']) || '').trim() || null;
   if (!r.remoto && ramoLocal && ramoLocal !== 'HEAD') {
     // O remoto padrao do ramo, pela configuracao dele (o nome do remoto pode ter barra).
@@ -136,19 +202,24 @@ function levantar(cwd, comando, classes, ferramenta) {
     return { sha: c[0], autor: c[1] || '', texto: c[2] || '' };
   });
   r.autores = Array.from(new Set(r.commits.map(function (c) { return c.autor; })));
-  // -z: o nome sai cru, sem as aspas e os escapes que o git poe no acento.
-  const nomes = porNulo(git.correr(cwd, ['log', '-z', '--name-only', '--format='].concat(faixa), { maxBuffer: BUFFER_DO_LOG }));
+  // -z: o nome sai cru, sem as aspas e os escapes que o git poe no acento. --cc: sem ele o log cala o arquivo que so o
+  // merge escreveu; o que veio igual do outro lado segue fora, como na varredura.
+  const nomes = porNulo(git.correr(cwd, LOG_FIXO.concat(['-z', '--cc', '--name-only', '--format='], faixa), { maxBuffer: BUFFER_DO_LOG }));
   if (nomes === null) r.porQue = 'o git log da lista de arquivos nao respondeu; repita o push';
   else r.arquivos = Array.from(new Set(nomes));
-  if (!r.arquivos) { r.porQueSanitacao = 'sem a lista de arquivos'; return r; }
   if (!Array.isArray(classes)) { r.porQueSanitacao = 'sem as classes da sanitacao'; return r; }
   const san = require('./sanitacao.js');
-  const raiz = commit.topo(cwd);
-  const varrer = raiz ? r.arquivos.slice(0, TETO_DA_VARREDURA) : [];
-  r.varridos = varrer.length;
+  const linhas = varrerCommits(cwd, r.commits, faixa, classes, t.saida, fim);
+  r.varridos = linhas.varridos;
+  r.naoConferidos = linhas.naoConferidos;
+  if (commit.ehCommit(comando, ferramenta)) {
+    // na frente: o cartao corta a lista, e este item e o que diz o que fazer
+    r.naoConferidos.unshift({ commit: null, arquivo: null,
+      porQue: 'o commit deste mesmo comando ainda nao existe; rode o commit antes e repita o push' });
+  }
   r.sanitacao = san.varrerAutores(r.autores, classes)
     .concat(san.varrerMensagens(r.commits.map(function (c) { return { sha: c.sha, texto: c.texto }; }), classes))
-    .concat(raiz ? san.varrerArquivos(raiz, varrer, classes, [], []) : []);
+    .concat(linhas.achados);
   return r;
 }
 
@@ -192,14 +263,23 @@ function cartao(r) {
     if (r.sanitacao === null) {
       l.push('Sanitacao: nao conferida (' + a(r.porQueSanitacao || 'nao rodou') + ').');
     } else {
-      const escopoDaVarredura = 'autores, mensagens e o conteudo de ' + r.varridos + ' arquivo(s) no disco' +
-        (r.arquivos && r.arquivos.length > r.varridos ? ', dos ' + r.arquivos.length : '');
-      if (!r.sanitacao.length) l.push('Sanitacao (' + escopoDaVarredura + '): nada achado.');
-      else {
+      const escopoDaVarredura = 'autores, mensagens e as linhas adicionadas de ' + r.varridos +
+        (r.commits.length > r.varridos ? ' dos ' + r.commits.length : '') + ' commit(s)';
+      if (!r.sanitacao.length) {
+        l.push('Sanitacao (' + escopoDaVarredura + '): nada achado' + (r.naoConferidos.length ? ' no que foi conferido.' : '.'));
+      } else {
         l.push('Sanitacao (' + escopoDaVarredura + '): ' + r.sanitacao.length + ' achado(s), sem o trecho:');
         l.push.apply(l, citar(r.sanitacao, MAX_ARQUIVOS, function (x) {
-          const lugar = x.superficie === SUPERFICIE_AUTOR ? 'autor ' + x.linha + ' da lista acima' : x.arquivo + ':' + x.linha;
+          const lugar = x.superficie === SUPERFICIE_AUTOR ? 'autor ' + x.linha + ' da lista acima' : x.arquivo + ':' + x.linha +
+            (x.commit ? ' (commit ' + x.commit + ')' : '');
           return a(x.nome + ': ' + lugar);
+        }));
+      }
+      if (r.naoConferidos.length) {
+        l.push('Nao conferido: ' + r.naoConferidos.length + ' (a sanitacao nao leu; confira antes do sim):');
+        l.push.apply(l, citar(r.naoConferidos, MAX_ARQUIVOS, function (n) {
+          const lugar = [n.commit && 'commit ' + n.commit, n.arquivo].filter(Boolean).join(', ');
+          return a((lugar ? lugar + ': ' : '') + n.porQue);
         }));
       }
     }
@@ -213,4 +293,4 @@ function pastaDoPush(comando, ferramenta) {
   return commit.pastaDoComando(comando, ferramenta, 'push');
 }
 
-module.exports = { MARCA, ehPush, visto, argumentos, ler, semCredencial, levantar, cartao, pastaDoPush, TETO_DA_VARREDURA };
+module.exports = { MARCA, ehPush, visto, argumentos, ler, semCredencial, levantar, cartao, pastaDoPush };

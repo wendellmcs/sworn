@@ -2778,3 +2778,195 @@ test('fiacao: a abertura avisa do README que cita o que saiu do disco, e cala de
     assert.ok(tarde.stdout.indexOf('fora do disco') === -1, 'depois do prazo a conferencia nao roda: ' + tarde.stdout);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// #85 (radar 2026-12-26, ideia A): as regras novas da trava 5 chegam ao gancho de verdade. O portao, como processo e
+// com o JSON do harness no stdin, nega o git com a configuracao trocada na linha e o cmdlet que esvazia arquivo, e
+// deixa passar o controle que so difere na chave trocada: quem negou foi a regra nova, nao outra do portao.
+test('fiacao: o portao-destrutivo nega o desvio do gancho do git e o cmdlet que esvazia arquivo (#85)', () => {
+  const dir = temp('trava5-radar');
+  try {
+    comPlataforma(dir, PLATAFORMA_LINUX);
+    const desvio = chamar(dir, 'r85', 'Bash', 'git -c core.hooksPath=/dev/null status');
+    assert.ok(/configuracao trocada na linha de comando/.test(motivoNegado(desvio) || ''), desvio.stdout);
+    const empurra = chamar(dir, 'r85', 'Bash', 'git push --no-verify origin main');
+    assert.ok(/push, merge, pull ou am com --no-verify/.test(motivoNegado(empurra) || ''), empurra.stdout);
+    assert.strictEqual(lerSessao(dir, 'r85').contadores.comando_destrutivo, 2);
+    const controle = chamar(dir, 'r85c', 'Bash', 'git -c user.name=x status');
+    assert.strictEqual(motivoNegado(controle), null, controle.stdout);
+
+    comPlataforma(dir, PLATAFORMA_WIN);
+    const esvazia = chamar(dir, 'r85p', 'PowerShell', 'Clear-Content app.log');
+    assert.ok(/Clear-Content esvazia o arquivo/.test(motivoNegado(esvazia) || ''), esvazia.stdout);
+    const b64 = Buffer.from('Write-Output oi', 'utf16le').toString('base64');
+    const escondido = chamar(dir, 'r85p', 'PowerShell', 'powershell -NoProfile -enc ' + b64);
+    assert.ok(/EncodedCommand esconde o comando/.test(motivoNegado(escondido) || ''), escondido.stdout);
+    assert.strictEqual(motivoNegado(chamar(dir, 'r85pc', 'PowerShell', 'Get-Content app.log')), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Pendencia #83: o PreToolUse do git push liga o cartao a varredura do que sobe, e nao a do disco.
+test('fiacao: o git push mostra no cartao o segredo que um commit pos e outro tirou, e o binario como nao conferido (#83)', () => {
+  const dir = temp('push-sobe');
+  const nu = temp('push-sobe-nu');
+  // montado em execucao: este arquivo tambem e varrido pela sanitacao
+  const isca = 'sk-' + 'ant-api03-' + 'P1q2R3s4T5u6V7w8X9y0Z1a2B3c4';
+  comum.git(nu, ['init', '-q', '--bare', '.']);
+  comum.repo(dir, { 'a.txt': 'a\n', '.gitignore': '_sessoes/\n.claude/\n' });
+  comum.git(dir, ['branch', '-M', 'main']);
+  comum.git(dir, ['remote', 'add', 'origin', nu]);
+  comum.git(dir, ['push', '-q', 'origin', 'main']);
+  escrever(dir, path.join('.claude', 'sworn', 'projeto.json'),
+    JSON.stringify({ versaoConfig: 1, marchaPadrao: 'padrao', marchas: { rapida: ['**/*.md'] } }));
+  escrever(dir, 'conf.js', 'const x = 1;\n' + isca + '\n');
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-q', '-m', 'poe']);
+  const sha = comum.git(dir, ['rev-parse', '--short', 'HEAD']);
+  escrever(dir, 'conf.js', 'const x = 1;\n');
+  fs.writeFileSync(path.join(dir, 'fig.bin'), Buffer.from([1, 0, 2, 0]));
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-q', '-m', 'tira']);
+
+  const r = rodar('portao-shell.js', dir, { session_id: 'push83', cwd: dir, hook_event_name: 'PreToolUse',
+    tool_name: 'Bash', tool_input: { command: 'git push origin main' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const saida = r.json.hookSpecificOutput;
+  assert.strictEqual(saida.permissionDecision, 'deny');
+  const motivo = saida.permissionDecisionReason;
+  assert.ok(motivo.includes('segredo, chave ou token: conf.js:2 (commit ' + sha + ')'), motivo);
+  assert.match(motivo, /Nao conferido: 1 \([^\n]*\n {2}- commit [0-9a-f]+, fig\.bin: binario/);
+  assert.ok(!motivo.includes(isca), 'o trecho nao sai no cartao');
+});
+
+test('fiacao: a 5a chamada igual da ferramenta avisa no contexto, a 6a nao, e uma diferente no meio zera a conta (#87)', () => {
+  const dir = temp('laco');
+  const chamar = (script, evento, ferramenta, entrada, mais) => {
+    const r = rodar(script, dir, Object.assign({ session_id: 'laco', cwd: dir, hook_event_name: evento,
+      tool_name: ferramenta, tool_input: entrada }, mais));
+    assert.strictEqual(r.status, 0, (r.error ? r.error.message + '\n' : '') + r.stderr);
+    assert.strictEqual(r.stderr, '');
+    const saida = r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
+    if (!saida || !saida.additionalContext) return false;
+    assert.strictEqual(saida.hookEventName, evento);
+    return /chamada repetida: \w+.* rodou 5 vezes com a mesma entrada/.test(saida.additionalContext);
+  };
+  const seis = (...args) => [1, 2, 3, 4, 5, 6].map(() => chamar(...args));
+  const falhar = (comando) => ['recibo-da-prova.js', 'PostToolUseFailure', 'Bash', { command: comando },
+    { error: 'Exit code 1\nnao achei', is_interrupt: false }];
+  const lerArquivo = ['marcar-trabalho.js', 'PostToolUse', 'Read', { file_path: path.join(dir, 'a.js') }];
+  const soNaQuinta = [false, false, false, false, true, false];
+  try {
+    assert.deepStrictEqual(seis(...falhar('node some.js')), soNaQuinta, 'o comando que falha');
+    assert.deepStrictEqual(seis('depois-do-shell.js', 'PostToolUse', 'Bash', { command: 'git status' },
+      { tool_response: { stdout: 'a', stderr: '', interrupted: false } }), soNaQuinta, 'o comando que passa, contado uma vez so');
+    assert.deepStrictEqual(seis(...lerArquivo), soNaQuinta, 'a leitura');
+    for (let i = 0; i < 4; i++) assert.strictEqual(chamar(...falhar('node some.js')), false);
+    assert.strictEqual(chamar(...lerArquivo), false);
+    assert.deepStrictEqual(seis(...falhar('node some.js')), soNaQuinta, 'a leitura no meio nao zerou a conta');
+    assert.strictEqual(lerSessao(dir, 'laco').contadores.laco_de_ferramenta, 4, 'cada aviso conta uma vez');
+    // com o projeto configurado, a falha do comando de teste segue com o recibo dela, e o aviso vai junto
+    escrever(dir, path.join('.claude', 'sworn', 'projeto.json'), JSON.stringify({ versao: 1 }));
+    assert.deepStrictEqual(seis(...falhar('node --test')), soNaQuinta, 'o teste que falha');
+    assert.strictEqual(lerSessao(dir, 'laco').recibos.length, 6);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #89: a ponta ligada - o PostToolUse do shell grava o recibo e o Stop le o transcript.
+test('fiacao: a prova que rodou zero testes nao libera o fecho; com testes rodados libera (#89)', () => {
+  const dir = temp('zero-testes');
+  try {
+    const prova = 'node --test';
+    projetoComRegras(dir, { provaDePronto: prova });
+    escrever(dir, 'src/a.js', 'module.exports = 1;\n');
+    // a chave da prova no fim do turno fica na pasta do teste
+    const env = { CLAUDE_CONFIG_DIR: path.join(dir, '_claude'), SWORN_PROVA_NO_FECHO_CHAVE: path.join(dir, '_claude', 'chave.json') };
+    const transcript = path.join(dir, '_t.jsonl');
+    const linhas = [];
+    const linha = (o) => { linhas.push(JSON.stringify(o)); fs.writeFileSync(transcript, linhas.join('\n') + '\n', 'utf8'); };
+    const base = { session_id: 'zt', cwd: dir, transcript_path: transcript };
+    const arquivo = path.join(dir, 'src', 'a.js');
+    linha({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: arquivo } }] } });
+    rodar('marcar-trabalho.js', dir, Object.assign({ hook_event_name: 'PostToolUse', tool_name: 'Edit',
+      tool_input: { file_path: arquivo } }, base), env);
+    const rodarProva = (id, saida) => {
+      linha({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: prova } }] } });
+      linha({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: saida }] } });
+      const r = rodar('depois-do-shell.js', dir, Object.assign({ hook_event_name: 'PostToolUse', tool_name: 'Bash',
+        permission_mode: 'default', tool_input: { command: prova },
+        tool_response: { stdout: saida, stderr: '', interrupted: false } }, base), env);
+      assert.strictEqual(r.status, 0, r.stderr);
+      return r;
+    };
+    const fechar = () => rodar('portao-fecho.js', dir,
+      Object.assign({ hook_event_name: 'Stop', last_assistant_message: 'Mudei o arquivo.' }, base), env);
+    const bloqueio = (r) => { assert.strictEqual(r.status, 0, r.stderr); return r.stdout.trim() ? JSON.parse(r.stdout) : {}; };
+
+    const vazia = rodarProva('p0', 'ℹ tests 0\nℹ pass 0\nℹ fail 0');
+    assert.strictEqual(vazia.stdout.indexOf('sozinho'), -1, 'a prova vazia ligou a prova no fim do turno: ' + vazia.stdout);
+    const recibo = lerSessao(dir, 'zt').recibos.slice(-1)[0];
+    assert.deepStrictEqual([recibo.verde, recibo.vazia], [false, true], JSON.stringify(recibo));
+    const barrado = bloqueio(fechar());
+    assert.strictEqual(barrado.decision, 'block', JSON.stringify(barrado));
+    assert.ok(barrado.reason.indexOf('a prova rodou zero testes: confira o filtro ou o caminho') !== -1, barrado.reason);
+
+    rodarProva('p3', 'ℹ tests 3\nℹ pass 3\nℹ fail 0');
+    const livre = bloqueio(fechar());
+    assert.notStrictEqual(livre.decision, 'block', livre.reason);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #90: o gancho registrado do shell (portao-shell.js), como processo, num repositorio com o arquivo em preparo
+test('fiacao: o git commit avisa do caractere invisivel na linha nova, e cala no emoji de familia e no BOM (#90)', () => {
+  const dir = temp('invisivel');
+  try {
+    const C = function (n) { return String.fromCodePoint(n); };
+    comum.repo(dir, { 'src/a.js': 'um\n', '.claude/sworn/projeto.json': '{}', '.gitignore': '_sessoes/\n' });
+    const commitar = function (id) {
+      const r = rodar('portao-shell.js', dir, { session_id: id, cwd: dir, hook_event_name: 'PreToolUse',
+        tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
+      assert.strictEqual(r.status, 0, r.stderr);
+      const h = (r.stdout.trim() && JSON.parse(r.stdout).hookSpecificOutput) || {};
+      assert.notStrictEqual(h.permissionDecision, 'deny', 'e aviso, nao negacao: ' + r.stdout);
+      return h.additionalContext || '';
+    };
+    escrever(dir, 'src/familia.js', "const f = '" + C(0x1F468) + C(0x200D) + C(0x1F469) + C(0x200D) + C(0x1F467) + "';\n");
+    escrever(dir, 'src/bom.js', C(0xFEFF) + 'const b = 1;\n');
+    comum.git(dir, ['add', '-A']);
+    assert.strictEqual(commitar('inv-1'), '', 'o uso legitimo nao avisa');
+    escrever(dir, 'src/a.js', 'um\nconst papel = "' + C(0x202E) + 'nimda";\n');
+    comum.git(dir, ['add', '-A']);
+    const aviso = commitar('inv-2');
+    assert.match(aviso, /src\/a\.js:2 \(direcao U\+202E\)/);
+    assert.ok(aviso.indexOf('familia.js') === -1 && aviso.indexOf('bom.js') === -1, aviso);
+    assert.ok(aviso.indexOf(C(0x202E)) === -1, 'o caractere cru nao sai');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// #88: o SessionStart liga o aviso do que o projeto.json afrouxa. Uma vez por maquina e por projeto; mudou, de novo.
+test('fiacao: a abertura avisa uma vez do que o projeto.json afrouxa, e de novo quando muda (#88)', () => {
+  const maquina = temp('afrouxa-maquina');
+  const dir = temp('afrouxa-projeto');
+  const limpo = temp('afrouxa-limpo');
+  let sessao = 0;
+  const abrir = function (onde, projeto) {
+    escrever(onde, '.claude/sworn/projeto.json', JSON.stringify(projeto));
+    sessao += 1;
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ, 'scripts', 'abertura.js')], {
+      cwd: onde, encoding: 'utf8', timeout: comum.PRAZO,
+      input: JSON.stringify({ session_id: 'afrouxa-' + sessao, cwd: onde, source: 'startup' }),
+      env: comum.ambiente({ CLAUDE_CONFIG_DIR: maquina, SWORN_TMP: path.join(onde, '_sessoes') })
+    });
+    assert.strictEqual(r.status, 0, (r.error ? r.error.message + '\n' : '') + r.stderr);
+    return r.stdout.split('\n').filter(function (l) { return l.indexOf('afrouxa protecoes') !== -1; });
+  };
+  const um = { versaoConfig: 1, travas: { destrutivo: false } };
+  const primeira = abrir(dir, um);
+  assert.strictEqual(primeira.length, 1, 'a 1a abertura tem de trazer a linha: ' + JSON.stringify(primeira));
+  assert.ok(primeira[0].indexOf('travas.destrutivo') !== -1, primeira[0]);
+  assert.deepStrictEqual(abrir(dir, um), [], 'ja visto: a 2a abertura cala');
+  const dois = abrir(dir, { versaoConfig: 1, travas: { destrutivo: false }, segredoNoCommit: false });
+  assert.strictEqual(dois.length, 1, 'mudou o que afrouxa: avisa de novo');
+  assert.ok(dois[0].indexOf('segredoNoCommit') !== -1 && dois[0].indexOf('travas.destrutivo') === -1,
+    'so o que ainda nao foi mostrado: ' + dois[0]);
+  assert.deepStrictEqual(abrir(limpo, { versaoConfig: 1 }), [], 'sem afrouxamento nunca traz');
+  assert.deepStrictEqual(abrir(limpo, { versaoConfig: 1 }), []);
+});

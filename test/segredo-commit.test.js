@@ -229,6 +229,15 @@ test('segredo no commit: linhasDoDiff le o diff sem git (unidade)', () => {
   assert.strictEqual(a[3].texto, '++ b/parece-cabecalho.js');
 });
 
+test('segredo no commit: linhasDoDiff le o diff combinado do merge so com `combinado` (#83)', () => {
+  const diff = ['diff --git a/x.js b/x.js', '+++ b/x.js', '@@ -1 +1 @@', '+um',
+    'diff --cc y.js', '--- a/y.js', '+++ b/y.js', '@@@ -1,2 -1,1 +1,4 @@@ function f() {',
+    '- velha', '+ so do segundo pai', ' +so do primeiro pai', '++do merge', '+++com mais na frente', '\\ No newline at end of file',
+    'diff --cc z.js', '--- a/z.js', '+++ /dev/null', '@@@ -1 -1 +0,0 @@@', '--fora'].join('\n');
+  assert.deepStrictEqual(segredo.linhasDoDiff(diff, { combinado: true }), [{ arquivo: 'x.js', linha: 1, texto: 'um' },
+    { arquivo: 'y.js', linha: 3, texto: 'do merge' }, { arquivo: 'y.js', linha: 4, texto: '+com mais na frente' }]);
+});
+
 test('segredo no commit: o caminho citado pelo git (aspas, escape em C, octal do UTF-8) volta ao nome', () => {
   assert.strictEqual(segredo.caminhoDoCabecalho('"b/a\\303\\251 \\"x\\"\\t.js"'), 'aé "x"\t.js');
   assert.strictEqual(segredo.caminhoDoCabecalho('b/sem aspas.js'), 'sem aspas.js');

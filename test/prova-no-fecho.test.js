@@ -176,3 +176,35 @@ test('D794: o comando ligar/desligar/ver age na raiz do projeto da pasta atual',
       'diz onde e como declarar: ' + r.stderr);
   });
 });
+
+// #89: a prova que o gancho roda no fim do turno e sai 0 com zero testes nao libera, e o fecho diz por que
+test('#89: a prova rodada pelo gancho com zero testes nao passa, e o motivo diz por que', () => {
+  comTmp((tmp) => {
+    const proj = fs.mkdtempSync(path.join(tmp, 'p-'));
+    const prova = 'node zero.js';
+    fs.writeFileSync(path.join(proj, 'zero.js'), 'console.log("# tests 0"); console.log("# fail 0");');
+    const r = lib.rodar(prova, proj, 20000);
+    assert.deepStrictEqual([r.ok, r.vazia, r.codigo], [false, true, 0], JSON.stringify(r));
+
+    fs.mkdirSync(path.join(proj, '.claude', 'sworn'), { recursive: true });
+    fs.writeFileSync(path.join(proj, '.claude', 'sworn', 'projeto.json'),
+      JSON.stringify({ versaoConfig: 1, provaDePronto: prova }));
+    const env = { CLAUDE_CONFIG_DIR: path.join(tmp, 'claude'), SWORN_TMP: path.join(tmp, 'sessoes'),
+      SWORN_PROVA_NO_FECHO_CHAVE: path.join(tmp, 'chave.json') };
+    lib.ligar(proj, prova, env);
+    const arquivo = path.join(proj, 'a.js');
+    const transcript = path.join(tmp, 't.jsonl');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'e',
+      name: 'Edit', input: { file_path: arquivo } }] } }) + '\n');
+    const gancho = (script, entrada) => {
+      const s = comum.rodar(path.join('scripts', script), [], { cwd: proj, env: env,
+        entrada: JSON.stringify(Object.assign({ session_id: 'v89', cwd: proj, transcript_path: transcript }, entrada)) });
+      assert.strictEqual(s.status, 0, s.stderr);
+      return s.stdout;
+    };
+    gancho('marcar-trabalho.js', { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: arquivo } });
+    const motivo = JSON.parse(gancho('portao-fecho.js', { hook_event_name: 'Stop', last_assistant_message: 'Mudei o arquivo.' })).reason;
+    assert.ok(motivo.indexOf('a prova rodou zero testes: confira o filtro ou o caminho') !== -1, motivo);
+    assert.ok(!/e falhou/.test(motivo), motivo);
+  });
+});

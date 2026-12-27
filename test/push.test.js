@@ -8,6 +8,9 @@ const comum = require('./lib/comum.js');
 const push = require('../scripts/lib/push.js');
 const sanitacao = require('../scripts/lib/sanitacao.js');
 
+// o segredo de mentira, montado em execucao: este arquivo tambem e varrido pela sanitacao
+const ISCA = 'sk-' + 'ant-api03-' + 'P1q2R3s4T5u6V7w8X9y0Z1a2B3c4';
+
 test('push: o detector acha o git push como o do commit, e a marca so fora de aspas', () => {
   for (const c of ['git push', 'git push origin main', 'git -C pasta push', 'cd a && git push -f origin main',
     'git commit -q -m "x" && git push', 'C:/Git/bin/git.exe push backup master', 'git --no-pager push']) {
@@ -117,14 +120,14 @@ test('push: o levantamento traz os commits que o remoto nao tem, os arquivos, os
   assert.deepStrictEqual(r.arquivos.slice().sort(), ['docs/c.md', 'src/b.js']);
   assert.deepStrictEqual(r.autores, ['ensaio <ensaio@users.noreply.github.com>']);
   assert.deepStrictEqual(r.sanitacao, [], 'noreply e nada no conteudo: limpo');
-  assert.strictEqual(r.varridos, 2);
+  assert.deepStrictEqual([r.varridos, r.naoConferidos], [2, []]);
   const c = push.cartao(r);
   assert.match(c, /^sworn - cartao antes do push: confira o que sai antes de publicar\./);
   assert.ok(c.includes('Destino: origin ('), c);
   assert.ok(c.includes('Commits que saem: 2 (pelo que este repositorio sabe do remoto; um git fetch antes atualiza a conta)'), c);
   assert.ok(c.includes('Arquivos: 2'), c);
   assert.ok(c.includes('Autores: 1) ensaio <ensaio@users.noreply.github.com>'), c);
-  assert.ok(c.includes('Sanitacao (autores, mensagens e o conteudo de 2 arquivo(s) no disco): nada achado.'), c);
+  assert.ok(c.includes('Sanitacao (autores, mensagens e as linhas adicionadas de 2 commit(s)): nada achado.'), c);
   assert.ok(c.endsWith('Mostre este cartao ao dono. Com o sim do dono, repita o mesmo push com "# sworn: push-visto" no fim do comando.'), c);
 
   // sem remoto no comando, o remoto padrao do ramo decide; o que ja esta no remoto nao sai
@@ -141,9 +144,10 @@ test('push: o levantamento traz os commits que o remoto nao tem, os arquivos, os
 });
 
 test('push: o nome com acento chega cru, e o conteudo dele e varrido', () => {
-  const { dir } = montar('ensaio@users.noreply.github.com', [['ação.txt', 'x\n', 'acento']]);
+  const { dir } = montar('ensaio@users.noreply.github.com', [['ação.txt', 'x\n' + ISCA + '\n', 'acento']]);
   const r = push.levantar(dir, 'git push origin main', sanitacao.classes(dir));
   assert.deepStrictEqual([r.arquivos, r.varridos], [['ação.txt'], 1]);
+  assert.deepStrictEqual(r.sanitacao.map(function (a) { return a.arquivo + ':' + a.linha; }), ['ação.txt:2']);
   assert.ok(push.cartao(r).includes('  - acao.txt'), push.cartao(r));
 });
 
@@ -157,7 +161,7 @@ test('push: o cartao acusa o e-mail do autor, o termo privado e a mensagem com a
   const c = push.cartao(r);
   assert.ok(c.includes('Commits que saem: 8 ('), c);
   assert.ok(c.split('Arquivos:')[0].includes('  ... e mais 3'), 'os commits param em 5: ' + c);
-  assert.ok(/Sanitacao \(autores, mensagens e o conteudo de 8 arquivo\(s\) no disco\): \d+ achado\(s\), sem o trecho:/.test(c), c);
+  assert.ok(/Sanitacao \(autores, mensagens e as linhas adicionadas de 8 commit\(s\)\): \d+ achado\(s\), sem o trecho:/.test(c), c);
   assert.ok(c.includes('e-mail no metadado de commit: autor 1 da lista acima'), c);
   assert.ok(c.includes('nota.txt:1'), c);
   assert.ok(c.includes(' (assunto omitido: a mensagem tem achado da sanitacao)'), c);
@@ -198,6 +202,138 @@ test('push: a refspec ou o remoto que comeca com "-" nao vira opcao do git', () 
     assert.strictEqual(fs.existsSync(alvo), false, c + ': o git log gravou o arquivo');
     assert.ok(push.cartao(r).includes('o remoto ou um ramo do comando comeca com "-", e o git o leria como opcao; confira esse nome no comando'), c);
   }
+});
+
+// Pendencia #83: a varredura le o que sobe (as linhas adicionadas de cada commit), e nao o disco.
+test('#83: a linha que um commit adiciona e o seguinte tira aparece no cartao, com o commit, sem o trecho', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com',
+    [['src/b.js', 'a\n' + ISCA + '\n', 'poe'], ['src/b.js', 'a\n', 'tira']]);
+  const r = push.levantar(dir, 'git push origin main', sanitacao.classes(dir));
+  const sha = r.commits[1].sha;
+  assert.deepStrictEqual(r.sanitacao.map(function (a) { return [a.commit, a.arquivo, a.linha, a.classe]; }), [[sha, 'src/b.js', 2, 'segredo']]);
+  assert.deepStrictEqual(r.naoConferidos, []);
+  const c = push.cartao(r);
+  assert.ok(c.includes('Sanitacao (autores, mensagens e as linhas adicionadas de 2 commit(s)): 1 achado(s), sem o trecho:'), c);
+  assert.ok(c.includes('  - segredo, chave ou token: src/b.js:2 (commit ' + sha + ')'), c);
+  assert.ok(!c.includes(ISCA) && !c.includes('Nao conferido'), c);
+});
+
+test('#83: o binario adicionado sai como nao conferido, com o motivo; o apagado nao', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', [['a b.bin', Buffer.from([1, 0, 2, 0]), 'binario'],
+    ['ação.bin', Buffer.from([3, 0, 4, 0]), 'binario com acento']]);
+  comum.git(dir, ['rm', '-q', 'a b.bin']);
+  comum.git(dir, ['commit', '-q', '-m', 'apaga']);
+  const r = push.levantar(dir, 'git push origin main', sanitacao.classes(dir));
+  assert.deepStrictEqual(r.naoConferidos.map(function (n) { return [n.commit, n.arquivo]; }),
+    [[r.commits[1].sha, 'ação.bin'], [r.commits[2].sha, 'a b.bin']]);
+  const c = push.cartao(r);
+  assert.ok(c.includes('de 3 commit(s)): nada achado no que foi conferido.'), c);
+  assert.ok(c.includes('Nao conferido: 2 (a sanitacao nao leu; confira antes do sim):\n  - commit ' + r.commits[1].sha +
+    ', acao.bin: binario para o git, que nao mostra as linhas'), c);
+});
+
+test('#83: o diff cortado pelo teto, o prazo vencido e o git que falha saem como nao conferido, nunca como zero', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com',
+    [['b.txt', ISCA + '\n', 'velho'], ['grande.txt', 'linha comum\n'.repeat(20000), 'grande'], ['c.txt', 'c\n', 'novo']]);
+  const classes = sanitacao.classes(dir);
+  const levantar = function (tetos) { return push.levantar(dir, 'git push origin main', classes, undefined, tetos); };
+  const quais = function (r) {
+    return r.naoConferidos.map(function (n) { return r.commits.findIndex(function (c) { return c.sha === n.commit; }); });
+  };
+
+  const cortado = levantar({ saida: 100000 });
+  assert.deepStrictEqual([quais(cortado), cortado.varridos], [[1, 2], 1], 'o commit cortado no meio e o de tras');
+  assert.match(push.cartao(cortado), /linhas adicionadas de 1 dos 3 commit\(s\)\): nada achado no que foi conferido\.\nNao conferido: 2 /);
+  assert.match(cortado.naoConferidos[0].porQue, /teto/);
+
+  const semPrazo = levantar({ orcamento: 0 });
+  assert.deepStrictEqual([quais(semPrazo), semPrazo.varridos], [[0, 1, 2], 0]);
+  assert.match(semPrazo.naoConferidos[0].porQue, /prazo/);
+
+  // sem o blob do commit mais velho o git log -p morre no meio; o que ele ja mostrou conta, o resto fica declarado
+  const blob = comum.git(dir, ['rev-parse', 'HEAD:b.txt']);
+  fs.renameSync(path.join(dir, '.git', 'objects', blob.slice(0, 2)), path.join(dir, 'objeto-tirado'));
+  const falhou = levantar();
+  assert.ok(quais(falhou).includes(2), JSON.stringify(falhou.naoConferidos));
+  assert.match(falhou.naoConferidos[0].porQue, /git falhou/);
+  assert.ok(push.cartao(falhou).includes('nada achado no que foi conferido.'), push.cartao(falhou));
+});
+
+test('#83: do merge conta a linha que ele mesmo escreveu, e nao a do outro lado que o remoto ja tem', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  const gravar = function (rel, conteudo, msg) {
+    fs.writeFileSync(path.join(dir, rel), conteudo);
+    comum.git(dir, ['add', '-A']);
+    comum.git(dir, ['commit', '-q', '-m', msg]);
+  };
+  comum.git(dir, ['checkout', '-q', '-b', 'trabalho']);
+  gravar('a.txt', 'do trabalho\n', 'trabalho');
+  comum.git(dir, ['checkout', '-q', 'main']);
+  gravar('a.txt', 'do main\n', 'main');
+  gravar('publicado.txt', ISCA + '\n', 'ja publicado');
+  comum.git(dir, ['push', '-q', 'origin', 'main']);
+  comum.git(dir, ['checkout', '-q', 'trabalho']);
+  assert.throws(function () { comum.git(dir, ['merge', '-q', 'main']); }, 'o merge devia parar no conflito');
+  gravar('a.txt', 'do main\ndo trabalho\n' + ISCA + '\n', 'junta');
+  const r = push.levantar(dir, 'git push origin trabalho', sanitacao.classes(dir));
+  assert.deepStrictEqual(r.commits.map(function (c) { return c.texto.trim(); }), ['junta', 'trabalho']);
+  assert.deepStrictEqual(r.sanitacao.map(function (a) { return [a.commit, a.arquivo, a.linha]; }), [[r.commits[0].sha, 'a.txt', 3]]);
+  assert.deepStrictEqual([r.varridos, r.naoConferidos], [2, []]);
+});
+
+test('#83: a config do git da maquina nao esconde linha nem arquivo: o primeiro commit, a subpasta e o prefixo', () => {
+  const dir = comum.repo(comum.temporaria('sworn-push-raiz-'), { 'raiz.txt': ISCA + '\n', 'sub/x.txt': 'x\n' });
+  comum.git(dir, ['branch', '-M', 'main']);
+  comum.git(dir, ['remote', 'add', 'origin', path.join(dir, 'nao-existe')]);
+  for (const par of [['log.showRoot', 'false'], ['diff.relative', 'true'], ['diff.noprefix', 'true'], ['log.showSignature', 'true'],
+    ['color.ui', 'always']]) {
+    comum.git(dir, ['config'].concat(par));
+  }
+  const r = push.levantar(path.join(dir, 'sub'), 'git push origin main', sanitacao.CLASSES_GENERICAS);
+  assert.deepStrictEqual(r.sanitacao.filter(function (a) { return a.commit; }).map(function (a) { return a.arquivo + ':' + a.linha; }), ['raiz.txt:1']);
+  assert.deepStrictEqual([r.varridos, r.naoConferidos], [1, []]);
+  assert.deepStrictEqual(r.arquivos.slice().sort(), ['raiz.txt', 'sub/x.txt']);
+});
+
+test('#83: o commit do mesmo comando ainda nao existe, e o cartao diz que nao o conferiu', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  const c = push.cartao(push.levantar(dir, 'git commit -q -a -m x && git push origin main', sanitacao.classes(dir)));
+  assert.ok(c.includes('Nao conferido: 1 (') && c.includes('o commit deste mesmo comando ainda nao existe'), c);
+});
+
+test('push: o arquivo que so o commit de merge escreveu entra na lista, uma vez; o que o remoto ja tem, nao', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  const gravar = function (rel, conteudo) {
+    fs.writeFileSync(path.join(dir, rel), conteudo);
+    comum.git(dir, ['add', '-A']);
+  };
+  comum.git(dir, ['checkout', '-q', '-b', 'trabalho']);
+  gravar('b.txt', 'b\n');
+  comum.git(dir, ['commit', '-q', '-m', 'trabalho']);
+  comum.git(dir, ['checkout', '-q', 'main']);
+  gravar('publicado.txt', 'p\n');
+  comum.git(dir, ['commit', '-q', '-m', 'publicado']);
+  comum.git(dir, ['push', '-q', 'origin', 'main']);
+  comum.git(dir, ['checkout', '-q', 'trabalho']);
+  comum.git(dir, ['merge', '-q', '--no-ff', '--no-commit', 'main']);
+  gravar('só do merge.txt', 'm\n');
+  gravar('b.txt', 'b do merge\n');
+  comum.git(dir, ['commit', '-q', '-m', 'junta']);
+  const r = push.levantar(dir, 'git push origin trabalho', sanitacao.classes(dir));
+  assert.deepStrictEqual(r.commits.map(function (c) { return c.texto.trim(); }), ['junta', 'trabalho']);
+  assert.deepStrictEqual(r.arquivos.slice().sort(), ['b.txt', 'só do merge.txt']);
+});
+
+test('push: o aviso do commit do mesmo comando vem antes dos binarios, e o corte da lista nao o esconde', () => {
+  const { dir } = montar('ensaio@users.noreply.github.com', []);
+  for (let i = 0; i < 8; i++) fs.writeFileSync(path.join(dir, 'foto' + i + '.bin'), Buffer.from([i, 0, 2, 0]));
+  comum.git(dir, ['add', '-A']);
+  comum.git(dir, ['commit', '-q', '-m', 'fotos']);
+  const classes = sanitacao.classes(dir);
+  const c = push.cartao(push.levantar(dir, 'git commit -q -a -m x && git push origin main', classes));
+  assert.ok(c.includes('Nao conferido: 9 (a sanitacao nao leu; confira antes do sim):\n  - o commit deste mesmo comando ainda nao existe'), c);
+  const so = push.cartao(push.levantar(dir, 'git push origin main', classes));
+  assert.ok(so.includes('Nao conferido: 8 (') && !so.includes('deste mesmo comando'), so);
 });
 
 const PROJETO = { versaoConfig: 1, marchaPadrao: 'padrao', marchas: { rapida: ['**/*.md'] } };

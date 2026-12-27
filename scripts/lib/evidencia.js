@@ -305,6 +305,33 @@ function textoMostraFalha(texto) {
   return !RESUMO_SEM_FALHA.some(function (r) { return r.test(t); }) && FALHA_SOLTA.some(function (r) { return r.test(semCasos); });
 }
 
+// #89 (ideia de affaan-m/ECC): verde vazio nao e prova. So os sinais em que o executor diz que nada rodou; um sinal de
+// teste rodado, de qualquer pacote, vence (so o zero total invalida). Build e lint nao dizem nada disto e seguem valendo.
+// atalho: regex por linha, sem interpretar o resumo de cada executor.
+// limite: a saida com a marca do corte vale (o resumo pode estar fora dela), e com pipe os sinais por pacote (go, cargo, dotnet) nao contam; nos demais, um `| tail` que esconda o pacote que rodou deixa o zero de outro reprovar; no node 24, o filtro por nome que nao casa nada conta o arquivo como 1 teste e passa.
+// trocar quando: um uso real errar por um desses.
+const ZERO_TESTES = 'a prova rodou zero testes: confira o filtro ou o caminho';
+const NADA_RODOU = [/^\s*(?:\u2139|#) tests 0\s*$/m, /^\s*No tests found\b/m, /^\s*No test files found\b/m,
+  /^(?:=+ )?no tests ran\b/m, /^collected 0 items\b/m, /^\s*0 passing\b/m];
+const NADA_NO_PACOTE = [/^(?:\?|ok)\s+\S+.*\[no (?:test files|tests to run)\]/m, /^testing: warning: no tests to run/m,
+  /^running 0 tests$/m, /^\s*No test is available\b/m];
+const ALGO_RODOU = [/^\s*(?:\u2139|#) tests [1-9]/m, /\b[1-9]\d* (?:passed|passing|failed|failing)\b/,
+  /^ok\s+\S+\s+(?:[0-9.]+s|\(cached\))(?!.*\[no tests to run\])/m, /^\s*(?:=== RUN|--- (?:PASS|FAIL):)/m,
+  /^running [1-9]\d* tests?\b/m, /\b(?:Passed|Failed):\s+[1-9]|\bTotal tests: [1-9]|\btotal: [1-9]|\bTests run: [1-9]/,
+  // unittest, RSpec e bun
+  /^Ran [1-9]\d* tests?\b/m, /^[1-9]\d* examples?, \d+ failures?\b/m, /^\s*[1-9]\d* pass$/m];
+const SAIDA_CORTADA = /<persisted-output>|\bOutput too large\b|\b(?:lines|characters) truncated\b/;
+
+/** A saida de `comando` diz explicitamente que nenhum teste rodou. A que mostra falha e vermelha, nao vazia. */
+function rodouZeroTestes(saida, comando) {
+  const t = comoTexto(saida).replace(COR_DO_TERMINAL, '').replace(/\r/g, '');
+  // o pipe (fora de aspas; `||` nao e) pode ter deixado de fora os pacotes que rodaram
+  const comPipe = /(^|[^|])\|(?!\|)/.test(comoTexto(comando).replace(/"[^"]*"|'[^']*'/g, ''));
+  const sinais = comPipe ? NADA_RODOU : NADA_RODOU.concat(NADA_NO_PACOTE);
+  const casa = function (r) { return r.test(t); };
+  return sinais.some(casa) && !SAIDA_CORTADA.test(t) && !ALGO_RODOU.some(casa) && !textoMostraFalha(t);
+}
+
 /** D634 (7b/8): a prosa diz o que nao rodou ou que a falha segue - a saida sempre aberta do portao. */
 function declaraRessalva(texto) {
   const prosa = semBlocos(texto);
@@ -685,5 +712,5 @@ module.exports = {
   NAO_RODOU, semBlocos, analisar, deveBloquear, deveBloquearSemRecibo, MOTIVO_SEM_RECIBO, MOTIVO, textoMostraFalha, deveBloquearPorFalha, declaraRessalva,
   declaraSemRevisao, MOTIVO_FALHA, motivoTesteVermelho, motivoConferenciaVermelha, motivoProvaNaoRodou,
   motivoProvaRodando, motivoConferenciaRodando, TETO_DO_LACO, motivoDoLaco, saidaBarradaPeloSandbox, saidaNegada, deveBloquearPorCausa,
-  MOTIVO_CAUSA, avisoDeContorno
+  MOTIVO_CAUSA, avisoDeContorno, rodouZeroTestes, ZERO_TESTES
 };

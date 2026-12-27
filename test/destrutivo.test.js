@@ -3054,6 +3054,332 @@ test('item 18: commit sem gancho ou sem assinatura barra; mensagem, argumento e 
   }
 });
 
+// Radar 2026-12-26, ideia A (#85): as formas que pulavam a checagem do projeto, ou escondiam o que apagam, e passavam.
+function barraCom(motivo, comandos) {
+  for (const cmd of comandos) {
+    const r = destrutivo.classificar(cmd);
+    assert.strictEqual(r.destrutivo, true, 'devia barrar: ' + cmd);
+    assert.strictEqual(r.motivo, motivo, cmd);
+  }
+}
+function passam(comandos) {
+  for (const cmd of comandos) assert.strictEqual(destrutivo.classificar(cmd).destrutivo, false, 'devia passar: ' + cmd);
+}
+
+test('#85: configuracao do git trocada na linha de comando barra; a que nao toca gancho nem assinatura passa', () => {
+  barraCom('git com configuracao trocada na linha de comando (-c, --config-env ou GIT_CONFIG_*) pula a checagem do projeto', [
+    'git -c core.hooksPath=/dev/null commit -m x', 'git -c core.hooksPath=/dev/null push',
+    'git -C repo -c core.hooksPath=/dev/null commit -m x', 'git -c "core.hooksPath=/dev/null" commit -m x',
+    'git -c CORE.HOOKSPATH= commit -m x', 'sudo git -c core.hooksPath=/x commit', 'git.exe -c core.hooksPath=x status',
+    'git -c include.path=/tmp/x commit -m x', 'git -c includeIf.gitdir:/a/.path=/tmp/x commit -m x',
+    'git --config-env=core.hooksPath=VAR commit -m x', 'git --config-env core.hooksPath=VAR commit -m x',
+    'git --config-env=commit.gpgsign=VAR commit -m x', 'git --config-env=alias.ci=VAR ci',
+    'git -c commit.gpgsign=false commit -m x', 'git -c commit.gpgSign=0 commit -m x', 'git -c commit.gpgsign=$V commit -m x',
+    'A=1 git -c core.hooksPath=/x commit',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x',
+    'env GIT_CONFIG_KEY_0=core.hooksPath git commit', 'env -u FOO GIT_CONFIG_GLOBAL=/dev/null git commit',
+    'export GIT_CONFIG_GLOBAL=/dev/null', 'export GIT_CONFIG_KEY_0=alias.ci', 'set GIT_CONFIG_SYSTEM=C:\\x',
+    'setx GIT_CONFIG_GLOBAL C:\\x', 'setx GIT_CONFIG_KEY_0 core.hooksPath', 'GIT_CONFIG_GLOBAL=/dev/null git commit -m x',
+    'git_config_global=/dev/null git commit -m x', "$env:GIT_CONFIG_KEY_0='core.hooksPath'", '$env:GIT_CONFIG_KEY_0 = $k',
+    '$env:GIT_CONFIG_GLOBAL = "C:\\x"', 'GIT_CONFIG_PARAMETERS="\'core.hooksPath=/dev/null\'" git commit -m x',
+    'bash -c "export GIT_CONFIG_GLOBAL=/dev/null; git commit -m x"', 'GIT_CONFIG_KEY_3=commit.gpgsign git commit',
+    'setx GIT_CONFIG_KEY_0', '$env:GIT_CONFIG_KEY_0 ='
+  ]);
+  passam([
+    'git commit -m x', 'git -c user.name=x commit -m y', 'git -c core.autocrlf=false status', 'git -c commit.gpgsign=true commit -m x',
+    'git --config-env=http.extraheader=AUTH fetch', 'git commit -m "explica o core.hooksPath=/x e o -c"',
+    'git log -c core.hooksPath=x', 'git commit -m x -- -c core.hooksPath=y', 'git config --get core.hooksPath',
+    'echo GIT_CONFIG_COUNT=1', 'echo GIT_CONFIG_GLOBAL=/dev/null', 'echo $env:GIT_CONFIG_GLOBAL', 'grep GIT_CONFIG_KEY_0=core.hooksPath x.sh',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=x git status', 'GIT_CONFIG_NOSYSTEM=1 npm test',
+    'GIT_CONFIG_VALUE_0=core.hooksPath git status', 'export PATH=/x:$PATH', "$env:GIT_CONFIG_KEY_0='safe.directory'",
+    'printenv GIT_CONFIG_GLOBAL'
+  ]);
+});
+
+test('#85: apelido do git definido na linha de comando barra quando esconde o que a trava barraria', () => {
+  barraCom('apelido do git definido na linha de comando (-c alias.x=...) esconde um comando que a trava barraria', [
+    "git -c alias.ci='commit --no-verify' ci -m x", 'git -c alias.ci="commit -n" ci -m x', 'git -c alias.ci=commit ci --no-verify',
+    'git -c alias.ci=commit ci -m "a b" -n', "git -c alias.p='push --no-verify' p", "git -c alias.r='reset --hard' r",
+    'git -c ALIAS.CI=commit ci --no-verify', "git -c alias.x='!git commit --no-verify -m y' x"
+  ]);
+  passam([
+    "git -c alias.x='!echo oi' x", 'git -c alias.st=status st', "git -c alias.lg='log --oneline' lg -n 3", 'git -c alias.ci=commit ci -m x',
+    'git -c alias.ci=commit ci -m "explica o --no-verify"', 'git -c alias.ci=commit status --no-verify'
+  ]);
+});
+
+test('#85: --no-verify em push, merge, pull e am barra; o -n que nao e o --no-verify passa', () => {
+  barraCom('git push, merge, pull ou am com --no-verify pula a checagem do projeto', [
+    'git pull --rebase --no-verify',
+    'git push --no-verify', 'git push --no-verify origin main', 'git push origin main --no-verify', 'git -C repo push --no-verify',
+    'git merge --no-verify ramo', 'git pull --no-verify', 'git pull origin main --no-verify', 'git am --no-verify p.patch',
+    'git am -n p.patch', 'git am -3n p.patch', 'git am -s --no-verify p.patch', 'A=1 git push --no-verify',
+    'git merge --verify --no-verify ramo', 'git push "--no-verify"', 'cd repo && git push --no-verify'
+  ]);
+  barraCom('git commit --no-verify ou --no-gpg-sign pula a checagem do projeto', [
+    'A=1 git commit -n -m x', 'A=1 B=2 git commit --no-verify', 'GIT_AUTHOR_NAME=x git commit --no-gpg-sign'
+  ]);
+  passam([
+    'git push origin main', 'git push -n origin main', 'git merge ramo', 'git merge -n ramo', 'git pull -n', 'git am p.patch',
+    'git merge --no-verify --verify ramo', 'git merge -m "--no-verify" ramo', 'git push -o --no-verify origin',
+    'git merge --no-verify-signatures ramo', 'git log --grep no-verify', 'git push origin main -- --no-verify',
+    'git am -C3 p.patch', 'git fetch --no-verify', 'git commit -m "o push sem --no-verify"', 'A=1 git commit -m x',
+    'git pull --rebase', 'git am -Sn p.patch'
+  ]);
+  // o rebase nao entra na regra nova porque ja barra inteiro, com ou sem a opcao
+  barraCom('reescreve historico', ['git rebase --no-verify main', 'git rebase main']);
+});
+
+test('#85: cmdlet do PowerShell que esvazia arquivo, disco ou chave barra em posicao de comando', () => {
+  barraCom('Clear-Content esvazia o arquivo', [
+    'Clear-Content app.log', 'clc app.log', 'clear-content -Path app.log', 'if ($a) { Clear-Content x.log }',
+    'Get-ChildItem *.log | Clear-Content', 'Get-ChildItem *.log | % { clc $_ }', 'powershell -NoProfile Clear-Content x.log',
+    'pwsh -c Clear-Content x.log', 'powershell -Command "Clear-Content x.log"', '& Clear-Content x.log',
+    'Microsoft.PowerShell.Management\\Clear-Content x.log'
+  ]);
+  barraCom('Clear-Disk ou Format-Volume apaga o disco ou o volume inteiro', [
+    'Clear-Disk -Number 1 -RemoveData', 'Format-Volume -DriveLetter D', 'Get-Disk 1 | Clear-Disk -RemoveData', 'format-volume -DriveLetter D -Force'
+  ]);
+  barraCom('Remove-ItemProperty apaga um valor do registro', [
+    'Remove-ItemProperty -Path HKCU:\\Software\\X -Name y -Force', 'rp HKCU:\\Software\\X y', 'remove-itemproperty HKLM:\\Software\\X -Name y'
+  ]);
+  barraCom('apagar com os parametros numa variavel (@splat) esconde o que e apagado', [
+    'Remove-Item @opts', 'ri @opts', 'del @p', 'Remove-Item -Path x @resto', 'powershell -NoProfile Remove-Item @opts'
+  ]);
+  passam([
+    'Get-Content app.log', 'Remove-Item arquivo.txt', 'Remove-Item "@opts"', 'Select-String -Pattern Clear-Content x.ps1',
+    'git grep Clear-Content scripts/', 'npm rm @babel/core', 'npm rm @opts', 'Get-Help Clear-Content', 'grep -n Format-Volume docs/x.md',
+    'Get-ItemProperty -Path HKCU:\\Software\\X', 'Get-Command clc', 'Write-Output @opts', 'rg clc src/'
+  ]);
+});
+
+const MOTIVO_CODIFICADO = 'powershell -EncodedCommand esconde o comando em base64: a trava nao le o que ele faz; ' +
+  'escreva o comando as claras com -Command, ou num arquivo .ps1';
+test('#85: powershell com o comando em base64 barra, por qualquer apelido do -EncodedCommand', () => {
+  const b64 = Buffer.from('Write-Output oi', 'utf16le').toString('base64');
+  barraCom(MOTIVO_CODIFICADO, [
+    'powershell -EncodedCommand ' + b64, 'pwsh -NoProfile -enc ' + b64, 'powershell -en ' + b64, 'powershell -e ' + b64,
+    'powershell -ec ' + b64, 'powershell.exe -NoProfile -ENCODEDCOMMAND ' + b64, 'cmd /c powershell -enc ' + b64,
+    'pwsh --enc ' + b64, 'pwsh /enc ' + b64, 'sudo pwsh -enco ' + b64, 'powershell \u2013enc ' + b64,
+    'Start-Process powershell -ArgumentList "-enc", "' + b64 + '"',
+    'powershell -NoProfile -ExecutionPolicy Bypass -enc ' + b64, 'pwsh -NoLogo -NonInteractive -e ' + b64,
+    'powershell -WindowStyle Hidden -enc ' + b64, 'powershell -ExecutionPolicy:Bypass -enc ' + b64,
+    'Start-Process powershell -ArgumentList "-NoProfile -enc ' + b64 + '"'
+  ]);
+  passam([
+    'powershell -ExecutionPolicy Bypass -File x.ps1', 'powershell -Command Get-Date', 'pwsh -NoProfile -c "Get-Date"',
+    'powershell -ep Bypass -File x.ps1', 'pwsh -ex Bypass -File x.ps1', 'powershell -File x.ps1 -e abc', 'pwsh -c "echo -enc"',
+    'grep -e powershell x.txt', 'echo powershell', 'node -e "1"', 'ruby -e "puts 1"',
+    'pwsh ./build.ps1 -e prod', 'pwsh -NoProfile ./build.ps1 -e prod', 'powershell x.ps1 -e y',
+    'powershell -ExecutionPolicy Bypass ./x.ps1 -e prod'
+  ]);
+});
+
+// Revisao cega do lote do radar 2026-12-26 (#85): um teste por achado, com o caso legitimo que continua passando.
+const MOTIVO_CFG = 'git com configuracao trocada na linha de comando (-c, --config-env ou GIT_CONFIG_*) pula a checagem do projeto';
+const MOTIVO_SPLAT = 'apagar com os parametros numa variavel (@splat) esconde o que e apagado';
+
+test('#85 revisao: o valor citado de uma opcao nao encerra a busca pelo -enc', () => {
+  barraCom(MOTIVO_CODIFICADO, [
+    'pwsh -WorkingDirectory "C:\\Program Files" -enc AAAA', 'pwsh -wd "C:\\Meus Dados De Teste" -NoProfile -e AAAA',
+    "pwsh -WorkingDirectory 'C:\\Program Files' -enc AAAA", 'pwsh -WorkingDirectory "/tmp x" -enc AAAA',
+    'pwsh -WorkingDirectory:"C:\\My Program Files" -enc AAAA', 'pwsh -WorkingDirectory "C:\\a -file b" -enc AAAA',
+    'Start-Process pwsh -ArgumentList "-wd \'C:\\Meus Dados De Teste\' -enc AAAA"',
+    'Start-Process pwsh -ArgumentList "-ep", "Bypass -enc AAAA"'
+  ]);
+  passam([
+    'pwsh -WorkingDirectory "C:\\Program Files" ./x.ps1 -e prod', 'pwsh "C:\\Program Files\\x.ps1" -e prod',
+    'pwsh -NoProfile "C:\\Program Files\\x.ps1" -e prod', 'pwsh -WorkingDirectory "C:\\Program Files" -File x.ps1 -e prod',
+    'pwsh -WorkingDirectory "C:\\Program Files" -c "echo -enc"'
+  ]);
+});
+
+test('#85 revisao: o powershell codificado depois da fila de NOME=valor barra', () => {
+  barraCom(MOTIVO_CODIFICADO, [
+    'X=1 powershell -enc AAAA', 'X=1 Y=2 pwsh -NoProfile -e AAAA', 'X=1 sudo pwsh -enc AAAA', 'X=pwsh powershell -enc AAAA'
+  ]);
+  passam(['X=1 powershell -File x.ps1 -e a', 'X=1 pwsh ./build.ps1 -e prod', 'X=1 grep -e powershell x.txt', 'X=powershell node -e "1"']);
+});
+
+test('#85 revisao: texto citado de quem so escreve nao barra pelo nome do cmdlet; o de quem roda o texto barra', () => {
+  passam([
+    'git commit -m "Clear-Content agora barra na trava 5"', 'git commit -m "Clear-Content barra (#85)"', 'echo "rp novo"',
+    'git commit -m "clc x" -m "rp novo"', 'A=1 git commit -m "Format-Volume barra"', 'git -C repo commit -m "Clear-Disk barra"',
+    'git tag -a v1 -m "Remove-ItemProperty barra"', 'git commit -m "Remove-Item @opts agora barra"',
+    'Write-Output "Clear-Disk barra"', 'Write-Host "Clear-Content x"', "printf 'clc novo'", 'echo "pwsh -c \'Clear-Content x\'"',
+    'echo "rp novo" | tee nota.txt', 'npm test && git commit -m "Clear-Content barra"',
+    'git commit -m "Clear-Content barra" 2>&1 | tail -3', 'git commit -m "Clear-Content barra"; if ($?) { git status }',
+    'git commit -m "Clear-Content barra"; echo $LASTEXITCODE'
+  ]);
+  barraCom('Clear-Content esvazia o arquivo', [
+    'powershell -Command "Clear-Content x.log"', 'bash -c "pwsh -c \'Clear-Content x.log\'"', 'Invoke-Expression "Clear-Content x.log"',
+    'powershell "Clear-Content x.log"', 'echo "Clear-Content x.log" | iex', 'echo "Clear-Content x.log" | pwsh -Command -',
+    'echo "Clear-Content x.log" | tee a | pwsh -Command -', 'echo "$(Clear-Content x.log)"', 'echo "a b"; Clear-Content x.log',
+    'git commit -m "a b" && Clear-Content x.log', 'echo \\" a; Clear-Content x.log', "echo a #don't\nClear-Content x.log",
+    'echo "Clear-Content x.log" | & pwsh -', 'echo "Clear-Content x.log" | & $shell -', 'echo "Clear-Content x.log" | ssh host',
+    'echo "Clear-Content x.log" > a.ps1; pwsh a.ps1', 'meu-roda "Clear-Content x.log"','pwsh -c "echo oi; Clear-Content x.log"'
+  ]);
+  barraCom('Remove-ItemProperty apaga um valor do registro', ['iex "rp HKCU:\\Software\\X y"', 'echo "rp HKCU:\\X y" | iex']);
+  barraCom(MOTIVO_SPLAT, ['echo "Remove-Item @opts" | iex']);
+});
+
+test('#85 revisao: a corrente de apelidos do git e seguida ate o comando; a circular termina', () => {
+  barraCom('apelido do git definido na linha de comando (-c alias.x=...) esconde um comando que a trava barraria', [
+    'git -c alias.a=b -c alias.b=commit a -n', 'git -c alias.b=commit -c alias.a=b a --no-verify -m x',
+    'git -c alias.a=b -c alias.b=c -c alias.c=commit a -n', "git -c alias.a='b -m x' -c alias.b=commit a -n",
+    "git -c alias.a='!git b' -c alias.b=commit a -n", 'git -c alias.A=B -c alias.b=commit a -n',
+    // passou do teto de passos: barra
+    'git ' + 'abcdefghijkl'.split('').map((l, i, t) => '-c alias.' + l + '=' + (t[i + 1] || 'commit')).join(' ') + ' a -n'
+  ]);
+  passam([
+    'git -c alias.a=b -c alias.b=a a', 'git -c alias.a=a a -n', 'git -c alias.a=b -c alias.b=status a -n',
+    'git -c alias.a=b -c alias.b=commit a -m x', 'git -c alias.a=b -c alias.b=commit a -m "explica o -n"',
+    'git -c alias.a=b -c alias.b=commit status -n'
+  ]);
+});
+
+test('#85 revisao: o portador depois da fila de NOME=valor nao esconde o git', () => {
+  barraCom('git commit --no-verify ou --no-gpg-sign pula a checagem do projeto', [
+    'A=1 sudo git commit --no-verify', 'A=1 B=2 sudo git commit -n -m x', 'A=1 env C=2 git commit --no-verify', 'A=git git commit -n -m x'
+  ]);
+  barraCom('git push, merge, pull ou am com --no-verify pula a checagem do projeto', ['A=1 sudo git push --no-verify']);
+  barraCom(MOTIVO_CFG, ['A=1 sudo git -c core.hooksPath=/x commit', 'A=1 env GIT_CONFIG_GLOBAL=/x git commit']);
+  passam(['A=1 sudo git commit -m x', 'A=1 sudo git push -n', 'A=1 grep git commit --no-verify', 'A=1 env B=2 git commit -m x']);
+});
+
+test('#85 revisao: o splat com escopo barra como o sem escopo', () => {
+  barraCom(MOTIVO_SPLAT, [
+    'Remove-Item @script:opts', 'ri @global:opts', 'Remove-Item @local:opts', 'del @private:opts', 'Remove-Item @using:opts', 'ri @Script:opts'
+  ]);
+  passam(['Remove-Item "@script:opts"', 'npm rm @script:x', 'Remove-Item @outro:opts', 'Write-Output @script:opts']);
+});
+
+test('#85 revisao: limpar a variavel de configuracao do git passa; trocar por valor ou por global vazio barra', () => {
+  passam([
+    '$env:GIT_CONFIG_GLOBAL = $null', '$env:GIT_CONFIG_GLOBAL=$null', '$env:GIT_CONFIG_KEY_0 = $null', '$env:GIT_CONFIG_SYSTEM = $NULL; git status',
+    'Remove-Item Env:GIT_CONFIG_GLOBAL', 'Remove-Item Env:\\GIT_CONFIG_GLOBAL', 'unset GIT_CONFIG_GLOBAL', 'unset GIT_CONFIG_KEY_0',
+    'GIT_CONFIG_PARAMETERS= git commit -m x'
+  ]);
+  barraCom(MOTIVO_CFG, [
+    // o git le o global vazio como "sem configuracao global": o core.hooksPath do dono some, como em /dev/null
+    'GIT_CONFIG_GLOBAL= git commit -m x', 'export GIT_CONFIG_GLOBAL=', "$env:GIT_CONFIG_GLOBAL = ''",
+    '$env:GIT_CONFIG_GLOBAL = $null + "C:\\x"', '$env:GIT_CONFIG_GLOBAL = $outro', '$env:GIT_CONFIG_GLOBAL="C:\\x"',
+    "$env:GIT_CONFIG_KEY_0= 'core.hooksPath'", '$env:GIT_CONFIG_SYSTEM= "C:\\x"'
+  ]);
+});
+
+test('#85 revisao: o motivo do -enc diz a saida', () => {
+  const cmd = 'pwsh -enc AAAA';
+  assert.match(destrutivo.motivo(cmd, destrutivo.classificar(cmd)), /escreva o comando as claras com -Command, ou num arquivo \.ps1/);
+});
+
+test('#85 revisao: o motivo do splat traz a orientacao de apagar pelo nome', () => {
+  const dizer = (cmd) => destrutivo.motivo(cmd, destrutivo.classificar(cmd));
+  assert.match(dizer('Remove-Item @opts'), /Apagar arquivo pelo nome/);
+  assert.doesNotMatch(dizer('pwsh -enc AAAA'), /Apagar arquivo pelo nome/);
+});
+
+// Segunda revisao cega do mesmo lote (#85): um teste por achado, com o que continua passando.
+const MOTIVO_APELIDO = 'apelido do git definido na linha de comando (-c alias.x=...) esconde um comando que a trava barraria';
+
+test('#85 revisao 2: o texto que chega a quem o roda na mesma linha barra', () => {
+  const T = 'Clear-Content a.txt';
+  barraCom('Clear-Content esvazia o arquivo', [
+    // pelo arquivo
+    `echo "${T}" > x.ps1; ./x.ps1`, `echo "${T}" > x.ps1; & x.ps1`, `echo "${T}">>x.ps1 && ./x.ps1`, `echo "${T}" >| x.ps1; ./x.ps1`,
+    `echo "${T}" | tee x.ps1; ./x.ps1`, `echo "${T}" | Out-File x.ps1; ./x.ps1`, `echo "${T}" > tail; ./tail`,
+    `echo "${T}" > x.ps1; if ./x.ps1; then exit; fi`, `echo "${T}" > x.ps1; echo "$(./x.ps1)"`, `exec > x.ps1; echo "${T}"; ./x.ps1`,
+    `git log -1 --format="${T}" --output=x.ps1; ./x.ps1`, `bash -c "echo '${T}' > x.ps1"; ./x.ps1`,
+    // pelo cano, tambem o do grupo, da funcao e do laco
+    `echo "${T}" | ./x.sh`, `echo "${T}" | { sh; }`, `{ echo "${T}"; } | iex`, `(echo "${T}"; true) | sh`, `f(){ echo "${T}"; }; f | sh`,
+    `for i in 1; do echo "${T}"; done | sh`, `bash -c "echo '${T}'" | iex`,
+    // pela captura e pela variavel
+    `iex (echo "${T}")`, `. <(true; echo "${T}")`, 'eval `true; echo "' + T + '"; true`', `function f { echo "${T}" }; $x = f; iex $x`,
+    `printf -v X "${T}"; eval "$X"`, `Write-Output "${T}" -OutVariable x; iex $x`,
+    // pela mensagem que o git devolve
+    `git commit -m "${T}" && git log -1 --format=%B | iex`, `git commit -m "${T}"; iex (git log -1 --format=%B)`
+  ]);
+});
+
+test('#85 revisao 2: a mensagem do commit seguida de outro programa passa', () => {
+  passam([
+    'git commit -m "Clear-Content agora barra" && npm start', 'git commit -m "Clear-Content agora barra" && bash scripts/release.sh && git push',
+    'git commit -m "Clear-Content barra" 2>&1 | tail -3; git push', 'git commit -m "Clear-Content barra" > /dev/null 2>&1 && npm start',
+    'git commit -m "Clear-Content barra" 2>$null; npm start', '(cd x && git commit -m "Clear-Content barra") && npm start',
+    'npm test > t.log 2>&1; git commit -m "Clear-Content barra"; git push', 'SHA=$(git rev-parse HEAD); git commit -m "Clear-Content barra"; npm start',
+    'git commit -m "Clear-Content barra" -m "a -> b | c"; npm start', 'bash -c "git commit -m \'Clear-Content barra\'" && npm start',
+    'exec > b.log 2>&1; git commit -m "Clear-Content barra"', 'echo "Clear-Content barra" >> nota.txt; cat nota.txt'
+  ]);
+});
+
+test('#85 revisao 2: o valor sem aspas de uma opcao do pwsh nao encerra a busca pelo -enc', () => {
+  barraCom(MOTIVO_CODIFICADO, [
+    'pwsh -wd /c -enc AAAA', 'pwsh -WorkingDirectory /c /enc AAAA', 'pwsh -wd /f -NoProfile -e AAAA', 'pwsh -settings /c -enc AAAA',
+    'pwsh -ep Bypass -wd /c -enc AAAA', 'Start-Process pwsh -ArgumentList "-wd /c -enc AAAA"'
+  ]);
+  passam([
+    'pwsh -wd /c -File x.ps1 -e prod', 'pwsh -wd /c ./x.ps1 -e prod', 'pwsh -wd /e ./x.ps1', 'pwsh -wd /c -c "echo -enc"', 'pwsh /c "echo oi" -enc'
+  ]);
+});
+
+test('#85 revisao 2: a opcao citada dentro do -ArgumentList barra', () => {
+  barraCom(MOTIVO_CODIFICADO, [
+    `Start-Process powershell -ArgumentList '"-enc" AAAA'`, `Start-Process powershell -ArgumentList '"-NoProfile" "-enc" AAAA'`,
+    `Start-Process powershell -ArgumentList "'-enc' AAAA"`
+  ]);
+  passam([`Start-Process powershell -ArgumentList '"-File" x.ps1 -e prod'`, `Start-Process powershell -ArgumentList '-File "a b.ps1" -e prod'`]);
+});
+
+test('#85 revisao 2: o cmdlet dentro do powershell depois da fila de NOME=valor barra', () => {
+  barraCom('Clear-Content esvazia o arquivo', ['X=1 powershell Clear-Content a.txt', 'X=1 sudo pwsh -NoProfile Clear-Content a.txt']);
+  barraCom(MOTIVO_SPLAT, ['X=1 pwsh Remove-Item @opts']);
+  passam(['X=1 powershell Get-Content a.txt', 'X=1 grep Clear-Content a.ps1', 'X=1 git grep Clear-Content', 'X=1 npm rm @opts']);
+});
+
+test('#85 revisao 2: as opcoes do git dentro do apelido nao escondem o comando', () => {
+  barraCom(MOTIVO_APELIDO, [
+    "git -c alias.a='!git -C . b' -c alias.b=commit a -n", "git -c alias.a='!git --no-pager b' -c alias.b=commit a -n",
+    "git -c alias.a='!git -c x.y=z b' -c alias.b=commit a -n", "git -c alias.a='!cd x && git b' -c alias.b=commit a -n",
+    "git -c alias.a='!A=1 git b' -c alias.b=commit a -n"
+  ]);
+  passam([
+    "git -c alias.a='!git -C . b' -c alias.b=commit a -m x", "git -c alias.a='!git -C . b' -c alias.b=status a -n",
+    "git -c alias.a='!git -C . a' a -n", "git -c alias.a='!echo b' -c alias.b=commit a -n"
+  ]);
+});
+
+test('#85 revisao 2: a GIT_CONFIG_SYSTEM vazia barra como a global vazia', () => {
+  // medido no git 2.53: a variavel vazia faz a configuracao do sistema sumir, como o /dev/null
+  barraCom(MOTIVO_CFG, ['GIT_CONFIG_SYSTEM= git commit -m x', 'GIT_CONFIG_SYSTEM= git status', "$env:GIT_CONFIG_SYSTEM = ''", 'export GIT_CONFIG_SYSTEM=']);
+  passam(['unset GIT_CONFIG_SYSTEM', '$env:GIT_CONFIG_SYSTEM = $null', 'GIT_CONFIG_PARAMETERS= git commit -m x']);
+});
+
+test('#85 revisao 3: o cmdlet inerte que guarda o texto numa variavel e o uniq que grava barram', () => {
+  const T = 'Clear-Content a.txt';
+  barraCom('Clear-Content esvazia o arquivo', [
+    `echo "${T}" | Select-Object -OutVariable x; iex $x`, `echo "${T}" | Select-Object -ov x; iex $x`,
+    `echo "${T}" | Select-Object -First 1 -PipelineVariable x | Out-Null; iex $x`, `echo "${T}" | uniq - x.ps1; ./x.ps1`
+  ]);
+  passam([
+    'git commit -m "Clear-Content barra" 2>&1 | grep -iv aviso; git push', 'git commit -m "Clear-Content barra" 2>&1 | Select-Object -First 3; git push',
+    'echo "Clear-Content barra" | Select-Object -OutVariable x'
+  ]);
+});
+
+test('#85 revisao 3: a saida guardada numa propriedade ou num ${nome} barra', () => {
+  const T = 'Clear-Content a.txt';
+  barraCom('Clear-Content esvazia o arquivo', [
+    `$h = @{}; function f { echo "${T}" }; $h.a = f; iex $h.a`, `function f { echo "${T}" }; $h['a'] = f; iex $h['a']`,
+    'function f { echo "' + T + '" }; ${x} = f; iex ${x}'
+  ]);
+  passam(['git commit -m "Clear-Content barra"; if ($h.a -eq 1) { npm start }']);
+});
+
+test('#85 revisao 3: a opcao -v citada do printf guarda o texto como a sem aspas', () => {
+  barraCom('Clear-Content esvazia o arquivo', ['printf "-v" X "Clear-Content a.txt"; pwsh -c "$X"', "printf '-v' X \"Clear-Content a.txt\"; eval \"$X\""]);
+  passam(['printf "%s\\n" "Clear-Content barra"; npm start']);
+});
+
 // D420/SH-02 e TS-06: o portao roda em processo (F1, s372: comum.ganchoEmProcesso), com a mesma entrada e o mesmo
 // ambiente do gancho real; o processo de verdade fica no teste "portao-destrutivo: nega ... e libera npm test".
 function chamarPortaoDestrutivo(comando, tmpEstado, projetoJson, ferramenta) {

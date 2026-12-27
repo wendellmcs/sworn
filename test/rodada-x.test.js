@@ -77,7 +77,8 @@ function gravarProjeto(dir, mudancas) {
 
 // F1 (s372): em processo (comum.ganchoComoProcesso; a abertura.js, que sai por process.exit, por processo)
 function rodarPortao(script, entrada, tmp) {
-  return comum.ganchoComoProcesso(path.join('scripts', script), entrada, { env: Object.assign({}, process.env, { SWORN_TMP: tmp }) });
+  // #88: a abertura grava na pasta de config o que ja mostrou do projeto.json: com o ambiente isolado, nunca no ~/.claude real
+  return comum.ganchoComoProcesso(path.join('scripts', script), entrada, { env: comum.ambiente({ SWORN_TMP: tmp }) });
 }
 
 function bash(dir, tmp, comando, sessao) {

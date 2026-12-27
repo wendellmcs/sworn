@@ -324,3 +324,148 @@ test('aviso do commit: a chave esta declarada e documentada', () => {
   assert.ok(require('../scripts/lib/projeto.js').CHAVES_LIGA_DESLIGA.indexOf('avisoNoCommit') !== -1);
   assert.ok(fs.readFileSync(path.join(raiz, 'GUIA.md'), 'utf8').includes('| `avisoNoCommit` |'), 'o GUIA documenta a chave');
 });
+
+// ── #90: o caractere invisivel nas linhas acrescentadas ────────────────
+// Os caracteres vem por fromCodePoint: este arquivo nao leva nenhum cru.
+const C = (n) => String.fromCodePoint(n);
+const FAMILIA = C(0x1F468) + C(0x200D) + C(0x1F469) + C(0x200D) + C(0x1F467);
+const tags = (s) => Array.from(s, (c) => C(0xE0000 + c.codePointAt(0))).join('');
+const BANDEIRA = C(0x1F3F4) + tags('gbsct') + C(0xE007F);
+
+function invisiveisDe(linhas, ini) {
+  return aviso.achar({ diffs: [diffDe('src/a.js', ini || 1, [], linhas)], novos: [] }).invisiveis || [];
+}
+
+test('aviso do commit: um caractere invisivel, de direcao ou Tag ja avisa, com a linha e o codigo', () => {
+  const casos = [[0x200B, 'largura zero'], [0x2060, 'largura zero'], [0xFEFF, 'largura zero'], [0x202A, 'direcao'],
+    [0x202E, 'direcao'], [0x2066, 'direcao'], [0x2069, 'direcao'], [0xE0000, 'bloco Tag'], [0xE0041, 'bloco Tag'],
+    [0xE007F, 'bloco Tag']];
+  for (const [n, classe] of casos) {
+    const cod = 'U+' + n.toString(16).toUpperCase().padStart(4, '0');
+    assert.deepStrictEqual(invisiveisDe(['x = 1;', 'y' + C(n) + ' = 2;'], 4),
+      [{ arquivo: 'src/a.js', linha: 5, codigos: classe + ' ' + cod }], cod);
+  }
+  // duas classes na mesma linha saem as duas, sem repetir o codigo
+  assert.strictEqual(invisiveisDe([C(0x202E) + C(0x200B) + C(0x200B)])[0].codigos, 'largura zero U+200B; direcao U+202E');
+  // muitos codigos da mesma classe: tres e a conta do resto
+  assert.strictEqual(invisiveisDe([tags('abcde')])[0].codigos, 'bloco Tag U+E0061 U+E0062 U+E0063 e mais 2');
+});
+
+test('aviso do commit: ZWJ e ZWNJ so avisam colados em letra ou digito ASCII dos dois lados', () => {
+  for (const n of [0x200C, 0x200D]) {
+    assert.strictEqual(invisiveisDe(['ad' + C(n) + 'min = 1;']).length, 1, 'n ' + n);
+    assert.strictEqual(invisiveisDe(['a' + C(n) + C(n) + '_b']).length, 1, 'em fila ' + n);
+  }
+  const persa = C(0x0645) + C(0x06CC) + C(0x200C) + C(0x0634);
+  const emoji = C(0x1F3F3) + C(0xFE0F) + C(0x200D) + C(0x1F308);
+  assert.deepStrictEqual(invisiveisDe([FAMILIA, persa, emoji, "x = '" + C(0x200D) + "';", 'a' + C(0x200D) + FAMILIA]), []);
+});
+
+test('aviso do commit: a bandeira de Tags e o BOM no inicio do arquivo sao uso legitimo', () => {
+  assert.deepStrictEqual(invisiveisDe(["const b = '" + BANDEIRA + BANDEIRA + "';"]), []);
+  assert.deepStrictEqual(invisiveisDe([C(0xFEFF) + 'um'], 1), []);
+  // o BOM fora da linha 1, no meio da linha 1, ou o segundo dele, avisa
+  assert.strictEqual(invisiveisDe([C(0xFEFF) + 'um'], 2).length, 1);
+  assert.strictEqual(invisiveisDe(['um' + C(0xFEFF)], 1).length, 1);
+  assert.strictEqual(invisiveisDe([C(0xFEFF) + C(0xFEFF) + 'um'], 1).length, 1);
+  // Tags sem a bandeira preta, sem o fecho, ou com frase dentro da bandeira (o espaco em Tag) nao sao bandeira
+  for (const l of [tags('gbsct') + C(0xE007F), C(0x1F3F4) + tags('gbsct'), C(0x1F3F4) + tags('ignore all') + C(0xE007F),
+    C(0x1F3F4) + tags('ignoreallprevious') + C(0xE007F)]) {
+    assert.strictEqual(invisiveisDe([l]).length, 1);
+  }
+});
+
+test('aviso do commit: o arquivo novo conta, a linha removida nao, e o texto nunca leva o caractere cru', () => {
+  const d = diffDe('notas.md', 3, ['velha' + C(0x202E)], ['limpa']);
+  const a = aviso.achar({ diffs: [d], novos: [{ arquivo: 'src/n' + C(0x202E) + '.js', texto: C(0xFEFF) + 'um\r\ndo' + C(0x2066) + 'is\r\n' }] });
+  assert.deepStrictEqual(a.invisiveis, [{ arquivo: 'src/n' + C(0x202E) + '.js', linha: 2, codigos: 'direcao U+2066' }]);
+  const t = aviso.texto(a);
+  assert.match(t, /o commit segue/);
+  assert.match(t, /src\/n\?\.js:2 \(direcao U\+2066\)/);
+  assert.ok(/^[\n\x20-\x7E]*$/.test(t), 'o aviso tem de ser ASCII, sem o caractere cru');
+  assert.ok(t.indexOf('enfraquecer a prova') === -1, 'o invisivel sozinho nao fala de prova: ' + t);
+  // o teto de itens, como os irmaos
+  const muitas = [];
+  for (let i = 0; i < 9; i++) muitas.push('x' + C(0x200B));
+  const t2 = aviso.texto(aviso.achar({ diffs: [diffDe('src/a.js', 1, [], muitas)], novos: [] }));
+  assert.match(t2, /src\/a\.js:6 /);
+  assert.ok(t2.indexOf('src/a.js:7') === -1, t2);
+  assert.match(t2, /\(e mais 3\)/);
+});
+
+test('aviso do commit: a linha gigante de invisiveis nao trava o gancho', () => {
+  const longas = [('a' + C(0x200D)).repeat(100000), C(0x200D).repeat(200000), 'a' + C(0x200C).repeat(200000),
+    C(0x1F3F4).repeat(100000), (C(0x1F3F4) + tags('gbsct')).repeat(20000), C(0x202E).repeat(200000)];
+  const ini = process.cpuUsage();
+  const a = aviso.achar({ diffs: [diffDe('src/a.js', 1, [], longas)], novos: [] });
+  const ms = comum.cpuDesde(ini);
+  assert.ok(ms < 5000, 'levou ' + ms + ' ms');
+  assert.ok(a.invisiveis.length >= 1);
+});
+
+test('aviso do commit: o que nao se leu sai como nao conferido, e o binario de imagem cala', () => {
+  const binario = (rel) => 'diff --git a/' + rel + ' b/' + rel + '\nindex 1..2 100644\nBinary files /dev/null and b/' + rel + ' differ\n';
+  const segredo = require('../scripts/lib/segredo-commit.js');
+  const orig = segredo.oQueOCommitLeva;
+  segredo.oQueOCommitLeva = () => ({ diffs: [binario('src/meu codigo.js') + binario('img/a.png'), null], novos: [],
+    naoLidos: [{ arquivo: 'dados/grande.sql', motivo: 'acima de 1 MiB' }, { arquivo: 'img/b.jpg', motivo: 'binario' }] });
+  try {
+    const t = aviso.aviso('git commit -m x', 'Bash', process.cwd());
+    assert.match(t, /Arquivo que nao deu para ler: nada dele foi conferido/);
+    assert.match(t, /src\/meu codigo\.js: o git o trata como binario/);
+    assert.match(t, /dados\/grande\.sql: acima de 1 MiB/);
+    assert.match(t, /o git nao entregou o diff/);
+    assert.ok(t.indexOf('a.png') === -1 && t.indexOf('b.jpg') === -1, 'a imagem nao tem texto a conferir: ' + t);
+  } finally { segredo.oQueOCommitLeva = orig; }
+});
+
+test('aviso do commit: o levantamento diz o arquivo novo que nao leu, e o motivo', () => {
+  const dir = repo();
+  gravar(dir, 'src/grande.js', 'x'.repeat(1024 * 1024 + 1));
+  gravar(dir, 'src/bin.js', 'a' + C(0) + 'b');
+  const leva = require('../scripts/lib/segredo-commit.js').oQueOCommitLeva('git add . && git commit -m x', 'Bash', dir);
+  assert.deepStrictEqual(leva.naoLidos.map((n) => n.arquivo + ': ' + n.motivo).sort(),
+    ['src/bin.js: binario', 'src/grande.js: acima de 1 MiB']);
+});
+
+test('aviso do commit: o conjunto de invisiveis e um so, o do texto de fora', () => {
+  const fora = require('../scripts/lib/texto-de-fora.js');
+  assert.deepStrictEqual(Object.keys(fora.ESCONDIDOS), ['larguraZero', 'juntores', 'direcao', 'tags']);
+  // o 'texto escondido' segue pedindo 3 seguidos
+  assert.deepStrictEqual(fora.sinais(C(0x202E) + C(0x200B)), []);
+  assert.deepStrictEqual(fora.sinais(C(0x202E) + C(0x200B) + C(0x200D)), ['texto escondido']);
+  assert.deepStrictEqual(fora.sinais(tags('abc')), ['texto escondido']);
+});
+
+test('aviso do commit: o diff que o git nao deu e o arquivo que nao se leu dizem, cada um no seu rotulo, que nada foi conferido', () => {
+  const segredo = require('../scripts/lib/segredo-commit.js');
+  const orig = segredo.oQueOCommitLeva;
+  try {
+    segredo.oQueOCommitLeva = () => ({ diffs: [null], novos: [], naoLidos: [] });
+    const t = aviso.aviso('git commit -m x', 'Bash', process.cwd());
+    assert.match(t, /nada dele foi conferido \(teste pulado, supressao, assercao, invisiveis/);
+    assert.match(t, /o git nao entregou o diff/);
+    assert.ok(t.indexOf('Arquivo que nao deu para ler') === -1, t);
+    // o arquivo que nao se leu e o binario: nenhuma busca passou por eles, e o rotulo nao diz que foram so os invisiveis
+    const binario = 'diff --git a/dados/base.db b/dados/base.db\nBinary files a/dados/base.db and b/dados/base.db differ\n';
+    segredo.oQueOCommitLeva = () => ({ diffs: [binario], novos: [], naoLidos: [{ arquivo: 'dados/grande.sql', motivo: 'acima de 1 MiB' }] });
+    const so = aviso.aviso('git commit -m x', 'Bash', process.cwd());
+    assert.match(so, /Arquivo que nao deu para ler: nada dele foi conferido \(teste pulado, supressao, assercao, invisiveis/);
+    assert.match(so, /dados\/base\.db: o git o trata como binario/);
+    assert.match(so, /dados\/grande\.sql: acima de 1 MiB/);
+    assert.ok(so.indexOf('Invisiveis: nao conferido') === -1 && so.indexOf('Diff do commit que o git nao entregou') === -1, so);
+  } finally { segredo.oQueOCommitLeva = orig; }
+});
+
+test('aviso do commit: sem achado o fecho pede conferir a mao, e com achado pede justificar ou desfazer', () => {
+  const naoConferidos = [{ arquivo: 'dados.bin', motivo: 'o git o trata como binario' }];
+  const so = aviso.texto({ naoConferidos: naoConferidos });
+  assert.match(so, /confira a mao o que ficou sem conferir/);
+  assert.ok(so.indexOf('Se foi de proposito') === -1 && so.indexOf('desfaca') === -1, so);
+  for (const achado of [{ supressoes: [{ arquivo: 'src/a.js', linha: 2 }] },
+    { invisiveis: [{ arquivo: 'src/a.js', linha: 2, codigos: 'direcao U+202E' }] }]) {
+    const com = aviso.texto(Object.assign({ naoConferidos: naoConferidos }, achado));
+    assert.match(com, /Se foi de proposito/);
+    assert.ok(com.indexOf('o que ficou sem conferir') === -1, com);
+  }
+});

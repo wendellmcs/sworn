@@ -13,7 +13,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 require('./busca-do-programa.js').protegerBusca(); // #25 (D964): o Windows nao procura o programa na pasta atual
 const { ascii } = require('./escopo.js');
-const { textoMostraFalha } = require('./evidencia.js');
+const { textoMostraFalha, rodouZeroTestes } = require('./evidencia.js');
 const automatico = require('./automatico.js');
 const git = require('./git.js');
 const { ehObjeto } = require('./texto.js');
@@ -315,8 +315,9 @@ const EMBRULHO = [
 ].join('\n');
 
 /**
- * Roda a prova na raiz do projeto, com teto. { ok, codigo, estourou, cauda }: passa so com saida 0 e sem falha na
- * saida; a cauda sao as ultimas linhas da saida, em ASCII (vai ao modelo no motivo do fecho).
+ * Roda a prova na raiz do projeto, com teto. { ok, codigo, estourou, cauda }: passa so com saida 0, sem falha na
+ * saida e sem rodar zero testes (`vazia: true`, so entao); a cauda sao as ultimas linhas da saida, em ASCII (vai ao
+ * modelo no motivo do fecho).
  */
 function rodar(prova, raiz, tetoMs) {
   if (typeof prova !== 'string' || !prova.trim()) {
@@ -337,8 +338,10 @@ function rodar(prova, raiz, tetoMs) {
   // linha a linha: o ascii() junta as quebras de linha
   const cauda = saida.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').slice(-CAUDA_LINHAS)
     .map(function (l) { return ascii(l).slice(0, LINHA_MAX); }).join('\n');
-  return { ok: !estourou && r.status === 0 && !textoMostraFalha(saida), codigo: r.status, estourou: estourou,
-    cauda: cauda };
+  // #89 (ideia de affaan-m/ECC): verde vazio nao e prova
+  const vazia = !estourou && r.status === 0 && rodouZeroTestes(saida, prova);
+  return Object.assign({ ok: !estourou && r.status === 0 && !vazia && !textoMostraFalha(saida), codigo: r.status,
+    estourou: estourou, cauda: cauda }, vazia ? { vazia: true } : {});
 }
 
 // O conserto em arquivo novo e codigo-fonte; o log, o relatorio e a cobertura que a propria prova grava nao sao.

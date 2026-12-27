@@ -729,7 +729,7 @@ test('F5b r1: o leitor do shell acha o escritor depois de continuacao, env, atri
   assert.deepStrictEqual(bash('Set-Content \u2018src/a.css\u2019 x'), [], 'no bash a aspa tipografica e letra');
   // -EncodedCommand: o roteiro vem em base64 (UTF-16LE)
   const enc = Buffer.from("Set-Content src/a.css 'x'", 'utf16le').toString('base64');
-  for (const op of ['-EncodedCommand', '-enc', '-e', '-ec', '-EncodedC']) {
+  for (const op of ['-EncodedCommand', '-enc', '-en', '-e', '-ec', '-EncodedC']) {
     assert.deepStrictEqual(bash('pwsh ' + op + ' ' + enc), alvo, 'pwsh ' + op);
   }
   assert.deepStrictEqual(ps('powershell.exe -NoProfile -EncodedCommand ' + enc), alvo, 'no PowerShell');

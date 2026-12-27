@@ -44,6 +44,8 @@ const SO_CONTAM = new Set(['agentes_despachados', 'revisao_fechada', 'escopo_amp
   // B4 (s369, R-superpowers): a decisao autonoma registrada no fecho, e a registrada sem o custo se errado.
   'decisao_autonoma', 'decisao_sem_custo',
   // Colheita lote 5, item 12 (D846): o aviso de leitura grande avisa e deixa ler; conta, nunca bloqueia.
-  'leitura_grande']);
+  'leitura_grande',
+  // #87: a mesma chamada de ferramenta repetida (lib/laco.js) avisa e deixa seguir; conta, nunca bloqueia.
+  'laco_de_ferramenta']);
 
 module.exports = { baldesNoCodigo, SO_CONTAM };

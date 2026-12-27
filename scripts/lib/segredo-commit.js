@@ -28,8 +28,10 @@ const PRAZO_MS = 10000;
 const ORCAMENTO_MS = 15000;
 const SAIDA_MAX = 32 * 1024 * 1024;
 // limite: o nao rastreado acima de 1 MiB, o binario, o que nao e arquivo comum (link, dispositivo), o que passa do
-// 2000o e o que passa de 32 MiB lidos somados nao se leem, sem aviso; o cartao do push varre de novo, com todas as
-// classes, antes de publicar. O teto somado guarda os 40 s do gancho para os outros portoes (a revisao).
+// 2000o e o que passa de 32 MiB lidos somados nao se leem, e o segredo neles passa por este portao. Saem em naoLidos,
+// que o aviso do commit cita (menos o nome de imagem, pacote ou fonte); o repositorio aninhado fica fora sem aviso.
+// O cartao do push varre de novo, com todas as classes, antes de publicar. O teto somado guarda os 40 s do gancho
+// para os outros portoes (a revisao).
 const ARQUIVO_MAX = 1024 * 1024;
 const NAO_RASTREADOS_MAX = 2000;
 const LIDOS_MAX = 32 * 1024 * 1024;
@@ -90,24 +92,37 @@ function caminhoDoCabecalho(bruto) {
  * As linhas acrescentadas de um diff unificado: [{ arquivo, linha, texto }], com a linha no arquivo novo. Le pelo
  * estado (cabecalho ate o `@@`, trecho depois), para a linha acrescentada que comeca com `++` nao virar cabecalho.
  * Com `opcoes.removidas`, tambem as removidas: { arquivo, linha, texto, removida: true }, com a linha no arquivo velho.
- * limite: o diff combinado (`@@@`, conflito de merge) nao se le.
+ * Com `opcoes.combinado` (#83, o cartao do push), le tambem o diff combinado do merge (`@@@`, um sinal por pai): so a
+ * linha que o proprio merge escreveu, com `+` contra todos os pais. limite: sem a opcao, o combinado nao se le.
  */
 function linhasDoDiff(diff, opcoes) {
   const comRemovidas = !!(opcoes && opcoes.removidas);
+  const combinado = !!(opcoes && opcoes.combinado);
   const saida = [];
   let arquivo = null;
   let linha = 0;
   let velha = 0;
   let noTrecho = false;
+  let pais = 1;
   for (const l of String(diff == null ? '' : diff).split('\n')) {
-    if (l.startsWith('diff --git ')) { arquivo = null; noTrecho = false; continue; }
+    if (l.startsWith('diff --git ') || (combinado && l.startsWith('diff --cc '))) { arquivo = null; noTrecho = false; continue; }
+    const c = combinado ? /^@@(@+) (?:-\d+(?:,\d+)? )+\+(\d+)(?:,\d+)? @@/.exec(l) : null;
+    if (c) { pais = c[1].length + 1; noTrecho = arquivo !== null; linha = Number(c[2]); continue; }
     if (l.startsWith('@@')) {
+      pais = 1;
       const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
       noTrecho = !!m && arquivo !== null;
       if (noTrecho) { velha = Number(m[1]); linha = Number(m[2]); }
       continue;
     }
     if (!noTrecho) { if (l.startsWith('+++ ')) arquivo = caminhoDoCabecalho(l.slice(4)); continue; }
+    if (pais > 1) {
+      const sinais = l.slice(0, pais);
+      if (!/^[ +]+$/.test(sinais)) continue; // removida contra algum pai, ou o "\ No newline"
+      if (sinais.indexOf(' ') === -1) saida.push({ arquivo: arquivo, linha: linha, texto: l.slice(pais).replace(/\r$/, '') });
+      linha++;
+      continue;
+    }
     if (l[0] === '+') { saida.push({ arquivo: arquivo, linha: linha, texto: l.slice(1).replace(/\r$/, '') }); linha++; }
     else if (l[0] === '-') {
       if (comRemovidas) saida.push({ arquivo: arquivo, linha: velha, texto: l.slice(1).replace(/\r$/, ''), removida: true });
@@ -132,10 +147,10 @@ function diff(topo, cached, prazo) {
 }
 
 /**
- * O que o commit do `comando` vai levar: { diffs, novos } (os diffs staged e, com `git add` ou `levaONaoStaged`, o do
- * disco; os arquivos nao rastreados que o `git add` junta, { arquivo, texto }), ou null (sem `git commit` no comando,
- * ou fora de repositorio). Um diff que o git nao deu sai null na lista. Dividido com o aviso do commit
- * (lib/aviso-commit.js), pelo levantamentoUnico.
+ * O que o commit do `comando` vai levar: { diffs, novos, naoLidos } (os diffs staged e, com `git add` ou
+ * `levaONaoStaged`, o do disco; os arquivos nao rastreados que o `git add` junta, { arquivo, texto }; e os deles que
+ * nao se leram, { arquivo, motivo }), ou null (sem `git commit` no comando, ou fora de repositorio). Um diff que o git
+ * nao deu sai null na lista. Dividido com o aviso do commit (lib/aviso-commit.js), pelo levantamentoUnico.
  */
 function oQueOCommitLeva(comando, ferramenta, cwd) {
   const fim = Date.now() + ORCAMENTO_MS;
@@ -149,11 +164,16 @@ function oQueOCommitLeva(comando, ferramenta, cwd) {
   const diffs = [diff(topo, true, prazo())];
   if (comAdd || levaONaoStaged(g.args)) diffs.push(diff(topo, false, prazo()));
   const novos = [];
+  const naoLidos = [];
+  function pular(arquivo, motivo) { naoLidos.push({ arquivo: arquivo, motivo: motivo }); }
   if (comAdd) {
     const p = prazo();
     const r = p > 0 ? git.rodar(topo, ['ls-files', '--others', '--exclude-standard', '-z'], { timeout: p, maxBuffer: SAIDA_MAX }) : null;
     // fail-open: o ls-files que falha ou que o orcamento nao deixou rodar deixa a lista vazia (o limite do topo do arquivo)
-    const rels = r && git.ok(r) ?r.stdout.split('\0').filter(Boolean).slice(0, NAO_RASTREADOS_MAX) : [];
+    const todos = r && git.ok(r) ? r.stdout.split('\0').filter(Boolean) : null;
+    if (!todos) pular('(arquivos novos)', 'o git nao os listou');
+    else if (todos.length > NAO_RASTREADOS_MAX) pular('(arquivos novos)', (todos.length - NAO_RASTREADOS_MAX) + ' alem do limite de ' + NAO_RASTREADOS_MAX);
+    const rels = (todos || []).slice(0, NAO_RASTREADOS_MAX);
     let lidos = 0;
     rels.forEach(function (rel) {
       let buf;
@@ -161,15 +181,18 @@ function oQueOCommitLeva(comando, ferramenta, cwd) {
         const abs = path.join(topo, rel);
         // lstat: o link nao se segue (o git guarda o destino dele, nao o conteudo), e o dispositivo nao se le
         const st = fs.lstatSync(abs);
-        if (!st.isFile() || st.size > ARQUIVO_MAX || lidos + st.size > LIDOS_MAX) return;
+        if (st.isDirectory()) return; // o repositorio aninhado entra so como ponteiro, sem conteudo
+        if (!st.isFile()) return pular(rel, 'nao e arquivo comum');
+        if (st.size > ARQUIVO_MAX) return pular(rel, 'acima de 1 MiB');
+        if (lidos + st.size > LIDOS_MAX) return pular(rel, 'passou do teto de leitura');
         lidos += st.size;
         buf = fs.readFileSync(abs);
-      } catch (e) { return; } // fail-open: o que nao se le aqui, o cartao do push le antes de publicar
-      if (buf.indexOf(0) !== -1) return;
+      } catch (e) { return pular(rel, 'nao se leu'); } // fail-open: o que nao se le aqui, o cartao do push le antes de publicar
+      if (buf.indexOf(0) !== -1) return pular(rel, 'binario');
       novos.push({ arquivo: rel, texto: buf.toString('utf8') });
     });
   }
-  return { diffs: diffs, novos: novos };
+  return { diffs: diffs, novos: novos, naoLidos: naoLidos };
 }
 
 /**

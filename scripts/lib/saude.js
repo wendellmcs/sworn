@@ -253,13 +253,15 @@ function foraDoProjeto(arquivo, raiz) {
  * D1024: a chamada que o harness negou antes de rodar (evidencia.saidaNegada) nao e teste que falhou, prova rodada nem
  * conferencia reprovada. Quando a ultima tentativa de rodar teste foi negada, o comando dela vai em `testeNegado` (o
  * campo so aparece quando existe); a tentativa aceita depois, mesmo ainda rodando, o apaga.
+ * #89: o teste que saiu sem falha e rodou zero testes (evidencia.rodouZeroTestes) nao conta como prova nem como ultimo
+ * teste; `provaVazia: true` diz que a prova pendente foi tentada assim depois da ultima edicao (so aparece entao).
  */
 function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   const t = transcricoes.ler(caminho);
   if (t === null) return null;
   // Tardios de proposito: saude.js carrega em quase todo gancho, e estes dois (com o que puxam) so servem ao fecho.
   const rodouTeste = require('./medicao-travas.js').rodouTeste;
-  const { textoMostraFalha, saidaBarradaPeloSandbox, saidaNegada } = require('./evidencia.js');
+  const { textoMostraFalha, saidaBarradaPeloSandbox, saidaNegada, rodouZeroTestes } = require('./evidencia.js');
   const casa = casaComAProva(prova);
   const ehProva = function (comando, inteiro) { return casa !== null && casa(comando, inteiro); };
   const provasEmPedacos = [].concat(prova).filter(function (p) { return typeof p === 'string'; }).flatMap(pedacosDaProva);
@@ -274,6 +276,9 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   let ultimoTeste = null;
   let ultimaEdicao = -1;
   let ultimaProva = -1;
+  let ultimaVazia = -1;                   // #89: a ultima prova que rodou zero testes
+  const comandoDe = Object.create(null);  // #89: o comando de cada chamada, por id
+  const vazias = new Set();               // #89: as chamadas sem falha que rodaram zero testes
   // D875: o id e o comando do lancamento da ultima prova (o que o impressao-codigo.js gravou nele)
   let idDaProva = null;
   let comandoDaProva = null;
@@ -288,8 +293,11 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   let testeNegado = null;                 // o comando de teste negado, se a ultima tentativa de teste foi a negada
   t.eventos.forEach(function (ev) {
     if (!ev.id) return;
-    if (ev.tipo === 'chamada') vistas.add(ev.id);
-    else if (ev.tipo === 'resultado') {
+    if (ev.tipo === 'chamada') {
+      vistas.add(ev.id);
+      if (FERRAMENTAS_DE_COMANDO.indexOf(ev.nome) !== -1 && ev.entrada) comandoDe[ev.id] = ev.entrada.command;
+    } else if (ev.tipo === 'resultado') {
+      if (ev.falhou !== true && ev.id in comandoDe && rodouZeroTestes(ev.saida, comandoDe[ev.id])) vazias.add(ev.id);
       // D1024 (F4): o que o harness marcou como rejeitado (ev.negada, lib/transcricoes.js) nao rodou, com qualquer texto
       // e com ou sem a marca de erro. O texto da saida (saidaNegada) e a reserva para a transcricao sem o campo: a
       // versao antiga e os outros harnesses.
@@ -317,11 +325,19 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   let ultimaConferencia = null;
   // F5 (achado da R2b): a posicao da chamada da ultima conferencia que terminou; a lancada depois dela, sem fim, roda.
   let posDaUltimaConferencia = -1;
-  // `lancado`: a posicao do lancamento do teste em segundo plano (o fim vem depois e nao data a rodada).
-  const anotar = function (comando, falhou, saida, pos, lancado) {
+  // `lancado`: a posicao do lancamento do teste em segundo plano (o fim vem depois e nao data a rodada). `pedido`: a
+  // posicao da chamada do teste de primeiro plano, que data a prova vazia como ja data a prova verde.
+  const anotar = function (comando, falhou, saida, pos, lancado, pedido) {
     const nada = nadaGuardado(comando, saida);
     const guardados = nada ? null : testesNoStash(comando, provasEmPedacos);
     if (guardados && !guardados.rodadas.includes(false)) return;   // D991: nenhum teste viu o codigo de agora
+    // #89: zero testes nao e verde nem apaga o vermelho de antes
+    if (!falhou && rodouZeroTestes(saida, comando)) {
+      // pela chamada ou pelo lancamento, nunca pelo resultado: a edicao pedida depois da prova nao foi provada por
+      // ela; a mais nova vale, mesmo que uma de antes termine depois dela
+      if (ehProva(comando, nada)) ultimaVazia = Math.max(ultimaVazia, lancado === undefined ? pedido : lancado);
+      return 'vazia';
+    }
     ultimoTeste = { comando: comando, falhou: falhou ||
       (textoMostraFalha(saida) && (!guardados || falhouForaDoStash(guardados.rodadas, saida))) };
     if (comPosicoes) ultimoTeste.pos = pos;
@@ -364,7 +380,7 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
       if (ev.id && CONFERENCIA_DA_TELA.test(lido)) {
         conferencias[ev.id] = { comando: entrada.command, lido: lido, fundo: fundo, pos: ev.pos };
       }
-      if (daProva && !fundo) { ultimaProva = ev.pos; idDaProva = ev.id || null; comandoDaProva = entrada.command; }
+      if (daProva && !fundo && !vazias.has(ev.id)) { ultimaProva = ev.pos; idDaProva = ev.id || null; comandoDaProva = entrada.command; }
       if (ev.id && ehTeste) {
         testeNegado = null;   // D1024: a tentativa aceita apaga a negativa ja na partida; o fim de um teste de antes, nao
         pendentes[ev.id] = entrada.command;
@@ -387,8 +403,8 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
       // O lancamento que nao chegou a rodar (erro na hora) nao tera aviso de fim: vale como o de primeiro plano. O
       // negado pelo harness nem chega aqui (D1024: nao entra em `pendentes`).
       delete emFundo[ev.id];
-      anotar(pendentes[ev.id], ev.falhou === true, ev.saida, ev.pos);
-      if (posDe[ev.id] > ultimaProva && valeInteira(pendentes[ev.id], ev.saida)) provou(ev.id, posDe[ev.id]);
+      const vazia = anotar(pendentes[ev.id], ev.falhou === true, ev.saida, ev.pos, undefined, posDe[ev.id]) === 'vazia';
+      if (!vazia && posDe[ev.id] > ultimaProva && valeInteira(pendentes[ev.id], ev.saida)) provou(ev.id, posDe[ev.id]);
     } else if (ev.tipo === 'fim_em_segundo_plano') {
       // D988: a lancada antes da cauda fica na posicao -1: toda edicao que a cauda mostra veio depois dela
       const deAntes = ev.id in emFundo ? null : lancadaAntes(ev.id);
@@ -398,8 +414,9 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
       delete emFundo[ev.id];
       // Sem saida legivel, so o status e o codigo decidem; parado (killed) ou falho nao passou.
       const saida = typeof ev.arquivo === 'string' && ev.arquivo ? transcricoes.caudaDoTranscript(ev.arquivo) : null;
-      anotar(pendentes[ev.id], ev.status !== 'completed' || (ev.codigo !== null && ev.codigo !== 0), saida, ev.pos, f.pos);
-      if ((f.daProva || valeInteira(pendentes[ev.id], saida)) && (f.pos > ultimaProva || (deAntes && ultimaProva === -1))) {
+      const vazia = anotar(pendentes[ev.id], ev.status !== 'completed' || (ev.codigo !== null && ev.codigo !== 0), saida,
+        ev.pos, f.pos) === 'vazia';
+      if (!vazia && (f.daProva || valeInteira(pendentes[ev.id], saida)) && (f.pos > ultimaProva || (deAntes && ultimaProva === -1))) {
         provou(ev.id, f.pos);
         provaDeAntes = Boolean(deAntes);
       }
@@ -430,6 +447,7 @@ function testesDoTranscript(caminho, prova, comPosicoes, opcoes) {
   });
   const r = { ultimoTeste: ultimoTeste, provaPendente: casa !== null && ultimaEdicao > ultimaProva,
     provaRodando: casa !== null && provaRodando };
+  if (r.provaPendente && ultimaVazia > Math.max(ultimaEdicao, ultimaProva)) r.provaVazia = true;
   // D1024: so aparece quando a ultima tentativa de teste foi negada (o laco da prova diz isso no motivo)
   if (testeNegado !== null) r.testeNegado = testeNegado;
   // so aparece quando ha uma rodando, como a ultimaConferencia

@@ -378,6 +378,11 @@ io.blindar(function () {
     const vencidas = projetoLib.avisoDeVencidas(projetoLib.dispensasVencidas(projeto,
       require('./lib/guias-modelo.js').diaLocal(new Date())));
     if (vencidas) process.stdout.write('\n' + vencidas + '\n');
+    // #88: o que o projeto.json afrouxa (o repositorio clonado que ja vem com trava desligada), uma vez por maquina.
+    avisoSeguro('aviso do que o projeto.json afrouxa', 'Confira a mao o .claude/sworn/projeto.json.', function () {
+      return require('./lib/afrouxamento.js').aviso(cwd, projeto,
+        require('./lib/guias-modelo.js').diaLocal(new Date()), process.env);
+    });
     // D442/5 (S-35, S-68): o aviso de tipo so saia na primeira escrita (portao-escopo), e o dono que pos
     // `"sugerirAprender": "false"` achava que tinha desligado. So o booleano decide (D388, D415).
     const tipos = projetoLib.avisosDeTipo(projeto);

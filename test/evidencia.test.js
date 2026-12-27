@@ -847,3 +847,50 @@ test('evidencia D1024: com a tentativa negada, o laco diz que ela nao rodou e ma
     assert.ok(feio.indexOf('  node --test "C:/pasta/a??o/xxx') !== -1 && !/echo fim/.test(feio), feio);
   }
 });
+
+// #89: verde vazio nao e prova. So os sinais explicitos; um N > 0 em qualquer lugar vale.
+test('evidencia: rodouZeroTestes ve so o zero total dito pela saida do executor', () => {
+  const vazias = [
+    ['node --test', '\u2139 tests 0\n\u2139 pass 0\n\u2139 fail 0'],
+    ['node --test', '# tests 0\n# pass 0\n# fail 0'],
+    ['npm test', '\u001b[34m\u2139 tests 0\u001b[39m\n\u001b[34m\u2139 fail 0\u001b[39m'],
+    ['npx jest xyz', 'No tests found, exiting with code 0'],
+    ['npx vitest run xyz', 'No test files found, exiting with code 0'],
+    ['pytest -k nada', 'collected 0 items\n\n============ no tests ran in 0.01s ============'],
+    ['pytest -q', 'no tests ran in 0.00s'],
+    ['go test ./...', '?   \tex.com/a\t[no test files]\nok  \tex.com/b\t0.002s [no tests to run]'],
+    ['go test -v -run Nada', 'testing: warning: no tests to run\nPASS\nok  \tex.com/b\t(cached) [no tests to run]'],
+    ["go test -run 'A|B'", 'ok  \tex.com/b\t0.002s [no tests to run]'],
+    ['cargo test nada', 'running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out\n' +
+      '\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored'],
+    ['npx mocha', '\n  0 passing (1ms)\n'],
+    ['dotnet test', 'No test is available in A.dll. Make sure that test discoverer is registered.']
+  ];
+  for (const [comando, saida] of vazias) assert.strictEqual(ev.rodouZeroTestes(saida, comando), true, comando + ': ' + saida);
+  const valem = [
+    // monorepo: um pacote com zero e outro com N > 0
+    ['npm test', '\u2139 tests 0\n\u2139 fail 0\n\u2139 tests 3\n\u2139 fail 0'],
+    ['npx jest', 'No tests found, exiting with code 0\nTests:       3 passed, 3 total'],
+    ['npx vitest run', 'No test files found\n      Tests  2 passed (2)'],
+    ['pytest', 'collected 0 items\n\n===== no tests ran in 0.01s =====\n===== 4 passed in 0.02s ====='],
+    ['go test ./...', '?   \tex.com/a\t[no test files]\nok  \tex.com/b\t0.120s'],
+    ['go test -v ./...', '=== RUN   TestX\n--- PASS: TestX (0.00s)\n?   \tex.com/a\t[no test files]'],
+    ['cargo test', 'running 1 test\ntest result: ok. 0 passed; 0 failed; 1 ignored\n\nrunning 0 tests\n'],
+    ['npx mocha', '  0 passing (1ms)\n  2 failing'],
+    ['dotnet test', 'No test is available in A.dll.\nPassed!  - Failed:     0, Passed:     5, Skipped: 0'],
+    ['python -m unittest; npm test', 'Ran 5 tests in 0.010s\n\nOK\n\u2139 tests 0\n\u2139 fail 0'],
+    ['bundle exec rspec; npx jest', '5 examples, 0 failures\nNo tests found, exiting with code 0'],
+    ['bun test; npx jest', ' 3 pass\n 0 fail\nNo tests found, exiting with code 0'],
+    // sem sinal nenhum (build, lint), saida vazia e a saida cortada: segue como antes
+    ['npm run build', 'compiled successfully'],
+    ['npm run lint', ''],
+    ['node --test', '\u2139 tests 3\n\u2139 pass 3\n\u2139 fail 0'],
+    ['go test ./...', '<persisted-output>\nOutput too large (40KB). Preview:\n?   \tex.com/a\t[no test files]'],
+    ['cargo test', 'running 0 tests\n... [1200 lines truncated] ...\n'],
+    // o pipe pode ter cortado os outros pacotes: go, cargo e dotnet so contam sem pipe
+    ['cargo test 2>&1 | tail -5', 'running 0 tests\n\ntest result: ok. 0 passed; 0 failed'],
+    ['go test ./... | tail -1', '?   \tex.com/z\t[no test files]']
+  ];
+  for (const [comando, saida] of valem) assert.strictEqual(ev.rodouZeroTestes(saida, comando), false, comando + ': ' + saida);
+  assert.ok(/^[\x20-\x7E]+$/.test(ev.ZERO_TESTES), ev.ZERO_TESTES);
+});

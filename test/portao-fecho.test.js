@@ -3430,3 +3430,40 @@ test('D1024: dois rotulos de parada vazios seguidos nao liberam, e o segundo rot
     }
   });
 });
+
+test('#89: a prova vazia do gancho e dita mesmo com o vermelho de antes no transcript', () => {
+  comTmp((tmp) => {
+    const pnf = require('../scripts/lib/prova-no-fecho.js');
+    const dir = projetoCom(tmp, 'z', { provaDePronto: 'node prova.js' });
+    fs.writeFileSync(path.join(dir, 'prova.js'), 'console.log("# tests 0"); console.log("# fail 0");');
+    const edicao = usoEdit('e', path.join(dir, 'a.js'));
+    const vermelha = [usoBash('p', 'node prova.js'), resultado('p', 'Exit code 1\n# fail 1', true)];
+    const vaziaNoTranscript = [usoBash('v', 'node prova.js'), resultado('v', '# tests 0\n# fail 0')];
+    const fechar = (id, linhas) => {
+      const tr = linhasDoTranscript(tmp, id, linhas);
+      gravar(tmp, id, dir, 'Edit', 'a.js');
+      return fechoComClaudeEmTmp(tmp, id, dir, 'Segue o que mudou.', { transcript_path: tr });
+    };
+    const motivo = (id, linhas) => {
+      const r = fechar(id, linhas);
+      assert.ok(r.json && r.json.decision === 'block', r.stdout);
+      return r.json.reason;
+    };
+    const zeros = (m) => m.split('a prova rodou zero testes').length - 1;
+    const VERMELHO = /O ultimo teste que rodou nesta sessao falhou/;
+    // sem a chave o gancho nao roda nada: a vazia do transcript, com o vermelho, segue calada
+    const calada = motivo('z0', vermelha.concat(edicao, vaziaNoTranscript));
+    assert.ok(VERMELHO.test(calada), calada);
+    assert.strictEqual(zeros(calada), 0, calada);
+    pnf.ligar(dir, 'node prova.js', { CLAUDE_CONFIG_DIR: path.join(tmp, 'claude') });
+    const m = motivo('z1', vermelha.concat(edicao));
+    assert.ok(VERMELHO.test(m), m);
+    assert.strictEqual(zeros(m), 1, m);
+    // sem vermelho, com a vazia do transcript e a do gancho, a linha sai uma vez so
+    const uma = motivo('z2', [edicao].concat(vaziaNoTranscript));
+    assert.strictEqual(zeros(uma), 1, uma);
+    // a prova do gancho que roda testes e passa segue liberando, apesar do vermelho de antes
+    fs.writeFileSync(path.join(dir, 'prova.js'), 'console.log("# tests 3"); console.log("# fail 0");');
+    assert.strictEqual(fechar('z3', vermelha.concat(edicao)).json, null);
+  });
+});

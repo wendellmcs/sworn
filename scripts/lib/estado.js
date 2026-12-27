@@ -329,7 +329,9 @@ const CAMPOS_DO_TURNO = ['trabalhoReal', 'bloqueouNesteTurno', 'buscouNesteTurno
   // s369 (A6): quantas vezes o fecho barrou a parada com trabalho por fazer neste turno (teto TETO_DA_PARADA).
   'paradaSemDono',
   // D960: os avisos dados neste turno que ainda esperam a acao pedida (lib/acerto.js); o fecho conta os que sobram.
-  'avisosEmAberto'];
+  'avisosEmAberto',
+  // #87: a ultima chamada de ferramenta de cada agente e quantas vezes seguidas ela veio (lib/laco.js).
+  'chamadasSeguidas'];
 
 /** Os campos da sessao que este estado tem, para o fecho carregar adiante. */
 function camposDaSessao(s) {

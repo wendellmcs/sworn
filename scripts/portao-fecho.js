@@ -761,8 +761,13 @@ function motivoDoResultado(e, projeto, s, soFalha) {
   if (soFalha) return null;
   if (t.provaRodando) return evidencia.motivoProvaRodando(projeto.provaDePronto);
   if (t.conferenciaRodando) return evidencia.motivoConferenciaRodando(t.comandoDaConferenciaRodando);
-  if (t.provaPendente) return evidencia.motivoProvaNaoRodou(projeto.provaDePronto);
+  if (t.provaPendente) return evidencia.motivoProvaNaoRodou(projeto.provaDePronto) + linhaDeZeroTestes(t.provaVazia);
   return null;
+}
+
+/** #89: por que a prova que saiu verde nao valeu. */
+function linhaDeZeroTestes(vazia) {
+  return vazia ? '\n\n' + evidencia.ZERO_TESTES : '';
 }
 
 /** D794: o teto da prova rodada pelo gancho; SWORN_PROVA_TETO_MS (inteiro positivo) so para os testes. */
@@ -860,8 +865,9 @@ function provaDoGanchoVale(e, s, projeto) {
 /** D1024: o teste que a permissao negou por ultimo (`testeNegado`) nao roda pelo gancho: seria contornar a negativa.
  *  D794: RODA a prova pendente pelo gancho, so no projeto que o dono ligou na maquina dele e so o comando que ele
  *  ligou (o projeto.json que declara outro, num commit novo por exemplo, nao roda). Devolve null (nada pendente,
- *  desligado, ou ja passou do limite nesta sessao), { passou: true }, { cauda } (falhou) ou { aviso } (comando trocado,
- *  ou passou do limite). Grava em `s` a marca `provaDoGancho` (passou: vale ate a proxima edicao) ou
+ *  desligado, ou ja passou do limite nesta sessao), { passou: true }, { cauda } (falhou), { vazia: true }
+ *  (rodou zero testes, #89) ou { aviso } (comando trocado, ou passou do limite). Grava em `s` a marca `provaDoGancho`
+ *  (passou: vale ate a proxima edicao) ou
  *  `provaDoGanchoEstourou` (passou do limite e a chave nao parou: nao roda de novo na sessao, gastaria o limite a cada volta).
  *  D1024: a que se ligou sozinha so roda igual a que passou aqui (lib/prova-no-fecho.js, porQueNaoRoda); senao, null, sem
  *  aviso: o dono nao ligou nada. A que passa do limite para de vez, e a que falha deixa `provaDoGanchoFalhou`,
@@ -890,6 +896,7 @@ function rodarProvaNoGancho(e, s, prova, t, projeto) {
     delete s.provaDoGanchoFalhou; // passou aqui: o shell do gancho serve
     return { passou: true };
   }
+  if (r.vazia) return { vazia: true }; // #89: zero testes nao e a falha do shell do gancho
   if (!r.estourou) {
     if (entrada.sozinha) {
       s.provaDoGanchoFalhou = prova;
@@ -947,7 +954,10 @@ function cobrarOuRodarProva(e, s, projeto) {
   s.contadores = s.contadores || {};
   s.contadores.fecho_sem_evidencia = (s.contadores.fecho_sem_evidencia || 0) + 1;
   return evidencia.motivoDoLaco(vermelho ? 'vermelho' : 'pendente', vermelho ? t.ultimoTeste.comando : prova, n,
-    vermelho && t.ultimoTeste.barradoPeloSandbox === true, t.testeNegado) + (vermelho ? '' : caminhoDaProvaFocada(projeto)) +
+    vermelho && t.ultimoTeste.barradoPeloSandbox === true, t.testeNegado) +
+    // a prova vazia que o gancho acabou de rodar e dita mesmo com o vermelho de antes
+    linhaDeZeroTestes((!vermelho && t.provaVazia) || Boolean(g && g.vazia)) +
+    (vermelho ? '' : caminhoDaProvaFocada(projeto)) +
     // so sem o vermelho: com ele a parada nao libera de jeito nenhum, e a frase prometeria uma saida que nao existe.
     // Sem ele, a parada declarada que nao afirma sucesso ja liberou la em cima: a que chega aqui afirma.
     (!vermelho && paradaDeclarada(String(e.last_assistant_message || '')) ? PARADA_QUE_ALEGA : '') + aviso;

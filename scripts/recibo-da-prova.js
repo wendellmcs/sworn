@@ -4,7 +4,8 @@
 // depois-do-shell.js), o comando de teste que saiu com 0 vira um recibo no estado da sessao; o verde de um executor da
 // tabela (lib/saida-enxuta.js), grande e sem pipe, chega ao modelo so com o resumo e o caminho do log inteiro, que fica
 // em .sworn/provas/ (o transcript guarda so a saida trocada: medido no Claude Code 2.1.328). No PostToolUseFailure, que
-// e o unico que o codigo diferente de 0 dispara, o recibo da falha, sem tocar no erro. Sem projeto.json do sworn, nada;
+// e o unico que o codigo diferente de 0 dispara, o recibo da falha, sem tocar no erro. Sem projeto.json do sworn, nada
+// disso; com ou sem ele, a falha repetida igual leva o aviso do lib/laco.js (#87);
 // com `"saidaEnxuta": false`, o recibo sem o corte. Pela ponte (Codex, OpenCode) so o recibo: a troca
 // da saida e do Claude Code.
 const fs = require('node:fs');
@@ -145,6 +146,11 @@ function tratar(e) {
   const ti = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {};
   const comando = typeof ti.command === 'string' ? ti.command : '';
   if (!comando) return io.permitir();
+  // #87: so a falha, porque a chamada que passou o marcar-trabalho.js ja conta
+  const laco = e.hook_event_name === 'PostToolUseFailure' ? require('./lib/laco.js').avisar(e) : null;
+  const seguir = function () {
+    return io.permitir(laco ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: laco } } : undefined);
+  };
   const raiz = config.raizDoProjeto(e.cwd || process.cwd());
   const projeto = config.carregarProjeto(raiz);
   const provas = projeto ? provasEquivalentes(projeto.provaDePronto, raiz) : [];
@@ -153,14 +159,14 @@ function tratar(e) {
   require('./lib/acerto.js').verNoEstado(e.session_id, { comando: comando,
     teste: projeto ? enxuta.ehComandoDeTeste(comando, provas) : false });
   cumprirManutencao(e, ti, comando);
-  if (!projeto || ti.run_in_background === true) return io.permitir();
+  if (!projeto || ti.run_in_background === true) return seguir();
   const hora = new Date().toISOString();
   // so o comando de teste chega a montar o recibo: o captura.js (a limpeza de segredo) nao carrega nos outros
   const novoRecibo = function (campos) {
     return Object.assign({ hora: hora, comando: require('./lib/captura.js').semSegredo(comando).slice(0, 300) }, campos);
   };
   if (e.hook_event_name === 'PostToolUseFailure') {
-    if (!enxuta.ehComandoDeTeste(comando, provas)) return io.permitir();
+    if (!enxuta.ehComandoDeTeste(comando, provas)) return seguir();
     // codigo null com interrompido false: o erro nao trouxe o codigo (o tempo do shell que acabou, por exemplo).
     const recibo = novoRecibo({ verde: false, interrompido: e.is_interrupt === true,
       codigo: e.is_interrupt === true ? null : codigoDoErro(e.error), cortado: false, log: null });
@@ -169,7 +175,7 @@ function tratar(e) {
     // atalho: o mocha sai com a conta das falhas. limite: 124 a 192 falhas nao contam como vermelho. trocar quando: alguem o usar assim.
     const codigo = recibo.codigo;
     registrar(e.session_id, recibo, codigo !== null && (codigo < 124 || codigo > 192), comando, e.cwd || process.cwd());
-    return io.permitir();
+    return seguir();
   }
   const r = e.tool_response;
   // A saida em texto (a ponte do OpenCode, harness.js) nao diz o codigo, e nao se troca: so o recibo, com codigo null.
@@ -179,10 +185,14 @@ function tratar(e) {
   const a = enxuta.resumir(comando, saida, provas);
   if (!a.teste) return io.permitir();
   const tamanho = { linhas: saida.split('\n').length, bytes: Buffer.byteLength(saida) };
-  const recibo = novoRecibo(Object.assign({ verde: a.verde, codigo: emTexto ? null : 0, cortado: false, log: null }, tamanho));
+  // #89 (ideia de affaan-m/ECC): verde vazio nao e prova - o recibo nao sai verde, nada se corta (o corte tiraria o
+  // sinal que o fecho le no transcript) e a prova no fim do turno nao se liga por ela
+  const vazia = a.verde && require('./lib/evidencia.js').rodouZeroTestes(saida, comando);
+  const recibo = novoRecibo(Object.assign({ verde: a.verde && !vazia, codigo: emTexto ? null : 0, cortado: false, log: null },
+    tamanho, vazia ? { vazia: true } : {}));
   let trocada = null;
   let poupado;
-  if (!emTexto && a.resumo && projeto.saidaEnxuta !== false && !process.env.SWORN_PONTE) {
+  if (!emTexto && !vazia && a.resumo && projeto.saidaEnxuta !== false && !process.env.SWORN_PONTE) {
     const log = gravarLog(raiz, comando, r, hora);
     if (log) {
       const caminho = log.replace(/\\/g, '/');
@@ -193,7 +203,7 @@ function tratar(e) {
   }
   // H6f: a saida que mostra falha (o pipe que zerou o codigo, por exemplo) tambem e vermelho.
   registrar(e.session_id, recibo, a.verde === false, comando, e.cwd || process.cwd(), poupado);
-  const contou = !emTexto && a.verde !== false ? provaSozinha(e, comando, raiz, projeto) : '';
+  const contou = !emTexto && !vazia && a.verde !== false ? provaSozinha(e, comando, raiz, projeto) : '';
   // D1024 (F8): a linha vai pelos dois canais (molde do marcar-trabalho.js): o systemMessage chega ao dono sem depender
   // do modelo, que na prova ao vivo nem sempre a repetiu.
   return io.permitir(trocada || contou ? Object.assign(contou ? { systemMessage: contou } : {},

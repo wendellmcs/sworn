@@ -285,6 +285,9 @@ io.blindar(function () {
     const naoEntrou = require('./lib/edicao-entrou.js').conferir(e.tool_name, e.tool_input,
       typeof e.cwd === 'string' && e.cwd ? e.cwd : process.cwd());
     if (naoEntrou) aviso = aviso ? aviso + '\n\n' + naoEntrou : naoEntrou;
+    // #87: a mesma chamada 5 vezes seguidas (lib/laco.js); so aviso, a lib nunca lanca
+    const laco = require('./lib/laco.js').avisar(e);
+    if (laco) aviso = aviso ? aviso + '\n\n' + laco : laco;
     // D1024: a primeira edicao configura o projeto sozinha (lib/configurar-sozinho.js), e a linha diz o que ela fez
     // Pelos dois canais (molde do portao-apelido): o `systemMessage` chega ao dono sem depender do modelo (na prova ao
     // vivo de 2026-12-24 o modelo nao repetiu a linha), e o contexto manda o agente contar, com a mesma frase do
