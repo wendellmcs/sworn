@@ -16,6 +16,7 @@
 // do elemento com o foco e a soma. O navegador fica no capturar-tela.js.
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const { isUtf8 } = require('node:buffer');
 const captura = require('./captura.js');
 
 const ACOES = ['clicar', 'digitar', 'tecla', 'esperar', 'conferir'];
@@ -210,6 +211,8 @@ function falhaAoLer(nome, e) {
   if (codigo === 'EACCES' || codigo === 'EPERM') {
     return '--passos: sem permissao para ler ' + nome + ': libere a leitura do arquivo, ou copie-o para uma pasta sua';
   }
+  if (codigo === 'ENAMETOOLONG') return '--passos: o nome ' + nome + ' e longo demais para o sistema: use um caminho mais curto';
+  if (codigo === 'ELOOP') return '--passos: ' + nome + ' e um link que aponta em circulo: aponte para o arquivo de verdade';
   return '--passos: nao deu para ler ' + nome + ' (' + (codigo || String(e && e.message || e)) + '): feche o programa ' +
     'que estiver com ele aberto e capture de novo';
 }
@@ -220,6 +223,7 @@ function decodificar(bytes) {
   if (bytes[0] === 0xFE && bytes[1] === 0xFF) {
     return { erro: 'o roteiro esta em UTF-16 BE: salve-o em UTF-8 (ou UTF-16 LE) e capture de novo' };
   }
+  if (!isUtf8(bytes)) return { erro: 'o roteiro nao esta em UTF-8: salve-o em UTF-8 e capture de novo' };
   return { texto: bytes.toString('utf8') };
 }
 
@@ -264,7 +268,8 @@ function eventosDaTecla(nome) {
     throw new Error('tecla desconhecida: ' + JSON.stringify(nome) + '; as que valem: ' + LISTA_DAS_TECLAS);
   }
   const t = TECLAS[nome];
-  const base = { key: t.key, code: t.code, windowsVirtualKeyCode: t.vk, nativeVirtualKeyCode: t.vk, modifiers: t.shift ? SHIFT : 0 };
+  // sem o nativeVirtualKeyCode: ele e o codigo do sistema de quem roda, e o do Windows no Escape travava o Chrome no macOS
+  const base = { key: t.key, code: t.code, windowsVirtualKeyCode: t.vk, modifiers: t.shift ? SHIFT : 0 };
   const descer = Object.assign({ type: t.texto ? 'keyDown' : 'rawKeyDown' }, base);
   if (t.texto) Object.assign(descer, { text: t.texto, unmodifiedText: t.texto });
   return [descer, Object.assign({ type: 'keyUp' }, base)];

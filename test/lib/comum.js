@@ -30,6 +30,14 @@ if (!process.env.SWORN_GIT_PRAZO_MS) process.env.SWORN_GIT_PRAZO_MS = String(PRA
 // teste que precisa dela a poe no env do proprio caso.
 delete process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
 
+// No macOS a temporaria (/var/...) e um link para /private/var/...: o git e o process.cwd() devolvem o caminho real, e
+// o teste que compara com o do os.tmpdir() falhava. O valor real vale para este processo e para os filhos dele.
+// A pasta que nao existe ainda e criada: sem isto, a suite inteira caia num ENOENT que nao dizia de onde vinha.
+if (process.platform !== 'win32') {
+  fs.mkdirSync(os.tmpdir(), { recursive: true });
+  process.env.TMPDIR = fs.realpathSync(os.tmpdir());
+}
+
 const criadas = [];
 process.on('exit', function () { criadas.forEach(apagar); });
 

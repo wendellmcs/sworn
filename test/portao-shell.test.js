@@ -393,7 +393,10 @@ test('D996: o cd para fora do projeto passa; o de dentro, o que nao se le e o at
   for (const c of passam) assert.strictEqual(shell(c), 'passa', c);
   const soltos = ['cd sub && ls', 'cd "' + D + '/sub" && ls', 'cd "' + F + '/../proj/sub" && ls', 'cd "' + F + '" && cd sub && ls',
     'cd "' + F + '" && cd ../proj/sub && ls', 'cd sub && cd "' + F + '" && ls', 'cd "$X" && ls', 'cd ../fo* && ls', 'cd && ls',
-    'cd //srv/x && ls', 'pushd "' + F + '" && ls'];
+    'pushd "' + F + '" && ls'];
+  // no Windows //srv/x e a rede, que segue solta; fora dele e a pasta /srv/x desta maquina, de fora do projeto
+  if (process.platform === 'win32') soltos.push('cd //srv/x && ls');
+  else assert.strictEqual(shell('cd //srv/x && ls'), 'passa', 'fora do Windows, //srv/x e pasta de fora');
   for (const c of soltos) assert.match(shell(c), /cd solto/, c);
   // a pasta que o harness diz e projeto mesmo sem projeto.json, e de fora so a volta para a propria raiz passa
   assert.match(shell('cd "' + F + '/sub" && ls', dir, fora), /cd solto/);
@@ -409,6 +412,8 @@ test('D996: o cd para fora do projeto passa; o de dentro, o que nao se le e o at
   assert.strictEqual(solto('cd ../fora && x', null, false, ['/a/repo']), true, 'relativo sem cwd');
   assert.strictEqual(solto('cd ..x && x', '/a/repo', false, ['/a/repo']), true, 'a pasta ..x fica dentro do projeto');
   assert.strictEqual(solto('cd D:/x && x', 'C:\\a', true, ['C:\\a']), false, 'outro disco e fora');
+  assert.strictEqual(solto('cd //srv/x && x', 'C:\\a', true, ['C:\\a']), true, 'no Windows, a pasta de rede segue solta');
+  assert.strictEqual(solto('cd //srv/x && x', '/a/repo', false, ['/a/repo']), false, 'fora do Windows, a mesma forma e pasta de fora');
   assert.strictEqual(solto('cd /a/b/c && cd ../../repo/x && y', '/a/repo', false, ['/a/repo']), true,
     'depois de um cd, o relativo nao parte mais da pasta da chamada');
   // o atalho conta dos dois lados

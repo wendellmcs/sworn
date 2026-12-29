@@ -48,6 +48,19 @@ function comEstado(tmp, fn) {
   }
 }
 
+/**
+ * Faz a gravacao do contadores.json lancar. No Windows, .claude/sworn e um arquivo; nos outros a leitura de dentro
+ * dele ja da ENOTDIR e a descarga desiste sem lancar: la e uma pasta sem permissao de escrita, que so o root ignora
+ * (por isso os testes que usam isto pulam com SOU_ROOT).
+ */
+const SOU_ROOT = !!process.getuid && process.getuid() === 0;
+function quebrarDescarga(tmp) {
+  const alvo = path.join(tmp, '.claude', 'sworn');
+  fs.mkdirSync(path.dirname(alvo), { recursive: true });
+  if (process.platform === 'win32') fs.writeFileSync(alvo, 'nao e uma pasta', 'utf8');
+  else fs.mkdirSync(alvo, { mode: 0o555 });
+}
+
 /** Uma linha de transcript com o uso de contexto de n tokens, como o fecho le. */
 const linhaDeUso = (n) => JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: n,
   cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }) + '\n';
@@ -202,12 +215,11 @@ test('B4: o fecho conta as decisoes autonomas, e as registradas sem o custo se e
   });
 });
 
-test('fecho D33: descarrega antes de limpar - falha na descarga preserva a marca da sessao', () => {
+test('fecho D33: descarrega antes de limpar - falha na descarga preserva a marca da sessao', (t) => {
+  if (SOU_ROOT) return t.skip('o root grava em pasta sem permissao');
   comTmp((tmp) => {
-    // Forca estado.descarregar a lancar excecao: .claude/sworn e um ARQUIVO, nao pasta,
-    // entao a escrita do contadores.json (fora do try/catch interno) da ENOTDIR.
-    fs.mkdirSync(path.join(tmp, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, '.claude', 'sworn'), 'nao e uma pasta', 'utf8');
+    // Forca estado.descarregar a lancar excecao: a escrita do contadores.json (fora do try/catch interno) falha.
+    quebrarDescarga(tmp);
 
     rodar('marcar-trabalho.js', { session_id: 's1', cwd: tmp, tool_name: 'Edit' }, tmp);
     rodar('portao-fecho.js', {
@@ -226,11 +238,11 @@ test('fecho D33: descarrega antes de limpar - falha na descarga preserva a marca
   });
 });
 
-test('F1 (s372): em processo, o gancho que falha e libera volta com status 1 e a causa no stderr', () => {
+test('F1 (s372): em processo, o gancho que falha e libera volta com status 1 e a causa no stderr', (t) => {
+  if (SOU_ROOT) return t.skip('o root grava em pasta sem permissao');
   comTmp((tmp) => {
-    // a mesma falha do D33: .claude/sworn e um arquivo, e a descarga do fecho lanca
-    fs.mkdirSync(path.join(tmp, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(tmp, '.claude', 'sworn'), 'nao e uma pasta', 'utf8');
+    // a mesma falha do D33: a descarga do fecho lanca
+    quebrarDescarga(tmp);
     rodar('marcar-trabalho.js', { session_id: 's1', cwd: tmp, tool_name: 'Edit' }, tmp);
     const entrada = { session_id: 's1', cwd: tmp, hook_event_name: 'Stop', last_assistant_message: 'Pronto.' };
     rodar('portao-fecho.js', entrada, tmp);

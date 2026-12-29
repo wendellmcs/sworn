@@ -29,6 +29,7 @@ function negou(r) {
 function liberou(r) {
   assert.strictEqual(r.status, 0, 'o portao tem de sair com 0. stderr: ' + r.stderr);
   assert.ok(!/portao falhou/.test(r.stderr || ''), 'o portao caiu e liberou por inercia: ' + r.stderr);
+  assert.ok(r.json || !String(r.stdout || '').trim(), 'a saida nao e JSON, e nao se sabe se negou: ' + r.stdout);
   assert.strictEqual(negou(r), false, 'negou: ' + r.stdout);
 }
 
@@ -125,11 +126,8 @@ test('D244/defeito 1: portao destrutivo le a plataforma do projeto de cima', () 
     const sub = path.join(dir, 'src');
     const r = rodar('portao-destrutivo.js', { session_id: 's1', cwd: sub, hook_event_name: 'PreToolUse',
       tool_name: 'PowerShell', tool_input: { command: 'git status && git log -1' } }, tmp);
-    if (process.platform === 'win32') {
-      assert.ok(negou(r), 'a regra de PowerShell 5.1 nao valeu com a sessao em subpasta: ' + r.stdout);
-    } else {
-      liberou(r); // a tabela de shell so vale quando o so da maquina e o declarado
-    }
+    // vale o sistema declarado no projeto.json, qualquer que seja o da maquina (como no D420/SH-02)
+    assert.ok(negou(r), 'a regra de PowerShell 5.1 nao valeu com a sessao em subpasta: ' + r.stdout);
   });
 });
 

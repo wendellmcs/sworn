@@ -511,9 +511,11 @@ test('harness: ler o SKILL.md fora do Claude Code vira tambem o Skill, so depois
   assert.deepStrictEqual(peloShell('sed -n 0,80p skills/foo/SKILL.md', raiz), ['sworn:foo']);
 
   // a leitura de um SKILL.md que nao existe falhou: nao carrega a skill (o arquivo e conferido pelo caminho inteiro)
+  // a plataforma daqui e a win32: fora do Windows o caminho esperado tambem sai com a barra dela
+  const noWin = (f) => path.win32.normalize(f);
   const vistos = [];
   const soOPlaybook = { raiz: raiz, plataforma: 'win32',
-    existe: (f) => { vistos.push(f); return f.toLowerCase() === naRaiz('playbook').toLowerCase(); } };
+    existe: (f) => { vistos.push(f); return f.toLowerCase() === noWin(naRaiz('playbook')).toLowerCase(); } };
   const lerSo = (campos) => skills(harness.normalizar('codex',
     Object.assign(fixture('codex-PostToolUse-Bash'), campos), 'PostToolUse', soOPlaybook));
   assert.deepStrictEqual(skills(lerOc(naRaiz('fantasma'), {}, soOPlaybook)), []);
@@ -521,10 +523,10 @@ test('harness: ler o SKILL.md fora do Claude Code vira tambem o Skill, so depois
     ['sworn:playbook']);
   assert.deepStrictEqual(lerSo({ cwd: raiz, tool_input: { command: 'cat skills/fantasma/SKILL.md; cat skills/playbook/SKILL.md' } }), ['sworn:playbook']);
   assert.deepStrictEqual(lerSo({ tool_input: { command: 'Get-Content "' + naRaiz('playbook') + '"' } }), ['sworn:playbook']);
-  assert.ok(vistos.includes(path.join(raiz, 'skills', 'fantasma', 'SKILL.md')), vistos.join(' | '));
+  assert.ok(vistos.includes(noWin(path.join(raiz, 'skills', 'fantasma', 'SKILL.md'))), vistos.join(' | '));
   // o ~ e a variavel do shell se resolvem pelo ambiente do gancho, e o caminho que sai deles tambem se confere
   const casa = path.resolve('/dev/casa');
-  const daCasa = path.join(casa, '.config', 'opencode', 'skills', 'sworn-drift', 'SKILL.md');
+  const daCasa = noWin(path.join(casa, '.config', 'opencode', 'skills', 'sworn-drift', 'SKILL.md'));
   const semCwd = path.win32.resolve(process.cwd(), '.agents', 'skills', 'sworn-diagnose', 'SKILL.md');
   const resto = '.config/opencode/skills/sworn-drift/SKILL.md';
   // o ~outro e o $(pwd) lidos ao pe da letra, a partir do cwd, tambem existem: so a recusa do expandido os barra

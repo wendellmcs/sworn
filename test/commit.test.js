@@ -1472,10 +1472,10 @@ test('F2a (D828.3): pendentes diz o teto de cada um; marca torta, de outro HEAD 
     assert.deepStrictEqual(teto(par('', blob)), [false, false], 'o blob de outro HEAD nao vale');
     assert.deepStrictEqual(teto(par(5, null)), [false, false], 'valor que nao e texto nao vale');
     assert.deepStrictEqual(teto(par(blob.slice(0, 12), undefined)), [false, false], 'blob pela metade nao vale');
-    // o caminho se compara como o dos aprovados: sem diferenca de caixa
+    // o caminho se compara como o dos aprovados: sem diferenca de caixa so no Windows (A2-21)
     const caixa = {};
     caixa[grande.toUpperCase()] = blob;
-    assert.deepStrictEqual(teto(caixa), [true, false]);
+    assert.deepStrictEqual(teto(caixa), [process.platform === 'win32', false]);
   });
 });
 
@@ -1490,9 +1490,15 @@ test('F2a (D828.3): comTeto grava o blob do HEAD de agora (vazio no arquivo novo
     const m2 = commit.comTeto(m1, novo);
     assert.deepStrictEqual(m2, esperado([[grande, blob], [novo, '']]));
     assert.deepStrictEqual(m1, esperado([[grande, blob]]), 'o comTeto nao mexe no mapa que recebeu');
-    // marcar de novo o mesmo arquivo, com outra caixa, nao duplica
-    assert.deepStrictEqual(Object.keys(commit.comTeto(m2, grande.toUpperCase())).length, 2);
-    assert.deepStrictEqual(commit.semTeto(m2, grande.toUpperCase()), esperado([[novo, '']]));
+    // marcar de novo o mesmo arquivo nao duplica; no Windows, nem com outra caixa (A2-21)
+    const deNovo = process.platform === 'win32' ? grande.toUpperCase() : grande;
+    assert.deepStrictEqual(Object.keys(commit.comTeto(m2, deNovo)).length, 2);
+    // fora do Windows a outra caixa e outro arquivo: a marca dele nao vale pela do primeiro
+    if (process.platform !== 'win32') {
+      assert.deepStrictEqual(Object.keys(commit.comTeto(m2, path.join(dir, 'src', 'GRANDE.js'))).length, 3);
+      assert.deepStrictEqual(commit.semTeto(m2, path.join(dir, 'src', 'GRANDE.js')), m2);
+    }
+    assert.deepStrictEqual(commit.semTeto(m2, deNovo), esperado([[novo, '']]));
     assert.deepStrictEqual(m2, esperado([[grande, blob], [novo, '']]), 'o semTeto nao mexe no mapa que recebeu');
     for (const torta of [['x'], 'x', null, 5]) {
       assert.deepStrictEqual(commit.comTeto(torta, novo), esperado([[novo, '']]), JSON.stringify(torta));

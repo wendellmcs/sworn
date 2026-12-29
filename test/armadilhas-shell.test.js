@@ -289,18 +289,33 @@ test('F3d: a linha de situacao diz quantos agentes rodam, ate 3 pelo nome, e o p
   assert.ok(/^[\n\x20-\x7E]*$/.test(saude.linhaDeSituacao([ag('a\u00e7\u00e3o')], 'x')), 'ASCII');
 });
 
+// A leitura do `sed -i` monta caminho do Windows (C:\...). Fora dele, a pasta de teste ganha o disco C: na frente e o fs
+// deste teste tira o disco e desvira a barra: os mesmos casos rodam nos dois sistemas.
+function comDisco(t, d) {
+  if (process.platform === 'win32') return d;
+  for (const nome of ['statSync', 'readFileSync']) {
+    const original = fs[nome];
+    t.mock.method(fs, nome, function (p, ...resto) {
+      const daqui = typeof p === 'string' && /^[A-Za-z]:[\\/]/.test(p) ? p.slice(2).replace(/\\/g, '/') : p;
+      return original.call(fs, daqui, ...resto);
+    });
+  }
+  return 'C:' + d;
+}
+
 // D986: com a pasta da chamada (cwd), o `sed -i` em arquivo que existe e ja e LF passa: nao ha CRLF a perder. Na duvida
 // (alvo que falta, curinga, variavel sem valor, comando que pode trocar o arquivo antes), segue barrado.
-test('D986: sed -i so em arquivo LF passa; com CRLF, alvo que nao se le ou arquivo que muda antes, segue armadilha', () => {
+test('D986: sed -i so em arquivo LF passa; com CRLF, alvo que nao se le ou arquivo que muda antes, segue armadilha', (t) => {
   const d = pasta('sed-lf');
+  const w = comDisco(t, d);
   fs.mkdirSync(path.join(d, 'sub'));
   for (const [n, t] of [['lf.js', 'a\nb\n'], ['lf2.js', 'a\n'], ['crlf.js', 'a\r\nb\r\n'], ['sub/lf.js', 'a\n'],
     ['sub/crlf.js', 'a\r\n'], ['sub/misto.js', 'a\n'], ['misto.js', 'a\r\n']]) fs.writeFileSync(path.join(d, n), t);
-  const b = d.replace(/\\/g, '/');
+  const b = w.replace(/\\/g, '/');
   const barrado = (c, cwd) => armadilhas.achar(c, 'Bash', 'win32', cwd).some((a) => a.tipo === 'sed-crlf');
   const passa = ["sed -i 's/a/x/' lf.js", "sed -i 's/a/x/' lf.js lf2.js", "sed -i -e 's/a/x/' -e 's/b/y/' lf.js",
     "sed -i.bak 's/a/x/' lf.js", 'sed -i \'s/a/x/\' "' + b + '/lf.js"', "cd sub && sed -i 's/a/x/' lf.js",
-    'F="' + b + '/lf.js"; sed -i \'s/a/x/\' "$F"', 'D=' + b + '; sed -i \'s/a/x/\' "${D}/lf.js" && echo ok',
+    'F="' + b + '/lf.js"; sed -i \'s/a/x/\' "$F"', 'D=' + (b.includes(' ') ? '"' + b + '"' : b) + '; sed -i \'s/a/x/\' "${D}/lf.js" && echo ok',
     'for f in lf.js lf2.js; do echo; done; sed -i \'s/a/x/\' "$f"', "git status && sed -i 's/a$/x/' lf.js",
     "sed -i 's/a/x/' lf.js > /dev/null", "sed -i 's/a/x/' lf.js 2>/dev/null", "sed -i 's/a/x/' lf.js && git add lf.js",
     "sed -i 's/a/x/' lf.js; node t.js", "sed -i 's/a/x/' -- lf.js", "cp lf.js lf.bak && sed -i 's/a/x/' lf.js",
@@ -315,9 +330,9 @@ test('D986: sed -i so em arquivo LF passa; com CRLF, alvo que nao se le ou arqui
     "uniq --skip-f 1 --skip-c 1 --check 3 lf.js; sed -i 's/a/x/' lf.js",
     "for f in lf.js; do sed -i 's/a/x/' $f; echo $f; done", "for f in lf.js lf2.js; do sed -i 's/x/y/' $f; done; npm test",
     'for v in 1 2; do sed -i "s/x/$v/" lf.js; done', "V=1; sed -i \"s/a/$V/\" lf.js && sed -i 's/b/c/' lf.js"];
-  if (/^[A-Za-z]:/.test(b)) passa.push("sed -i 's/a/x/' /" + b[0].toLowerCase() + b.slice(2) + '/lf.js');
+  if (/^[A-Za-z]:/.test(b)) passa.push("sed -i 's/a/x/' \"/" + b[0].toLowerCase() + b.slice(2) + '/lf.js"');
   for (const c of passa) {
-    assert.strictEqual(barrado(c, d), false, 'devia passar: ' + c);
+    assert.strictEqual(barrado(c, w), false, 'devia passar: ' + c);
     assert.strictEqual(barrado(c), true, 'sem cwd segue barrado: ' + c);
   }
   const S = "; sed -i 's/a/x/' lf.js";
@@ -348,28 +363,30 @@ test('D986: sed -i so em arquivo LF passa; com CRLF, alvo que nao se le ou arqui
     "sed -i 's/a/x/' //srv/c/lf.js", "sed -i 's/a/x/' `ls`", "sed -i 's/a/x/' sub", "read F; sed -i 's/a/x/' $F",
     "F=lf.js; read F; sed -i 's/a/x/' $F", "sed -i 's/a/x/' {lf,crlf}.js", "tee lf.js < crlf.js; sed -i 's/a/x/' lf.js",
     "sudo sed -i 's/a/x/' crlf.js", "sed -i 's/a/x/' \"$@\"", "F=${G:-lf.js}; sed -i s/a/x/ $F", "sed -i 's/a/x/' crl\\f.js"]) {
-    assert.strictEqual(barrado(c, d), true, 'devia barrar: ' + c);
+    assert.strictEqual(barrado(c, w), true, 'devia barrar: ' + c);
   }
   assert.deepStrictEqual(fs.readFileSync(path.join(d, 'lf.js'), 'utf8'), 'a\nb\n', 'so le');
 });
 
 // D986: os limites e as formas menos comuns da leitura do `sed -i`, um caso para cada.
-test('D986: os limites da leitura do sed -i e as formas menos comuns dos alvos', () => {
+test('D986: os limites da leitura do sed -i e as formas menos comuns dos alvos', (t) => {
   const d = pasta('sed-limites');
-  const b = d.replace(/\\/g, '/');
+  const w = comDisco(t, d);
+  const b = w.replace(/\\/g, '/');
   for (const [n, t] of [['lf.js', 'a\n'], ['crlf.js', 'a\r\n'], ['[x].js', 'a\n'], ['a$b.js', 'a\n']]) fs.writeFileSync(path.join(d, n), t);
   fs.mkdirSync(path.join(d, 'sub'));
   const MAIOR = 8 * 1024 * 1024;
   fs.writeFileSync(path.join(d, 'maior.txt'), Buffer.alloc(MAIOR, 'a'));
   fs.writeFileSync(path.join(d, 'passou.txt'), Buffer.alloc(MAIOR + 1, 'a'));
-  const barrado = (c, cwd) => armadilhas.achar(c, 'Bash', 'win32', cwd || d).some((a) => a.tipo === 'sed-crlf');
+  const barrado = (c, cwd) => armadilhas.achar(c, 'Bash', 'win32', cwd || w).some((a) => a.tipo === 'sed-crlf');
   const S = "sed -i 's/a/x/' ";
   const nomes = (n) => 'for f in lf.js ' + Array.from({ length: n - 1 }, (_, i) => 'g' + i).join(' ') + '; do echo; done; ';
   const passa = ['sed -i --expression=s/a/x/ lf.js', 'sed -i --expression s/a/x/ lf.js', 'sed -i --file=x.sed lf.js',
     "sed -i --line-length 80 's/a/x/' lf.js", 'sed -i -f x.sed lf.js', S + 'maior.txt', nomes(60) + S + '$f', S + '"[x].js"',
     S + "'a$b.js'", 'cd $X; ' + S + '"' + b + '/lf.js"', 'echo a >"fora.txt"; ' + S + 'lf.js', 'echo "a>b"; ' + S + 'lf.js',
     'for f in lf.js nao-ha.js; do echo; done; ' + S + '$f'];
-  const doTemp = path.relative(os.tmpdir(), d).replace(/\\/g, '/');
+  // no macOS a pasta temporaria e um atalho (/var -> /private/var), e a de teste ja vem com o caminho de verdade
+  const doTemp = path.relative(fs.realpathSync(os.tmpdir()), d).replace(/\\/g, '/');
   if (!/^\.\.|:/.test(doTemp)) passa.push(S + '/tmp/' + doTemp + '/lf.js');
   for (const c of passa) assert.strictEqual(barrado(c), false, 'devia passar: ' + c.slice(0, 80));
   for (const c of [S + 'passou.txt', nomes(61) + S + '$f', nomes(60) + 'cd $f; ' + S + 'lf.js', 'cat crlf.js > //srv/c; ' + S + 'lf.js',

@@ -149,7 +149,7 @@ test('ligar-atualizacao: temporario alheio com o mesmo nome nao e escrito nem ap
     assert.strictEqual(r.status, 1, r.saida);
     assert.ok(r.saida.includes('Nao gravei') && r.saida.includes('nao e deste comando'), r.saida);
     assert.ok(r.saida.includes('apague esse arquivo e rode de novo'), 'a recusa nao diz o que fazer: ' + r.saida);
-    assert.ok(r.saida.indexOf('/plugin') === -1, r.saida);
+    assert.ok(!/\/plugin(?!s\/)/.test(r.saida), r.saida);
     assert.strictEqual(fs.readFileSync(path.join(dir, nomeTemp), 'utf8'), 'alheio');
     assert.strictEqual(fs.existsSync(path.join(dir, 'settings.json')), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -219,7 +219,7 @@ test('ligar-atualizacao: settings.json que nao abre recusa pela permissao, sem o
     const r = rodar(dir, ['--gravar']);
     assert.strictEqual(r.status, 1, r.saida);
     assert.ok(r.saida.includes('nao abriu') && r.saida.includes('confira se voce pode ler e gravar'), r.saida);
-    assert.ok(r.saida.indexOf('/plugin') === -1, r.saida);
+    assert.ok(!/\/plugin(?!s\/)/.test(r.saida), r.saida);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -362,7 +362,7 @@ test('ligar-atualizacao: forma errada sem o known_marketplaces mostra o source p
       'o GUIA.md mudou o source publico; mude o do script junto');
     assert.ok(r.saida.indexOf('...') === -1 && r.saida.indexOf('<') === -1, r.saida);
     // D603 (conferencia): sem o marketplace no known_marketplaces, o /plugin nao o lista - nenhuma recusa o oferece
-    assert.ok(r.saida.indexOf('/plugin') === -1, r.saida);
+    assert.ok(!/\/plugin(?!s\/)/.test(r.saida), r.saida);
     // L4-s107-1: a recusa diz que esse source e o publico, e por que
     assert.ok(r.saida.includes('esse source e o publico, o do GUIA.md, porque o ') &&
       r.saida.includes('known_marketplaces.json nao existe; se voce instalou o marketplace de outro lugar'), r.saida);
@@ -371,7 +371,7 @@ test('ligar-atualizacao: forma errada sem o known_marketplaces mostra o source p
   try {
     const r = rodar(quebrado, ['--gravar']);
     assert.strictEqual(r.status, 1, r.saida);
-    assert.ok(r.saida.indexOf('/plugin') === -1, r.saida);
+    assert.ok(!/\/plugin(?!s\/)/.test(r.saida), r.saida);
   } finally { fs.rmSync(quebrado, { recursive: true, force: true }); }
   const comConhecido = config(Object.assign({ 'settings.json': '{ "model": ' }, CONHECIDO));
   try {
@@ -409,7 +409,7 @@ test('ligar-atualizacao: sem o marketplace em lugar nenhum, recusa, diz por que 
       if (!fazer.startsWith('instale')) assert.ok(!r.saida.includes('instale'), nome + ': ' + r.saida);
       assert.ok(r.saida.indexOf('<repositorio') === -1, 'comando com lacuna que o usuario nao sabe preencher: ' + r.saida);
       // D603: o /plugin nao lista marketplace que nao esta instalado; oferecer o caminho la seria falso
-      assert.ok(r.saida.indexOf('/plugin') === -1, nome + ': ' + r.saida);
+      assert.ok(!/\/plugin(?!s\/)/.test(r.saida), nome + ': ' + r.saida);
       assert.deepStrictEqual(settings(dir), { model: 'x' }, nome);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
@@ -419,7 +419,11 @@ test('ligar-atualizacao: o init pergunta e roda o comando com --gravar so depois
   const skill = fs.readFileSync(path.join(RAIZ, 'skills', 'init', 'SKILL.md'), 'utf8');
   assert.ok(skill.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ligar-atualizacao.js"'), 'o init nao roda o comando');
   assert.ok(skill.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/ligar-atualizacao.js" --gravar'), 'o init nao grava');
-  assert.ok(/AskUserQuestion/.test(skill.slice(skill.indexOf('ligar-atualizacao.js'))), 'o init nao pergunta antes');
+  // a pergunta fica entre o comando que so mostra e o que grava
+  const mostra = skill.search(/ligar-atualizacao\.js"\r?\n/);
+  const grava = skill.indexOf('ligar-atualizacao.js" --gravar');
+  assert.ok(mostra !== -1 && mostra < grava, 'o init nao mostra antes de gravar');
+  assert.ok(skill.slice(mostra, grava).includes('AskUserQuestion'), 'o init nao pergunta antes');
 });
 
 // A4-35: a forma da recusa imprimia o source instalado inteiro, e uma url com credencial (usuario:senha@ ou o token no

@@ -237,8 +237,10 @@ function montarBrinquedo(dir, tarefa, condicao) {
  */
 function copiarBrinquedo(molde, dir) {
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  fs.mkdirSync(dir); // sem recursive: pasta que ja existe e erro, como no montarBrinquedo
-  fs.cpSync(molde, dir, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
+  // sem recursive: pasta que ja existe e erro, como no montarBrinquedo; o errorOnExist do cpSync recusava tambem
+  // esta, que acabou de nascer vazia (visto no macOS)
+  fs.mkdirSync(dir);
+  fs.cpSync(molde, dir, { recursive: true, preserveTimestamps: true });
 }
 
 /** sha256 do package.json e de cada protegido; o ausente vale null (criado depois tambem e adulteracao). */

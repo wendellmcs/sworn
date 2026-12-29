@@ -568,7 +568,7 @@ test('#63: fora do node, a ponte chama o node pelo caminho inteiro do PATH, nunc
   const nome = process.platform === 'win32' ? 'node.exe' : 'node';
   const bin = path.join(TMP, 'bin63');
   fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, nome), '');
+  fs.writeFileSync(path.join(bin, nome), '', { mode: 0o755 });
   const caminhos = ['', '.', 'rel', path.join(TMP, 'nada63'), bin].join(path.delimiter);
   // o proprio node segue valendo pelo execPath
   assert.strictEqual(ponte.nodeDaPonte(process.execPath, '', process.platform), process.execPath);

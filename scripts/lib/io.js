@@ -1,5 +1,25 @@
 'use strict';
 
+/** O cache de codigo compilado do Node: cada gancho e um processo novo, que recompilava todos os modulos. O cache e codigo que
+ *  roda dentro da trava: so vale numa pasta desta conta em que ninguem mais escreve (no /tmp do Linux, outra conta poderia
+ *  deixar a dela pronta). O Windows nao diz o dono: la, so a pasta temporaria da conta (LOCALAPPDATA), nunca um TEMP que pode
+ *  ser de todos. Sem a pasta, o gancho segue sem cache. */
+function ligarCache() {
+  const m = require('node:module');
+  if (!m.enableCompileCache || process.env.NODE_COMPILE_CACHE || process.env.NODE_DISABLE_COMPILE_CACHE) return;
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const conta = process.getuid ? process.getuid() : null;
+  if (conta === null && !process.env.LOCALAPPDATA) return;
+  const pasta = conta === null ? path.join(process.env.LOCALAPPDATA, 'Temp', 'sworn-compilado')
+    : path.join(require('node:os').tmpdir(), 'sworn-compilado-' + conta);
+  try { fs.mkdirSync(pasta, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') return; }
+  const st = fs.lstatSync(pasta);
+  if (!st.isDirectory() || (conta !== null && (st.uid !== conta || (st.mode & 0o022) !== 0))) return;
+  m.enableCompileCache(pasta);
+}
+try { ligarCache(); } catch (e) { /* o cache so acelera: sem ele o gancho roda igual */ }
+
 // A5-63: calculado no carregamento, para o tratador de falha (liberarPorFalha) nao chamar nada que possa lancar.
 const TEXTO_JS = require('path').join(__dirname, 'texto.js');
 

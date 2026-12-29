@@ -143,11 +143,100 @@ test('plano: proximaDecisao le o maior numero DO DISCO', () => {
   const dir = tmp({ 'd.md': '### D7 · a\n### D23 · b\n### D9 · c\n' });
   try {
     assert.strictEqual(plano.proximaDecisao(path.join(dir, 'd.md')), 24);
+    // o BOM do Windows na frente do titulo escondia a decisao da 1a linha
+    fs.writeFileSync(path.join(dir, 'd.md'), '\uFEFF### D41 · a\n### D7 · b\n');
+    assert.strictEqual(plano.proximaDecisao(path.join(dir, 'd.md')), 42);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('plano: o que nao e arquivo comum nao abre, e a recusa diz o que ele e', () => {
+  const dir = tmp({ 'docs/plano.md': '# Plano\n' });
+  try {
+    assert.throws(() => plano.abrir(dir, 'docs', 's1'), /: o caminho é uma pasta, não um arquivo\. Confira/);
+    if (process.platform !== 'win32') {
+      assert.throws(() => plano.abrir(dir, '/dev/null', 's1'), /: o caminho não é um arquivo comum\. Confira/);
+    }
+    assert.strictEqual(plano.lerAtivo(dir), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('plano: a pasta das frentes que nao se le e dita, e nao vale como "sem frente"', (t) => {
+  if (process.platform === 'win32' || process.getuid() === 0) return t.skip('o Windows e o root leem a pasta sem a permissao');
+  const dir = tmp({ '.sworn/escopos/a.md': '**Objetivo:** x. Plano: plano.md\n', 'plano.md': '# Plano\n' });
+  const pasta = path.join(dir, '.sworn', 'escopos');
+  try {
+    fs.chmodSync(pasta, 0);
+    const achado = plano.acharPlanoDaFrente(dir, null);
+    assert.deepStrictEqual([achado.arquivo, achado.ilegivel], [null, '.sworn/escopos/']);
+    const env = Object.assign({}, process.env, { SWORN_TMP: path.join(dir, '_tmp') });
+    delete env.CLAUDE_CODE_SESSION_ID;
+    delete env.CLAUDE_SESSION_ID;
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--texto'],
+      { cwd: dir, encoding: 'utf8', env });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^Não consegui ler a pasta das frentes \.sworn\/escopos\/\. Confira a permissão dela/);
+    fs.chmodSync(pasta, 0o700);
+    fs.rmSync(pasta, { recursive: true });
+    assert.strictEqual(plano.acharPlanoDaFrente(dir, null), null, 'a pasta que nao existe segue sem frente');
+  } finally {
+    try { fs.chmodSync(pasta, 0o700); } catch (e) { /* ja saiu */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return undefined;
+});
+
+test('plano.js: dois modos no mesmo comando recusam, em vez de um sumir calado', () => {
+  const dir = tmp({ 'd.md': '### D7 · a\n', 'plano.md': '# Plano\n\n- [ ] Tarefa 1\n' });
+  try {
+    const r = comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--proxima-decisao', 'd.md',
+      '--abrir', 'plano.md'], { cwd: dir, encoding: 'utf8' });
+    assert.deepStrictEqual([r.status, r.stdout], [1, '']);
+    assert.match(r.stderr, /^sworn: --abrir nao se combina com --proxima-decisao; rode cada um num comando/);
+    assert.strictEqual(plano.lerAtivo(dir), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('plano: arquivo de decisoes ausente comeca em 1', () => {
   assert.strictEqual(plano.proximaDecisao('/nao/existe.md'), 1);
+});
+
+test('plano: abrir com a barra invertida confere e grava o mesmo arquivo, em qualquer sistema', () => {
+  const dir = tmp({ 'docs/plano.md': '# Plano\n\n- [ ] Tarefa 1\n' });
+  try {
+    assert.strictEqual(plano.abrir(dir, 'docs\\plano.md', 's1').arquivo, 'docs/plano.md');
+    assert.strictEqual(plano.lerAtivo(dir).arquivo, 'docs/plano.md');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('plano: o arquivo de decisoes que nao se le nao vale como vazio (o 1 repetiria um numero)', (t) => {
+  const dir = tmp({ 'd.md': '### D41 · a\n' });
+  try {
+    const alvo = path.join(dir, 'd.md');
+    const cli = (qual) => comum.nodeSync(process.execPath, [path.join(RAIZ_PLUGIN, 'scripts', 'plano.js'), '--proxima-decisao', qual],
+      { cwd: dir, encoding: 'utf8' });
+    assert.throws(() => plano.proximaDecisao(dir), /^Error: não consegui ler .*: o caminho é uma pasta/);
+    // o arquivo no lugar de uma pasta do caminho: o de decisoes nao existe
+    assert.strictEqual(plano.proximaDecisao(path.join(alvo, 'x.md')), 1);
+    if (process.platform === 'win32') {
+      t.diagnostic('sem o nome longo (o Windows pode dizer ENOENT) nem a permissao (ele le o arquivo sem ela)');
+      return;
+    }
+    // o nome longo demais falha no proprio stat, antes de abrir o arquivo
+    const longo = cli('x'.repeat(400));
+    assert.strictEqual(longo.status, 1, longo.stdout);
+    assert.strictEqual(longo.stdout, '');
+    assert.match(longo.stderr, /^sworn: não consegui ler .*ENAMETOOLONG/);
+    if (process.getuid() === 0) {
+      t.diagnostic('sem o caso da permissao: o root le o arquivo sem ela');
+      return;
+    }
+    fs.chmodSync(alvo, 0);
+    assert.throws(() => plano.proximaDecisao(alvo), /EACCES/);
+    const r = cli('d.md');
+    assert.strictEqual(r.status, 1, r.stdout);
+    assert.strictEqual(r.stdout, '');
+    assert.ok(r.stderr.includes(alvo) && /EACCES/.test(r.stderr) && !/\n\s+at /.test(r.stderr), r.stderr);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('plano: alegacao de etapa concluida e reconhecida', () => {

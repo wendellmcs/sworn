@@ -517,7 +517,9 @@ test('R3g: um valor vazio no arquivo nao e decisao do dono: a abertura grava o p
 test('R3g: repositorio numa pasta com espaco no fim do nome e a raiz do git (fora do Windows)', (t) => {
   if (process.platform === 'win32') { t.skip('o Windows nao aceita espaco no fim do nome da pasta'); return; }
   const env = config();
-  const dir = comum.repo(path.join(comum.pasta('r3g-fim'), 'proj '), { 'a.txt': 'a\n' });
+  const alvo = path.join(comum.pasta('r3g-fim'), 'proj ');
+  fs.mkdirSync(alvo);
+  const dir = comum.repo(alvo, { 'a.txt': 'a\n' });
   abriu(abrirEm(dir, env), 'espaco no fim');
   assert.strictEqual(JSON.parse(ler(settings(dir))).env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '333000');
 });

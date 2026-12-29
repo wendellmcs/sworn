@@ -10,7 +10,6 @@
 // dele ate um vermelho que cubra todos).
 const fs = require('node:fs');
 const path = require('node:path');
-const evidencia = require('./evidencia.js');
 const { ascii } = require('./escopo.js');
 
 // So pelo nome: o ajudante e a fixture da pasta de teste (test/lib/comum.js) nao pedem vermelho.
@@ -27,10 +26,11 @@ function raiz(cwd) {
 }
 
 /** A forma de comparar dois caminhos: barra normal e, no Windows e no macOS, sem a caixa (o NTFS e o APFS padrao a
- *  ignoram). */
+ *  ignoram). So no macOS, o acento junto (NFC) e o separado (NFD) tambem sao o mesmo nome. */
 function chave(abs) {
   const r = String(abs).replace(/\\/g, '/');
-  return process.platform === 'win32' || process.platform === 'darwin' ? r.toLowerCase() : r;
+  if (process.platform === 'darwin') return r.normalize('NFC').toLowerCase();
+  return process.platform === 'win32' ? r.toLowerCase() : r;
 }
 
 function ehNomeDeTeste(caminho) {
@@ -41,14 +41,13 @@ function listaValida(lista) {
   return Array.isArray(lista) ? lista.filter(function (x) { return typeof x === 'string' && x; }) : [];
 }
 
-/** A lista com o arquivo editado, quando ele tem nome de teste; uma vez so pelo caminho resolvido. Passou do teto: os
- *  mais antigos saem, e a marca do corte abre a lista. */
+/** A lista com o arquivo editado no fim, quando ele tem nome de teste; uma vez so pelo caminho resolvido (o reeditado vira o
+ *  mais recente). Passou do teto: os mais antigos saem, e a marca do corte abre a lista. */
 function comEdicao(lista, cwd, arquivo) {
   const atual = listaValida(lista);
   if (typeof arquivo !== 'string' || !arquivo || !ehNomeDeTeste(arquivo)) return atual;
   const abs = path.resolve(raiz(cwd), arquivo.replace(/\\/g, '/'));
-  if (atual.some(function (x) { return chave(x) === chave(abs); })) return atual;
-  const nomes = atual.filter(function (x) { return x !== CORTE; }).concat([abs]);
+  const nomes = atual.filter(function (x) { return x !== CORTE && chave(x) !== chave(abs); }).concat([abs]);
   return (nomes.length > TETO || atual.indexOf(CORTE) !== -1 ? [CORTE] : []).concat(nomes.slice(-TETO));
 }
 
@@ -122,7 +121,8 @@ function motivoDoFecho(lista, msg, projeto, cwd) {
     try { return fs.statSync(abs).isFile(); } catch (e) { return !(e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')); }
   });
   if ((!vivos.length && !cortou) || declarou(msg)) return null;
-  const a = evidencia.analisar(msg);
+  // tardio: as expressoes do evidencia.js levam 3 ms para montar, e a edicao, que so anota o teste, nao as usa
+  const a = require('./evidencia.js').analisar(msg);
   if (!a.alegaSucesso || a.declaraNaoRodou) return null;
   const nomes = vivos.slice(0, MAX_CITADOS).map(function (abs) {
     const rel = path.relative(raiz(cwd), abs);

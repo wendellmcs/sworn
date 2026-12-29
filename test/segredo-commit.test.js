@@ -276,7 +276,7 @@ test('segredo no commit: o ignorado pedido por git add -f no mesmo comando se le
     ['git add -f "cfg/*.env" && git commit -m x'], ['git -C cfg add -f s.env && git commit -m x'],
     ['cd cfg && git add -f s.env && git commit -m x'], ['git -C cfg add -f . && git -C cfg commit -m x'],
     ['git add src/a.js && git add -f cfg/s.env && git commit -m x'],
-    ['git add -f .\\cfg\\s.env; git commit -m x', 'PowerShell']
+    ['git add -f ' + (process.platform === 'win32' ? '.\\cfg\\s.env' : './cfg/s.env') + '; git commit -m x', 'PowerShell']
   ].forEach(function (caso) {
     const r = commitar(dir, caso[0], caso[1]);
     assert.ok(r.negou, 'passou: ' + caso[0]);

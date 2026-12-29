@@ -135,9 +135,12 @@ function painelEm(conteudoDoAtivo, args) {
 test('D442/3: sem plano ativo, o painel diz o caminho real do plano.js, entre aspas', () => {
   const r = painelEm(null);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(r.stdout.indexOf('<pasta do plugin') === -1, r.stdout);
+  // o repositorio numa pasta com acento, `$`, crase ou aspas: ali o painel mostra o marcador (os casos do fim)
+  const copiavel = /^[\x20-\x7E]+$/.test(SCRIPT) && !/[$`"]/.test(SCRIPT);
+  assert.strictEqual(r.stdout.indexOf('<pasta do plugin') === -1, copiavel, r.stdout);
   // Plano 082 (S5): o comando vai entre crases - copiavel, e o Markdown nao le <caminho do plano> como tag
-  assert.ok(r.stdout.indexOf('`node "' + SCRIPT + '" --abrir <caminho do plano>`') !== -1, r.stdout);
+  assert.strictEqual(r.stdout.indexOf('`node "' + SCRIPT + '" --abrir <caminho do plano>`') !== -1, copiavel, r.stdout);
+  assert.ok(planoLib.painelTexto(null, [], '/opt/sworn/plano.js').indexOf('`node "/opt/sworn/plano.js" --abrir <caminho do plano>`') !== -1);
   // caminho que nao e ASCII (R5) ou que o shell reinterpretaria: volta ao marcador, sem inventar
   assert.ok(/<pasta do plugin sworn>/.test(planoLib.painelTexto(null, [], 'C:/Usuários/zé/plano.js')));
   assert.ok(/<pasta do plugin sworn>/.test(planoLib.painelTexto(null, [], '/tmp/$x/plano.js')));
@@ -150,6 +153,7 @@ test('D442/10: plano-ativo.json com BOM vale; JSON quebrado diz que existe mas n
   const comBom = painelEm('\uFEFF' + JSON.stringify({ arquivo: 'plano.md', sessionId: 's1' }));
   assert.strictEqual(comBom.status, 0, comBom.stderr);
   assert.ok(comBom.stdout.indexOf('1 de 3 tarefas**') !== -1, comBom.stdout);
+  assert.match(painelEm('{"arquivo":"//srv/compart/plano.md"}').stdout, /^O arquivo .* não se lê \(.*plano em caminho de rede\)/);
   for (const torto of ['{"arquivo": ', '[]', '"x"']) {
     const r = painelEm(torto);
     assert.strictEqual(r.status, 0, r.stderr);

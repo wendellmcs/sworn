@@ -470,9 +470,20 @@ test('#122i: o script de shell nao versionado e lido antes de rodar', () => {
   nega(dir, ['cli.js', 'mais de 256 KB'], ['sh cli.js']);
   libera(dir, ['sh versgrande.sh']);
   nega(dir, ['semext', 'linha 2'], ['./semext', 'bash semext']);
+  // o PowerShell aceita a barra invertida tambem fora do Windows
   nega(dir, ['.ps1', 'Clear-Content'], ['pwsh -File mau.ps1', '.\\mau.ps1', '& .\\mau.ps1', 'powershell -NoProfile -ExecutionPolicy Bypass -File mau.ps1', '. .\\mau.ps1',
-    'pwsh ./mau.ps1 -x 1', "& '.\\mau.ps1'", '.\\utf16.ps1', '.\\fecho.ps1'], 'PowerShell');
+    'pwsh ./mau.ps1 -x 1', "& '.\\mau.ps1'", '.\\utf16.ps1', '.\\fecho.ps1', 'cd .\\sub; ..\\mau.ps1'], 'PowerShell');
   nega(dir, ['mau.bat', 'linha 3'], ['cmd /c mau.bat', '.\\mau.bat'], 'PowerShell');
+  if (process.platform !== 'win32') {
+    // o nome que tem a barra de verdade segue lido pelo nome escrito
+    grava('so\\nome.sh', APAGA_SRC + '\n');
+    nega(dir, ['nome.sh', 'nao esta versionado'], ["sh 'so\\nome.sh'"]);
+    // mesmo com um inofensivo no caminho de barra normal: quem roda e o do nome escrito
+    grava('so/nome.sh', 'echo oi\n');
+    nega(dir, ['nome.sh', 'nao esta versionado'], ["sh 'so\\nome.sh'"]);
+    fs.rmSync(path.join(dir, 'so\\nome.sh'));
+    fs.rmSync(path.join(dir, 'so'), { recursive: true });
+  }
   libera(dir, ['sh versionado.sh', './versionado.sh', 'sh bom.sh', './bom.sh', 'sh naoexiste.sh', './programa', './programagrande', './cli.js', 'cat bom.sh a.txt | sh', 'cat mau.sh',
     'cat mau.sh 2>&1', 'cat mau.sh 2>&1; sh bom.sh', 'cat mau.sh 2>&1 | grep x; echo a | sh', 'echo "<mau.sh" | sh bom.sh', 'cat bom.sh 2>&1 | sh', 'sh "<mau.sh"', 'sh bom.sh "<mau.sh"', 'git add mau.sh', 'ls -la mau.sh',
     'bash -n mau.sh', 'echo mau.sh', 'git commit -m "roda sh mau.sh depois"', 'grep rm mau.sh', 'node mau.sh', 'chmod +x mau.sh', 'cp mau.sh x.sh', 'shellcheck mau.sh', 'sh a.txt']);

@@ -305,7 +305,9 @@ function caminhoDeRede(arquivo, cwd) {
   if (typeof arquivo !== 'string') return false;
   const a = arquivo.trim();
   if (!REDE.test(a) || LONGO_LOCAL.test(a)) return false;
-  return !(typeof cwd === 'string' && dentroDoProjeto(cwd, a)); // so o projeto que mora na rede tem a rede dentro dele
+  // so o projeto que mora na rede tem a rede dentro dele; com a barra normal, porque fora do Windows a invertida nao
+  // separa pasta e `\\servidor\x` parecia um nome de dentro do projeto
+  return !(typeof cwd === 'string' && dentroDoProjeto(cwd, a.replace(/\\/g, '/')));
 }
 
 function lerAtivo(cwd) {
@@ -329,12 +331,14 @@ function abrir(cwd, arquivoDoPlano, sessionId) {
       'plano para dentro do projeto, ou use a letra da unidade mapeada, e rode de novo; o plano não foi aberto.');
   }
   // A7-03: o plano que nao existe (ou e pasta) nao vira plano ativo; antes o painel abria um plano que nao se le.
-  const doPlanoAbs = caminhoDoPlano(cwd, arquivoDoPlano);
+  // Confere o caminho gravado, com a barra normal: fora do Windows o `docs\plano.md` abria um plano e gravava outro nome.
+  const doPlanoAbs = caminhoDoPlano(cwd, dado.arquivo);
   let st = null;
   let erro = null;
   try { st = fs.statSync(doPlanoAbs); } catch (e) { erro = e; }
   if (!st || !st.isFile()) {
-    throw new Error('Não abri ' + doPlanoAbs + ': ' + (st ? 'o caminho é uma pasta, não um arquivo'
+    throw new Error('Não abri ' + doPlanoAbs + ': ' + (st && st.isDirectory() ? 'o caminho é uma pasta, não um arquivo'
+      : st ? 'o caminho não é um arquivo comum'
       : erro && erro.code === 'ENOENT' ? 'o arquivo não existe' : 'não consegui ler o caminho, ' + causaDoDisco(erro)) +
       '. Confira o caminho do plano e rode de novo; o plano não foi aberto.');
   }
@@ -443,7 +447,7 @@ function objetivoDoArquivo(abs) {
 
 /**
  * D476: as frentes da pasta que declaram plano no Objetivo, em ordem de nome. R2: a frente cujo arquivo nao se le
- * entra com `ilegivel` (antes sumia da lista calada).
+ * entra com `ilegivel` (antes sumia da lista calada). A pasta que existe e nao se le volta sozinha, sem `frente`.
  */
 function frentesComPlano(cwd) {
   const rel = escopoLib.lugar(cwd).pasta; // #57: a pasta em vigor (a nova, ou a antiga do projeto que ainda nao mudou)
@@ -451,7 +455,9 @@ function frentesComPlano(cwd) {
   let nomes = [];
   try {
     nomes = fs.readdirSync(pasta).filter(function (n) { return n.toLowerCase().slice(-3) === '.md'; }).sort();
-  } catch (e) { nomes = []; }
+  } catch (e) {
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return [{ frente: null, arquivo: null, ilegivel: rel }];
+  }
   return nomes.map(function (n) {
     const objetivo = objetivoDoArquivo(path.join(pasta, n));
     if (objetivo === null) return { frente: n.slice(0, -3), arquivo: null, ilegivel: rel + n };
@@ -460,7 +466,8 @@ function frentesComPlano(cwd) {
 }
 
 /**
- * D476: a frente vinculada a sessao manda (sem "Plano:" no Objetivo dela, o painel diz isso, nao pega o de outra).
+ * D476: a frente vinculada a sessao manda (sem "Plano:" no Objetivo dela, volta com `arquivo` null: o painel diz isso, nao
+ * pega o de outra). Vinculo sem arquivo de escopo proprio cai no escopo.md da raiz. Escopo que nao se le volta em `ilegivel`.
  * D502: sem vinculo, o escopo em vigor da sessao e o escopo.md da raiz - plano nele -> ele (`escopo: true`); a
  * sessao de outra frente via o plano desta. Sem plano ali: uma frente com plano no disco -> ela, marcada
  * `semVinculo`; varias -> { varias } para o painel listar. Nada -> null.
@@ -576,6 +583,10 @@ function painelVariasFrentes(lista, script, pasta) {
 
 /** R1 da revisao cega: o arquivo da frente vinculada existe mas nao se le - nao e "frente sem Plano:". */
 function painelFrenteIlegivel(frente, rel) {
+  // sem frente e com a barra no fim, quem nao se le e a pasta delas
+  if (!frente && /\/$/.test(rel)) {
+    return 'Não consegui ler a pasta das frentes ' + limpo(rel) + '. Confira a permissão dela e rode /sworn-plan de novo.';
+  }
   // R1 da revisao cega D502: sem frente, quem nao se le e o escopo.md da raiz.
   return 'Não consegui ler ' + (frente ? 'o arquivo da frente ' + limpo(frente) + ' (' + limpo(rel) + ')'
     : 'o escopo ' + limpo(rel)) + '. Confira se ele é um arquivo e se abre, e rode /sworn-plan de novo.';
@@ -607,11 +618,15 @@ function donoOutro(ativo, sessionId) {
 
 /**
  * O erro cometido nesta sessao: numerar decisao pela memoria do ultimo numero escrito.
- * Numero de decisao se le do disco, sempre.
+ * Numero de decisao se le do disco, sempre. So o arquivo que nao existe comeca em 1: o que existe e nao se le lanca, porque
+ * o 1 repetiria um numero ja usado.
  */
 function proximaDecisao(arquivoDeDecisoes) {
   let texto;
-  try { texto = fs.readFileSync(arquivoDeDecisoes, 'utf8'); } catch (e) { return 1; }
+  try { texto = semBom(fs.readFileSync(arquivoDeDecisoes, 'utf8')); } catch (e) {
+    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return 1;
+    throw new Error('não consegui ler ' + arquivoDeDecisoes + ': ' + causaDoDisco(e));
+  }
   let maior = 0;
   const re = /^#{2,4}\s*D(\d+)\b/gim;
   let m;
@@ -687,9 +702,10 @@ function painelQueFalhou(arquivo, erro) {
     'sworn".';
 }
 
-/** D442/10: plano-ativo.json presente que nao se le (JSON quebrado, sem "arquivo") nao e "nenhum plano ativo". */
+/** D442/10: plano-ativo.json presente que o lerAtivo recusa (JSON quebrado, sem "arquivo", rede) nao e "nenhum plano ativo". */
 function painelIlegivel(script) {
-  return 'O arquivo .claude/sworn/plano-ativo.json existe, mas não se lê (JSON quebrado, ou sem o campo "arquivo"). ' +
+  return 'O arquivo .claude/sworn/plano-ativo.json existe, mas não se lê (JSON quebrado, sem o campo "arquivo" ou com um ' +
+    'plano em caminho de rede). ' +
     'Abra o plano de novo: ' + codigo(comandoDeAbrir(script));
 }
 

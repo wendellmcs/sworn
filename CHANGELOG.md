@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.110.1 — o sworn passa a rodar no macOS, com menos espera por gancho
+
+A primeira versão testada no macOS. A suíte inteira passa lá, e os defeitos que só apareciam fora do Windows foram
+consertados. Esta versão não foi rodada de novo no Windows; no Linux, nada foi testado.
+
+**Corrigido**
+
+- **A liberação escrita pela IA no mesmo milissegundo da marca não vale mais como a do dono.** A comparação das datas
+  olhava uma fração de milissegundo que a marca não guarda.
+- **A tecla Escape no roteiro da captura não trava mais o Chrome no macOS.** O roteiro mandava o código de tecla do
+  Windows em qualquer sistema.
+- **O arquivo citado com barra invertida é achado fora do Windows.** A trava do comando lê `pasta\arquivo.ps1` como o
+  PowerShell leria, quando o nome escrito não existe e o caminho com a barra normal existe.
+- **O plano confere o caminho que grava.** Fora do Windows, `docs\plano.md` abria um plano e gravava outro nome, e o
+  caminho de rede com barra invertida parecia de dentro do projeto.
+- **O número da próxima decisão nunca mais recomeça em 1 por engano.** Com o registro presente e sem leitura (sem
+  permissão, ou uma pasta no lugar dele), o `plano.js --proxima-decisao` devolvia 1, um número já usado. Agora ele sai com
+  erro e diz a causa; só o arquivo que não existe começa em 1. Junto de `--abrir`, ele recusa.
+- **A pasta das frentes que não se lê aparece no painel do plano.** Ela contava como "nenhuma frente".
+- **O teste editado de novo volta ao fim da lista dos que faltam falhar primeiro.** Ele saía no corte como se fosse o mais
+  antigo. No macOS, o nome com acento escrito de duas formas conta como um arquivo só.
+- **O roteiro da captura que não está em UTF-8 é recusado com o motivo**, e o nome longo demais ou o link em círculo dizem
+  o que fazer.
+- **A cópia de projeto do `medir-travas.js` funciona fora do Windows.** Ela recusava a pasta que acabara de criar.
+
+**Melhorado**
+
+- **Cada gancho espera menos.** O tempo que o sworn soma além da partida do Node caiu de 34,5 para 29,2 ms num comando e
+  de 31,2 para 18,4 ms numa edição (medido num Mac). O Node guarda o código já compilado numa pasta temporária que só a sua
+  conta escreve, a foto do repositório sai do disco sem chamar o git, e a edição não carrega mais o que não usa.
+
+Ficam de fora, declarados: a pasta `sworn-compilado` ocupa cerca de 5 MB, cresce a cada versão, e o sworn não a limpa (dá
+para apagá-la quando quiser, ou desligar com `NODE_DISABLE_COMPILE_CACHE=1`); o `--texto` do `plano.js` junto de outro
+modo segue ignorado sem aviso; e gravar um arquivo cujo texto cita scripts do projeto, pelo shell, ainda pode ser barrado
+como se os rodasse (use a ferramenta de escrita).
+
 ## 0.110.0 — a IA confere mais coisas sozinha antes de dizer pronto
 
 Fecha pendências que estavam abertas e traz mais ideias do estudo de `affaan-m/ECC` e de `mvanhorn/last30days-skill`,

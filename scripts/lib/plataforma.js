@@ -6,7 +6,7 @@ const textoLib = require('./texto.js');
 /**
  * H6: comportamento em Windows, Linux e macOS.
  *
- * Nao ha maquina Linux nem macOS aqui, e nao ha CI. Prometer "funciona nos tres"
+ * Nenhuma maquina roda os tres sistemas, e nao ha CI. Prometer "funciona nos tres"
  * seria a classe de promessa que este plugin existe para impedir. O que da para
  * fazer, e o que a spec pede, e DECLARAR o que nao foi testado - com a lista
  * derivada do codigo, nunca escrita a mao. A excecao e HISTORICO (onde a suite
@@ -155,9 +155,10 @@ const PONTOS = [
                'scripts/medir-portoes.js', 'scripts/medir-qualidade.js', 'scripts/medir-travas.js', 'scripts/ponte.js', 'scripts/lib/tela-cega.js'],
     comoSeProva: 'rodando naquele sistema com git instalado (e o Chrome ou o Edge, para a captura de tela)',
     ressalva: 'com shell:false o Node nao consulta PATHEXT: um git empacotado como .cmd ou .bat ' +
-              'nao seria achado no Windows. Aqui ele e .exe e e achado. O navegador da captura e chamado ' +
+              'nao seria achado no Windows. La ele e .exe e e achado. O navegador da captura e chamado ' +
               'pelo caminho inteiro, e o encerramento usa o taskkill do Windows. Fora do Windows o ' +
-              'problema nao existe, mas tambem nunca foi rodado la. No Windows o nome solto (git, taskkill) seria ' +
+              'problema nao existe: a suite chama o git e o navegador assim no macOS; no Linux ainda nao rodou. ' +
+              'No Windows o nome solto (git, taskkill) seria ' +
               'procurado antes na pasta atual: o busca-do-programa.js liga a variavel que desliga isso.'
   },
   {
@@ -170,7 +171,7 @@ const PONTOS = [
                'scripts/medir-travas.js', 'scripts/ponte.js', 'scripts/revisar-plano.js', 'scripts/vigentes.js', 'scripts/lib/destrutivo.js', 'scripts/lib/formato-e-tipo.js', 'scripts/lib/pastas.js'],
     comoSeProva: 'rodando a suite naquele sistema: o separador e o do proprio Node',
     ressalva: 'no Windows a troca vira barra normal; fora dele e identidade. ' +
-              'A suite so exercita o lado do Windows.'
+              'A suite exercita a troca no Windows e a identidade no macOS; no Linux a suite ainda nao rodou.'
   },
   {
     chave: 'barra_invertida',
@@ -184,7 +185,7 @@ const PONTOS = [
       'scripts/lib/banco-de-fora.js', 'scripts/lib/consumidores.js', 'scripts/lib/convencoes.js', 'scripts/lib/desfeito.js', 'scripts/lib/evidencia.js', 'scripts/lib/formato-e-tipo.js', 'scripts/lib/plano-conferir.js', 'scripts/medir-portoes.js',
       'scripts/lib/projeto.js', 'scripts/lib/reabertura-curta.js', 'scripts/lib/reinjecao.js', 'scripts/lib/retomar.js', 'scripts/lib/sanitacao.js', 'scripts/lib/saude.js', 'scripts/lib/shell.js', 'scripts/lib/so-le.js',
       'scripts/lib/toques.js', 'scripts/lib/veredito.js', 'scripts/lib/vermelho-antes.js', 'scripts/modelos.js', 'scripts/preparar-revisao.js', 'scripts/recibo-da-prova.js'
-    , 'scripts/lib/destrutivo.js', 'scripts/lib/segredo-commit.js'],
+    , 'scripts/lib/destrutivo.js', 'scripts/lib/segredo-commit.js', 'scripts/portao-destrutivo.js'],
     comoSeProva: 'e trabalho de string puro: a entrada com barra invertida se passa de qualquer maquina',
     ressalva: 'no Linux e no macOS a barra invertida e caractere LEGAL em nome de arquivo, ' +
               'e esta normalizacao o corrompe. Limite declarado, nao defeito a consertar aqui.'
@@ -236,7 +237,7 @@ const SISTEMAS = ['win32', 'linux', 'darwin'];
  * Onde a suite ja rodou de verdade. E DECLARACAO, escrita a mao de proposito: nenhum teste sabe onde a suite
  * rodou antes. Quem roda a suite num sistema de fora e a ve passar acrescenta o sistema aqui.
  */
-const HISTORICO = ['win32'];
+const HISTORICO = ['win32', 'darwin'];
 
 /**
  * A matriz desta rodada. `so` entra por parametro de proposito: sem isso a

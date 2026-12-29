@@ -275,8 +275,8 @@ desligam as travas 3 e 5. As travas 4, 6, 7 e 8 não têm.
 ## Bom saber
 
 Só os portões de gancho são cobrados; as regras injetadas são instrução que o modelo segue. Uma correção
-que você escreveu vira regra sem pergunta, e texto de arquivo, de página ou de subagente nunca vira. Foi testado no Windows; Linux e macOS não foram
-testados. O experimento inteiro, cada limite e cada chave estão no [guia](GUIA.md).
+que você escreveu vira regra sem pergunta, e texto de arquivo, de página ou de subagente nunca vira. Foi testado no Windows e, desde a 0.110.1, no macOS;
+o Linux não foi testado. O experimento inteiro, cada limite e cada chave estão no [guia](GUIA.md).
 
 ## Licença
 

@@ -323,7 +323,10 @@ function pastasDe(cwd, trocas) {
   const fim = trocas.reduce(function (pasta, p) { return caminhoDoShell(p, pasta); }, cwd);
   return fim === cwd ? [cwd] : [fim, cwd];
 }
-/** O caminho como o shell o abre: a casa, a pasta atual e, no Windows, o `/c/x` e o `/tmp` do Git Bash. */
+/**
+ * O caminho como o shell o abre: a casa, a pasta atual e, no Windows, o `/c/x` e o `/tmp` do Git Bash. Fora do Windows, a
+ * barra invertida separa pastas so para o PowerShell: vale assim quando o nome escrito nao existe e o com a barra normal sim.
+ */
 function caminhoDoShell(palavra, pasta) {
   const casa = require('node:os').homedir();
   let p = String(palavra).replace(/^(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE)(?=[\\/]|$)/i, function () { return casa; })
@@ -331,7 +334,12 @@ function caminhoDoShell(palavra, pasta) {
   if (process.platform === 'win32' && /^\/(?:tmp|[a-z])(?=\/|$)/i.test(p)) {
     p = require('./lib/armadilhas-shell.js').noWindows(p, pasta) || p;
   }
-  return require('node:path').resolve(pasta, p);
+  const { resolve } = require('node:path');
+  const { existsSync } = require('node:fs');
+  const abs = resolve(pasta, p);
+  if (process.platform === 'win32' || !p.includes('\\') || existsSync(abs)) return abs;
+  const comBarra = resolve(pasta, p.replace(/\\/g, '/'));
+  return existsSync(comBarra) ? comBarra : abs;
 }
 /** A raiz do projeto da `cwd` para dizer se um script e dele: a do projeto.json; sem ele, a do repositorio (`.git`); sem os dois, a `cwd`. */
 function raizDosScripts(cwd) {
@@ -436,7 +444,8 @@ function escritaPelaIA(raiz, liberacao, dia) {
     const abs = require('node:path').join(raiz, '.claude', 'sworn', 'projeto.json');
     const toques = require('./lib/toques.js');
     const toque = (estado.ler(toques.idDoProjeto(raiz)).mapa || {})[toques.chave(abs)];
-    if (!toque || fs.statSync(abs).mtimeMs > toque.em) return false;
+    // sem a fracao: o toque e em ms inteiros, e a escrita da IA no mesmo ms passava por uma mais nova, do dono
+    if (!toque || Math.floor(fs.statSync(abs).mtimeMs) > toque.em) return false;
     const afrouxamento = require('./lib/afrouxamento.js');
     let vistos = [];
     try { vistos = fs.readFileSync(afrouxamento.arquivoDoVisto(raiz, process.env), 'utf8').split('\n'); } catch (err) { /* fail-closed: nada foi visto */ }
@@ -620,8 +629,8 @@ io.blindar(function () {
     // enche o cd_solto, que e balde de bloqueio. O que nao da para envolver segue negado, abaixo.
     const envolto = solto && e.tool_name === 'Bash' && !modoAuto ? shell.envolverEmSubshell(comando, solto) : null;
     if (envolto) {
-      // D569: o aviso inteiro sai uma vez por sessao; depois, a linha curta. Estado fora do ar: inteiro (avisar a mais
-      // e melhor que calar, como o F3-20 abaixo).
+      // D569 e F3c: o aviso inteiro sai uma vez por sessao; depois, nenhum. Estado fora do ar: inteiro (avisar a mais e
+      // melhor que calar, como o F3-20 abaixo).
       let jaAvisou = false;
       try {
         estado.alterar(e.session_id, function (s) {

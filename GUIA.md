@@ -175,8 +175,8 @@ pode barrar o `sworn-local`: o `/plugin` mostra, em inglês e com estas palavras
 policy` ou `is not in the allowed marketplace list`. Nesses casos, quem libera é o administrador; o `/status`
 mostra `Enterprise managed settings` na linha `Setting sources` quando há configuração gerenciada.
 
-**Requisito:** Node.js no `PATH` — todo portão é um script `node`. Esta versão rodou com Node 24,
-no Windows.
+**Requisito:** Node.js no `PATH` — todo portão é um script `node`. A 0.110.1 rodou com Node 26, no
+macOS; as anteriores, com Node 24, no Windows.
 
 **Depois, no seu projeto:** nada a rodar. Na primeira edição do Claude num repositório git, o sworn se configura sozinho e
 diz o que gravou; `/sworn:init` é para ajustar as respostas. As travas 3 e 5 já estão de pé antes disso.
@@ -2339,13 +2339,19 @@ os únicos lugares. Se o apelido deixar de valer, o teste de apelidos vivos acus
 
 ## Em que sistemas isto rodou
 
-**Windows, e só.** Linux e macOS **não foram testados** — nem aqui nem em integração contínua,
-que este projeto não tem.
+**Windows e, desde a 0.110.1, macOS.** Linux **não foi testado** — nem aqui nem em integração contínua,
+que este projeto não tem. Até a 0.110.0 a suíte rodava só no Windows; a 0.110.1 rodou inteira só no macOS
+(Node 26), e não foi rodada de novo no Windows.
 
 Isso não quer dizer a mesma coisa em todo ponto do código, e a diferença está medida. Boa parte
 do que depende de sistema entra por **parâmetro**, e aí o comportamento dos três se exercita de
 qualquer máquina: a tabela de idioma de shell recebe a plataforma de quem chama, não a adivinha.
-O que sobra depende do sistema de verdade, e sobre esse trecho ninguém mediu nada fora do Windows.
+O que sobra depende do sistema de verdade, e sobre esse trecho ninguém mediu nada no Linux.
+
+**A pasta `sworn-compilado`** (desde a 0.110.1). Cada gancho é um processo novo do Node; para não recompilar o código a
+cada um, o sworn liga o cache do próprio Node numa pasta temporária em que só a sua conta escreve
+(`sworn-compilado-<número da conta>` no macOS e no Linux, `%LOCALAPPDATA%\Temp\sworn-compilado` no Windows). Ela ocupa
+cerca de 5 MB, cresce a cada versão e pode ser apagada a qualquer hora. `NODE_DISABLE_COMPILE_CACHE=1` desliga.
 
 ```
 node "<plugin>/scripts/plataforma.js" --raiz "<plugin>"

@@ -1,6 +1,6 @@
 'use strict';
-// H6 - "comportamento em Windows, Linux e macOS". Nao ha maquina Linux nem macOS
-// aqui, e nao ha CI. Este arquivo NAO finge o contrario: ele exercita de verdade
+// H6 - "comportamento em Windows, Linux e macOS". Nenhuma maquina roda os tres
+// sistemas, e nao ha CI. Este arquivo NAO finge o contrario: ele exercita de verdade
 // o que entra por parametro, e DECLARA o que so se prova no sistema de verdade.
 //
 // O que ele impede, que e o valor real: ponto cego NOVO entrando em silencio.
@@ -218,7 +218,7 @@ test('plataforma: o texto declara o sistema da rodada e o que nao foi testado', 
     const frase = 'NAO TESTADO em ' + n.sistema + ': ' + n.pontos + ' de ' + m.resumo.pontos + ' pontos.';
     assert.notStrictEqual(t.indexOf(frase), -1, 'a conta impressa tem de ser a da matriz: ' + frase);
   });
-  assert.ok(/Historico declarado: a suite so rodou em win32\./.test(t),
+  assert.ok(/Historico declarado: a suite so rodou em win32, darwin\./.test(t),
     'a declaracao de historico e a entrega do H6, e nenhum teste sabe medi-la');
   plataforma.PONTOS.forEach((p) => {
     assert.ok(t.indexOf(p.chave) !== -1, 'ponto fora do relatorio: ' + p.chave);
@@ -364,12 +364,12 @@ test('A1-plat-2: o que a varredura nao le entra em naoLidos com a causa, e a mat
 // A1-plat-3 (pedido 12, manutencao): "Nunca rodou fora de win32" saia fixo ao lado de "esta rodada: linux". O
 // historico e declaracao (HISTORICO); a rodada fora dele diz se e simulada pelo --como ou de verdade.
 test('A1-plat-3: a frase do historico sai de HISTORICO, e a rodada fora dele diz se e simulada ou de verdade', () => {
-  assert.deepStrictEqual(plataforma.HISTORICO, ['win32']);
+  assert.deepStrictEqual(plataforma.HISTORICO, ['win32', 'darwin']);
   const simulada = plataforma.matriz(RAIZ, 'linux');
   simulada.sistemaReal = 'win32';
   const t = plataforma.texto(simulada);
   assert.strictEqual(t.indexOf('Nunca rodou fora de'), -1, t.slice(-400));
-  assert.ok(/Historico declarado: a suite so rodou em win32\./.test(t), t.slice(-400));
+  assert.ok(/Historico declarado: a suite so rodou em win32, darwin\./.test(t), t.slice(-400));
   assert.ok(/Esta rodada so simula linux \(o sistema de verdade e win32\): ela nao conta para o historico\./.test(t),
     t.slice(-400));
   const deVerdade = plataforma.matriz(RAIZ, 'linux');
@@ -377,9 +377,20 @@ test('A1-plat-3: a frase do historico sai de HISTORICO, e a rodada fora dele diz
   const tv = plataforma.texto(deVerdade);
   assert.ok(/Esta rodada e em linux de verdade, fora do historico: se a suite passou aqui, acrescente linux em/
     .test(tv) && /em HISTORICO, em scripts\/lib\/plataforma\.js\./.test(tv), tv.slice(-400));
-  const dentro = plataforma.matriz(RAIZ, 'win32');
-  dentro.sistemaReal = 'win32';
-  assert.strictEqual(plataforma.texto(dentro).indexOf('Esta rodada'), -1, 'rodada dentro do historico nao ganha linha');
+  for (const so of plataforma.HISTORICO) {
+    const dentro = plataforma.matriz(RAIZ, so);
+    dentro.sistemaReal = so;
+    assert.strictEqual(plataforma.texto(dentro).indexOf('Esta rodada'), -1, so + ': dentro do historico nao ganha linha');
+  }
+  // D1044: a ressalva do separador dizia que a suite so exercitava o Windows, ao lado de um historico com o macOS
+  const separador = plataforma.PONTOS.find((p) => p.chave === 'caminho_especifico');
+  assert.ok(/no Windows e a identidade no macOS; no Linux a suite ainda nao rodou\.$/.test(separador.ressalva), separador.ressalva);
+  // e a do processo externo dizia "nunca foi rodado la" de todo sistema fora do Windows
+  const processo = plataforma.PONTOS.find((p) => p.chave === 'processo_externo');
+  assert.ok(/a suite chama o git e o navegador assim no macOS; no Linux ainda nao rodou\./.test(processo.ressalva), processo.ressalva);
+  plataforma.PONTOS.forEach((p) => {
+    assert.ok(!/nunca foi rodado/.test(p.ressalva || ''), p.chave + ': ' + p.ressalva);
+  });
 });
 
 // A1-15 (pedido 12, enxuto): o pad refazia o padEnd. A coluna tem a largura dada, e o texto que a enche ou passa
@@ -413,7 +424,7 @@ test('A1-18: o historico diz o passo para acrescentar um sistema, sem jargao e s
   dentro.sistemaReal = 'win32';
   const t = plataforma.texto(dentro);
   assert.strictEqual(t.indexOf('nao medicao'), -1, t.slice(-400));
-  assert.ok(/a suite so rodou em win32\. A lista e escrita a mao: nenhum teste sabe onde a suite ja rodou\./.test(t),
+  assert.ok(/a suite so rodou em win32, darwin\. A lista e escrita a mao: nenhum teste sabe onde a suite ja rodou\./.test(t),
     t.slice(-400));
   assert.ok(/Para acrescentar um sistema: rode a suite nele \(node --test test\/\*\.test\.js\) e, se ela passar, /
     .test(t) && /acrescente o sistema em HISTORICO, em scripts\/lib\/plataforma\.js\./.test(t), t.slice(-400));

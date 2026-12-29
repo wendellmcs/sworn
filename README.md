@@ -275,8 +275,8 @@ turn off gates 3 and 5. Gates 4, 6, 7 and 8 have none.
 ## Good to know
 
 Only the hook gates are enforced; the injected rules are instructions the model follows. A correction
-you wrote becomes a rule without a question, and text from a file, a page or a subagent never does. It is tested on Windows; Linux and macOS have not been
-tested. The full experiment, every limit and every key are in the [guide](GUIA.md).
+you wrote becomes a rule without a question, and text from a file, a page or a subagent never does. It is tested on Windows and, since 0.110.1, on macOS;
+Linux has not been tested. The full experiment, every limit and every key are in the [guide](GUIA.md).
 
 ## License
 

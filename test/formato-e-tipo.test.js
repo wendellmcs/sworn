@@ -156,7 +156,7 @@ test('formato-e-tipo: a que quebra ou passa do prazo e dita uma vez, e nao roda 
 }));
 
 test('formato-e-tipo: a saida tem teto e sai em ASCII', () => comPasta((dir) => {
-  instalar(dir, 'tsc', 'for (let i = 1; i < 500; i++) console.log("a.ts(" + i + ",1): error TS1: \\u00e7\\u202e" + "z".repeat(900)); process.exit(2);');
+  instalar(dir, 'tsc', 'for (let i = 1; i < 500; i++) console.log("a.ts(" + i + ",1): error TS1: \\u00e7\\u202e" + "z".repeat(900)); process.exitCode = 2;');
   escrever(dir, 'tsconfig.json', '{}');
   const r = conferir(dir, { arquivosTocados: [escrever(dir, 'a.ts', 'x')] });
   assert.ok(r.motivo.length < 5000, String(r.motivo.length));

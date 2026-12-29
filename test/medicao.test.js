@@ -1578,7 +1578,8 @@ test('resolverClaude: no Windows o atalho .cmd do npm leva ao .exe de verdade, c
   fs.writeFileSync(exe, 'x');
   fs.writeFileSync(path.join(npm, 'claude.cmd'), [
     '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
-    '"%dp0%\\node_modules\\@x\\claude-code\\bin\\claude.exe"   %*', ''
+    // o caminho de dentro leva a barra deste sistema: fora do Windows, a invertida nao separa pasta no disco
+    '"%dp0%\\' + path.join('node_modules', '@x', 'claude-code', 'bin', 'claude.exe') + '"   %*', ''
   ].join('\r\n'));
   fs.writeFileSync(path.join(npm, 'claude'), '#!/bin/sh\n');
   const r = resolverClaude({ PATH: npm }, 'win32');
@@ -1593,7 +1594,7 @@ test('resolverClaude: atalho .cmd que chama um script .js roda pelo node', () =>
   fs.mkdirSync(path.dirname(js), { recursive: true });
   fs.writeFileSync(js, '//');
   fs.writeFileSync(path.join(dir, 'claude.cmd'), [
-    '@ECHO off', 'SET "_prog=node"', 'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\lib\\cli.js" %*', ''
+    '@ECHO off', 'SET "_prog=node"', 'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\' + path.join('lib', 'cli.js') + '" %*', ''
   ].join('\r\n'));
   const r = resolverClaude({ PATH: dir }, 'win32');
   assert.ok(r);

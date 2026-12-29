@@ -8,6 +8,7 @@ const path = require('node:path');
 const comum = require('./lib/comum.js');
 const estado = require('../scripts/lib/estado.js');
 const desfeito = require('../scripts/lib/desfeito.js');
+const git = require('../scripts/lib/git.js');
 
 const SESSAO = 'd';
 
@@ -200,7 +201,7 @@ test('o git que falha no comando nao apaga a lista; no aviso, a falha sai uma ve
   const erro = comEdicao('falha-no-aviso', (p) => {
     guardar(p, () => { p.avisar(); p.avisar(); });
   });
-  assert.strictEqual(erro.match(/nao foi conferido/g).length, 1, erro);
+  assert.strictEqual((erro.match(/nao foi conferido/g) || []).length, 1, erro);
 });
 
 test('com a correcao desligada, a edicao nem e anotada', () => {
@@ -284,6 +285,49 @@ test('a edicao com o git falhando num arquivo ja anotado diz no stderr que ele s
   });
   assert.strictEqual((erro.match(/nao foi conferido/g) || []).length, 1, erro);
   assert.match(erro, /"um\.js"/);
+});
+
+test('a foto lida do disco e, letra por letra, a que o git da; o que ela nao entende fica para o git', () => {
+  const dir = comum.pasta('desfeito-foto');
+  const casa = path.join(dir, 'casa');
+  fs.mkdirSync(casa);
+  comum.repo(casa, { 'a.js': 'a\n', 'sub/b.js': 'b\n' });
+  const doGit = (p) => git.correr(p, ['rev-parse', 'HEAD', '--glob=refs/stas[h]', '--symbolic-full-name', 'HEAD']);
+  const igual = (p, caso) => assert.strictEqual(desfeito.fotoDoDisco(p), doGit(p), caso);
+  igual(casa, 'ramo solto');
+  igual(path.join(casa, 'sub'), 'subpasta');
+  comum.git(casa, ['checkout', '-q', '-b', 'fix/com-barra']);
+  igual(casa, 'ramo com barra');
+  fs.writeFileSync(path.join(casa, 'a.js'), 'mudado\n');
+  comum.git(casa, ['stash']);
+  igual(casa, 'com stash');
+  comum.git(casa, ['pack-refs', '--all']);
+  igual(casa, 'refs empacotadas');
+  comum.git(casa, ['worktree', 'add', '-q', '-b', 'outro', path.join(dir, 'copia')]);
+  assert.strictEqual(desfeito.fotoDoDisco(path.join(dir, 'copia')), undefined, 'worktree');
+  comum.git(casa, ['commit', '-q', '--allow-empty', '-m', 'depois']);
+  igual(casa, 'o solto vale mais que o empacotado');
+  comum.git(casa, ['checkout', '-q', '--detach']);
+  igual(casa, 'HEAD solto');
+  assert.strictEqual(desfeito.fotoDoDisco(dir), undefined, 'fora de repositorio');
+  // o que ela nao resolve volta undefined, e a `foto` pergunta ao git
+  const semCommit = path.join(dir, 'novo');
+  fs.mkdirSync(semCommit);
+  comum.git(semCommit, ['init', '-q']);
+  assert.strictEqual(desfeito.fotoDoDisco(semCommit), undefined, 'ramo sem commit');
+  const doRamo = path.join(casa, '.git', 'refs', 'heads', 'torto');
+  fs.writeFileSync(path.join(casa, '.git', 'HEAD'), 'ref: refs/heads/torto\n');
+  fs.writeFileSync(doRamo, 'ref: refs/heads/outro\n');
+  assert.strictEqual(desfeito.fotoDoDisco(casa), undefined, 'ramo que aponta para outro');
+  fs.unlinkSync(doRamo);
+  fs.writeFileSync(path.join(casa, '.git', 'HEAD'), 'lixo\n');
+  assert.strictEqual(desfeito.fotoDoDisco(casa), undefined, 'HEAD torto');
+  const antes = process.env.GIT_DIR;
+  process.env.GIT_DIR = path.join(casa, '.git');
+  fs.writeFileSync(path.join(casa, '.git', 'HEAD'), 'ref: refs/heads/outro\n');
+  try { assert.strictEqual(desfeito.fotoDoDisco(casa), undefined, 'GIT_DIR no ambiente'); } finally {
+    if (antes === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = antes;
+  }
 });
 
 test('a edicao com o git falhando tira a anotacao velha do arquivo: o que a IA desfez nao passa por do dono', () => {

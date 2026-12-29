@@ -113,20 +113,23 @@ test('lerRoteiro: a tecla sai so com o nome dela, sem prazo', function () {
 test('eventosDaTecla: o descer e o subir da tecla, como o protocolo do navegador os quer', function () {
   // o Enter e o espaco escrevem um texto: e ele que faz o botao com o foco receber o clique, como numa pessoa
   assert.deepStrictEqual(roteiro.eventosDaTecla('Enter'), [
-    { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 0,
+    { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 0,
       text: '\r', unmodifiedText: '\r' },
-    { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, modifiers: 0 },
+    { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 0 },
   ]);
   assert.deepStrictEqual(roteiro.eventosDaTecla('Space')[0], { type: 'keyDown', key: ' ', code: 'Space',
-    windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32, modifiers: 0, text: ' ', unmodifiedText: ' ' });
+    windowsVirtualKeyCode: 32, modifiers: 0, text: ' ', unmodifiedText: ' ' });
   // a que nao escreve desce sem texto; o Shift vai no modificador (8) dos dois eventos
   assert.deepStrictEqual(roteiro.eventosDaTecla('Shift+Tab'), [
-    { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: 8 },
-    { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: 8 },
+    { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 },
+    { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 },
   ]);
   assert.deepStrictEqual(roteiro.eventosDaTecla('Escape')[0], { type: 'rawKeyDown', key: 'Escape', code: 'Escape',
-    windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27, modifiers: 0 });
-  assert.strictEqual(roteiro.eventosDaTecla('ArrowDown')[0].windowsVirtualKeyCode, 40);
+    windowsVirtualKeyCode: 27, modifiers: 0 });
+  assert.deepStrictEqual(roteiro.eventosDaTecla('ArrowDown'), [
+    { type: 'rawKeyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 0 },
+    { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, modifiers: 0 },
+  ]);
   // fora da tabela (o roteiro lido ja barra; quem chama direto recebe o erro com a lista, nunca um evento sem tecla)
   for (const nome of ['enter', '', undefined, 'constructor']) {
     assert.throws(function () { roteiro.eventosDaTecla(nome); }, /^Error: tecla desconhecida: .*; as que valem: Enter, Escape, Tab,/,
@@ -175,9 +178,14 @@ test('ondeQuebrou: o JSON quebrado diz a linha e a coluna, ou que o arquivo acab
 
 test('falhaAoLer: cada falha de leitura diz o que fazer', function () {
   assert.strictEqual(roteiro.falhaAoLer('"r.json"', { code: 'ENOENT' }), '--passos: "r.json" nao existe: confira o caminho do roteiro');
+  assert.strictEqual(roteiro.falhaAoLer('"a/r.json"', { code: 'ENOTDIR' }), '--passos: "a/r.json" nao existe: confira o caminho do roteiro');
   assert.strictEqual(roteiro.falhaAoLer('"r.json"', { code: 'EACCES' }),
     '--passos: sem permissao para ler "r.json": libere a leitura do arquivo, ou copie-o para uma pasta sua');
   assert.match(roteiro.falhaAoLer('"r.json"', { code: 'EPERM' }), /sem permissao/);
+  assert.strictEqual(roteiro.falhaAoLer('"r.json"', { code: 'ENAMETOOLONG' }),
+    '--passos: o nome "r.json" e longo demais para o sistema: use um caminho mais curto');
+  assert.strictEqual(roteiro.falhaAoLer('"r.json"', { code: 'ELOOP' }),
+    '--passos: "r.json" e um link que aponta em circulo: aponte para o arquivo de verdade');
   const fechar = ': feche o programa que estiver com ele aberto e capture de novo';
   assert.strictEqual(roteiro.falhaAoLer('"r.json"', { code: 'EBUSY' }), '--passos: nao deu para ler "r.json" (EBUSY)' + fechar);
   assert.strictEqual(roteiro.falhaAoLer('"r.json"', new Error('quebrou')), '--passos: nao deu para ler "r.json" (quebrou)' + fechar);
@@ -225,6 +233,12 @@ test('lerArquivoDoRoteiro: le o arquivo, devolve o hash dele e diz o que fazer q
     sha256: crypto.createHash('sha256').update(bytes16).digest('hex') });
   fs.writeFileSync(u16, Buffer.concat([Buffer.from([0xFE, 0xFF]), Buffer.from(texto, 'utf16le').swap16()]));
   assert.match(roteiro.lerArquivoDoRoteiro(u16).erro, /^--passos: o roteiro esta em UTF-16 BE: salve-o em UTF-8/);
+  // o acento gravado em Latin-1 virava outro texto calado, e o passo nao achava o alvo; em UTF-8 ele vale
+  const acento = '{"passos":[{"acao":"esperar","texto":"Avan\u00e7ar"}]}';
+  fs.writeFileSync(u16, Buffer.from(acento, 'latin1'));
+  assert.strictEqual(roteiro.lerArquivoDoRoteiro(u16).erro, '--passos: o roteiro nao esta em UTF-8: salve-o em UTF-8 e capture de novo');
+  fs.writeFileSync(u16, acento);
+  assert.strictEqual(roteiro.lerArquivoDoRoteiro(u16).passos[0].texto, 'Avan\u00e7ar');
   const grande = path.join(dir, 'grande.json');
   fs.writeFileSync(grande, Buffer.alloc(roteiro.TETO_DO_ARQUIVO + 1, 0x20));
   assert.match(roteiro.lerArquivoDoRoteiro(grande).erro, /^--passos: o roteiro passa de 1 MB/);

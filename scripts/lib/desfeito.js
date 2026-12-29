@@ -29,9 +29,47 @@ function impressao(arquivo) {
   } catch (e) { return null; }
 }
 
+/** O texto que o git da na `foto`, lido do disco (o git custa 8 ms por edicao no macOS); undefined quando so ele sabe:
+ *  worktree, submodulo, ramo sem commit, pasta de outra conta (que ele recusa) ou formato que nao seja o de arquivos. */
+function fotoDoDisco(pasta) {
+  const raiz = git.raizSemGit(pasta);
+  if (raiz === null) return undefined;
+  const casa = path.join(raiz, '.git');
+  let empacotadas;
+  // o sha da referencia; null se ela nao existe. O arquivo solto vale mais que o packed-refs, como no git
+  const sha = function (nome) {
+    try {
+      const solto = fs.readFileSync(path.join(casa, nome), 'utf8');
+      if (!/^[0-9a-f]{40}\n$/.test(solto)) throw new Error('referencia torta: ' + nome);
+      return solto.trim();
+    } catch (e) { if (!/^(?:ENOENT|ENOTDIR|EISDIR)$/.test(e.code)) throw e; }
+    if (empacotadas === undefined) {
+      try { empacotadas = fs.readFileSync(path.join(casa, 'packed-refs'), 'utf8').split('\n'); } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+        empacotadas = [];
+      }
+    }
+    const linha = empacotadas.find(function (l) { return l.slice(41) === nome && /^[0-9a-f]{40} /.test(l); });
+    return linha ? linha.slice(0, 40) : null;
+  };
+  try {
+    const conta = process.geteuid ? process.geteuid() : null;
+    if (conta !== null && [raiz, casa].some(function (p) { return fs.statSync(p).uid !== conta; })) return undefined;
+    if (!fs.lstatSync(path.join(casa, 'HEAD')).isFile()) return undefined;
+    const m = /^(?:ref: (refs\/heads\/[^\s\\]+)|([0-9a-f]{40}))\n$/.exec(fs.readFileSync(path.join(casa, 'HEAD'), 'utf8'));
+    if (!m || (m[1] && m[1].includes('..'))) return undefined;
+    const commit = m[2] || sha(m[1]);
+    if (!commit) return undefined;
+    const stash = sha('refs/stash');
+    return [commit].concat(stash || [], m[1] || 'HEAD', '').join('\n');
+  } catch (e) { return undefined; }
+}
+
 /** O commit, o ramo e o stash de agora, num texto so; null fora de um repositorio com commit. O `[h]` deixa o git calar
  *  quando nao ha stash. */
 function foto(raiz) {
+  const lida = fotoDoDisco(raiz);
+  if (lida !== undefined) return lida;
   return git.correr(raiz, ['rev-parse', 'HEAD', '--glob=refs/stas[h]', '--symbolic-full-name', 'HEAD']);
 }
 
@@ -193,4 +231,4 @@ function avisar(e) {
   } catch (err) { return naoConferido(err); }
 }
 
-module.exports = { anotar, avisar, ficaRodando };
+module.exports = { anotar, avisar, ficaRodando, fotoDoDisco };

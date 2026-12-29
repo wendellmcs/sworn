@@ -76,6 +76,14 @@ test('H6f lib: o vermelho tira da lista o que o comando cobre', () => {
       Object.defineProperty(process, 'platform', { value: nome });
       assert.deepStrictEqual(va.semOsCobertos([maiuscula], 'node --test test/a.test.js', dir), resta, nome);
     }
+    // o acento junto (NFC) e o separado (NFD) sao o mesmo arquivo so no macOS; a lista guarda o caminho como veio
+    const junto = path.join(dir, 'test', 'a\u00e7\u00e3o.test.js');
+    const separado = path.join(dir, 'test', 'ac\u0327a\u0303o.test.js');
+    for (const [nome, um] of [['darwin', true], ['win32', false], ['linux', false]]) {
+      Object.defineProperty(process, 'platform', { value: nome });
+      assert.deepStrictEqual(va.comEdicao([junto], dir, separado), um ? [separado] : [junto, separado], nome);
+      assert.deepStrictEqual(va.semOsCobertos([separado], 'node --test "' + junto + '"', dir), um ? [] : [separado], nome);
+    }
   } finally { Object.defineProperty(process, 'platform', plataforma); }
   // a lista fora do formato: vazia; o comando vazio nao cobre nada
   assert.deepStrictEqual(va.semOsCobertos(null, 'npm test', dir), []);
@@ -158,6 +166,13 @@ test('H6f lib: o teto de 50 guarda os mais recentes, e o disco ocupado nao tira 
   const nomes = (l) => l.filter((x) => path.isAbsolute(x));
   assert.strictEqual(nomes(lista).length, 50);
   assert.ok(/t50\.test\.js$/.test(nomes(lista)[49]) && /t1\.test\.js$/.test(nomes(lista)[0]), nomes(lista)[0]);
+  // reeditar um arquivo da lista o torna o mais recente: com ela cheia, quem sai e outro, e nada entra duas vezes
+  const denovo = va.comEdicao(lista, dir, 'test/t1.test.js');
+  assert.strictEqual(nomes(denovo).length, 50);
+  assert.ok(/t1\.test\.js$/.test(nomes(denovo)[49]) && /t2\.test\.js$/.test(nomes(denovo)[0]), nomes(denovo)[0]);
+  const depois = nomes(va.comEdicao(denovo, dir, 'test/t51.test.js'));
+  assert.ok(depois.some((x) => /t1\.test\.js$/.test(x)) && !depois.some((x) => /t2\.test\.js$/.test(x)));
+  assert.strictEqual(denovo.length, 51, 'a marca do corte continua');
   // so "nao existe" tira da lista: o arquivo travado por outro processo (EBUSY, EPERM) segue pedindo vermelho
   const a = em(dir, 'test/a.test.js');
   const alega = 'Pronto, os testes passaram.\n```\n# pass 3\n```';

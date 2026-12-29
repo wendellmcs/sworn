@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const comum = require('./lib/comum.js');
 
 const RAIZ = path.join(__dirname, '..');
@@ -95,6 +96,55 @@ test('abertura: hook responde 0 mesmo com stdin vazio', () => {
 test('abertura: hook responde 0 com JSON invalido', () => {
   const r = rodar('abertura.js', '{isso nao e json');
   assert.strictEqual(r.status, 0, 'stderr: ' + r.stderr);
+});
+
+test('io: o gancho guarda o codigo compilado numa pasta so desta conta, e sem ela segue igual', (t) => {
+  if (typeof require('node:module').enableCompileCache !== 'function') return t.skip('este Node nao tem o cache');
+  const tmp = comum.pasta('io-compilado');
+  const local = path.join(tmp, 'local');
+  fs.mkdirSync(path.join(local, 'Temp'), { recursive: true });
+  const doWindows = path.join(local, 'Temp', 'sworn-compilado');
+  const pasta = process.getuid ? path.join(tmp, 'sworn-compilado-' + process.getuid()) : doWindows;
+  // processo de verdade em toda chamada: o comum.nodeSync rodaria as repetidas aqui dentro, com o cache deste processo
+  const roda = (extra) => {
+    const env = Object.assign({}, process.env, { TMPDIR: tmp, TEMP: tmp, TMP: tmp, SWORN_TMP: path.join(tmp, 's'), LOCALAPPDATA: local }, extra);
+    delete env.NODE_COMPILE_CACHE;
+    delete env.NODE_DISABLE_COMPILE_CACHE;
+    const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'portao-shell.js')], { cwd: VAZIA, encoding: 'utf8', env,
+      input: JSON.stringify({ session_id: 'c', cwd: VAZIA, tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }) });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /"permissionDecision":"deny"/, 'a trava vale com e sem cache');
+  };
+  const guardados = (onde) => fs.readdirSync(onde || pasta, { recursive: true }).length;
+  roda();
+  assert.ok(guardados() > 5, 'nao guardou nada');
+  // sem dono de arquivo para conferir (o Windows): so na pasta temporaria da conta, nunca num TEMP que pode ser de todos
+  const semDono = path.join(tmp, 'sem-dono.js');
+  fs.writeFileSync(semDono, 'process.getuid = undefined;\n');
+  const comoWindows = { NODE_OPTIONS: '--require ' + JSON.stringify(semDono) };
+  // a pasta vazia daria um caminho relativo: o cache sairia de dentro do projeto aberto
+  const daqui = path.join(VAZIA, 'Temp');
+  fs.mkdirSync(daqui);
+  roda(Object.assign({ LOCALAPPDATA: '' }, comoWindows));
+  assert.ok(!fs.existsSync(path.join(tmp, 'sworn-compilado')), 'guardou num TEMP sem saber de quem e');
+  assert.strictEqual(guardados(daqui), 0, 'guardou na pasta do projeto');
+  roda(comoWindows);
+  assert.ok(guardados(doWindows) > 5, 'nao guardou na pasta da conta');
+  assert.ok(!fs.existsSync(path.join(tmp, 'sworn-compilado')));
+  if (!process.getuid) return undefined;
+  assert.strictEqual(fs.statSync(pasta).mode & 0o777, 0o700);
+  // a pasta que outra conta pode escrever, ou o link, nao serve: dali sairia codigo de outro para dentro da trava
+  fs.rmSync(pasta, { recursive: true });
+  fs.mkdirSync(pasta);
+  fs.chmodSync(pasta, 0o777);
+  roda();
+  assert.strictEqual(guardados(), 0, 'usou a pasta aberta a outros');
+  fs.rmdirSync(pasta);
+  fs.mkdirSync(path.join(tmp, 'alheia'), { mode: 0o700 });
+  fs.symlinkSync(path.join(tmp, 'alheia'), pasta);
+  roda();
+  assert.strictEqual(guardados(), 0, 'seguiu o link');
+  return undefined;
 });
 
 test('io: blindar cobre excecao lancada dentro do callback assincrono de lerEntrada', () => {

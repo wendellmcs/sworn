@@ -113,20 +113,29 @@ if (pedeLinha && comLinha.length) {
   process.stderr.write('sworn: --linha nao se combina com ' + comLinha.join(' nem ') + '; rode cada um num comando.\n');
   process.exit(1);
 }
+if (decisoes && abrirEm) {
+  process.stderr.write('sworn: --abrir nao se combina com --proxima-decisao; rode cada um num comando.\n');
+  process.exit(1);
+}
 
 if (decisoes) {
   // D460: ausente segue dando 1 (projeto sem decisao ainda), mas avisa: caminho errado gravava "D1" calado
   const alvo = path.resolve(process.cwd(), decisoes);
   let st = null;
-  try { st = fs.statSync(alvo); } catch (e) { st = null; }
+  try { st = fs.statSync(alvo); } catch (e) { st = null; } // o que nao e "nao existe" o proximaDecisao lanca, abaixo
   if (st && !st.isFile()) {
     process.stderr.write('sworn: ' + alvo + ' nao e um arquivo; passe o arquivo de decisoes e rode de novo\n');
+    process.exit(1);
+  }
+  let proxima;
+  try { proxima = planoLib.proximaDecisao(alvo); } catch (e) {
+    process.stderr.write('sworn: ' + e.message + '. Corrija isso e rode de novo; o numero da decisao so sai do arquivo lido\n');
     process.exit(1);
   }
   if (!st) {
     process.stderr.write('sworn: ' + alvo + ' nao existe. O 1 so vale se o projeto ainda nao tem decisao registrada; senao, confira o caminho e rode de novo\n');
   }
-  process.stdout.write(String(planoLib.proximaDecisao(alvo)) + '\n');
+  process.stdout.write(String(proxima) + '\n');
   process.exit(0);
 }
 
